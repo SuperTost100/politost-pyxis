@@ -3138,6 +3138,7 @@
         "unrestorable": "Quiz undone: its exam or the material it was written from is gone, so it can’t be restored."
       },
       "reading": "Looking at your results…",
+      "readingCards": "Reading your flashcards…",
       "solving": "Asking the stronger model…",
       "proposal": {
         "kicker": "To confirm",
@@ -3244,7 +3245,41 @@
           "stale": "Something changed in the meantime, so I deleted nothing.",
           "askMessage": "Propose the deletion again.",
           "restoredCardsSome_one": "Deletion undone: {{count}} flashcard is back in the deck; you had already put back or removed the other {{other}} yourself.",
-          "restoredCardsSome_other": "Deletion undone: {{count}} flashcards are back in the deck; you had already put back or removed the other {{other}} yourself."
+          "restoredCardsSome_other": "Deletion undone: {{count}} flashcards are back in the deck; you had already put back or removed the other {{other}} yourself.",
+          "idsTitle_one": "Delete this flashcard?",
+          "idsTitle_other": "Delete these {{count}} flashcards?",
+          "chatsTitle_one": "Delete the flashcard the chat made in {{place}}?",
+          "chatsTitle_other": "Delete the {{count}} flashcards the chat made in {{place}}?",
+          "allTitle_one": "Delete the only flashcard of {{place}}?",
+          "allTitle_other": "Delete all {{count}} flashcards of {{place}}?",
+          "handMadeIn_one": "You wrote {{count}} of them yourself, and it goes too.",
+          "handMadeIn_other": "You wrote {{count}} of them yourself, and they go too.",
+          "handMadeAll_one": "You wrote it yourself.",
+          "handMadeAll_other": "You wrote all of them yourself.",
+          "more_one": "and one more",
+          "more_other": "and {{count}} more"
+        },
+        "edit": {
+          "title_one": "Edit the flashcard",
+          "title_other": "Edit {{count}} flashcards",
+          "now": "Now",
+          "after": "After",
+          "front": "Front",
+          "back": "Back",
+          "handMade": "you wrote it",
+          "note": "The flashcards keep their reviews and their schedule. If you change your mind, “Undo” puts the old text back.",
+          "apply": "Apply",
+          "decline": "Don't change",
+          "applied_one": "Flashcard updated.",
+          "applied_other": "{{count}} flashcards updated.",
+          "undo": "Undo",
+          "unrestorable": "It can no longer be undone from here.",
+          "restored": "Edit undone: the flashcards have their old text again.",
+          "restoredSome_one": "Edit undone for {{count}} flashcard. You had changed the other {{other}} again, so they keep the newer text.",
+          "restoredSome_other": "Edit undone for {{count}} flashcards. You had changed the other {{other}} again, so they keep the newer text.",
+          "declined": "I changed nothing.",
+          "stale": "A flashcard changed in the meantime, so I applied nothing.",
+          "askMessage": "The flashcards changed: propose the edit again."
         }
       }
     },

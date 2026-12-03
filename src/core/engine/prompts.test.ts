@@ -51,7 +51,7 @@ describe("prompt templates", () => {
     // version 11 the proposal tools (10 was their own branch's number before 9 landed), versions 12 and 13 the map and
     // quiz card wording after tool calls and refusals, and version 14 adds the missing-drawings Settings guidance and
     // forbids ASCII diagrams.
-    expect(loadTemplate("chat.tutor").version).toBe("14");
+    expect(loadTemplate("chat.tutor").version).toBe("15");
     expect(loadTemplate("chat.tutor").body).toContain("point them to the Settings path named in the context block");
     expect(loadTemplate("chat.tutor").body).toContain("Never draw a diagram, graph, plot or schema with ASCII art");
     expect(loadTemplate("chat.tutor").body).toContain("When the tool made a map or a quiz");
