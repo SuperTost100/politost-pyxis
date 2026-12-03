@@ -342,3 +342,39 @@ describe("automatic choice with Cursor Agent and Antigravity", () => {
     }
   });
 });
+
+describe("Antigravity with the Gemini 4 models", () => {
+  /** What `agy models` listed for a tester's Google account on 2026-12-02: no Flash or Pro model is left. */
+  const today: AutoProvider = {
+    ...antigravity,
+    models: [
+      "gemini-4-neon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-pro-orchestrator-neon",
+      "gemini-pro-orchestrator",
+      "gemini-pro-orchestrator-argon",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+    ].map((id) => model(id, [])),
+  };
+
+  it("runs every task on a Gemini 4 model, never on an orchestrator or a Claude model", () => {
+    const plan = planAuto([today]);
+    expect(order.map((feature) => plan[feature]?.model)).toEqual([
+      "gemini-4-hydrogen", // default
+      "gemini-4-hydrogen", // chat
+      "gemini-4-carbon", // plan
+      "gemini-4-hydrogen", // lesson
+      "gemini-4-hydrogen", // grading
+      "gemini-4-hydrogen", // map
+      "gemini-4-hydrogen", // vision
+      "gemini-4-hydrogen", // cards
+    ]);
+  });
+
+  it("falls back from Carbon to Neon for the strong tier", () => {
+    const withoutCarbon = { ...today, models: today.models.filter((entry) => entry.id !== "gemini-4-carbon") };
+    expect(pickModel(withoutCarbon, "strong")?.id).toBe("gemini-4-neon");
+  });
+});

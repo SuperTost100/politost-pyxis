@@ -121,9 +121,21 @@
       ]
     },
     "antigravity": {
-      "fast": ["^gemini-\\d+(?:[.-]\\d+)*-flash$"],
-      "mid": ["^gemini-\\d+(?:[.-]\\d+)*-pro$", "^claude-sonnet-"],
-      "strong": ["^gemini-\\d+(?:[.-]\\d+)*-pro$", "^claude-opus-"]
+      "fast": [
+        "^gemini-\\d+(?:[.-]\\d+)*-flash$",
+        "^gemini-\\d+(?:[.-]\\d+)*-hydrogen$"
+      ],
+      "mid": [
+        "^gemini-\\d+(?:[.-]\\d+)*-pro$",
+        "^gemini-\\d+(?:[.-]\\d+)*-hydrogen$",
+        "^claude-sonnet-"
+      ],
+      "strong": [
+        "^gemini-\\d+(?:[.-]\\d+)*-pro$",
+        "^gemini-\\d+(?:[.-]\\d+)*-carbon$",
+        "^gemini-\\d+(?:[.-]\\d+)*-neon$",
+        "^claude-opus-"
+      ]
     },
     "local": {
       "fast": [],
