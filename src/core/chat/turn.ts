@@ -62,7 +62,7 @@ import {
   contextBlock,
   dataBlock,
 } from "./prompts";
-import { guessSubject, liveSubject, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
+import { askedSubject, guessSubject, liveSubject, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
 import {
   contextHash,
   currentSession,
@@ -1422,7 +1422,10 @@ async function answer(
   const attachedBlock = files.length
     ? dataBlock("attached", [`Files attached to this message:\n${fileLines.join("\n")}`, ...fromFiles].join("\n\n"))
     : "";
-  const subjectLine = subject ? `Subject: ${oneLine(subject)}.` : "";
+  // A subject Pyxis gave the chat is not the student's choice: the model must not hold the student to it.
+  const subjectLine = subject
+    ? `Subject: ${oneLine(subject)}.${subjectBy === "pyxis" ? " Pyxis chose it from the student's material, not the student: when the student names another subject, your tools put what they make there." : ""}`
+    : "";
   const pinned = chatContext(db, chatId);
   const pinnedBlock = pinned
     ? `Pinned context: ${oneLine(pinned.title)}\n${dataBlock("pinned", pinned.body)}`
@@ -1559,13 +1562,23 @@ async function answer(
     kept: {},
     place,
     // A chat with nowhere to file goes to the likeliest subject, which the card and the reply name; the card's «Annulla»
-    // is the way back. Only with no clue at all does the model ask, naming the subjects in question.
+    // is the way back. When the question or the tool's words name several subjects, or nothing points to one, the model
+    // asks, naming the subjects in question. A subject Pyxis gave the chat gives way to one the student names in full,
+    // as when they answer that question after Pyxis had already filed elsewhere.
     fileIn: (words) => {
       const here = place();
-      if (here.planId || here.subject) return here;
+      if (here.planId || (subject && subjectBy !== "pyxis")) return here;
       const subjects = db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE").pluck().all() as string[];
+      if (subject) {
+        const asked = askedSubject(subjects, input.text);
+        return asked && asked.toLocaleLowerCase() !== subject.toLocaleLowerCase()
+          ? { planId: null, subject: asked, guessed: "asked" }
+          : here;
+      }
       const guess = guessSubject(subjects, votes, [input.text, ...words]);
-      if (guess.subject === null) return { ...here, candidates: guess.candidates };
+      if (guess.subject === null) return { planId: null, subject: null, candidates: guess.candidates };
+      // The subject this turn's search settled on, reached by the passages alone, is where the chat already files.
+      if (settled && guess.subject === settled && (guess.by === "passages" || guess.by === "only")) return here;
       return { planId: null, subject: guess.subject, guessed: guess.by };
     },
     engine: () => ({ provider: answering.provider, model: answering.model }),
@@ -1852,11 +1865,13 @@ async function answer(
   // to that one subject: material it made in two subjects names neither.
   const made = marks.flatMap((mark) => (mark.resultId ? [mark.resultId] : []));
   const guessedIn = guessedSubjects(db, chatId, made);
-  const filedIn = settled ?? (guessedIn.length === 1 ? guessedIn[0]! : null);
-  const pyxisSubject = picked ?? (filedIn && made.length > 0 ? filedIn : null);
+  // What the tools filed outside the search's subject (the subject the student named, say) counts before the search.
+  const filedIn = guessedIn.length > 0 ? (guessedIn.length === 1 ? guessedIn[0]! : null) : settled;
+  const pyxisSubject = guessedIn.length > 0 ? filedIn : (picked ?? (filedIn && made.length > 0 ? filedIn : null));
   if (pyxisSubject) {
     const scopeNow = readScope(db, chatId);
-    if (!scopeNow.subjectBy && !chatSubject(db, chatId))
+    // A subject Pyxis chose moves with what the student asked to make in another one.
+    if ((!scopeNow.subjectBy && !chatSubject(db, chatId)) || scopeNow.subjectBy === "pyxis")
       db.prepare(`UPDATE chats SET subject = ?, scope_json = ? WHERE id = ?`).run(
         pyxisSubject,
         scopeJson({ ...scopeNow, subjectBy: "pyxis" }),

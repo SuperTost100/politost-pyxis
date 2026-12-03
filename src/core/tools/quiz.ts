@@ -8,7 +8,7 @@ import { SCHEMA_VERSION } from "../db/migrate";
 import { activityOf } from "../jobs/activity";
 import { enqueueQuiz } from "../study/quizJobs";
 import { goOnWithJob, insertRows, jobRow, jobState, readRows, showJob, stopJob, toolRunner } from "./jobs";
-import { askForSubject, guessedNote } from "./flashcards";
+import { askForSubject, filedSubject, guessedNote } from "./flashcards";
 import type { FilePlace, Tool } from "./server";
 
 /** Characters of the topic the model names. */
@@ -54,6 +54,8 @@ export type QuizData = {
   count: number;
   /** The subject's name when Pyxis guessed it for a chat that had none; absent when the chat named it. */
   guessed?: string;
+  /** The subject's name when Pyxis filed in it for a chat that had none without guessing (`filedSubject`). */
+  chosen?: string;
 };
 
 /** The quiz's rows as they were when «Annulla» took them away, and what it did to its jobs, so «Ripristina» undoes it. */
@@ -104,7 +106,12 @@ function quizExam(db: Database.Database, place: FilePlace): Exam | { refused: st
         .all(place.subject.trim()) as Exam[])
     : [];
   if (exams.length === 1) return exams[0]!;
-  const whose = place.guessed ? `${place.subject}, the likeliest subject for this chat,` : "this chat's subject";
+  const whose =
+    place.guessed === "asked"
+      ? `${place.subject}, the subject the student named,`
+      : place.guessed
+        ? `${place.subject}, the likeliest subject for this chat,`
+        : "this chat's subject";
   if (place.guessed && exams.length === 0)
     return {
       refused: `In Pyxis a quiz belongs to an exam, and ${whose} has none, so no quiz was created. Tell the student that a quiz needs an exam (they can create one in Esami) and offer to ask them a few questions here instead.`,
@@ -196,7 +203,7 @@ export function quizTool(db: Database.Database): Tool {
           attemptId: started.attemptId,
           itemId,
           count,
-          ...(filed.guessed && filed.subject ? { guessed: filed.subject } : {}),
+          ...(filed.subject ? filedSubject(filed, filed.subject) : {}),
         };
         const id = uuidv7();
         db.prepare(

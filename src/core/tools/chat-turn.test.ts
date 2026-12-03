@@ -203,7 +203,7 @@ describe("a chat turn with tools", () => {
     expect(db.prepare("SELECT COUNT(*) FROM chat_tool_results").pluck().get()).toBe(0);
   });
 
-  it("files the cards of a chat with no subject in the only subject there is, says so, and keeps it on the chat", async () => {
+  it("files the cards of a chat with no subject in the only subject there is, says so in the reply, and keeps it on the chat", async () => {
     const db = setup();
     let told = "";
     const result = await askTurn(db, {
@@ -217,7 +217,8 @@ describe("a chat turn with tools", () => {
     expect(told).toContain("Pyxis put the cards in Fisica 1, the only subject in the Library");
     expect(told).toContain("the card's undo button takes them back");
     const [resultId] = toolBlockIds(result.message!.body);
-    expect(result.message!.tools?.[resultId!]).toMatchObject({ count: 2, deck: "Fisica 1", guessed: "Fisica 1" });
+    // With one subject there was nothing to guess, so the card carries no note about a guess.
+    expect(result.message!.tools?.[resultId!]).toMatchObject({ count: 2, deck: "Fisica 1", guessed: null });
     expect(chatSubject(db, result.chatId)).toBe("Fisica 1");
     expect(chatSubjectBy(db, result.chatId)).toBe("pyxis");
   });
@@ -253,8 +254,88 @@ describe("a chat turn with tools", () => {
         return { text: "Fatto.", model: "claude-sonnet-5", provider: "claude", inputTokens: 1 };
       },
     });
-    expect(told[told2]).toContain("Pyxis put the cards in Analisi matematica II, the subject the request names");
+    // The student chose it, so neither the model nor the card speaks of a guess.
+    expect(told[told2]).toMatch(/^Created 1 flashcard in the deck of Analisi matematica II\./);
+    expect(told[told2]).not.toContain("had no subject");
+    const answered = readChat(db, two.chatId).at(-1)!;
+    expect(Object.values(answered.tools ?? {})).toMatchObject([{ deck: "Analisi matematica II", guessed: null }]);
     expect(chatSubject(db, two.chatId)).toBe("Analisi matematica II");
+  });
+
+  // What Gemini 4 Hydrogen sent for "fammi 5 flashcard su analisi" in a Library with Analisi matematica I and II: no
+  // question first, and a title that names both. The choice must not rest on the model asking.
+  const bothTitle = "5 flashcard su Analisi matematica I e II";
+  const twoAnalyses = () => {
+    const db = setup();
+    db.prepare("INSERT INTO subjects (id, name, created_at) VALUES ('an1', 'Analisi matematica I', 1), ('an2', 'Analisi matematica II', 1)").run();
+    return db;
+  };
+  const cardsTurn = (db: ReturnType<typeof setup>, text: string, title: string | undefined, chatId?: string) => {
+    let told = "";
+    let prompt = "";
+    return askTurn(db, {
+      ...(chatId ? { chatId } : {}),
+      text,
+      run: async (input): Promise<EngineResult> => {
+        prompt = input.prompt;
+        told = (await callTool(input.tools!, "create_flashcards", { cards, ...(title ? { title } : {}) })).result.content[0]!.text;
+        return { text: "Fatto.", model: "gemini-4-hydrogen", provider: "gemini", inputTokens: 1 };
+      },
+    }).then((result) => ({ ...result, told, prompt }));
+  };
+
+  it("asks which subject when the model's title names both Analisi, and files the cards where the student's answer says", async () => {
+    const db = twoAnalyses();
+    const first = await cardsTurn(db, "fammi 5 flashcard su analisi", bothTitle);
+    expect(first.told).toMatch(/nothing was created/);
+    expect(first.told).toContain("naming Analisi matematica I or Analisi matematica II");
+    expect(db.prepare("SELECT COUNT(*) FROM cards").pluck().get()).toBe(0);
+    expect(chatSubject(db, first.chatId)).toBeNull();
+    // The student answers; the model calls the tool again, with the same title or with the subject's name.
+    for (const title of [bothTitle, "Analisi matematica II"]) {
+      // The same two cards would be skipped as duplicates the second time.
+      db.prepare("UPDATE cards SET front = front || ' (prima)'").run();
+      const chat = await cardsTurn(db, "fammi 5 flashcard su analisi", bothTitle);
+      const answer = await cardsTurn(db, "Analisi matematica II", title, chat.chatId);
+      expect(answer.told, title).toMatch(/ in the deck of Analisi matematica II[.,]/);
+      expect(answer.told, title).not.toContain("had no subject");
+      expect(chatSubject(db, chat.chatId)).toBe("Analisi matematica II");
+    }
+    expect(db.prepare("SELECT DISTINCT s.name FROM cards c JOIN subjects s ON s.id = c.subject_id").pluck().all()).toEqual(["Analisi matematica II"]);
+  });
+
+  it("asks whatever title the model gives, when the request names only the word both subjects share", async () => {
+    const db = twoAnalyses();
+    for (const title of [undefined, "analisi", "Flashcard di analisi"]) {
+      const turn = await cardsTurn(db, "fammi 5 flashcard su analisi", title);
+      expect(turn.told, String(title)).toContain("naming Analisi matematica I or Analisi matematica II");
+    }
+    expect(db.prepare("SELECT COUNT(*) FROM cards").pluck().get()).toBe(0);
+  });
+
+  it("moves the cards and the chat to the subject the student names when Pyxis had filed the chat in the other one", async () => {
+    const db = twoAnalyses();
+    // How the chat was left by the build the tester walked: Pyxis had given it Analisi matematica I.
+    db.prepare(
+      `INSERT INTO chats (id, title, scope_json, subject, created_at, updated_at)
+       VALUES ('guessed', 'Flashcard', '{"sourceIds":[],"subjectBy":"pyxis"}', 'Analisi matematica I', 1, 1)`,
+    ).run();
+    const answer = await cardsTurn(db, "Analisi matematica II", bothTitle, "guessed");
+    // The model is told the subject was Pyxis's choice, so it does not send the student to another chat.
+    expect(answer.prompt).toContain("Subject: Analisi matematica I. Pyxis chose it from the student's material, not the student");
+    expect(answer.told).toMatch(/^Created 2 flashcards in the deck of Analisi matematica II\./);
+    expect(chatSubject(db, "guessed")).toBe("Analisi matematica II");
+    expect(chatSubjectBy(db, "guessed")).toBe("pyxis");
+    // A subject the student set is theirs: a name in the question does not move the cards.
+    db.prepare(
+      `INSERT INTO chats (id, title, scope_json, subject, created_at, updated_at)
+       VALUES ('chosen', 'Flashcard', '{"sourceIds":[],"subjectBy":"student"}', 'Analisi matematica I', 1, 1)`,
+    ).run();
+    const kept = await cardsTurn(db, "Analisi matematica II", undefined, "chosen");
+    expect(kept.prompt).toContain("Subject: Analisi matematica I.");
+    expect(kept.prompt).not.toContain("Pyxis chose it");
+    expect(kept.told).toMatch(/^Created 2 flashcards in the deck of Analisi matematica I\./);
+    expect(chatSubject(db, "chosen")).toBe("Analisi matematica I");
   });
 
   it("keeps the cards of two guessed subjects apart, and gives the chat a subject only from what was made", async () => {

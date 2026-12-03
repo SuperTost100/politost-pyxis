@@ -8,7 +8,7 @@ import { GIVEN_UP } from "../jobs/runner";
 import { startChatMap } from "../maps/generate";
 import { mapShape } from "../maps/library";
 import { deleteMap, readStoredMap, storeMap, type StoredMap } from "../maps/store";
-import { askForSubject, guessedNote } from "./flashcards";
+import { askForSubject, filedSubject, guessedNote } from "./flashcards";
 import { goOnWithJob, hideJob, jobRow, jobState, showJob, stopJob, toolRunner } from "./jobs";
 import type { FilePlace, Tool, ToolTurn } from "./server";
 
@@ -43,6 +43,8 @@ export type MapData = {
   mapId: string;
   /** The subject's name when Pyxis guessed it for a chat that had none; absent when the chat named it. */
   guessed?: string;
+  /** The subject's name when Pyxis filed in it for a chat that had none without guessing (`filedSubject`). */
+  chosen?: string;
 };
 
 /** What «Annulla» took away: the map as it was, with the student's edits, and whether its build was stopped on the way. */
@@ -94,13 +96,12 @@ export function mapTool(db: Database.Database): Tool {
           declined: true,
           text: askForSubject(db, "the map", filed.candidates),
         };
-      const guessed = filed.guessed ? subject.name : null;
       turn.tally.maps = 1;
       const topic = asTitle(args.topic);
       const resultId = db.transaction(() => {
         const { jobId, mapId } = startChatMap(db, toolRunner(), subject.id, topic);
         const id = uuidv7();
-        const data: MapData = { jobId, subjectId: subject.id, subject: subject.name, topic, mapId, ...(guessed ? { guessed } : {}) };
+        const data: MapData = { jobId, subjectId: subject.id, subject: subject.name, topic, mapId, ...filedSubject(filed, subject.name) };
         db.prepare(
           `INSERT INTO chat_tool_results (id, chat_id, message_id, tool, data_json, created_at)
            VALUES (?, ?, NULL, 'create_map', ?, ?)`,

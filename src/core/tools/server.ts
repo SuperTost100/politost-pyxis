@@ -77,7 +77,7 @@ export type ToolTurn = {
 
 /** Where a tool files what it makes: the chat's place, with how a guessed subject was chosen or the subjects to ask about. */
 export type FilePlace = ReturnType<ToolTurn["place"]> & {
-  guessed?: "only" | "passages" | "named";
+  guessed?: "only" | "asked" | "passages" | "named";
   candidates?: readonly string[];
 };
 
