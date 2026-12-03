@@ -39,6 +39,7 @@ export const VISIBLE = `NOT EXISTS (SELECT 1 FROM plans p WHERE p.id = c.plan_id
 /** Why Pyxis read a subject the chat does not have, as the model reads it. */
 const GUESSED_BY: Record<NonNullable<FilePlace["guessed"]>, string> = {
   only: "the only subject in the Library",
+  asked: "the subject the student named",
   passages: "the subject most of the passages found for this question belong to",
   named: "the subject the question names",
 };

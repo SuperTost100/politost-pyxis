@@ -49,9 +49,12 @@ export function settledSubject(votes: readonly SubjectVote[]): string | null {
   return [...subjects][0] ?? null;
 }
 
-/** How a chat tool came to file in a subject the chat did not have (`guessSubject`). */
+/**
+ * How a chat tool came to file in a subject the chat did not have (`guessSubject`). `asked` is the subject the student's
+ * own question names in full, as when they answer the question asking which one: their choice, not Pyxis's guess.
+ */
 export type SubjectGuess =
-  | { subject: string; by: "only" | "passages" | "named" }
+  | { subject: string; by: "only" | "asked" | "passages" | "named" }
   | { subject: null; candidates: string[] };
 
 /** Words of a subject's name too common to say which subject a question means. */
@@ -72,43 +75,125 @@ const ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
 /** A numeral as courses are numbered, 1 to 10 in digits or roman ("2", "ii"), or null. */
 const numeral = (word: string): number | null => (/^\d{1,2}$/.test(word) ? Number(word) : ROMAN.indexOf(word) + 1 || null);
 
+/** Words that join numerals into a list, as in "Analisi I e II" or "analisi 1 o 2". */
+const JOINS = new Set(["e", "ed", "o", "oppure", "and", "or"]);
+
+/** A word of a text as written (`raw`), folded (`word`), and what stands between it and the word before (`gap`). */
+type Token = { word: string; raw: string; gap: string };
+
+function tokensOf(text: string): Token[] {
+  const tokens: Token[] = [];
+  let last = 0;
+  for (const match of text.matchAll(/[\p{L}\p{N}]+/gu)) {
+    tokens.push({ word: foldText(match[0]), raw: match[0], gap: text.slice(last, match.index) });
+    last = match.index + match[0].length;
+  }
+  return tokens;
+}
+
+/** Words after a number that make it a count, as in "ripeti fisica 2 volte". */
+const COUNTED = new Set(["volta", "volte", "time", "times"]);
+
 /**
- * Whether a text names the subject exactly: its whole name in a row ("analisi matematica ii"), or a telling word of the
- * name, with any other words of it after, followed by the subject's own numeral ("analisi 2", "Analisi II"). A number
- * elsewhere, as in "fammi 2 flashcard su analisi", does not count.
+ * Whether one numeral on its own, right after a subject's words, is a numeral and not an ordinary word: a digit that
+ * counts nothing ("fisica 2", not "fisica 2 volte"), a roman numeral written in capitals ("Fisica I", "ANALISI II"), or
+ * one in lower case that is no word ("analisi ii"). A lower case "i", "v", "x" or "vi" is an article, a letter or a
+ * pronoun ("fisica i principi", "vi chiedo") far more often, and a wrong match moves the student's cards, so it names
+ * nothing and the other clues decide.
  */
-function namesExactly(name: string, texts: readonly string[][]): boolean {
+function plainNumeral(token: Token, after: Token | undefined): boolean {
+  if (/^\d+$/.test(token.word)) return !(after && COUNTED.has(after.word) && /^[ \t]+$/.test(after.gap));
+  if (token.raw === token.raw.toUpperCase()) return true;
+  return token.word.length > 1 && token.word !== "vi";
+}
+
+/**
+ * The numerals right after a subject's words, from `start`: the first one separated from the words by spaces only, so
+ * "fisica: I need" names nothing, then any more in a list ("I e II", "I/II", "1, 2"). A list is a numeral by its shape,
+ * a lower case "i" in it too; a single one must be `plainNumeral`.
+ */
+function numeralsAfter(tokens: readonly Token[], start: number): number[] {
+  const run: number[] = [];
+  let at = start;
+  while (at < tokens.length) {
+    const token = tokens[at]!;
+    const value = numeral(token.word);
+    const spaced = /^[ \t]+$/.test(token.gap) || (run.length > 0 && /^[ \t]*[/,][ \t]*$/.test(token.gap));
+    if (value === null || !spaced) break;
+    run.push(value);
+    const join = tokens[at + 1];
+    at += join && JOINS.has(join.word) && /^[ \t]+$/.test(join.gap) && numeral(tokens[at + 2]?.word ?? "") !== null ? 2 : 1;
+  }
+  if (run.length === 1 && !plainNumeral(tokens[start]!, tokens[start + 1])) return [];
+  return run;
+}
+
+/**
+ * Whether a text names the subject exactly. A name without a numeral: its whole name in a row. A numbered name
+ * ("Analisi matematica II"): the rest of its name in a row, or a telling word of it with any other words of it after,
+ * then its numeral (`numeralsAfter`): "analisi 2", "Analisi II", and in a list "Analisi matematica I e II" names both.
+ * A number elsewhere, as in "fammi 2 flashcard su analisi", does not count.
+ */
+function namesExactly(name: string, texts: readonly Token[][]): boolean {
   const own = wordsOf(name);
   const number = own.length > 1 ? numeral(own.at(-1)!) : null;
+  if (number === null) return texts.some((tokens) => tokens.some((_, at) => own.every((part, i) => tokens[at + i]?.word === part)));
+  const stem = own.slice(0, -1);
   const tells = new Set(telling(name));
-  const inName = new Set(own);
-  return texts.some((words) =>
-    words.some((word, at) => {
-      if (own.every((part, i) => words[at + i] === part)) return true;
-      if (number === null || !tells.has(word)) return false;
+  const inName = new Set(stem);
+  return texts.some((tokens) =>
+    tokens.some((token, at) => {
+      if (stem.every((part, i) => tokens[at + i]?.word === part) && numeralsAfter(tokens, at + stem.length).includes(number)) return true;
+      if (!tells.has(token.word)) return false;
       let next = at + 1;
-      while (next < words.length && inName.has(words[next]!) && numeral(words[next]!) === null) next += 1;
-      return next < words.length && numeral(words[next]!) === number;
+      while (next < tokens.length && inName.has(tokens[next]!.word)) next += 1;
+      return numeralsAfter(tokens, next).includes(number);
     }),
   );
 }
 
+/** Whether every word of `inner` stands in a row inside `outer`, which is longer: "Analisi matematica" in "Analisi matematica II". */
+function contains(outer: readonly string[], inner: readonly string[]): boolean {
+  return outer.length > inner.length && outer.some((_, at) => inner.every((word, i) => outer[at + i] === word));
+}
+
 /**
- * Where a chat tool files what it makes when the chat has neither exam nor subject, as the likeliest guess: the only
- * subject there is; else the one `texts` (the question, the topic the tool was asked for) name exactly, numeral included
- * (`namesExactly`); else the subject most of this turn's relevant passages belong to, when one leads; else the one subject
- * whose name the texts name with a telling word of it. When passages tie or a word names several subjects, or nothing
- * names any, there is no guess, and `candidates` are the subjects to ask about: those the clue pointed to, or all of
- * them. Subjects come back in the spelling of `subjects`.
+ * The subjects the texts name exactly. A name that a fuller named one contains goes ("Analisi matematica" when
+ * "Analisi matematica II" is named); two unrelated names both stay, so the question names both.
+ */
+function exactlyNamed(subjects: readonly string[], texts: readonly string[]): string[] {
+  const textTokens = texts.map(tokensOf);
+  const exact = subjects.filter((name) => namesExactly(name, textTokens));
+  return exact.filter((name) => !exact.some((other) => contains(wordsOf(other), wordsOf(name))));
+}
+
+/** The one subject the student's question names in full, numeral included, or null when it names none or several. */
+export function askedSubject(subjects: readonly string[], question: string): string | null {
+  const named = exactlyNamed(subjects, [question]);
+  return named.length === 1 ? named[0]! : null;
+}
+
+/**
+ * Where a chat tool files what it makes when the chat has neither exam nor subject, as the likeliest guess. `texts` are
+ * the student's question first, then the words the tool was given (a topic, a title). In order: the only subject there
+ * is; the one the question names exactly (`askedSubject`), which is the student's own choice; the one the texts name
+ * exactly, numeral included (`namesExactly`); the subject most of this turn's relevant passages belong to, when one
+ * leads; the one subject whose name the texts name with a telling word of it. Texts that name several subjects, exactly
+ * or by a shared word ("analisi" for Analisi I and II), give no guess whatever the passages lean to: a guess there would
+ * be a coin toss the student never sees. Nor do passages that tie, or nothing that names any. `candidates` are then the
+ * subjects to ask about: those the clue pointed to, or all of them. Subjects come back in the spelling of `subjects`.
  */
 export function guessSubject(subjects: readonly string[], votes: readonly SubjectVote[], texts: readonly string[]): SubjectGuess {
   if (subjects.length === 1) return { subject: subjects[0]!, by: "only" };
-  // A name given in full is the student's own choice, as when they answer the question asking which subject.
-  const textWords = texts.map(wordsOf);
-  const exact = subjects.filter((name) => namesExactly(name, textWords));
-  const longest = Math.max(0, ...exact.map((name) => wordsOf(name).length));
-  const fullest = exact.filter((name) => wordsOf(name).length === longest);
-  if (fullest.length === 1) return { subject: fullest[0]!, by: "named" };
+  const sorted = (names: readonly string[]) => [...names].sort((a, b) => a.localeCompare(b));
+  const question = askedSubject(subjects, texts[0] ?? "");
+  if (question) return { subject: question, by: "asked" };
+  const exact = exactlyNamed(subjects, texts);
+  if (exact.length === 1) return { subject: exact[0]!, by: "named" };
+  if (exact.length > 1) return { subject: null, candidates: sorted(exact) };
+  const said = new Set(texts.flatMap(wordsOf));
+  const named = subjects.filter((name) => telling(name).some((word) => said.has(word)));
+  if (named.length > 1) return { subject: null, candidates: sorted(named) };
   const byName = new Map(subjects.map((name) => [name.toLocaleLowerCase(), name]));
   const counts = new Map<string, number>();
   for (const vote of votes) {
@@ -118,11 +203,8 @@ export function guessSubject(subjects: readonly string[], votes: readonly Subjec
   const most = Math.max(0, ...counts.values());
   const leaders = [...counts].filter(([, count]) => count === most).map(([name]) => name);
   if (most > 0 && leaders.length === 1) return { subject: leaders[0]!, by: "passages" };
-  const said = new Set(texts.flatMap(wordsOf));
-  const named = subjects.filter((name) => telling(name).some((word) => said.has(word)));
   if (named.length === 1) return { subject: named[0]!, by: "named" };
-  const sorted = (names: string[]) => [...names].sort((a, b) => a.localeCompare(b));
-  return { subject: null, candidates: named.length > 1 ? sorted(named) : leaders.length > 1 ? sorted(leaders) : [...subjects] };
+  return { subject: null, candidates: leaders.length > 1 ? sorted(leaders) : [...subjects] };
 }
 
 /**

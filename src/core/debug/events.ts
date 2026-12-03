@@ -179,17 +179,38 @@ export function argsShape(args: unknown): string {
 /** Why a tool call did nothing, as a code. */
 export type ToolReason = "no-turn" | "not-offered" | "call-cap" | "invalid-arguments" | "declined" | "threw";
 
+/** An engine's id as the log may hold it: a provider or a model id, never free text. */
+const engineId = (value: string | undefined) => (value && /^[\w.:/-]{1,80}$/.test(value) ? value : undefined);
+
 /**
- * A chat tool call: in the app log its name, the shape of its arguments, how it ended and why; in the chat's detailed log,
- * while debug mode is on, also the arguments and the text the model read back.
+ * A chat tool call: in the app log its name, the shape of its arguments, how it ended and why, and for a tool that made a
+ * model call of its own (the stronger model) the provider and model it ran on; in the chat's detailed log, while debug
+ * mode is on, also the arguments and the text the model read back.
  */
 export function logToolEnd(
   chatId: string,
-  call: { tool: unknown; args: unknown; started: number; outcome: "made" | "declined" | "failed"; reason?: ToolReason; text: string },
+  call: {
+    tool: unknown;
+    args: unknown;
+    started: number;
+    outcome: "made" | "declined" | "failed";
+    reason?: ToolReason;
+    text: string;
+    engine?: { provider: string; model: string };
+  },
 ): void {
   const tool = typeof call.tool === "string" && /^[\w-]{1,64}$/.test(call.tool) ? call.tool : "unknown";
   const ms = Date.now() - call.started;
-  appEvent("chat.tool", { chat: chatId, tool, args: argsShape(call.args), outcome: call.outcome, reason: call.reason, ms });
+  appEvent("chat.tool", {
+    chat: chatId,
+    tool,
+    args: argsShape(call.args),
+    outcome: call.outcome,
+    reason: call.reason,
+    provider: engineId(call.engine?.provider),
+    model: engineId(call.engine?.model),
+    ms,
+  });
   logToolCall(chatId, { tool, outcome: call.outcome, ...(call.reason ? { reason: call.reason } : {}), ms, args: call.args ?? null, text: call.text });
 }
 

@@ -95,15 +95,25 @@ export function askForSubject(db: Database.Database, what: string, candidates?: 
 }
 
 /** Why Pyxis filed in a subject the chat did not have, as the model tells the student. */
-const GUESSED: Record<NonNullable<FilePlace["guessed"]>, string> = {
+const GUESSED: Record<Exclude<FilePlace["guessed"], "asked" | undefined>, string> = {
   only: "the only subject in the Library",
   passages: "the subject most of the passages found for this question belong to",
   named: "the subject the request names",
 };
 
+/**
+ * What a result keeps of the subject Pyxis filed in for a chat that had none. `guessed` is a guess, and the card says so
+ * with a note; `chosen` is no guess (the only subject there is, or the one the student named) and shows none. Either one
+ * gives the chat that subject once the reply is kept (`guessedSubjects`).
+ */
+export function filedSubject(where: FilePlace, name: string): { guessed?: string; chosen?: string } {
+  if (!where.guessed) return {};
+  return where.guessed === "only" || where.guessed === "asked" ? { chosen: name } : { guessed: name };
+}
+
 /** What the model is told to say when Pyxis guessed the subject: where it went, and that the card's undo takes it back. */
 export function guessedNote(where: FilePlace, what: string): string {
-  if (!where.guessed || !where.subject) return "";
+  if (!where.guessed || where.guessed === "asked" || !where.subject) return "";
   return ` This chat had no subject, so Pyxis put ${what} in ${where.subject}, ${GUESSED[where.guessed]}. In your reply, say in a few words that ${what} went to ${where.subject} and that the card's undo button takes ${what === "the cards" ? "them" : "it"} back if that is the wrong subject.`;
 }
 
@@ -130,7 +140,6 @@ export function flashcardsTool(db: Database.Database): Tool {
           declined: true,
           text: askForSubject(db, "the cards", filed.candidates),
         };
-      const guessed = filed.guessed ? where.deck : null;
       const engine = turn.engine();
       turn.tally.cards = used + args.cards.length;
       const saved = db.transaction(() => {
@@ -161,7 +170,7 @@ export function flashcardsTool(db: Database.Database): Tool {
           title: args.title || null,
           deck: where.deck,
           fronts,
-          ...(guessed ? { guessed } : {}),
+          ...filedSubject(filed, where.deck),
         });
         turn.kept[key] = resultId;
         return { ...result, resultId };

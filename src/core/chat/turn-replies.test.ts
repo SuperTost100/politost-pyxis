@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from "fflate";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/connection";
 import { retrieveWithModel } from "../sources/retrieve";
 import { importSmartbook } from "../sources/smartbook";
@@ -8,6 +8,7 @@ import type { GenerateInput } from "../engine/generate";
 import type { EngineResult } from "../engine/funnel";
 import {
   askTurn,
+  CHECK_LIMIT_MS,
   readChat,
   regenerateTurn,
   setChecksListener,
@@ -456,6 +457,34 @@ describe("math check after the reply", () => {
     await settleChecks();
     expect(readChat(db, result.chatId).at(-1)).toMatchObject({ body: step, checks: [claim], checking: false });
     expect(ended).toEqual([{ chatId: result.chatId, messageId: result.message!.id }]);
+  });
+
+  it("ends the checking line by its time limit when the check's engine never answers, even ignoring the stop", async () => {
+    const db = chatDb();
+    let started = 0;
+    const deaf: GenerateInput["run"] = async (input) => {
+      if (!input.responseSchema) {
+        input.onDelta?.(step);
+        return reply(step);
+      }
+      started += 1;
+      // A tool that neither answers nor stops when it is told to.
+      return new Promise<EngineResult>(() => undefined);
+    };
+    const ended: Array<{ chatId: string; messageId: string }> = [];
+    setChecksListener((event) => ended.push(event));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const result = await askTurn(db, { text: "Deriva x^2 sin x", allowGeneral: true, run: deaf });
+      expect(result.message?.checking).toBe(true);
+      expect(started).toBe(1);
+      await vi.advanceTimersByTimeAsync(CHECK_LIMIT_MS + 1);
+      await settleChecks();
+      expect(readChat(db, result.chatId).at(-1)).toMatchObject({ body: step, checks: [], checking: false });
+      expect(ended).toEqual([{ chatId: result.chatId, messageId: result.message!.id }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not run a check for prose or for a reply with no step to check", async () => {

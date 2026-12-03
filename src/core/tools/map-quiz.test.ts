@@ -12,6 +12,7 @@ import { unfinishedActivities } from "../plans/unfinished";
 import { readQuiz, registerQuizJobs, saveQuizDraft } from "../study/quizJobs";
 import { registerQuizGradingJobs, submitQuiz } from "../study/quizGrading";
 import type { MapResultView, QuizResultView } from "../../shared/ipc";
+import { loadTemplate } from "../engine/prompts";
 import { setToolRunner } from "./jobs";
 import { MAP_DESCRIPTION, MAP_TOPIC_MAX, mapInput, mapTool } from "./map";
 import { QUIZ_DESCRIPTION, quizInput, quizTool, quizTopic } from "./quiz";
@@ -173,6 +174,12 @@ describe("create_map", () => {
       expect(text).toMatch(/true (both )?while it is (built|written) and once it is ready/);
     }
     for (const text of [map, quiz]) expect(text).toMatch(/never that you are preparing it/);
+    // The card sits where the call was made, above the sentence written after it: the model names no place for it.
+    const tutor = loadTemplate("chat.tutor").body;
+    for (const text of [map, quiz, MAP_DESCRIPTION, QUIZ_DESCRIPTION, tutor]) {
+      expect(text).not.toMatch(/\bbelow\b(?! or above)|under your answer|qui sotto/i);
+      expect(text).toMatch(/never (say )?where (the card|it) is on the page/);
+    }
     db.close();
   });
 

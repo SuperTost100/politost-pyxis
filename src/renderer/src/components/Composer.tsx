@@ -175,7 +175,12 @@ export function Composer({
           onClick={() => navigate("/tools/graph")}
         />
         <span className="px-spacer" />
-        {waiting && !streaming ? (
+        {/* Why Invia waits: another chat is answering, which matters more than files still being read. */}
+        {sendDisabled && !streaming ? (
+          <span className="px-composer-wait" role="status">
+            {t("components.composer.otherChat")}
+          </span>
+        ) : waiting && !streaming ? (
           <span className="px-composer-wait" role="status">
             {waiting}
           </span>
@@ -191,7 +196,12 @@ export function Composer({
                 {t("components.chat.continue")}
               </Button>
             ) : null}
-            <Button variant={waiting || quiet ? "secondary" : "primary"} disabled={sendDisabled} onClick={onSend}>
+            <Button
+              variant={waiting || quiet ? "secondary" : "primary"}
+              disabled={sendDisabled}
+              title={sendDisabled ? t("components.composer.otherChatTitle") : undefined}
+              onClick={onSend}
+            >
               {t("components.composer.send")}
             </Button>
           </>

@@ -2936,6 +2936,8 @@
       "whiteboard": "Lavagna",
       "stop": "Interrompi",
       "send": "Invia",
+      "otherChat": "Un'altra chat sta rispondendo",
+      "otherChatTitle": "Un'altra chat sta rispondendo: potrai inviare quando ha finito.",
       "graph": "Grafico",
       "count": "{{used, number}} di {{max, number}} caratteri",
       "full": "Limite del messaggio raggiunto: {{max, number}} caratteri. Accorcialo, o invialo a parti.",
