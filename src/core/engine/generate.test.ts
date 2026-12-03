@@ -16,7 +16,15 @@ import { forgetModels, rememberModels } from "./efforts";
 import { refuseImages } from "./test-images";
 import { generate, setFallbackListener, type GenerateInput } from "./generate";
 import { FunnelError, type EngineResult } from "./funnel";
-import { chooseJobEngine, FIRST_PLAN_WAIT_MS, forgetFirstPlan, rememberOrder, rememberReady, selectionFor } from "./selection";
+import {
+  chooseJobEngine,
+  FIRST_PLAN_WAIT_MS,
+  forgetFirstPlan,
+  rememberOrder,
+  rememberReady,
+  selectionFor,
+  setWithdrawnListener,
+} from "./selection";
 import { currentUsageScope, withUsageScope } from "./usage";
 
 const selection = { provider: "claude" as const, model: "claude-sonnet-4-6" };
@@ -929,6 +937,7 @@ describe("a chosen engine whose subscription refuses the model", () => {
     setFallbackListener(undefined);
     clearBench();
     forgetModels();
+    setWithdrawnListener(undefined);
   });
 
   it("moves a job's saved selection to the engine's next model of the role", async () => {
@@ -1315,5 +1324,96 @@ describe("a chosen engine whose subscription refuses the model", () => {
     // The refused model is still marked, so Settings can say the engine is missing it.
     expect(isModelBenched("antigravity", "gemini-4-carbon")).toBe(true);
     db.close();
+  });
+
+  describe("a model the Google account no longer offers", () => {
+    /** What Antigravity listed for a tester's account on 2026-12-02: Gemini 3.8 Flash is gone. */
+    const today = [
+      "gemini-4-neon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-pro-orchestrator-neon",
+      "gemini-pro-orchestrator",
+      "gemini-pro-orchestrator-argon",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+    ].map((id) => ({ id, efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }] }));
+    const offering = (models: typeof today): AutoProvider => ({ ...gemini, models });
+    /** CLI Funnel 1.0.0's refusal, as it reached the tester. */
+    const notOffered = (model: string) =>
+      new FunnelError(
+        `Antigravity does not offer "${model}" to this Google account. It offers: ${today.map((m) => m.id).join(", ")}.`,
+        "invalid-selection",
+      );
+    const flash = { id: "gemini-3.8-flash", efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }] };
+
+    it("re-picks an automatic choice stored before the model was withdrawn, before the call", async () => {
+      rememberReady([offering(today)]);
+      rememberModels("antigravity", today.filter((model) => /^gemini-\d/.test(model.id)), today);
+      const replan: string[] = [];
+      setWithdrawnListener((provider) => replan.push(provider));
+      const asked: string[] = [];
+      const output = await generate({
+        // The cards row the tester's database held, as `selectionFor` hands it on.
+        selection: { provider: "antigravity", model: "gemini-3.8-flash", effort: "low", chosenFor: "cards" },
+        prompt: "hi",
+        run: async (input) => {
+          asked.push(input.selection.model);
+          if (input.selection.model === "gemini-3.8-flash") throw notOffered(input.selection.model);
+          return result({ text: "ciao", provider: "antigravity", model: input.selection.model });
+        },
+      });
+      expect(asked).toEqual(["gemini-4-hydrogen"]);
+      expect(output.fallback).toBeUndefined();
+      // Core plans again, which rewrites the stored row.
+      expect(replan).toEqual(["antigravity"]);
+      // Nothing was refused: the model was only left out of the list.
+      expect(isModelBenched("antigravity", "gemini-3.8-flash")).toBe(false);
+    });
+
+    it("moves to the role's next offered model when the tool refuses it, and says which model answered", async () => {
+      // The plan still holds the withdrawn model, as when the account's list could not be read.
+      rememberReady([offering([flash, ...today])]);
+      const notices: unknown[] = [];
+      setFallbackListener((event) => notices.push(event));
+      const asked: string[] = [];
+      const output = await generate({
+        selection: { provider: "antigravity", model: "gemini-3.8-flash", effort: "low", chosenFor: "cards" },
+        prompt: "hi",
+        run: async (input) => {
+          asked.push(input.selection.model);
+          if (input.selection.model === "gemini-3.8-flash") throw notOffered(input.selection.model);
+          return result({ text: "ciao", provider: "antigravity", model: input.selection.model });
+        },
+      });
+      expect(asked).toEqual(["gemini-3.8-flash", "gemini-4-hydrogen"]);
+      expect(output.text).toBe("ciao");
+      const fallback = { from: "Gemini", to: "Gemini (Gemini 4 Hydrogen)", reason: "model" };
+      expect(output.fallback).toEqual(fallback);
+      expect(notices).toEqual([fallback]);
+      expect(isModelBenched("antigravity", "gemini-3.8-flash")).toBe(true);
+    });
+
+    it("sends a model the student pinned as it is, and names the refusal as a model the plan leaves out", async () => {
+      rememberReady([offering(today)]);
+      rememberModels("antigravity", today.filter((model) => /^gemini-\d/.test(model.id)), today);
+      const asked: string[] = [];
+      await expect(
+        generate({
+          selection: { provider: "antigravity", model: "gemini-3.8-flash", effort: "low" },
+          prompt: "hi",
+          run: async (input) => {
+            asked.push(input.selection.model);
+            throw notOffered(input.selection.model);
+          },
+        }),
+      ).rejects.toMatchObject({
+        code: "model-not-included",
+        messageKey: "engines.errors.model-not-included",
+        params: { provider: "antigravity" },
+      });
+      expect(asked).toEqual(["gemini-3.8-flash"]);
+      expect(isModelBenched("antigravity", "gemini-3.8-flash")).toBe(true);
+    });
   });
 });

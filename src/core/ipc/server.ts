@@ -8,7 +8,7 @@ import { configureSignOuts, setModelRefusalListener } from "../engine/bench";
 import { setModelNamesListener } from "../engine/efforts";
 import { signOutStore } from "../engine/choice";
 import { setFallbackListener } from "../engine/generate";
-import { jobEngine } from "../engine/selection";
+import { jobEngine, setWithdrawnListener } from "../engine/selection";
 import { currentUsageScope, setUsageRecorder, storeUsage } from "../engine/usage";
 import type { z } from "zod";
 import {
@@ -812,6 +812,11 @@ export function bindEngines(
   let refusals: ReturnType<typeof setTimeout> | undefined;
   setModelRefusalListener((provider) => {
     broadcast("engine.status", { provider });
+    clearTimeout(refusals);
+    refusals = setTimeout(refreshAutoEngines, 500);
+  });
+  // A stored automatic choice named a model the account no longer lists: the call moved, and the plan rewrites the rows.
+  setWithdrawnListener(() => {
     clearTimeout(refusals);
     refusals = setTimeout(refreshAutoEngines, 500);
   });
