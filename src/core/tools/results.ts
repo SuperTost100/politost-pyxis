@@ -29,6 +29,8 @@ export type FlashcardsData = {
   /** The subject's or the exam's name, for a result without a title. */
   deck: string;
   fronts: string[];
+  /** The subject's name when Pyxis guessed it for a chat that had none; absent when the chat named it. */
+  guessed?: string;
 };
 
 /** Fronts the result keeps for the chat to list. */
@@ -96,6 +98,7 @@ function view(db: Database.Database, row: Row): ToolResultView | null {
     duplicates: data.duplicates,
     title: data.title,
     deck: data.deck,
+    guessed: data.guessed ?? null,
     fronts: data.fronts,
     undone: undone ? (undone as string[]).length : null,
   };
@@ -127,7 +130,7 @@ export function linkToolResults(db: Database.Database, chatId: string, messageId
   db.prepare(
     `UPDATE chat_tool_results SET message_id = ? WHERE chat_id = ? AND id IN (SELECT value FROM json_each(?))`,
   ).run(messageId, chatId, JSON.stringify(ids));
-  // A proposal saved with the reply replaces, for good, the earlier ones of its kind still waiting.
+  // A proposal saved with the reply replaces, for good, every earlier one still waiting, whatever its kind.
   expireOlderProposals(db, chatId, ids);
 }
 

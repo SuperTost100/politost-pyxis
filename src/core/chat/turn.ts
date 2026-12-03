@@ -23,6 +23,7 @@ import {
 } from "../math/figures";
 import { isAbort, IpcError, toIpcError, type AttachmentError, type MessageFile, type ToolResultView } from "../../shared/ipc";
 import { armChatTools, chatTools, revokeChatTools } from "../tools/server";
+import { dayWithWeekday, examContext } from "../tools/proposePath";
 import {
   describeToolBlocks,
   dropStrayToolResults,
@@ -59,7 +60,7 @@ import {
   contextBlock,
   dataBlock,
 } from "./prompts";
-import { liveSubject, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
+import { guessSubject, liveSubject, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
 import {
   contextHash,
   currentSession,
@@ -726,8 +727,11 @@ export function setChatSubject(db: Database.Database, chatId: string, subject: s
   })();
 }
 
-/** ASK-09: the plan's language and name, falling back to the profile for an unscoped chat. */
-function chatPrompt(db: Database.Database, planId: string | null) {
+/**
+ * ASK-09: the plan's language and name, falling back to the profile for an unscoped chat; today's date; and the exam's
+ * next session, topics and hours for a chat of an exam, or of a subject with one exam.
+ */
+function chatPrompt(db: Database.Database, planId: string | null, subject: string | null, now: number) {
   const plan = planId
     ? (db
         .prepare(
@@ -741,6 +745,8 @@ function chatPrompt(db: Database.Database, planId: string | null) {
     planLine: plan
       ? `Plan: ${oneLine(plan.title)}.${plan.subject ? ` Subject: ${oneLine(plan.subject)}.` : ""}`
       : "",
+    today: `Today: ${dayWithWeekday(now)}.`,
+    exam: planId || subject ? examContext(db, { planId, subject }, now) : "",
   };
 }
 
@@ -1407,14 +1413,16 @@ async function answer(
     : "Pinned context: none.";
   const profile = readProfile(db);
   const template = CHAT_TEMPLATE;
-  const where = chatPrompt(db, planId);
+  const where = chatPrompt(db, planId, subject || null, Date.now());
   const drawer = await figureRunner(input.python);
   // The system prompt is the same for the whole chat. What changes from turn to turn is in the context block that opens
   // the message, which a tool's session gets only when it differs from the one it last received.
   const system = chatSystemPrompt();
   const header = `${contextBlock({
     language: where.language,
+    today: where.today,
     planLine: where.planLine,
+    exam: where.exam,
     subject: subjectLine,
     profile: profileContext(db, planId, profile),
     followups: profile?.followups !== false,
@@ -1528,11 +1536,25 @@ async function answer(
   const tally: Record<string, number> = startingTally(db, chatId, resume);
   /** This turn's reply holds the student's results: read_progress ran, or the reply it continues had them. */
   const readResults = () => (tally.results ?? 0) > 0 || Boolean(input.resumeFrom?.results);
+  // The subject a tool filed in by a guess, for a chat with neither exam nor subject: kept on the chat with the reply below.
+  let guessed: string | null = null;
+  const place = () => ({ planId: planId ?? null, subject: subject || settled || null });
   const toolTurn: Parameters<typeof armChatTools>[0] = {
     chatId,
     tally,
     kept: {},
-    place: () => ({ planId: planId ?? null, subject: subject || settled || null }),
+    place,
+    // A chat with nowhere to file goes to the likeliest subject, which the card and the reply name; the card's «Annulla»
+    // is the way back. Only with no clue at all does the model ask, naming the subjects in question.
+    fileIn: (words) => {
+      const here = place();
+      if (here.planId || here.subject) return here;
+      const subjects = db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE").pluck().all() as string[];
+      const guess = guessSubject(subjects, votes, [input.text, ...words]);
+      if (guess.subject === null) return { ...here, candidates: guess.candidates };
+      guessed = guess.subject;
+      return { planId: null, subject: guess.subject, guessed: guess.by };
+    },
     engine: () => ({ provider: answering.provider, model: answering.model }),
     // The student's results go only to a tool on this computer, or one whose notice naming them the student confirmed.
     results: () => isProviderCurrent(answering.provider),
@@ -1810,9 +1832,10 @@ async function answer(
   });
   keepSession(db, chatId, result.provider, messageId);
   // The subject Pyxis picked is kept only with a whole reply, and only if nobody set one while it was written: a failed
-  // or stopped turn leaves the chat as it was. A subject the search only settled on is kept when a tool made something
-  // there, so the chat is where its cards, map or quiz are.
-  const pyxisSubject = picked ?? (settled && marks.some((mark) => mark.resultId) ? settled : null);
+  // or stopped turn leaves the chat as it was. A subject the search only settled on, or one a tool guessed, is kept when a
+  // tool made something there, so the chat is where its cards, map or quiz are.
+  const filedIn = settled ?? guessed;
+  const pyxisSubject = picked ?? (filedIn && marks.some((mark) => mark.resultId) ? filedIn : null);
   if (pyxisSubject) {
     const scopeNow = readScope(db, chatId);
     if (!scopeNow.subjectBy && !chatSubject(db, chatId))

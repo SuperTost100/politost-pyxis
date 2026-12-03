@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { foldText } from "../../shared/fold-text";
 
 /** Who set a chat's subject. `student` covers a pick from the chip, "Whole Library" and a chat opened from an exam or lesson. */
 export type SubjectBy = "pyxis" | "student";
@@ -46,6 +47,49 @@ export function settledSubject(votes: readonly SubjectVote[]): string | null {
   const subjects = new Set(relevant.map((vote) => vote.subject));
   if (relevant.length === 0 || subjects.size !== 1) return null;
   return [...subjects][0] ?? null;
+}
+
+/** How a chat tool came to file in a subject the chat did not have (`guessSubject`). */
+export type SubjectGuess =
+  | { subject: string; by: "only" | "passages" | "named" }
+  | { subject: null; candidates: string[] };
+
+/** Words of a subject's name too common to say which subject a question means. */
+const COMMON_WORDS = new Set([
+  "della", "delle", "dello", "degli", "dell", "nella", "nelle", "sulla", "sulle", "alla", "alle", "agli", "con",
+  "corso", "course", "modulo", "parte", "introduzione", "introduction", "elementi", "fondamenti", "principi",
+  "principles", "teoria", "theory", "laboratorio", "generale", "generali", "applicata", "applicate", "applied",
+  "esame", "exam", "with", "from",
+]);
+
+const wordsOf = (text: string) => foldText(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** The words of a subject's name that can tell it from others: four letters or more, and not a common word. */
+const telling = (name: string) => wordsOf(name).filter((word) => word.length >= 4 && !COMMON_WORDS.has(word));
+
+/**
+ * Where a chat tool files what it makes when the chat has neither exam nor subject, as the likeliest guess: the only
+ * subject there is; else the subject most of this turn's relevant passages belong to, when one leads; else the one subject
+ * whose name `texts` (the question, the topic the tool was asked for) name with a telling word of it. When passages tie
+ * or a word names several subjects, or nothing names any, there is no guess, and `candidates` are the subjects to ask
+ * about: those the clue pointed to, or all of them. Subjects come back in the spelling of `subjects`.
+ */
+export function guessSubject(subjects: readonly string[], votes: readonly SubjectVote[], texts: readonly string[]): SubjectGuess {
+  if (subjects.length === 1) return { subject: subjects[0]!, by: "only" };
+  const byName = new Map(subjects.map((name) => [name.toLocaleLowerCase(), name]));
+  const counts = new Map<string, number>();
+  for (const vote of votes) {
+    const name = vote.relevant && vote.subject ? byName.get(vote.subject.toLocaleLowerCase()) : undefined;
+    if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const most = Math.max(0, ...counts.values());
+  const leaders = [...counts].filter(([, count]) => count === most).map(([name]) => name);
+  if (most > 0 && leaders.length === 1) return { subject: leaders[0]!, by: "passages" };
+  const said = new Set(texts.flatMap(wordsOf));
+  const named = subjects.filter((name) => telling(name).some((word) => said.has(word)));
+  if (named.length === 1) return { subject: named[0]!, by: "named" };
+  const sorted = (names: string[]) => [...names].sort((a, b) => a.localeCompare(b));
+  return { subject: null, candidates: named.length > 1 ? sorted(named) : leaders.length > 1 ? sorted(leaders) : [...subjects] };
 }
 
 /**

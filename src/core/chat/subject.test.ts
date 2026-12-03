@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
 import { removeSubject, renameSubject } from "../plans/subjects";
 import type { EngineResult } from "../engine/funnel";
-import { pickSubject, settledSubject, type SubjectVote } from "./subject";
+import { guessSubject, pickSubject, settledSubject, type SubjectVote } from "./subject";
 import { chatToolList } from "../tools/registry";
 import { setTools, stopToolServer } from "../tools/server";
 import { askTurn, chatSubject, chatSubjectBy, readChat, setChatSubject } from "./turn";
@@ -12,6 +12,52 @@ const votes = (spec: Array<[string | null, number, boolean?]>): SubjectVote[] =>
   spec.flatMap(([subject, count, relevant = true]) =>
     Array.from({ length: count }, () => ({ subject, relevant })),
   );
+
+describe("the subject a chat tool files in when the chat has none", () => {
+  const library = ["Analisi matematica II", "Fisica 1", "Chimica generale"];
+
+  it("takes the only subject there is, whatever the question says", () => {
+    expect(guessSubject(["Fisica 1"], [], ["fammi 5 flashcard"])).toEqual({ subject: "Fisica 1", by: "only" });
+  });
+
+  it("takes the subject most relevant passages belong to, even short of the two-thirds rule", () => {
+    expect(guessSubject(library, votes([["Fisica 1", 3], ["Chimica generale", 2], [null, 4]]), ["una domanda"])).toEqual({
+      subject: "Fisica 1",
+      by: "passages",
+    });
+    // Passages that did not pass the bar do not count.
+    expect(guessSubject(library, votes([["Fisica 1", 1], ["Chimica generale", 5, false]]), [""])).toEqual({
+      subject: "Fisica 1",
+      by: "passages",
+    });
+  });
+
+  it("takes the one subject whose name the question or the topic names, as a whole word", () => {
+    expect(guessSubject(library, [], ["fammi 5 flashcard su analisi"])).toEqual({ subject: "Analisi matematica II", by: "named" });
+    expect(guessSubject(library, [], ["fammi una mappa", "Equilibrio CHIMICO", "chimica"])).toEqual({ subject: "Chimica generale", by: "named" });
+    // A word inside another word names nothing: "fisicamente" is not Fisica.
+    expect(guessSubject(library, [], ["spiegamelo fisicamente"])).toEqual({ subject: null, candidates: library });
+    // Passages that tie leave the name to decide.
+    expect(guessSubject(library, votes([["Fisica 1", 2], ["Chimica generale", 2]]), ["flashcard di chimica"])).toEqual({
+      subject: "Chimica generale",
+      by: "named",
+    });
+  });
+
+  it("asks, naming the subjects in question, when passages tie or a word names several and nothing settles it", () => {
+    expect(guessSubject(library, votes([["Fisica 1", 2], ["Chimica generale", 2]]), ["una domanda"])).toEqual({
+      subject: null,
+      candidates: ["Chimica generale", "Fisica 1"],
+    });
+    const two = ["Analisi matematica I", "Analisi matematica II", "Fisica 1"];
+    expect(guessSubject(two, [], ["flashcard di analisi"])).toEqual({
+      subject: null,
+      candidates: ["Analisi matematica I", "Analisi matematica II"],
+    });
+    expect(guessSubject(library, [], ["ciao"])).toEqual({ subject: null, candidates: library });
+    expect(guessSubject([], [], ["analisi"])).toEqual({ subject: null, candidates: [] });
+  });
+});
 
 describe("the subject Pyxis picks from a search", () => {
   it("picks the subject that holds a clear majority of the relevant passages", () => {
@@ -158,15 +204,16 @@ describe("flashcards asked in a chat whose subject Pyxis chooses", () => {
     db.close();
   });
 
-  it("asks which subject in one sentence when the search settled on none, naming the subjects there are", async () => {
+  it("asks which subject in one question when nothing points to one, naming the subjects there are", async () => {
     const db = library([
       { id: "fis", subject: "Fisica 2", texts: physics },
       { id: "an", subject: "Analisi 1", texts: calculus },
     ]);
     setTools(chatToolList(db, false));
     const { chatId, answer } = await askCards(db, "Fammi delle flashcard sulla ricetta della carbonara");
-    expect(answer).toMatch(/Ask the student in one sentence which subject/);
-    expect(answer).toContain("Analisi 1, Fisica 2");
+    expect(answer).toMatch(/Ask the student in one short question which subject/);
+    expect(answer).toContain("naming Analisi 1 or Fisica 2");
+    expect(answer).not.toMatch(/button/);
     expect(db.prepare("SELECT count(*) FROM cards").pluck().get()).toBe(0);
     expect(chatSubject(db, chatId)).toBeNull();
     db.close();

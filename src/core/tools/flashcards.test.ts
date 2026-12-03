@@ -67,6 +67,7 @@ describe("create_flashcards", () => {
       duplicates: 1,
       title: "sui tre principi",
       deck: "Fisica 1",
+      guessed: null,
       fronts: ["Che cosa dice il principio 1?", "Che cosa dice il principio 3?", "Che cosa dice il principio 4?"],
       undone: null,
     });

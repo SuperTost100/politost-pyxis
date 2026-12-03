@@ -19,8 +19,9 @@ import type { ToolTurn } from "./server";
  * «Applica» acts only when the new resolution's digest equals both `basis` and the one the card showed (`seen`), and it
  * executes that new resolution, never the stored payload, in the same transaction.
  *
- * The decision is kept in the row: `decision` is null while pending. A proposal lapses for good when a later one of its
- * kind is saved with a reply of the chat (`expireOlderProposals`). The model hears the student's decision at its next
+ * The decision is kept in the row: `decision` is null while pending. A proposal lapses for good when a later proposal of
+ * any kind is saved with a reply of the chat (`expireOlderProposals`). While the student's next message is answered the
+ * chat locks its cards (`Proposal.tsx`); a reply saved with no proposal leaves them pending. The model hears the student's decision at its next
  * turn (`decidedSince`), in the message, as a short fixed line.
  */
 
@@ -34,7 +35,7 @@ export type Decision =
   | { state: "declined"; at: number }
   /** The reply that made it is being answered again: nothing can act on it unless that answer fails and it comes back. */
   | { state: "withdrawn"; at: number }
-  /** A later proposal of its kind was saved in the chat: it never comes back. */
+  /** A later proposal, of any kind, was saved in the chat: it never comes back. */
   | { state: "expired"; at: number };
 
 export type ProposalData<R = unknown, A = unknown> = { request: R; proposal: A; basis: string; decision: Decision | null };
@@ -148,14 +149,14 @@ export function chatPlace(db: Database.Database, chatId: string): ReturnType<Too
   };
 }
 
-/** Whether a later proposal of the same kind was saved with a reply of the chat. */
+/** Whether a later proposal, of any kind, was saved with a reply of the chat. */
 function newerSaved(db: Database.Database, row: Row): boolean {
   return !!db
     .prepare(
       `SELECT 1 FROM chat_tool_results r JOIN messages m ON m.id = r.message_id AND m.chat_id = r.chat_id
-       WHERE r.chat_id = ? AND r.tool = ? AND r.rowid > ? LIMIT 1`,
+       WHERE r.chat_id = ? AND r.tool IN (SELECT value FROM json_each(?)) AND r.rowid > ? LIMIT 1`,
     )
-    .get(row.chat_id, row.tool, row.seq);
+    .get(row.chat_id, JSON.stringify(PROPOSAL_TOOLS), row.seq);
 }
 
 /** Whether the reply that made the proposal is saved, so the student can decide on it. */
@@ -240,7 +241,7 @@ export function decideProposal(
     } else if (action === "decline" && (state === "pending" || state === "stale")) {
       decision = { state: "declined", at: now };
     } else if (action === "reopen" && state === "declined") {
-      // A later proposal of its kind saved since replaced it for good: reopened, it reads as lapsed, never pending.
+      // A later proposal saved since replaced it for good: reopened, it reads as lapsed, never pending.
       decision = newerSaved(db, row) ? { state: "expired", at: now } : null;
     } else if (action === "undo" && state === "applied" && kind.undo && data.decision?.state === "applied") {
       const applied = data.decision;
@@ -256,8 +257,10 @@ export function decideProposal(
 }
 
 /**
- * The proposals `ids` were saved with a reply: every proposal of the same kind made before them in the chat and still
- * waiting lapses for good. A result of a turn that failed is never saved, so it never touches an older card.
+ * The proposals `ids` were saved with a reply: every proposal made before them in the chat and still waiting lapses for
+ * good, whatever its kind, since the student's new message moved the conversation on and the reply proposed something
+ * new. A reply saved with no proposal leaves them waiting. A result of a turn that failed is never saved, so it never
+ * touches an older card.
  */
 export function expireOlderProposals(db: Database.Database, chatId: string, ids: readonly string[], now = Date.now()): void {
   const rows = db
@@ -267,9 +270,7 @@ export function expireOlderProposals(db: Database.Database, chatId: string, ids:
   if (saved.length === 0) return;
   for (const row of rows) {
     if (!isProposal(row.tool) || ids.includes(row.id)) continue;
-    const newer = saved.some(
-      (other) => other.tool === row.tool && other.seq > row.seq,
-    );
+    const newer = saved.some((other) => other.seq > row.seq);
     const data = JSON.parse(row.data_json) as ProposalData;
     // Only a proposal still waiting lapses. One withdrawn by a regenerate stays withdrawn, so a stopped or failed new
     // answer still brings it back (`unwithdrawProposal`); a regenerate that keeps its new answer drops it with the old one.

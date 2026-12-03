@@ -3086,6 +3086,7 @@
       "more_other": "and {{count}} more",
       "duplicates_one": "{{count}} was already in the deck and wasn’t added.",
       "duplicates_other": "{{count}} were already in the deck and weren’t added.",
+      "guessed": "This chat had no subject, so Pyxis chose {{subject}}, the likeliest one. If it’s wrong, press Undo.",
       "open": "Open",
       "undo": "Undo",
       "undone_one": "{{count}} flashcard undone: it’s no longer in the deck.",
@@ -3142,6 +3143,7 @@
       "proposal": {
         "kicker": "To confirm",
         "waiting": "Ready when the answer is finished.",
+        "locked": "An answer is on its way: you can choose once it’s finished.",
         "failed": "That did not work. Try again.",
         "expired": "A newer proposal replaced this one: it changes nothing.",
         "reopen": "Review the proposal",
