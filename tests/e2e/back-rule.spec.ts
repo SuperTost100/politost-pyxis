@@ -1258,9 +1258,12 @@ test("the end of a read page offers the next step, with the way to the exam as t
   await start(page, `#${exam}`, EXAM);
   await pushRoute(page, `${exam}/intro`);
   await expect(page).toHaveURL(/#\/plans\/p-an2\/intro$/);
+  // Not done yet: one primary button marks the page done and opens the next step.
+  await expect(page.getByRole("button", { name: "Fatto", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Fatto, continua", exact: true }).click();
+  await expect(page).not.toHaveURL(/#\/plans\/p-an2\/intro$/);
   // Read and done: Continua opens the step the plan suggests, and the exam is the quiet second action.
-  await page.getByRole("button", { name: "Fatto", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`#${exam}$`));
+  await start(page, `#${exam}`, EXAM);
   await pushRoute(page, `${exam}/intro`);
   const end = page.locator(".px-reader-end");
   await expect(end.getByRole("button", { name: "Continua", exact: true })).toBeVisible();

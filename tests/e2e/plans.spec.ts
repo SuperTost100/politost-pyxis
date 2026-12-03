@@ -140,8 +140,9 @@ test("PLAN-21 document tree and build resume after cancel and restart", async ()
     ).toBeVisible();
     await expect(page.getByText("[P1]", { exact: false })).toHaveCount(0);
     await expectNoAxeViolations(page);
-    await page.getByRole("button", { name: "Fatto", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`#/plans/${created.planId}$`));
+    await expect(page.getByRole("button", { name: "Fatto", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Fatto, continua", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`#/plans/${created.planId}/diagnostic$`));
     const diagnostic = (await page.evaluate(
       (planId) => window.pyxis.invoke("study.diagnosticStart", { planId }),
       created.planId,

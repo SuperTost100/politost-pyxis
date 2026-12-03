@@ -30,16 +30,14 @@ export function IntroPage() {
   const back = usePlace({ parent: plan.data ? { name: { text: plan.data.title } } : undefined });
   const done = plan.data?.steps.some((step) => step.activity === "intro");
   const openNext = useOpenNext(planId);
-  // "Done" goes back to the plan; "Done, continue" opens the next step. A page already done only moves on.
+  // Marks the page done if it is not yet, then opens the next step (or the exam when none follows).
   const markDone = useMutation({
-    mutationFn: async (then: "done" | "continue") => {
+    mutationFn: async () => {
       if (!done) await invoke("plans.complete", { planId, activity: "intro", topicId: null });
-      return then;
     },
-    onSuccess: async (then) => {
+    onSuccess: async () => {
       await refreshPlan(client, planId);
-      if (then === "continue") await openNext();
-      else returnTo(back, `/plans/${planId}`, navigate);
+      await openNext();
     },
   });
   const unanswered = useMemo(() => {
@@ -98,10 +96,9 @@ export function IntroPage() {
           }
           doneLabel={t("lesson.introDone")}
           pendingHint={unanswered ? t("lesson.introPrompt") : undefined}
-          busy={markDone.isPending ? markDone.variables : undefined}
+          busy={markDone.isPending}
           failed={markDone.isError}
-          onDone={() => markDone.mutate("done")}
-          onContinue={() => markDone.mutate("continue")}
+          onContinue={() => markDone.mutate()}
         />
       ) : null}
     </ReaderLayout>

@@ -59,12 +59,6 @@ function Wizard() {
     <StudyLayout
       back={back}
       title={t("wizard.title")}
-      subtitle={t("wizard.stepLine", {
-        n: step + 1,
-        total: 2,
-        name: t(step === 0 ? "wizard.examStep" : "wizard.materialLine"),
-      })}
-      progress={(step + 1) / 2}
       secondary={
         step > 0 ? (
           <Button type="text" shape="round" onClick={() => goTo(0)}>

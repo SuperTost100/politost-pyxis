@@ -1,6 +1,17 @@
 /* ChatMessage */
 .px-msg { display: flex; gap: var(--space-3); width: 100%; max-width: var(--content-width); }
 .px-msg-user { flex-direction: column; align-items: flex-end; gap: var(--space-2); }
+.px-msg-user-row { display: flex; flex-direction: row-reverse; align-items: flex-end; justify-content: flex-start; gap: var(--space-1); width: 100%; }
+.px-msg-user-actions { flex: none; display: flex; align-items: center; margin-bottom: 4px; opacity: 0; transform: translateX(4px); transition: opacity var(--duration-micro) var(--ease-out), transform var(--duration-micro) var(--ease-out); }
+.px-msg-user:hover .px-msg-user-actions,
+.px-msg-user:focus-within .px-msg-user-actions,
+.px-msg-user-actions.is-copied { opacity: 1; transform: none; }
+@media (hover: none) {
+  .px-msg-user-actions { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .px-msg-user-actions { transform: none; }
+}
 .px-msg-bubble { max-width: 80%; padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--surface-raised); font: 400 calc(15px * var(--text-scale))/calc(22px * var(--text-scale)) var(--font-sans); }
 .px-msg-avatar { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--ink); }
 .px-msg-body { flex: 1; min-width: 0; }

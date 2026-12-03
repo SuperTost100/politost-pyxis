@@ -116,6 +116,10 @@ type Screen = {
   /** The chat whose draft and files the composer holds. */
   composer: () => string;
   restore: (held: Held) => void;
+  /** Core created the new chat for this turn: move there in place so the sidebar and Nuova chat work during the reply. */
+  openCreated: (to: string) => void;
+  /** Core deleted the new chat because its first turn failed or stopped before any reply text: return to /ask in place. */
+  leaveDeleted: (err?: unknown) => void;
   /** The reply was saved in `to`: the notices for it, and a move there from a new chat. */
   replied: (to: string, uncovered: string | null, skipped: Skipped, announce: boolean, leftOut?: LeftOutFile[]) => void;
   fail: (err: unknown) => void;
@@ -142,7 +146,7 @@ function useStable<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) 
 
 const Question = memo(function Question({ id, body, files }: { id?: string; body: string; files?: readonly SentFile[] }) {
   return (
-    <ChatMessage role="user" messageId={id} attachments={files && files.length > 0 ? <SentFiles files={files} /> : undefined}>
+    <ChatMessage role="user" messageId={id} text={body} attachments={files && files.length > 0 ? <SentFiles files={files} /> : undefined}>
       <MathText text={body} />
     </ChatMessage>
   );
@@ -347,9 +351,11 @@ export function AskPage() {
   // the chat it was sent from, and the page follows it to its new chat only if the student is still there.
   const turn = useSyncExternalStore(turns.subscribe, turns.get);
   const busy = turn !== null;
-  // A new chat's reply shows on its own page too, once core has named the chat it created.
+  // A new chat's reply moves to its own page as soon as core names it; keeping `arrived` matched bridges the frame
+  // before the router commits the new chatId so the conversation never flashes or remounts.
   const turnChat = useSyncExternalStore((turn?.chat ?? noChat).subscribe, (turn?.chat ?? noChat).get);
-  const streamHere = turn !== null && (turn.from === (chatId ?? "") || turnChat === chatId);
+  const arrived = useRef<string | null>(null);
+  const streamHere = turn !== null && (turnChat === (chatId ?? "") || (!chatId && arrived.current === turnChat));
   // The question just sent, shown at once: the stored message only arrives with the reply.
   const pendingQuestion = turn?.question ?? null;
   const regenerating = turn?.regenerating ?? false;
@@ -357,7 +363,6 @@ export function AskPage() {
   const [announcement, setAnnouncement] = useState("");
   const chatNow = useRef(chatId);
   chatNow.current = chatId;
-  const arrived = useRef<string | null>(null);
   // The files of the draft on screen. They live in the session store, so an attach that finishes while another chat is on
   // screen lands in the draft that started it, and each draft is attached to one batch at a time (see `draftFiles.ts`).
   const files = useDraftFiles(chatId ?? "");
@@ -414,12 +419,13 @@ export function AskPage() {
     queryFn: () => invoke("chats.read", { chatId: chatId ?? "" }),
   });
   // A chat being read has a state of its own, so the greeting does not flash first, and one that can't be read says so.
-  const threadLoading = Boolean(chatId) && thread.isPending;
+  // A new chat that just moved to its own address while streaming already has its question on screen, so no skeleton flashes.
+  const threadLoading = Boolean(chatId) && thread.isPending && !(streamHere && pendingQuestion !== null);
   const threadFailed = Boolean(chatId) && thread.isError && !thread.data;
 
-  // Notices belong to the chat they were raised in; the chat a new reply just moved to keeps its own.
+  // Notices belong to the chat they were raised in; a new chat moving in place (or returning on failure) keeps its own.
   useEffect(() => {
-    if (chatId && arrived.current === chatId) {
+    if (arrived.current !== null && arrived.current === (chatId ?? "")) {
       arrived.current = null;
       return;
     }
@@ -634,6 +640,13 @@ export function AskPage() {
       const from = startedIn || undefined;
       // The files go back to the draft the question was sent from, whatever is on screen now.
       drafts.files.set(startedIn, (current) => mergeFiles(held.files, current));
+      // Core kept the files while the send ran, so the chips come back as they are now, ready.
+      const ids = held.files.filter((file) => !isLocalFile(file)).map((file) => file.id);
+      if (ids.length > 0)
+        void invoke("chats.attachments", { ids }).then(
+          (list) => drafts.views.put(...list),
+          () => undefined,
+        );
       const page = screen?.current;
       if (page && page.composer() === startedIn) page.restore(held);
       if (held.draft && !sessionStorage.getItem(draftKey(from)))
@@ -661,6 +674,23 @@ export function AskPage() {
     held.files = picked;
     if (!options.textOnly) drafts.files.set(startedIn, []);
     if (startedIn) askedGeneral.set(startedIn, options.allowGeneral === true);
+    let movedToChat: string | null = null;
+    const onEvent = (event: unknown) => {
+      const data = event as { type?: string; chatId?: unknown };
+      if (!startedIn && data.type === "question" && typeof data.chatId === "string" && !movedToChat) {
+        movedToChat = data.chatId;
+        void client.invalidateQueries({ queryKey: ["chats"] });
+        // Move any files picked for the new chat's composer between Send and the question event.
+        const extra = drafts.files.get("");
+        if (extra.length > 0) {
+          drafts.files.set(data.chatId, (current) => [...current, ...extra]);
+          drafts.files.set("", []);
+        }
+        // Move to /ask/<id> before updating turn.chat so `arrived` bridges any intermediate render without flashing.
+        if (screen && screen.current.chat() === "") screen.current.openCreated(data.chatId);
+      }
+      turn.onEvent(event);
+    };
     const handle = window.pyxis.stream(
       "chats.ask",
       {
@@ -671,21 +701,32 @@ export function AskPage() {
         attachments: attached.length > 0 ? attached.map((file) => file.id) : undefined,
         allowGeneral: options.allowGeneral === true,
       },
-      turn.onEvent,
+      onEvent,
     );
     turn.stop = handle.cancel;
+    const dropCreated = (err?: unknown) => {
+      if (!movedToChat) return;
+      const droppedId = movedToChat;
+      sessionStorage.removeItem(draftKey(droppedId));
+      drafts.files.set(droppedId, []);
+      void client.invalidateQueries({ queryKey: ["chats"] });
+      const onChat = showing(turn);
+      if (onChat && onChat.chat() === droppedId) onChat.leaveDeleted(err);
+      else if (err) onChat?.fail(err);
+      window.setTimeout(() => client.removeQueries({ queryKey: ["chat", droppedId], exact: true }), 0);
+    };
     try {
       const result = (await handle.result) as Awaited<
         ReturnType<typeof invoke<"chats.ask">>
       >;
       if (!result) {
         restore();
+        if (!startedIn && movedToChat && !turn.dropped) dropCreated();
         return;
       }
       askedGeneral.set(result.chatId, options.allowGeneral === true);
-      // A new chat's first question made the chat: the files picked meanwhile for its composer follow it, in core (`rehome`) and
-      // here, whether or not Chiedi is on screen.
-      if (!startedIn) {
+      // A new chat's first question made the chat: if it had not moved at the question event, carry any files left in "".
+      if (!startedIn && !movedToChat) {
         drafts.files.set(result.chatId, (current) => [...current, ...drafts.files.get("")]);
         drafts.files.set("", []);
       }
@@ -710,10 +751,15 @@ export function AskPage() {
       );
     } catch (err) {
       restore();
-      // An existing chat keeps the question it stored, so the thread shows it with Try again.
-      if (startedIn && !turn.dropped)
-        void client.invalidateQueries({ queryKey: ["chat", startedIn] });
-      if (errorKey(err) !== "errors.aborted" && !turn.dropped) showing(turn)?.fail(err);
+      const aborted = errorKey(err) === "errors.aborted";
+      if (!startedIn && movedToChat && !turn.dropped) {
+        dropCreated(aborted ? undefined : err);
+      } else {
+        // An existing chat keeps the question it stored, so the thread shows it with Try again.
+        if (startedIn && !turn.dropped)
+          void client.invalidateQueries({ queryKey: ["chat", startedIn] });
+        if (!aborted && !turn.dropped) showing(turn)?.fail(err);
+      }
     } finally {
       turns.end(turn);
     }
@@ -732,13 +778,25 @@ export function AskPage() {
     composer: () => composerFor.current ?? "",
     restore(held) {
       setDraft((current) => current || held.draft);
-      // Core kept the files while the send ran, so the chips come back as they are now, ready.
-      const ids = held.files.filter((file) => !isLocalFile(file)).map((file) => file.id);
-      if (ids.length > 0)
-        void invoke("chats.attachments", { ids }).then(
-          (list) => drafts.views.put(...list),
-          () => undefined,
-        );
+      if (!chatNow.current) setNewSubject(readPendingSubject(sessionStorage));
+    },
+    openCreated(to) {
+      arrived.current = to;
+      // Anything typed between Send and the question event moves with the student to the new chat.
+      const typed = sessionStorage.getItem(draftKey());
+      if (typed) sessionStorage.setItem(draftKey(to), typed);
+      sessionStorage.removeItem(draftKey());
+      composerFor.current = to;
+      // The new chat takes the place of the empty page it was written on, which starts the trail as Nuova chat does: a
+      // chat made here has no way back, and Back never returns to an empty Chiedi.
+      navigate(`/ask/${to}`, { replace: true, state: { via: "sidebar" } });
+    },
+    leaveDeleted(err) {
+      if (err) {
+        arrived.current = "";
+        fail(err);
+      }
+      navigate("/ask", { replace: true, state: { via: "sidebar" } });
     },
     replied(to, notCovered, skippedImages, reply, left = []) {
       setUncovered(notCovered);
@@ -1060,7 +1118,7 @@ export function AskPage() {
               state={chip}
               subjects={subjectNames}
               allowAuto={!chatId}
-              disabled={busy}
+              disabled={streamHere}
               onPick={(pick) => void pickSubject(pick)}
               // The student goes on typing after choosing.
               focusAfterChoice={() => field.current?.focus()}
@@ -1315,7 +1373,8 @@ export function AskPage() {
             setDraft(next);
             sessionStorage.setItem(draftKey(composerFor.current), next);
           }}
-          streaming={busy}
+          streaming={streamHere}
+          sendDisabled={busy && !streamHere}
           waiting={reading > 0 ? t("ask.attach.waiting", { count: reading }) : undefined}
           quiet={picking.size > 0 && !draft.trim()}
           onStop={() => turns.get()?.stop()}

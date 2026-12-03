@@ -505,6 +505,7 @@ test("a question stopped before any answer is taken back with its files, and sen
     await box.press("Enter");
     await expect(page).toHaveURL(/#\/ask\/.+/, { timeout: 30000 });
     await expect(page.getByText(REPLY.slice(0, 20))).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0, { timeout: 30000 });
     const note = join(dir, "appunti.txt");
     writeFileSync(note, "Il calore si trasmette per conduzione.");
     await pick(app, note);
