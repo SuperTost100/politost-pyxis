@@ -1274,6 +1274,29 @@ test("the end of a read page offers the next step, with the way to the exam as t
   expect(await page.evaluate(() => history.length)).toBe(length);
 });
 
+test("an archived exam's introduction, read to the end, returns to the exam behind it", async () => {
+  test.setTimeout(120_000);
+  const { page } = walk;
+  // The row above read the introduction. It is unread again, and the exam is set aside, so no step follows it.
+  withWorkspace((db) =>
+    db.exec(`DELETE FROM learning_events WHERE kind = 'lesson_completed' AND plan_id = 'p-an2'
+      AND json_extract(payload_json, '$.activity') = 'intro'`),
+  );
+  await page.evaluate(() => window.pyxis.invoke("plans.archive", { planId: "p-an2", archived: true }));
+  try {
+    await page.reload();
+    await start(page, `#${exam}`, EXAM);
+    await pushRoute(page, `${exam}/intro`);
+    await expect(page).toHaveURL(/#\/plans\/p-an2\/intro$/);
+    const length = await page.evaluate(() => history.length);
+    await page.getByRole("button", { name: "Fatto, torna all'esame", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`#${exam}$`));
+    expect(await page.evaluate(() => history.length)).toBe(length);
+  } finally {
+    await page.evaluate(() => window.pyxis.invoke("plans.archive", { planId: "p-an2", archived: false }));
+  }
+});
+
 test("every page with a back control has a row", () => {
   const router = readFileSync(join(process.cwd(), "src/renderer/src/app/router.tsx"), "utf8");
   const routes = [...router.matchAll(/\bpath: "([^"]+)"/g)]

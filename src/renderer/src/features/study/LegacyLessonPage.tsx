@@ -187,6 +187,7 @@ export function LegacyLessonPage({
     },
   });
   const openNext = useOpenNext(planId, topicId);
+  const toExam = () => returnTo(back, `/plans/${planId}`, navigate);
   // Marks the page done if it is not yet, then opens the next step (or the exam when none follows).
   const markDone = useMutation({
     mutationFn: async () => {
@@ -194,7 +195,7 @@ export function LegacyLessonPage({
     },
     onSuccess: async () => {
       await refreshPlan(client, planId);
-      await openNext();
+      await openNext(toExam);
     },
   });
 
@@ -521,7 +522,7 @@ export function LegacyLessonPage({
           {readOnly ? null : <ReaderEnd
             planId={planId}
             lessonOf={topicId}
-            onExam={() => returnTo(back, `/plans/${planId}`, navigate)}
+            onExam={toExam}
             state={!plan.data || !topic ? "other" : read ? "done" : "current"}
             doneLabel={t("lesson.doneTitle")}
             pendingHint={recapOpen ? t("lesson.recapPrompt") : undefined}

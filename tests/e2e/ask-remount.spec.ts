@@ -316,3 +316,42 @@ test("stopping or failing a new chat's first turn restores the question and leav
     removeTestFolder(failed.userData);
   }
 });
+
+test("a page the student opened before the first question is stored wins over the new chat's address", async () => {
+  test.setTimeout(120_000);
+  const { app, page, userData } = await launch();
+  try {
+    await go(page, "/ask");
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Che cos'è un integrale?");
+    // Mappe's page is held while it loads, so Chiedi stays on screen with that navigation under way.
+    await app.evaluate(({ session }) => {
+      const hold = process as unknown as { releaseMaps?: () => void };
+      const waiting: Array<() => void> = [];
+      let released = false;
+      hold.releaseMaps = () => {
+        released = true;
+        for (const go of waiting.splice(0)) go();
+      };
+      session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+        if (!released && /\/assets\/MapsHome-[^/]+\.js$/.test(details.url)) waiting.push(() => callback({}));
+        else callback({});
+      });
+    });
+    const release = () => app.evaluate(() => (process as unknown as { releaseMaps?: () => void }).releaseMaps?.());
+    await go(page, "/maps");
+    await box.press("Enter");
+    // Core stores the question and names the new chat while Mappe is still loading.
+    const chats = () =>
+      page.evaluate(async () => (await window.pyxis.invoke("chats.list", {})) as Array<{ id: string }>);
+    await expect.poll(async () => (await chats()).length, { timeout: 20000 }).toBe(1);
+    // The window takes the question event a moment later; give it that moment before Mappe finishes loading.
+    await page.waitForTimeout(500);
+    await release();
+    await expect(page.getByRole("heading", { level: 1, name: "Mappe" })).toBeVisible();
+    await expect(page).toHaveURL(/#\/maps$/);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});

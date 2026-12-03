@@ -1008,13 +1008,24 @@ export async function askTurn(
   input.signal?.addEventListener("abort", stopChecks, { once: true });
   generating.add(chat.id);
   const report: { leftOut?: TakenFiles["leftOut"]; question?: string; inserted?: boolean; scopeBefore?: string[] } = {};
+  // A new chat takes the composer the draft was in when its question is stored, the moment the window moves to it on the
+  // "question" event: the files left in that draft belong to the chat from then on, and the next new chat's draft starts
+  // empty here as it does in the window.
+  const from = input.chatId ?? "";
+  const turnInput: AskInput = chat.created
+    ? {
+        ...input,
+        onQuestion: (messageId, chatId) => {
+          input.held?.rehome(from, chat.id);
+          input.onQuestion?.(messageId, chatId);
+        },
+      }
+    : input;
   try {
-    const result = await answer(db, input, replacing, chat.id, now, report);
+    const result = await answer(db, turnInput, replacing, chat.id, now, report);
     // The question is answered, so the files tied to it let go: the chat holds the ones its rows name, and a copy it already
     // had or a file that could not be read goes. Until now a send that failed kept every chip as it was.
     if (report.question) input.held?.finishSend(report.question);
-    // A new chat takes the composer the draft was in: the files left in it belong to the chat now.
-    if (chat.created) input.held?.rehome(input.chatId ?? "", chat.id);
     return report.leftOut?.length
       ? { ...result, leftOut: report.leftOut.map(({ name, kind, error }) => ({ name, kind, error })) }
       : result;
@@ -1025,9 +1036,12 @@ export async function askTurn(
       chat.created &&
       db.prepare(`SELECT 1 FROM chats WHERE id = ?`).get(chat.id) &&
       !db.prepare(`SELECT 1 FROM messages WHERE chat_id = ? AND role = 'assistant'`).get(chat.id)
-    )
-      // The files still held in the composer stay, with the copies they made, for the retry: their rows name them.
+    ) {
+      // The files still held in the composer stay, with the copies they made, for the retry: their rows name them. They go
+      // back to the draft the question came from, with the ones picked for the chat while it ran, as the window puts them.
+      input.held?.rehome(chat.id, from);
       deleteChat(db, input.workspace ?? "", chat.id);
+    }
     // A question this turn stored that the student stopped before any answer text came is taken back: the window puts its
     // text and files back in the composer, so the chat must not keep it too, or sending again would store it twice.
     if (

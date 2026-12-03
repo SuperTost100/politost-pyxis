@@ -30,6 +30,7 @@ export function IntroPage() {
   const back = usePlace({ parent: plan.data ? { name: { text: plan.data.title } } : undefined });
   const done = plan.data?.steps.some((step) => step.activity === "intro");
   const openNext = useOpenNext(planId);
+  const toExam = () => returnTo(back, `/plans/${planId}`, navigate);
   // Marks the page done if it is not yet, then opens the next step (or the exam when none follows).
   const markDone = useMutation({
     mutationFn: async () => {
@@ -37,7 +38,7 @@ export function IntroPage() {
     },
     onSuccess: async () => {
       await refreshPlan(client, planId);
-      await openNext();
+      await openNext(toExam);
     },
   });
   const unanswered = useMemo(() => {
@@ -90,7 +91,7 @@ export function IntroPage() {
       {intro.isSuccess ? (
         <ReaderEnd
           planId={planId}
-          onExam={() => returnTo(back, `/plans/${planId}`, navigate)}
+          onExam={toExam}
           state={
             !plan.data ? "other" : done ? "done" : "current"
           }

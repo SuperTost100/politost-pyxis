@@ -309,14 +309,14 @@ export function ReaderLoading({ label }: { label: string }) {
 }
 
 /**
- * After a reading is done, opens the plan's next suggested step, or the plan when there is none or the suggestion is
- * this same page.
+ * After a reading is done, opens the plan's next suggested step. When there is none, or the suggestion is this same page,
+ * it goes to the exam with `toExam`, the page's own way back, so a session begun on the exam returns to it.
  */
 export function useOpenNext(planId: string, lessonOf?: string) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  return async () => {
+  return async (toExam: () => void) => {
     const guide = await client.fetchQuery(recommendQuery(planId));
     // After a lesson, the plan's introduction and diagnostic are not what follows it (`lessonNext`).
     const steps = lessonOf ? ((await client.fetchQuery(planQuery(planId)))?.steps ?? []) : [];
@@ -329,7 +329,8 @@ export function useOpenNext(planId: string, lessonOf?: string) {
         })
       : guide?.next;
     const to = next ? stepPath(planId, next.activity, next.topicId) : null;
-    navigate(to && to.split("?")[0] !== pathname ? to : `/plans/${planId}`);
+    if (to && to.split("?")[0] !== pathname) navigate(to);
+    else toExam();
   };
 }
 

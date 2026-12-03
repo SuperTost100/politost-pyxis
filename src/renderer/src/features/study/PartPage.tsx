@@ -300,7 +300,7 @@ export function PartPage({
     },
     onSuccess: async () => {
       await refreshPlan(client, planId);
-      await openNext();
+      await openNext(toPath);
     },
   });
 

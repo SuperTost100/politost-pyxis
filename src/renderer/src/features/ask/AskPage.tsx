@@ -65,6 +65,7 @@ import { currentMark, jumpRange, outlineMarks, pinnedMark, type OutlineMark } fr
 import { dayPart } from "./greeting";
 import { useEngineError } from "../../lib/engineError";
 import { useEngineNames } from "../../lib/useEngineNames";
+import { useStillHere } from "../../lib/useStillHere";
 import { questionStored, runsIn, turns, type Turn } from "./turns";
 import "./AskPage.css";
 import { useChats, usePlan, useProfile, useSources, useSubjects } from "../../lib/queries";
@@ -335,6 +336,7 @@ export function AskPage() {
   const { t, i18n } = useTranslation();
   const { chatId } = useParams();
   const navigate = useNavigate();
+  const stillHere = useStillHere();
   const client = useQueryClient();
   // The draft and picked files belong to the chat on screen; each chat keeps its own for the session (see draftKey).
   const composerFor = useRef(chatId);
@@ -708,7 +710,11 @@ export function AskPage() {
       if (!movedToChat) return;
       const droppedId = movedToChat;
       sessionStorage.removeItem(draftKey(droppedId));
+      // Files picked for the chat while its first turn ran go back to the new chat's draft, after the question's own, as
+      // core moves them when it deletes the chat.
+      const picked = drafts.files.get(droppedId);
       drafts.files.set(droppedId, []);
+      if (picked.length > 0) drafts.files.set("", (current) => mergeFiles(current, picked));
       void client.invalidateQueries({ queryKey: ["chats"] });
       const onChat = showing(turn);
       if (onChat && onChat.chat() === droppedId) onChat.leaveDeleted(err);
@@ -781,6 +787,9 @@ export function AskPage() {
       if (!chatNow.current) setNewSubject(readPendingSubject(sessionStorage));
     },
     openCreated(to) {
+      // A page the student already asked for, still loading, wins: moving here would cancel it, and the new chat's draft
+      // stays where it is.
+      if (!stillHere()) return;
       arrived.current = to;
       // Anything typed between Send and the question event moves with the student to the new chat.
       const typed = sessionStorage.getItem(draftKey());
