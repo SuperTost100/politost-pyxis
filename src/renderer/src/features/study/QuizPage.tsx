@@ -143,8 +143,19 @@ function SoftTimer({ running }: { running: boolean }) {
 /**
  * `redo`: notebook questions asked again; the attempt comes in the URL and closing goes back to the notebook.
  * `review`: the questions of a mixed Review, at /plans/:planId/review/questions; the Review page starts the attempt.
+ *
+ * The router keeps the page when only `?attempt=` changes, as when the results open the drill of their mistakes. The
+ * hand-in, the grading controls and the timer's hand-in belong to one attempt, so a move to another attempt draws a new
+ * page. The first attempt of a quiz started here is written into the address by the page itself and keeps it.
  */
-export function QuizPage({ redo = false, review: reviewRoute = false }: { redo?: boolean; review?: boolean }) {
+export function QuizPage(props: { redo?: boolean; review?: boolean }) {
+  const attempt = useSearchParams()[0].get("attempt");
+  const [mount, setMount] = useState({ attempt, key: 0 });
+  if (attempt !== mount.attempt) setMount({ attempt, key: mount.attempt === null ? mount.key : mount.key + 1 });
+  return <QuizAttemptPage key={mount.key} {...props} />;
+}
+
+function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?: boolean; review?: boolean }) {
   const { t, i18n } = useTranslation();
   const engineNames = useEngineNames();
   const { message } = App.useApp();
