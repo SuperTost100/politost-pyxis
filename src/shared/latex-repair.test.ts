@@ -135,6 +135,19 @@ describe("a backslash written twice", () => {
     }
   });
 
+  it("goes back to one before a spacing command inside a formula, so \\, is a thin space and not a line break and a comma", () => {
+    // From a review drill's explanation: drawn as "(c₁ + c₂x)", a line break and ", e^{λx}".
+    expect(repairLatexEscapes("$\\Delta = 0$ dà $(c_1 + c_2 x)\\\\,e^{\\lambda x}$.")).toBe("$\\Delta = 0$ dà $(c_1 + c_2 x)\\,e^{\\lambda x}$.");
+    expect(repairLatexEscapes("$a\\\\;b\\\\:c\\\\!d$")).toBe("$a\\;b\\:c\\!d$");
+    expect(repairModelStrings({ explanation: "$f(x)\\\\,dx$" })).toEqual({ explanation: "$f(x)\\,dx$" });
+  });
+
+  it("keeps a real line break followed by a word, a space or a row of an array, and two backslashes before a comma in prose", () => {
+    for (const text of ["$$a = b \\\\ c = d$$", "$$a\\\\x + y$$", "$$\\begin{aligned} a &= 1 \\\\ ,b &= 2 \\end{aligned}$$", "Il file è C:\\\\,dati"]) {
+      expect(repairLatexEscapes(text), text).toBe(text);
+    }
+  });
+
   it("leaves two backslashes in prose alone", () => {
     expect(repairLatexEscapes("C:\\\\cdot\\\\file")).toBe("C:\\\\cdot\\\\file");
   });
