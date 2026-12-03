@@ -462,6 +462,39 @@ test("the results prepare the drill in place: the page stays, the button is at w
   }
 });
 
+test("a quiz handed in on the page opens the drill of its mistakes ready to answer, not as results still being graded", async () => {
+  test.setTimeout(180000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-handed-drill-"));
+  const app = await launch(userData, drillReplies());
+  try {
+    const page = await app.firstWindow();
+    page.setDefaultTimeout(30000);
+    const { planId, topics } = await setupPlan(userData, page, app);
+    // A new attempt of the gapped topic's quiz, answered and handed in on the page itself, as a student does.
+    const db = new DatabaseSync(dbPath(userData), { timeout: 10000 });
+    db.prepare("INSERT INTO attempts(id,plan_id,item_id,started_at) VALUES('fresh-attempt',?,'gap-quiz-0',?)").run(planId, Date.now());
+    db.close();
+    await goto(page, `/plans/${planId}/quiz/${topics[1]!}?attempt=fresh-attempt`);
+    const sheet = page.getByRole("complementary", { name: "Domande" });
+    await sheet.getByRole("button", { name: "Consegna", exact: true }).click();
+    await page.getByRole("group", { name: /^Consegni con 3 domande vuote/ }).getByRole("button", { name: "Consegna" }).click();
+    await expect(page.locator(".px-res-title")).toBeVisible();
+    await expect(page.locator(".px-res")).not.toContainText("Correggo le tue risposte.");
+    await page.getByRole("button", { name: /^Rivedi (l'errore|i \d+ errori)$/ }).click();
+    // The drill is a new attempt on the same page: it opens on its first question, with nothing of the old hand-in.
+    await expect(page).toHaveURL(/\/quiz\/[^?]+\?attempt=(?!fresh-attempt)/, { timeout: 60000 });
+    await expect(page.getByRole("heading", { name: "Prima una breve spiegazione" })).toBeVisible();
+    await expect(page.locator(".px-qz-sheet")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Domanda 1 di 5/ })).toBeVisible();
+    await expect(page.locator(".px-res")).toHaveCount(0);
+    await expect(page.getByText("Correggo le tue risposte.")).toHaveCount(0);
+    await expect(sheet.getByRole("button", { name: "Consegna", exact: true })).toBeEnabled();
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
 test("a gap drill opened from the path is requested once: Back from its quiz does not start another", async () => {
   test.setTimeout(180000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-drill-back-"));

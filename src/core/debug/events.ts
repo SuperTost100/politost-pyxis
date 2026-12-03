@@ -30,6 +30,8 @@ type Field = string | number | boolean | null | undefined;
 
 let root = "";
 let size: number | undefined;
+/** The folder the queue has made, so a line costs no mkdir. A line that fails makes it again. */
+let made = "";
 let dropped = 0;
 let queue: Promise<void> = Promise.resolve();
 
@@ -37,6 +39,7 @@ let queue: Promise<void> = Promise.resolve();
 export function setAppLogRoot(path: string): void {
   root = path;
   size = undefined;
+  made = "";
 }
 
 /** Waits for the lines queued so far. Tests and the export use it. */
@@ -70,18 +73,30 @@ export function appEvent(event: string, fields: Record<string, Field> = {}): voi
       const text = `${JSON.stringify(line)}\n`;
       const bytes = Buffer.byteLength(text);
       const file = join(dir, APP_LOG_NAMES[0]!);
-      await mkdir(dir, { recursive: true, mode: 0o700 });
+      if (made !== dir) {
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        made = dir;
+      }
       if (size === undefined) size = await stat(file).then((info) => info.size, () => 0);
       if (size > 0 && size + bytes > APP_LOG_MAX) {
         await rotate(dir);
         size = 0;
       }
-      await appendFile(file, text, { mode: 0o600 });
+      try {
+        await appendFile(file, text, { mode: 0o600 });
+      } catch (err) {
+        // The folder was deleted under the app: it is made again, and the line starts a new file.
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        await appendFile(file, text, { mode: 0o600 });
+        size = 0;
+      }
       size += bytes;
       dropped = 0;
     } catch {
-      // The size on disk is read again before the next line.
+      // The folder is made and the size on disk read again before the next line.
       size = undefined;
+      made = "";
       dropped += 1;
     }
   });
@@ -179,17 +194,38 @@ export function argsShape(args: unknown): string {
 /** Why a tool call did nothing, as a code. */
 export type ToolReason = "no-turn" | "not-offered" | "call-cap" | "invalid-arguments" | "declined" | "threw";
 
+/** An engine's id as the log may hold it: a provider or a model id, never free text. */
+const engineId = (value: string | undefined) => (value && /^[\w.:/-]{1,80}$/.test(value) ? value : undefined);
+
 /**
- * A chat tool call: in the app log its name, the shape of its arguments, how it ended and why; in the chat's detailed log,
- * while debug mode is on, also the arguments and the text the model read back.
+ * A chat tool call: in the app log its name, the shape of its arguments, how it ended and why, and for a tool that made a
+ * model call of its own (the stronger model) the provider and model it ran on; in the chat's detailed log, while debug
+ * mode is on, also the arguments and the text the model read back.
  */
 export function logToolEnd(
   chatId: string,
-  call: { tool: unknown; args: unknown; started: number; outcome: "made" | "declined" | "failed"; reason?: ToolReason; text: string },
+  call: {
+    tool: unknown;
+    args: unknown;
+    started: number;
+    outcome: "made" | "declined" | "failed";
+    reason?: ToolReason;
+    text: string;
+    engine?: { provider: string; model: string };
+  },
 ): void {
   const tool = typeof call.tool === "string" && /^[\w-]{1,64}$/.test(call.tool) ? call.tool : "unknown";
   const ms = Date.now() - call.started;
-  appEvent("chat.tool", { chat: chatId, tool, args: argsShape(call.args), outcome: call.outcome, reason: call.reason, ms });
+  appEvent("chat.tool", {
+    chat: chatId,
+    tool,
+    args: argsShape(call.args),
+    outcome: call.outcome,
+    reason: call.reason,
+    provider: engineId(call.engine?.provider),
+    model: engineId(call.engine?.model),
+    ms,
+  });
   logToolCall(chatId, { tool, outcome: call.outcome, ...(call.reason ? { reason: call.reason } : {}), ms, args: call.args ?? null, text: call.text });
 }
 

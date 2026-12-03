@@ -2936,6 +2936,8 @@
       "whiteboard": "Whiteboard",
       "stop": "Stop",
       "send": "Send",
+      "otherChat": "Another chat is answering",
+      "otherChatTitle": "Another chat is answering: you can send once it has finished.",
       "graph": "Graph",
       "count": "{{used, number}} of {{max, number}} characters",
       "full": "Message limit reached: {{max, number}} characters. Shorten it, or send it in parts.",

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { IpcError } from "../../shared/ipc";
@@ -19,6 +19,12 @@ import {
 } from "./events";
 import { flushDebugLog, setDebugLogRoot, setDebugOn, startCall } from "./log";
 import { setRedact } from "./mask";
+import { askTurn } from "../chat/turn";
+import type { EngineResult } from "../engine/funnel";
+import { rememberReady } from "../engine/selection";
+import { chatToolList } from "../tools/registry";
+import { setTools, stopToolServer } from "../tools/server";
+import { isSolverCall, SOLVER_TOOL } from "../tools/solver";
 
 beforeAll(async () => {
   const { redact } = await import("../engine/funnel");
@@ -44,18 +50,32 @@ describe("app log", () => {
   it("rotates at its size cap and keeps only three files", async () => {
     const dir = tempDir("pyxis-applog-");
     setAppLogRoot(dir);
-    const filler = "x".repeat(200);
-    // Enough lines for more than four full files.
-    const perFile = Math.ceil(APP_LOG_MAX / 250);
-    for (let i = 0; i < perFile * 4.5; i++) appEvent("test.line", { i, code: filler });
+    // Long lines keep the test quick: ten strings at the 300 characters a string keeps make a line of over 3 KB.
+    const filler = Object.fromEntries(Array.from({ length: 10 }, (_, n) => [`f${n}`, "x".repeat(300)]));
+    // Enough lines for 4.5 MB, more than four full files.
+    const count = Math.ceil((APP_LOG_MAX * 4.5) / 3000);
+    for (let i = 0; i < count; i++) appEvent("test.line", { i, ...filler });
     await flushAppLog();
     const names = readdirSync(dir).sort();
     expect(names).toEqual([...APP_LOG_NAMES].sort());
     for (const name of names) expect(readFileSync(join(dir, name)).length).toBeLessThanOrEqual(APP_LOG_MAX);
-    // The newest line is in app.log, older ones moved down.
+    // The newest line is in app.log, older ones moved down, and the oldest file was deleted with the first lines.
     const newest = lines(dir).at(-1)!;
-    expect(newest.i).toBe(Math.ceil(perFile * 4.5) - 1);
+    expect(newest.i).toBe(count - 1);
     expect(Number(lines(dir, "app.2.log")[0]!.i)).toBeLessThan(Number(lines(dir, "app.1.log")[0]!.i));
+    expect(Number(lines(dir, "app.2.log")[0]!.i)).toBeGreaterThan(0);
+  });
+
+  it("makes its folder again when it is deleted under the app", async () => {
+    const dir = join(tempDir("pyxis-applog-"), "logs");
+    setAppLogRoot(dir);
+    appEvent("first");
+    await flushAppLog();
+    rmSync(dir, { recursive: true });
+    appEvent("again");
+    await flushAppLog();
+    expect(lines(dir)).toMatchObject([{ event: "again" }]);
+    expect(lines(dir)[0]).not.toHaveProperty("dropped");
   });
 
   it("counts a line it could not write in the next one it can", async () => {
@@ -152,6 +172,64 @@ describe("app log", () => {
     await flushAppLog();
     expect(readFileSync(join(dir, "app.log"), "utf8")).not.toContain("Derivate");
     expect(lines(dir)).toMatchObject([{ event: "chat.tool", chat: "c-1", tool: "make_cards", args: "topic:s17", outcome: "declined", reason: "call-cap" }]);
+  });
+
+  it("names the provider and model a tool's own call ran on, as ids only", async () => {
+    const dir = tempDir("pyxis-applog-");
+    setAppLogRoot(dir);
+    logToolEnd("c-1", { tool: "ask_stronger_model", args: {}, started: Date.now(), outcome: "made", text: "x", engine: { provider: "antigravity", model: "gemini-4-neon" } });
+    // Anything that is not an id stays out of the line.
+    logToolEnd("c-1", { tool: "ask_stronger_model", args: {}, started: Date.now(), outcome: "made", text: "x", engine: { provider: "codex", model: "a model\nwith Giulia's notes" } });
+    await flushAppLog();
+    expect(lines(dir)).toMatchObject([
+      { tool: "ask_stronger_model", provider: "antigravity", model: "gemini-4-neon" },
+      { tool: "ask_stronger_model", provider: "codex" },
+    ]);
+    expect(lines(dir)[1]).not.toHaveProperty("model");
+    expect(readFileSync(join(dir, "app.log"), "utf8")).not.toContain("Giulia");
+  });
+
+  it("records which stronger model answered a hard exercise in a chat turn", async () => {
+    const dir = tempDir("pyxis-applog-");
+    setAppLogRoot(dir);
+    const db = openDatabase(":memory:");
+    db.prepare("INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('default', ?, 1)").run(
+      JSON.stringify({ provider: "claude", model: "claude-sonnet-5-5" }),
+    );
+    db.prepare("INSERT INTO subjects (id, name, created_at) VALUES ('an', 'Analisi 2', 1)").run();
+    const efforts = ["low", "medium", "high"].map((id) => ({ id }));
+    rememberReady([{ id: "claude", kind: "cli", effort: true, models: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"].map((id) => ({ id, efforts })) }]);
+    setTools(chatToolList(db, false));
+    try {
+      await askTurn(db, {
+        text: "Calcola l'integrale doppio di x^2+y^2 sulla corona 1 <= r <= 2.",
+        subject: "Analisi 2",
+        run: async (input): Promise<EngineResult> => {
+          if (isSolverCall(input.system))
+            return { text: "Risultato: 15π/2.", model: "claude-opus-5-5", provider: "claude", inputTokens: 1 };
+          await fetch(input.tools!.url, {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: `Bearer ${input.tools!.token}` },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: { name: SOLVER_TOOL, arguments: { exercise: "Integrale doppio di x^2+y^2 sulla corona.", request: "La soluzione." } },
+            }),
+          });
+          return { text: "Il risultato è 15π/2.", model: "claude-sonnet-5-5", provider: "claude", inputTokens: 1 };
+        },
+      });
+      await flushAppLog();
+      expect(lines(dir).filter((line) => line.event === "chat.tool")).toMatchObject([
+        { tool: SOLVER_TOOL, outcome: "made", provider: "claude", model: "claude-opus-5-5" },
+      ]);
+      expect(readFileSync(join(dir, "app.log"), "utf8")).not.toContain("Integrale");
+    } finally {
+      await stopToolServer();
+      rememberReady([]);
+      db.close();
+    }
   });
 });
 

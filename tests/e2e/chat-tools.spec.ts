@@ -166,7 +166,8 @@ test("a new chat with no subject files its flashcards in the likeliest subject, 
   const env = {
     PYXIS_E2E_REPLY: [
       "Ecco le flashcard.",
-      `@@tool create_flashcards ${JSON.stringify({ title: "sui tre principi della dinamica", cards: TOOL_CARDS })}`,
+      // The question names no subject; the model's title names one of the two, which is Pyxis's guess, not the student's.
+      `@@tool create_flashcards ${JSON.stringify({ title: "sui tre principi della dinamica di Fisica", cards: TOOL_CARDS })}`,
       "Le ho messe in Fisica 1: se è la materia sbagliata, premi Annulla.",
     ].join("\n"),
   };
@@ -177,7 +178,7 @@ test("a new chat with no subject files its flashcards in the likeliest subject, 
     await fromChiediToExams(first);
     const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     try {
-      db.exec("INSERT INTO subjects(id,name,created_at) VALUES('phys','Fisica 1',1);");
+      db.exec("INSERT INTO subjects(id,name,created_at) VALUES('phys','Fisica 1',1),('chem','Chimica generale',2);");
     } finally {
       db.close();
     }

@@ -77,7 +77,7 @@ export type ToolTurn = {
 
 /** Where a tool files what it makes: the chat's place, with how a guessed subject was chosen or the subjects to ask about. */
 export type FilePlace = ReturnType<ToolTurn["place"]> & {
-  guessed?: "only" | "passages" | "named";
+  guessed?: "only" | "asked" | "passages" | "named";
   candidates?: readonly string[];
 };
 
@@ -89,7 +89,13 @@ export type ToolShown = { resultId: string };
  * `declined` marks a call that did nothing on purpose (a limit, a refusal, nothing to act on), and the text says why. It
  * goes to the model as an ordinary result like any other: see `call` below.
  */
-export type ToolOutcome = { text: string; declined?: true; shown?: ToolShown };
+export type ToolOutcome = {
+  text: string;
+  declined?: true;
+  shown?: ToolShown;
+  /** The engine a tool's own model call ran on (the stronger model), for the app log. */
+  engine?: { provider: string; model: string };
+};
 
 export type Tool = {
   name: string;
@@ -386,6 +392,7 @@ async function call(chat: Chat, params: Record<string, unknown>) {
     outcome: failed ? "failed" : outcome.declined ? "declined" : "made",
     ...(failed ? { reason: "threw" as const } : outcome.declined ? { reason: invalid ? ("invalid-arguments" as const) : ("declined" as const) } : {}),
     text: outcome.text,
+    ...(outcome.engine ? { engine: outcome.engine } : {}),
   });
   return result(outcome.text, failed);
 }

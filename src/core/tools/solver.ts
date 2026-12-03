@@ -115,6 +115,8 @@ export function solverTool(db: Database.Database): Tool {
       const deadline = new AbortController();
       const timer = setTimeout(() => deadline.abort(), deadlineMs);
       const signal = call.signal ? AbortSignal.any([call.signal, deadline.signal]) : deadline.signal;
+      // The model that was asked, for the app log; the one that answered when it did.
+      const engine = { provider: selection.provider, model: selection.model };
       try {
         const result = await generate({
           prompt: solverPrompt(call.language, args),
@@ -125,19 +127,21 @@ export function solverTool(db: Database.Database): Tool {
           ...(call.run ? { run: call.run } : {}),
           usage: call.usage,
         });
-        if (!result.text.trim() || result.finishReason === "length" || result.finishReason === "error") return { text: FAILED };
-        const id = storeSolved(db, turn.chatId, { provider: result.provider, model: result.model || selection.model, ms: Date.now() - started });
+        const ran = { provider: result.provider, model: result.model || selection.model };
+        if (!result.text.trim() || result.finishReason === "length" || result.finishReason === "error") return { text: FAILED, engine: ran };
+        const id = storeSolved(db, turn.chatId, { ...ran, ms: Date.now() - started });
         return {
           text: `The stronger model's solution (write your answer from it, as your instructions say):\n\n${result.text.trim()}`,
           shown: { resultId: id },
+          engine: ran,
         };
       } catch (err) {
-        if (deadline.signal.aborted && !call.signal?.aborted) return { text: TIME_OUT(Math.round(deadlineMs / 1000)) };
+        if (deadline.signal.aborted && !call.signal?.aborted) return { text: TIME_OUT(Math.round(deadlineMs / 1000)), engine };
         if (call.signal?.aborted || isAbort(err)) throw err;
         const code = err instanceof IpcError ? err.code : "";
-        if (code === "quota") return { text: LIMIT };
-        if (code === "model-not-included") return { text: NOT_INCLUDED };
-        return { text: FAILED };
+        if (code === "quota") return { text: LIMIT, engine };
+        if (code === "model-not-included") return { text: NOT_INCLUDED, engine };
+        return { text: FAILED, engine };
       } finally {
         clearTimeout(timer);
       }

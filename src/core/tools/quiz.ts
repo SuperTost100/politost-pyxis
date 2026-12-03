@@ -8,7 +8,7 @@ import { SCHEMA_VERSION } from "../db/migrate";
 import { activityOf } from "../jobs/activity";
 import { enqueueQuiz } from "../study/quizJobs";
 import { goOnWithJob, insertRows, jobRow, jobState, readRows, showJob, stopJob, toolRunner } from "./jobs";
-import { askForSubject, guessedNote } from "./flashcards";
+import { askForSubject, filedSubject, guessedNote } from "./flashcards";
 import type { FilePlace, Tool } from "./server";
 
 /** Characters of the topic the model names. */
@@ -38,8 +38,8 @@ export const QUIZ_DESCRIPTION = [
   "Call it when the student asks for a quiz or a test on a topic (\"fammi un quiz su…\", \"interrogami con un quiz\"), or accepts your offer to make one. Never call it on your own initiative. To ask the student one or two questions in the conversation, just ask them in your answer.",
   "Give `topic` as a few words naming what the quiz covers, in the student's language, and `questions` only when the student asked for a number.",
   `A quiz has at most ${QUIZ_MAX_QUESTIONS} questions of every kind (multiple choice, true or false, fill in, matching and open), written from the exam's material.`,
-  "Pyxis writes the quiz in the background: the call returns once the writing has started, and the student sees a card under your answer that shows the quiz at work and then opens it.",
-  "At most one quiz per answer. After the call, write one short sentence that is true both while it is written and once it is ready, such as that they find it below: never that you are preparing it, and never how long it takes. Do not write the questions in your answer.",
+  "Pyxis writes the quiz in the background: the call returns once the writing has started, and the student sees a card in your answer, where you made the call, that shows the quiz at work and then opens it.",
+  "At most one quiz per answer. After the call, write one short sentence that is true both while it is written and once it is ready, such as that they can open it from its card: never where the card is on the page, never that you are preparing it, and never how long it takes. Do not write the questions in your answer.",
 ].join(" ");
 
 /** What a quiz result stores: where the quiz is, what it is about, and the attempt the student takes it in. */
@@ -54,6 +54,8 @@ export type QuizData = {
   count: number;
   /** The subject's name when Pyxis guessed it for a chat that had none; absent when the chat named it. */
   guessed?: string;
+  /** The subject's name when Pyxis filed in it for a chat that had none without guessing (`filedSubject`). */
+  chosen?: string;
 };
 
 /** The quiz's rows as they were when «Annulla» took them away, and what it did to its jobs, so «Ripristina» undoes it. */
@@ -104,7 +106,12 @@ function quizExam(db: Database.Database, place: FilePlace): Exam | { refused: st
         .all(place.subject.trim()) as Exam[])
     : [];
   if (exams.length === 1) return exams[0]!;
-  const whose = place.guessed ? `${place.subject}, the likeliest subject for this chat,` : "this chat's subject";
+  const whose =
+    place.guessed === "asked"
+      ? `${place.subject}, the subject the student named,`
+      : place.guessed
+        ? `${place.subject}, the likeliest subject for this chat,`
+        : "this chat's subject";
   if (place.guessed && exams.length === 0)
     return {
       refused: `In Pyxis a quiz belongs to an exam, and ${whose} has none, so no quiz was created. Tell the student that a quiz needs an exam (they can create one in Esami) and offer to ask them a few questions here instead.`,
@@ -196,7 +203,7 @@ export function quizTool(db: Database.Database): Tool {
           attemptId: started.attemptId,
           itemId,
           count,
-          ...(filed.guessed && filed.subject ? { guessed: filed.subject } : {}),
+          ...(filed.subject ? filedSubject(filed, filed.subject) : {}),
         };
         const id = uuidv7();
         db.prepare(
@@ -206,7 +213,7 @@ export function quizTool(db: Database.Database): Tool {
         return id;
       })();
       return {
-        text: `Pyxis started writing a quiz of ${count} question${count === 1 ? "" : "s"} on "${title}" in the exam ${exam.title}. The student sees it as a card under your answer, at work and then ready to open. Write one short sentence that is true both while it is written and once it is ready, such as that they find it below: never that you are preparing it, and never how long it takes. Do not write the questions.${guessedNote(filed, "the quiz")}`,
+        text: `Pyxis started writing a quiz of ${count} question${count === 1 ? "" : "s"} on "${title}" in the exam ${exam.title}. The student sees it as a card at work and then ready to open. The card appears in your answer where you made the call, so never say where it is on the page: words such as below or above are often wrong. Write one short sentence that is true both while it is written and once it is ready, such as that they can open it from its card: never that you are preparing it, and never how long it takes. Do not write the questions.${guessedNote(filed, "the quiz")}`,
         shown: { resultId },
       };
     },
