@@ -3604,8 +3604,11 @@
     "notIncluded_one": "{{models}} non è nel tuo abbonamento",
     "notIncluded_other": "{{models}} non sono nel tuo abbonamento",
     "debug": "Mostra dettagli tecnici e debug",
-    "debugHint": "Pyxis tiene su questo computer il registro di ogni chiamata all'AI dei lavori in Attività: quale AI e modello, quanto è durata, la richiesta e la risposta. Chiavi e token sono nascosti, e niente viene inviato.",
+    "debugHint": "Pyxis tiene su questo computer il registro dettagliato di ogni chiamata all'AI, nelle chat e nei lavori in Attività: quale AI e modello, quanto è durata, la richiesta, la risposta e gli strumenti usati. Chiavi e token sono nascosti, e niente viene inviato.",
     "debugFailed": "Non è stato possibile salvare questa scelta. Riprova.",
+    "exportLogs": "Esporta i log",
+    "exportLogsHint": "Salva uno zip con il registro di Pyxis e un riepilogo del suo stato, da allegare a una segnalazione. Chiavi, indirizzi email e il tuo nome sono nascosti.",
+    "exportLogsButton": "Esporta",
     "perFeatureHint": "Pyxis sceglie da solo il modello per ogni lavoro. Qui puoi fissarne uno per un solo tipo di lavoro: gli altri restano automatici.",
     "intro": {
       "listed": "Pyxis usa il primo della lista. Se finisce le richieste del giorno, passa al successivo."
@@ -4521,5 +4524,20 @@
     "supports": "Per «{{sentence}}»",
     "version": "versione {{n}}",
     "scrollHint": "Le frecce su e giù scorrono il testo"
+  },
+  "logs": {
+    "detailedTitle": "Includere i log dettagliati?",
+    "detailedBody": "La modalità debug ha tenuto dei log dettagliati, che contengono il testo del tuo materiale, delle tue domande e delle risposte. Lasciali fuori se preferisci non condividerli.",
+    "withDetailed": "Esporta tutto",
+    "withoutDetailed": "Esporta senza",
+    "saved": "Log salvati.",
+    "leftOut_one": "Il log dettagliato più vecchio non ci stava ed è rimasto fuori.",
+    "leftOut_other": "I {{count}} log dettagliati più vecchi non ci stavano e sono rimasti fuori.",
+    "failed": "Non è stato possibile esportare i log. Riprova.",
+    "reportTitle": "Segnala un problema",
+    "reportBody": "Si apre il modulo su GitHub con la versione di Pyxis e il tuo sistema già scritti. Se esporti i log e alleghi il file alla segnalazione, è più facile capire cosa è successo.",
+    "openForm": "Apri il modulo",
+    "exportFirst": "Esporta i log",
+    "issueBody": "**Cosa è successo**\n\n\n**Cosa ti aspettavi**\n\n\n**Come farlo succedere di nuovo**\n\n\n---\nPyxis {{version}}\nSistema: {{system}}\n"
   }
 }

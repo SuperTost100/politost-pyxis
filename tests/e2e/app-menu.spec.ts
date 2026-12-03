@@ -4,7 +4,7 @@ import {
   type ElectronApplication,
   type Page,
 } from "@playwright/test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -270,7 +270,8 @@ test("menu items open their pages, the shortcuts list, the updates check and the
     await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL(/#\/settings\/updates$/);
 
-    // Report a problem goes through openExternal, to the issue tracker only.
+    // Report a problem says what the form gets and offers the log export, then goes through openExternal to the issue
+    // tracker only, with the version and the system filled in.
     await app.evaluate(({ shell }) => {
       (globalThis as unknown as { opened: string[] }).opened = [];
       shell.openExternal = async (url: string) => {
@@ -278,13 +279,25 @@ test("menu items open their pages, the shortcuts list, the updates check and the
       };
     });
     await pick(app, "report-problem");
+    const report = page.getByRole("dialog", { name: "Segnala un problema" });
+    await expect(report.getByRole("button", { name: "Esporta i log" })).toBeVisible();
+    await report.getByRole("button", { name: "Apri il modulo" }).click();
+    await expect(report).toHaveCount(0);
     await expect
       .poll(() =>
         app.evaluate(
           () => (globalThis as unknown as { opened: string[] }).opened,
         ),
       )
-      .toEqual(["https://github.com/SuperTost100/politost-pyxis/issues/new"]);
+      .toHaveLength(1);
+    const opened = new URL(
+      (await app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened))[0]!,
+    );
+    expect(`${opened.origin}${opened.pathname}`).toBe("https://github.com/SuperTost100/politost-pyxis/issues/new");
+    // An unpackaged run reports Electron's version as the app's; core is told package.json's.
+    const { version } = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
+    expect(opened.searchParams.get("body")).toContain(`Pyxis ${version}`);
+    expect(opened.searchParams.get("body")).toContain(`Sistema: ${process.platform}`);
   } finally {
     await app.close();
     removeTestFolder(userData);

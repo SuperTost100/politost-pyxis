@@ -240,11 +240,11 @@ export const MODEL_REFUSED_MS = 24 * 60 * 60_000;
 
 const modelKey = (provider: string, model: string) => `${provider}\n${model}`;
 
-let onModelRefused: ((provider: string) => void) | undefined;
+let onModelRefused: ((provider: string, model: string) => void) | undefined;
 
-/** `listener` hears every engine whose subscription refused one of its models, so the automatic plan can move. */
+/** `listener` hears every engine whose subscription refused one of its models, and which, so the automatic plan can move. */
 export function setModelRefusalListener(
-  listener: ((provider: string) => void) | undefined,
+  listener: ((provider: string, model: string) => void) | undefined,
 ): void {
   onModelRefused = listener;
 }
@@ -257,7 +257,7 @@ export function benchModel(
 ): void {
   const until = now + MODEL_REFUSED_MS;
   refusedModels.set(modelKey(provider, model), until);
-  onModelRefused?.(provider);
+  onModelRefused?.(provider, model);
 }
 
 /** The models of this provider its subscription refused, while they stay out. */

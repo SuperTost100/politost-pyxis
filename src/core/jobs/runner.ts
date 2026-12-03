@@ -4,6 +4,7 @@ import type Database from "better-sqlite3";
 import { uuidv7 } from "../../shared/ids";
 import { IpcError, isAbort, type JobView } from "../../shared/ipc";
 import { withUsageScope } from "../engine/usage";
+import { logJobAttempt } from "../debug/events";
 import { removeJobLog } from "../debug/log";
 import { putSetting } from "../settings";
 
@@ -365,6 +366,7 @@ export function createRunner(
       `UPDATE jobs SET state = 'running', error = NULL, updated_at = ? WHERE id = ?`,
     ).run(now, jobId);
     publish(jobId);
+    const attemptEnded = logJobAttempt(jobId, job.kind);
     try {
       const steps = stepsStmt.all(jobId) as StepRow[];
       for (const step of steps) {
@@ -476,6 +478,7 @@ export function createRunner(
         `UPDATE jobs SET state = 'succeeded', progress = 1, step_label = NULL, error = NULL, updated_at = ? WHERE id = ?`,
       ).run(Date.now(), jobId);
     } finally {
+      if (!closed()) attemptEnded(jobStmt.get(jobId) as JobRow | undefined);
       active.delete(jobId);
       publish(jobId);
       kick();

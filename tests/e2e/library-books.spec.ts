@@ -68,7 +68,10 @@ function workspaceFiles(userData: string): string[] {
     for (const name of readdirSync(dir)) {
       const path = join(dir, name);
       if (statSync(path).isDirectory()) walk(path);
-      else if (!/pyxis\.db(-wal|-shm)?$/.test(name)) out.push(`${path}:${statSync(path).size}`);
+      else if (/pyxis\.db(-wal|-shm)?$/.test(name)) continue;
+      // The app log (logs/app*.log) is diagnostics Pyxis writes on every run, not study data a read could leave behind.
+      else if (dir === join(userData, "workspace", "logs") && /^app(\.\d+)?\.log$/.test(name)) continue;
+      else out.push(`${path}:${statSync(path).size}`);
     }
   };
   walk(join(userData, "workspace"));

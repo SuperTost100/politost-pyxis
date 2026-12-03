@@ -569,6 +569,7 @@ async function turn(input: TurnInput): Promise<EngineResult> {
       const log = startCall(scope?.jobId, {
         provider: selection.provider,
         model: selection.model,
+        ...(selection.effort ? { effort: selection.effort } : {}),
         access,
         ...(scope?.kind ? { kind: scope.kind } : {}),
         prompt,

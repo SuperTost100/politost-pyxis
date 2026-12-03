@@ -44,6 +44,7 @@ import { engineSeesImages } from "../engine/capabilities";
 import { LOCAL_PROVIDER } from "../engine/local";
 import { selectionFor, selectionOn, strongestSelection, type StoredSelection } from "../engine/selection";
 import { withUsageScope } from "../engine/usage";
+import { removeChatLog } from "../debug/log";
 import type { Embedder, PassageHit } from "../sources/retrieve";
 import { contentWords, fuseRanks, hitOf, queryEmbedder, retrieveWithModel, topicWords, type PassageRow } from "../sources/retrieve";
 import { readingOrder } from "../sources/smartbook";
@@ -2205,6 +2206,8 @@ export function deleteChat(db: Database.Database, workspace: string, chatId: str
     ];
   })();
   removeUnreferencedBlobs(db, workspace, hashes);
+  // Debug mode's log of the chat goes with it, on every path that deletes it (a failed first question too).
+  void removeChatLog(chatId).catch(() => undefined);
 }
 
 /** A chat with a message. One that was only opened (seeded by "Chiedi") is not part of any list until its first message. */
