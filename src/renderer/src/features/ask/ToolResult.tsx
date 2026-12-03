@@ -486,7 +486,14 @@ function Made({
         </p>
         <p className="title-2 px-toolres-heading">{heading}</p>
         <p className="small px-toolres-where">{details}</p>
-        {view.guessed ? <p className="small px-toolres-more">{t("components.toolResult.guessed", { subject: view.guessed })}</p> : null}
+        {view.guessed ? (
+          <p className="small px-toolres-more">
+            {/* A quiz handed in stays in its exam and has no «Annulla», so the line does not offer it. */}
+            {t(view.tool === "create_quiz" && view.handedIn ? "components.toolResult.guessedKept" : "components.toolResult.guessed", {
+              subject: view.guessed,
+            })}
+          </p>
+        ) : null}
         <div className="px-toolres-actions">
           <Button variant="secondary" size="sm" onClick={open}>
             {t("components.toolResult.open")}

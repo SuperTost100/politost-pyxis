@@ -159,6 +159,12 @@ function noonOf(text: string): number | null {
   return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date.getTime() : null;
 }
 
+/** The session today or later that comes first, or null when there is none: a session already over is never "next". */
+function upcomingSession(db: Database.Database, planId: string, now: number) {
+  const today = startOfDay(now);
+  return readSessions(db, planId).find((session) => session.date >= today) ?? null;
+}
+
 /** The session a new date moves: the next one, as the exam page counts down to it. Null for an exam with no date. */
 function nextSession(db: Database.Database, planId: string, now: number) {
   const sessions = readSessions(db, planId);
@@ -179,14 +185,17 @@ export const dayWithWeekday = (at: number) => `${dayKey(at)} (${WEEKDAYS[new Dat
 export function examContext(db: Database.Database, where: ReturnType<ToolTurn["place"]>, now: number): string {
   const exam = chatExam(db, where);
   if ("refused" in exam) return "";
-  const session = nextSession(db, exam.id, now);
+  const session = upcomingSession(db, exam.id, now);
+  const last = session ? undefined : readSessions(db, exam.id).at(-1);
   const topics = db.prepare("SELECT count(*) FROM topics WHERE plan_id = ? AND archived_at IS NULL").pluck().get(exam.id) as number;
   const hours = readPlannerSettings(db).weeklyHours;
   return [
     where.planId ? "" : `Exam of this subject: ${plainName(exam.title).replace(/\s+/g, " ").trim()}.`,
     session
       ? `Next exam session: ${dayWithWeekday(session.date)}${session.label ? `, ${plainName(session.label).replace(/\s+/g, " ").trim()}` : ""}.`
-      : "Next exam session: none set.",
+      : last
+        ? `Next exam session: none ahead, the last one was ${dayWithWeekday(last.date)}.`
+        : "Next exam session: none set.",
     `Topics in the path: ${topics}.`,
     hours === null ? "" : `Weekly study hours, for all exams: ${hours}.`,
   ]
@@ -337,10 +346,12 @@ function resolve(db: Database.Database, args: PathRequest, ctx: Omit<ProposalCon
   let wanted = args.exam_date;
   if (shift !== undefined) {
     if (shift === 0) return { refused: "A shift of 0 days changes nothing, so nothing was proposed." };
-    const session = nextSession(db, exam.id, ctx.now);
+    const session = upcomingSession(db, exam.id, ctx.now);
     if (!session)
       return {
-        refused: `${exam.title} has no exam date yet, so there is no date to move by ${shift} days and nothing was proposed. Ask the student for the date and call again with exam_date.`,
+        refused: readSessions(db, exam.id).length
+          ? `${exam.title} has no exam session ahead (every one is over), so there is no date to move by ${shift} days and nothing was proposed. Ask the student for the new date and call again with exam_date.`
+          : `${exam.title} has no exam date yet, so there is no date to move by ${shift} days and nothing was proposed. Ask the student for the date and call again with exam_date.`,
       };
     wanted = dayKey(addDays(session.date, shift));
   }

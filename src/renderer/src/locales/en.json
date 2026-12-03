@@ -3087,6 +3087,7 @@
       "duplicates_one": "{{count}} was already in the deck and wasn’t added.",
       "duplicates_other": "{{count}} were already in the deck and weren’t added.",
       "guessed": "This chat had no subject, so Pyxis chose {{subject}}, the likeliest one. If it’s wrong, press Undo.",
+      "guessedKept": "This chat had no subject, so Pyxis chose {{subject}}, the likeliest one.",
       "open": "Open",
       "undo": "Undo",
       "undone_one": "{{count}} flashcard undone: it’s no longer in the deck.",

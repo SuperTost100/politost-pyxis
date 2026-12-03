@@ -149,14 +149,14 @@ export function chatPlace(db: Database.Database, chatId: string): ReturnType<Too
   };
 }
 
-/** Whether a later proposal, of any kind, was saved with a reply of the chat. */
+/** Whether a later proposal, of any kind, was saved with a later reply of the chat: one in the same reply replaces nothing. */
 function newerSaved(db: Database.Database, row: Row): boolean {
   return !!db
     .prepare(
       `SELECT 1 FROM chat_tool_results r JOIN messages m ON m.id = r.message_id AND m.chat_id = r.chat_id
-       WHERE r.chat_id = ? AND r.tool IN (SELECT value FROM json_each(?)) AND r.rowid > ? LIMIT 1`,
+       WHERE r.chat_id = ? AND r.tool IN (SELECT value FROM json_each(?)) AND r.rowid > ? AND r.message_id IS NOT ? LIMIT 1`,
     )
-    .get(row.chat_id, JSON.stringify(PROPOSAL_TOOLS), row.seq);
+    .get(row.chat_id, JSON.stringify(PROPOSAL_TOOLS), row.seq, row.message_id);
 }
 
 /** Whether the reply that made the proposal is saved, so the student can decide on it. */

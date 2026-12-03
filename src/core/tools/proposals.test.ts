@@ -319,6 +319,11 @@ describe("propose_path_change by a number of days", () => {
     const past = await tool.run(turn({ planId, subject: null }), pathInput.parse({ exam_date_shift_days: -3 }));
     expect(past.declined).toBe(true);
     expect(past.text).toContain(`${fromToday(-2).key} is already past`);
+    // A shift moves an upcoming session only, never one already over.
+    saveSessions(db, planId, [{ date: fromToday(-1).at, label: "Scritto" }]);
+    const over = await tool.run(turn({ planId, subject: null }), pathInput.parse({ exam_date_shift_days: 2 }));
+    expect(over.declined).toBe(true);
+    expect(over.text).toMatch(/no exam session ahead/);
     saveSessions(db, planId, []);
     const undated = await tool.run(turn({ planId, subject: null }), pathInput.parse({ exam_date_shift_days: 2 }));
     expect(undated.declined).toBe(true);
@@ -925,6 +930,19 @@ describe("proposals and the rest of the chat", () => {
     expect(decideProposal(db, "chat", declined, "reopen", undefined).state).toBe("expired");
     expect(readPlannerSettings(db).weeklyHours).toBe(6);
     expect(toolView(db, "chat", deletion.shown!.resultId)).toMatchObject({ state: "pending" });
+  });
+
+  it("reopens a declined proposal next to another one of the same reply", async () => {
+    const { db, planId } = fixture();
+    const hours = (await proposePathTool(db).run(turn({ planId, subject: "Fisica" }), pathInput.parse({ weekly_hours: 9 }))).shown!.resultId;
+    const deletion = (await proposeDeleteTool(db).run(turn({ planId, subject: "Fisica" }), deleteInput.parse({ kind: "flashcards", topic: "Cinematica" }))).shown!.resultId;
+    // Both are saved with one reply.
+    messages += 1;
+    db.prepare(`INSERT INTO messages (id, chat_id, role, body, created_at) VALUES (?, 'chat', 'assistant', 'both', ?)`).run(`m${messages}`, messages);
+    linkToolResults(db, "chat", `m${messages}`, [hours, deletion]);
+    expect(decideProposal(db, "chat", hours, "decline", undefined).state).toBe("declined");
+    expect(decideProposal(db, "chat", hours, "reopen", undefined).state).toBe("pending");
+    expect(toolView(db, "chat", deletion)).toMatchObject({ state: "pending" });
   });
 
   it("lists the decisions made since the model's last reply, for the next turn", async () => {

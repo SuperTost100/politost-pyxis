@@ -3087,6 +3087,7 @@
       "duplicates_one": "{{count}} era già nel mazzo e non è stata aggiunta.",
       "duplicates_other": "{{count}} erano già nel mazzo e non sono state aggiunte.",
       "guessed": "La chat non aveva una materia, quindi Pyxis ha scelto {{subject}}, la più probabile. Se è sbagliata, premi Annulla.",
+      "guessedKept": "La chat non aveva una materia, quindi Pyxis ha scelto {{subject}}, la più probabile.",
       "open": "Apri",
       "undo": "Annulla",
       "undone_one": "{{count}} flashcard annullata: non è più nel mazzo.",

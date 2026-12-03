@@ -147,8 +147,10 @@ export function flashcardsTool(db: Database.Database): Tool {
             .prepare(`SELECT front FROM cards WHERE id IN (SELECT value FROM json_each(?)) ORDER BY rowid LIMIT 3`)
             .all(JSON.stringify(result.ids)) as Array<{ front: string }>
         ).map((row) => row.front);
-        // A model that splits one request over several calls still gets one card in the reply.
-        const earlier = turn.kept[TOOL_NAME];
+        // A model that splits one request over several calls still gets one card in the reply, one per deck: a card's
+        // «Annulla» takes only the cards of the deck it names.
+        const key = `${TOOL_NAME}:${"planId" in where ? where.planId : where.subjectId}`;
+        const earlier = turn.kept[key];
         if (earlier) {
           addFlashcards(db, turn.chatId, earlier, { cardIds: result.ids, duplicates: result.skipped, fronts });
           return { ...result, resultId: earlier };
@@ -161,7 +163,7 @@ export function flashcardsTool(db: Database.Database): Tool {
           fronts,
           ...(guessed ? { guessed } : {}),
         });
-        turn.kept[TOOL_NAME] = resultId;
+        turn.kept[key] = resultId;
         return { ...result, resultId };
       })();
       if (!saved.resultId)

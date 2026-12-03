@@ -44,6 +44,26 @@ describe("the subject a chat tool files in when the chat has none", () => {
     });
   });
 
+  it("tells apart subjects whose names differ by a numeral when the request names it, and asks when it does not", () => {
+    const tester = ["Analisi Matematica I", "Analisi matematica II", "Fisica 1"];
+    const both = ["Analisi Matematica I", "Analisi matematica II"];
+    // The student's answer to the question, word for word.
+    expect(guessSubject(tester, [], ["Analisi matematica II"])).toEqual({ subject: "Analisi matematica II", by: "named" });
+    expect(guessSubject(tester, [], ["analisi matematica I"])).toEqual({ subject: "Analisi Matematica I", by: "named" });
+    // A numeral right after a word of the name, roman or arabic.
+    expect(guessSubject(tester, [], ["fammi 5 flashcard su analisi 2"])).toEqual({ subject: "Analisi matematica II", by: "named" });
+    expect(guessSubject(tester, [], ["flashcard di Analisi II"])).toEqual({ subject: "Analisi matematica II", by: "named" });
+    expect(guessSubject(tester, [], ["una mappa di analisi 1"])).toEqual({ subject: "Analisi Matematica I", by: "named" });
+    // A count elsewhere in the request is not the subject's numeral.
+    expect(guessSubject(tester, [], ["fammi 2 flashcard su analisi"])).toEqual({ subject: null, candidates: both });
+    expect(guessSubject(tester, [], ["analisi"])).toEqual({ subject: null, candidates: both });
+    // A name given in full counts before passages that lean to the other subject.
+    expect(guessSubject(tester, votes([["Analisi Matematica I", 3]]), ["Analisi matematica II"])).toEqual({
+      subject: "Analisi matematica II",
+      by: "named",
+    });
+  });
+
   it("asks, naming the subjects in question, when passages tie or a word names several and nothing settles it", () => {
     expect(guessSubject(library, votes([["Fisica 1", 2], ["Chimica generale", 2]]), ["una domanda"])).toEqual({
       subject: null,

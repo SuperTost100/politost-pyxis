@@ -67,15 +67,48 @@ const wordsOf = (text: string) => foldText(text).split(/[^\p{L}\p{N}]+/u).filter
 /** The words of a subject's name that can tell it from others: four letters or more, and not a common word. */
 const telling = (name: string) => wordsOf(name).filter((word) => word.length >= 4 && !COMMON_WORDS.has(word));
 
+const ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+
+/** A numeral as courses are numbered, 1 to 10 in digits or roman ("2", "ii"), or null. */
+const numeral = (word: string): number | null => (/^\d{1,2}$/.test(word) ? Number(word) : ROMAN.indexOf(word) + 1 || null);
+
+/**
+ * Whether a text names the subject exactly: its whole name in a row ("analisi matematica ii"), or a telling word of the
+ * name, with any other words of it after, followed by the subject's own numeral ("analisi 2", "Analisi II"). A number
+ * elsewhere, as in "fammi 2 flashcard su analisi", does not count.
+ */
+function namesExactly(name: string, texts: readonly string[][]): boolean {
+  const own = wordsOf(name);
+  const number = own.length > 1 ? numeral(own.at(-1)!) : null;
+  const tells = new Set(telling(name));
+  const inName = new Set(own);
+  return texts.some((words) =>
+    words.some((word, at) => {
+      if (own.every((part, i) => words[at + i] === part)) return true;
+      if (number === null || !tells.has(word)) return false;
+      let next = at + 1;
+      while (next < words.length && inName.has(words[next]!) && numeral(words[next]!) === null) next += 1;
+      return next < words.length && numeral(words[next]!) === number;
+    }),
+  );
+}
+
 /**
  * Where a chat tool files what it makes when the chat has neither exam nor subject, as the likeliest guess: the only
- * subject there is; else the subject most of this turn's relevant passages belong to, when one leads; else the one subject
- * whose name `texts` (the question, the topic the tool was asked for) name with a telling word of it. When passages tie
- * or a word names several subjects, or nothing names any, there is no guess, and `candidates` are the subjects to ask
- * about: those the clue pointed to, or all of them. Subjects come back in the spelling of `subjects`.
+ * subject there is; else the one `texts` (the question, the topic the tool was asked for) name exactly, numeral included
+ * (`namesExactly`); else the subject most of this turn's relevant passages belong to, when one leads; else the one subject
+ * whose name the texts name with a telling word of it. When passages tie or a word names several subjects, or nothing
+ * names any, there is no guess, and `candidates` are the subjects to ask about: those the clue pointed to, or all of
+ * them. Subjects come back in the spelling of `subjects`.
  */
 export function guessSubject(subjects: readonly string[], votes: readonly SubjectVote[], texts: readonly string[]): SubjectGuess {
   if (subjects.length === 1) return { subject: subjects[0]!, by: "only" };
+  // A name given in full is the student's own choice, as when they answer the question asking which subject.
+  const textWords = texts.map(wordsOf);
+  const exact = subjects.filter((name) => namesExactly(name, textWords));
+  const longest = Math.max(0, ...exact.map((name) => wordsOf(name).length));
+  const fullest = exact.filter((name) => wordsOf(name).length === longest);
+  if (fullest.length === 1) return { subject: fullest[0]!, by: "named" };
   const byName = new Map(subjects.map((name) => [name.toLocaleLowerCase(), name]));
   const counts = new Map<string, number>();
   for (const vote of votes) {

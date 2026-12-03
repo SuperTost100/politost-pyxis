@@ -230,6 +230,10 @@ describe("plan-scoped chat", () => {
       const loose = await systemFor(db, { text: question, sourceIds: [sourceId] });
       expect(loose.system).toContain("Today: 2026-12-03 (Thursday).");
       expect(loose.system).not.toContain("Next exam session");
+      // When every session is over, none is called the next one.
+      db.prepare("DELETE FROM plan_sessions WHERE id = 's1'").run();
+      const over = await systemFor(db, { text: question, planId: "plan" });
+      expect(over.system).toContain("Next exam session: none ahead, the last one was 2026-11-10 (Tuesday).");
       // An exam with no date says so, instead of leaving the model to guess.
       db.prepare("DELETE FROM plan_sessions").run();
       const undated = await systemFor(db, { text: question, planId: "plan" });
