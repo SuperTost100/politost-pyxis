@@ -92,6 +92,14 @@ describe("ask_stronger_model: which model", () => {
     expect(solverSelection(db, { provider: "antigravity", model: "gemini-4-hydrogen" })).toMatchObject({ model: "gemini-4-carbon" });
   });
 
+  it("keeps a different model for the solver when the account lists only Flash and Hydrogen", () => {
+    const db = setup();
+    rememberReady([tool("antigravity", ["gemini-3.8-flash", "gemini-4-hydrogen"])]);
+    // The chat runs on Flash, the first model of the fast role, so the solver on Hydrogen is another model and is offered.
+    const solver = solverSelection(db, { provider: "antigravity", model: "gemini-3.8-flash" });
+    expect(solver).toMatchObject({ provider: "antigravity", model: "gemini-4-hydrogen" });
+  });
+
   it("is always on the tool answering the chat, whatever a stored row names", () => {
     const db = setup();
     rememberReady([claude, codex, gemini]);

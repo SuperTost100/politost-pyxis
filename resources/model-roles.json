@@ -52,7 +52,7 @@
       "roles": {
         "fast": {
           "effort": "low",
-          "models": ["gemini-4-hydrogen", "gemini-3.8-flash"]
+          "models": ["gemini-3.8-flash", "gemini-4-hydrogen"]
         },
         "mid": {
           "effort": "medium",
