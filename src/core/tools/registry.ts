@@ -2,10 +2,12 @@ import type Database from "better-sqlite3";
 import { flashcardsTool } from "./flashcards";
 import { mapTool } from "./map";
 import { progressTool } from "./progress";
+import { proposeCardEditTool } from "./proposeCardEdit";
 import { proposeDeleteTool } from "./proposeDelete";
 import { proposeExamTool } from "./proposeExam";
 import { proposePathTool } from "./proposePath";
 import { quizTool } from "./quiz";
+import { readFlashcardsTool } from "./readFlashcards";
 import { solverTool } from "./solver";
 import type { Tool } from "./server";
 
@@ -20,8 +22,10 @@ import type { Tool } from "./server";
 export function chatToolList(db: Database.Database, jobs: boolean): Tool[] {
   return [
     flashcardsTool(db),
+    readFlashcardsTool(db),
     progressTool(db),
     proposePathTool(db),
+    proposeCardEditTool(db),
     ...(jobs ? [mapTool(db), quizTool(db), proposeExamTool(db), proposeDeleteTool(db)] : []),
     solverTool(db),
   ];

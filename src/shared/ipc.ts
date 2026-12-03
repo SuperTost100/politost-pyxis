@@ -670,6 +670,35 @@ const deleteProposalView = z.object({
   restorable: z.boolean(),
   /** After «Annulla»: how many came back (flashcards the student restored or removed again since do not). */
   back: z.number().int().nullable(),
+  /**
+   * Which flashcards: a topic's, the subject's outside its exams, the ones this chat made, cards picked by id, the ones
+   * any chat made in the subject, or every card of the subject. Null for a map or a quiz.
+   */
+  set: z.enum(["topic", "subject", "chat", "ids", "chats", "all"]).nullable(),
+  /** Cards the student wrote by hand that this deletion takes too. */
+  handMadeIn: z.number().int(),
+  /** For cards picked by id: the first fronts, so the card says which they are. */
+  fronts: z.array(z.string()),
+});
+/**
+ * `propose_card_edit`: new text for flashcards, shown card by card as the text now and the text after. Once applied,
+ * «Annulla» puts back the old text of the cards nobody edited again since; `back` says how many it put back.
+ */
+const cardEditProposalView = z.object({
+  ...proposalBase,
+  tool: z.literal("propose_card_edit"),
+  cards: z.array(
+    z.object({
+      id: z.string(),
+      /** The exam and topic, or the subject, the card is in. */
+      place: z.string(),
+      handMade: z.boolean(),
+      before: z.object({ front: z.string(), back: z.string() }),
+      after: z.object({ front: z.string(), back: z.string() }),
+    }),
+  ),
+  restorable: z.boolean(),
+  back: z.number().int().nullable(),
 });
 /**
  * `ask_stronger_model`: the chat's model handed an exercise to a stronger model, which solved it. It shows nothing where
@@ -689,12 +718,14 @@ export const toolResultView = z.discriminatedUnion("tool", [
   pathProposalView,
   examProposalView,
   deleteProposalView,
+  cardEditProposalView,
 ]);
 export type ToolResultView = z.infer<typeof toolResultView>;
 export type PathProposalView = z.infer<typeof pathProposalView>;
 export type ExamProposalView = z.infer<typeof examProposalView>;
 export type DeleteProposalView = z.infer<typeof deleteProposalView>;
-export type ProposalView = PathProposalView | ExamProposalView | DeleteProposalView;
+export type CardEditProposalView = z.infer<typeof cardEditProposalView>;
+export type ProposalView = PathProposalView | ExamProposalView | DeleteProposalView | CardEditProposalView;
 /** What a tool made, as opposed to what it proposed. */
 export type MadeResultView = FlashcardsResultView | MapResultView | QuizResultView;
 export type FlashcardsResultView = z.infer<typeof flashcardsResultView>;

@@ -87,7 +87,7 @@ function searchable(front: string, back: string): string {
 }
 
 /** Folds the text of cards that are new or changed since the last search (`search_text` is NULL for them). */
-function fillSearchText(db: Database.Database): void {
+export function fillSearchText(db: Database.Database): void {
   const pending = db
     .prepare(`SELECT id, front, back FROM cards WHERE search_text IS NULL`)
     .all() as Array<{ id: string; front: string; back: string }>;

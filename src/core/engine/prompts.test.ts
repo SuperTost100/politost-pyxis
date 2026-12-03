@@ -51,9 +51,11 @@ describe("prompt templates", () => {
     // version 11 the proposal tools (10 was their own branch's number before 9 landed), versions 12 and 13 the map and
     // quiz card wording after tool calls and refusals, and version 14 adds the missing-drawings Settings guidance and
     // forbids ASCII diagrams. Version 15 tells the model the context block names today's date and the exam's next
-    // session, and to move the exam by a number of days without asking the student for a date.
-    expect(loadTemplate("chat.tutor").version).toBe("15");
+    // session, and to move the exam by a number of days without asking the student for a date. Version 16 adds
+    // read_flashcards and propose_card_edit: read the cards before changing them, and "the cards you made" means any chat's.
+    expect(loadTemplate("chat.tutor").version).toBe("16");
     expect(loadTemplate("chat.tutor").body).toContain("Never ask the student for today's date or the exam's date");
+    expect(loadTemplate("chat.tutor").body).toContain("Read the cards before you propose to rewrite or delete cards you have not read");
     expect(loadTemplate("chat.tutor").body).toContain("point them to the Settings path named in the context block");
     expect(loadTemplate("chat.tutor").body).toContain("Never draw a diagram, graph, plot or schema with ASCII art");
     expect(loadTemplate("chat.tutor").body).toContain("When the tool made a map or a quiz");

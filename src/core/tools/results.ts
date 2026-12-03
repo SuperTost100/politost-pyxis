@@ -7,6 +7,7 @@ import { resumeToolJobs } from "./jobs";
 import { dropMap, mapView, restoreMap, retryMap, undoMap, type MapData, type MapUndone } from "./map";
 import { dropQuiz, quizView, restoreQuiz, retryQuiz, undoQuiz, type QuizData, type QuizUndone } from "./quiz";
 import { expireOlderProposals, isProposal, proposalView, unwithdrawProposal, withdrawProposal } from "./proposals";
+import { editNote } from "./proposeCardEdit";
 import { deleteNote } from "./proposeDelete";
 import { examNote } from "./proposeExam";
 import { pathNote } from "./proposePath";
@@ -369,6 +370,7 @@ export function toolNote(view: ToolResultView): string {
   if (view.tool === "propose_path_change") return pathNote(view);
   if (view.tool === "propose_exam") return examNote(view);
   if (view.tool === "propose_delete") return deleteNote(view);
+  if (view.tool === "propose_card_edit") return editNote(view);
   if (view.tool === SOLVER_TOOL) return "";
   if (view.tool === "create_map") {
     const what = `the concept map "${view.topic}" in Mappe, under ${view.subject}`;
