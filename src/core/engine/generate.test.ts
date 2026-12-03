@@ -1371,6 +1371,23 @@ describe("a chosen engine whose subscription refuses the model", () => {
       expect(isModelBenched("antigravity", "gemini-3.8-flash")).toBe(false);
     });
 
+    it("does not re-pick the withdrawn model from a plan older than the listing", async () => {
+      // The plan was made while the account offered Flash; Settings has since read a listing without it.
+      rememberReady([offering([flash, ...today])]);
+      rememberModels("antigravity", today.filter((model) => /^gemini-\d/.test(model.id)), today);
+      const asked: string[] = [];
+      await generate({
+        selection: { provider: "antigravity", model: "gemini-3.8-flash", effort: "low", chosenFor: "cards" },
+        prompt: "hi",
+        run: async (input) => {
+          asked.push(input.selection.model);
+          if (input.selection.model === "gemini-3.8-flash") throw notOffered(input.selection.model);
+          return result({ text: "ciao", provider: "antigravity", model: input.selection.model });
+        },
+      });
+      expect(asked).toEqual(["gemini-4-hydrogen"]);
+    });
+
     it("moves to the role's next offered model when the tool refuses it, and says which model answered", async () => {
       // The plan still holds the withdrawn model, as when the account's list could not be read.
       rememberReady([offering([flash, ...today])]);
