@@ -4,7 +4,7 @@ import type Database from "better-sqlite3";
 import { effortScale, nearestEffort, studentEffort } from "../../shared/effort";
 import { planAuto, type AutoFeature, type AutoProvider } from "./auto";
 import { isBenched, isModelBenched } from "./bench";
-import { effortsOf, runsAs, unfoldVariant, wasReported } from "./efforts";
+import { effortsOf, leftOut, runsAs, unfoldVariant, wasReported } from "./efforts";
 import { automaticEffortOn, isForeignModel, isOwnModel } from "./model-roles";
 import type { ProviderId } from "./funnel";
 import { LOCAL_PROVIDER, localData, readLocal } from "./local";
@@ -216,10 +216,20 @@ export function offLimits(provider: string, model: string): boolean {
   );
 }
 
+let onWithdrawn: ((provider: string) => void) | undefined;
+
+/** `listener` hears every tool whose stored automatic choice named a model the account no longer lists. */
+export function setWithdrawnListener(listener: ((provider: string) => void) | undefined): void {
+  onWithdrawn = listener;
+}
+
 /**
  * The selection a call runs with. One that names a model its tool may not run, as a job saved by an earlier build can,
  * becomes the automatic choice for its task (the default task for a pinned one), on the same tool when it is ready and
- * on the next one otherwise. With no tool ready to take it the call stops, so the tool is never asked for that model.
+ * on the next one otherwise. So does an automatic choice whose model the tool's last listing left out, stored while the
+ * account still offered it; the listener then has the stored choices planned again. A model the student pinned is sent
+ * as it is, and a refusal names it. With no tool ready to take it the call stops, so the tool is never asked for that
+ * model.
  */
 export function currentSelection<T extends { provider: string; model: string; chosenFor?: string }>(selection: T): T {
   // A job an earlier build saved can hold a level folded into the model id (`gemini-4-neon-xhigh`): it resumes as that
@@ -227,7 +237,9 @@ export function currentSelection<T extends { provider: string; model: string; ch
   // that id with no effort flag).
   const unfolded = unfoldVariant(selection.provider, selection.model);
   if (unfolded) selection = runnable({ ...selection, ...unfolded });
-  if (!offLimits(selection.provider, selection.model)) return selection;
+  const withdrawn = selection.chosenFor !== undefined && leftOut(selection.provider, selection.model);
+  if (!withdrawn && !offLimits(selection.provider, selection.model)) return selection;
+  if (withdrawn) onWithdrawn?.(selection.provider);
   const feature = selection.chosenFor ?? "default";
   // The same tool first, so a job keeps its tool whatever order the student put their tools in; the plan for all the
   // ready tools only when that one cannot serve the task.
@@ -298,14 +310,15 @@ export function fallbackSelection(
 }
 
 /**
- * The providers with only the models their subscription has not refused today. A level the tool lists as a model of its
- * own (`gemini-4-neon-xhigh`) is refused under that id, so it leaves its model's levels; a model left with none goes.
+ * The providers with only the models their subscription has not refused today and the tool's latest listing still holds:
+ * Settings may have read a listing newer than the plan (`leftOut`). A level the tool lists as a model of its own
+ * (`gemini-4-neon-xhigh`) is refused under that id, so it leaves its model's levels; a model left with none goes.
  */
 export function withoutRefusedModels(providers: AutoProvider[]): AutoProvider[] {
   return providers.map((provider) => ({
     ...provider,
     models: provider.models.flatMap((model) => {
-      if (isModelBenched(provider.id, model.id)) return [];
+      if (isModelBenched(provider.id, model.id) || leftOut(provider.id, model.id)) return [];
       const efforts = model.efforts.filter((effort) => !isModelBenched(provider.id, runsAs(provider.id, model.id, effort.id)));
       return model.efforts.length && !efforts.length ? [] : [{ ...model, efforts }];
     }),
