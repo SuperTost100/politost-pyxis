@@ -13,7 +13,7 @@ import {
   type DragEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { usePlace } from "../../app/usePlace";
 import { ChatMessage, ThinkingMessage } from "../../components/ChatMessage";
 import { AttachmentChip } from "./AttachmentChip";
@@ -372,6 +372,14 @@ export function AskPage() {
   const [announcement, setAnnouncement] = useState("");
   const chatNow = useRef(chatId);
   chatNow.current = chatId;
+  // The new chat the page is moving to at its question event, until the router has drawn the page there. A reply that
+  // ends sooner than that still belongs on this page, with its notices.
+  const moving = useRef<string | null>(null);
+  const { key: entry } = useLocation();
+  useLayoutEffect(() => {
+    moving.current = null;
+  }, [entry]);
+  const shownChat = () => chatNow.current ?? moving.current ?? "";
   // The files of the draft on screen. They live in the session store, so an attach that finishes while another chat is on
   // screen lands in the draft that started it, and each draft is attached to one batch at a time (see `draftFiles.ts`).
   const files = useDraftFiles(chatId ?? "");
@@ -787,7 +795,7 @@ export function AskPage() {
 
   const here = useRef<Screen>(null!);
   here.current = {
-    chat: () => chatNow.current ?? "",
+    chat: shownChat,
     composer: () => composerFor.current ?? "",
     restore(held) {
       setDraft((current) => current || held.draft);
@@ -798,6 +806,7 @@ export function AskPage() {
       // stays where it is.
       if (!stillHere()) return;
       arrived.current = to;
+      moving.current = to;
       // Anything typed between Send and the question event moves with the student to the new chat.
       const typed = sessionStorage.getItem(draftKey());
       if (typed) sessionStorage.setItem(draftKey(to), typed);
@@ -819,7 +828,7 @@ export function AskPage() {
       setSkipped(skippedImages);
       setLeftOut(left.map((file) => ({ ...file, key: (leftOutKeys += 1) })));
       if (reply) announce();
-      if (to === (chatNow.current ?? "")) return;
+      if (to === shownChat()) return;
       arrived.current = to;
       // Anything typed or picked while the first reply was written moves with the student to the new chat.
       if (!chatNow.current) {

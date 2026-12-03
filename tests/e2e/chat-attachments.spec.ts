@@ -630,6 +630,32 @@ test("the notice of files sent without does not follow the student to another ch
   }
 });
 
+test("the notice of files sent without shows on a new chat's page that the window draws late", async () => {
+  test.setTimeout(120000);
+  const { app, page, userData } = await launch();
+  const dir = mkdtempSync(join(tmpdir(), "pyxis-chat-files-"));
+  try {
+    const bad = join(dir, "rotto.pdf");
+    sparse(bad, 1);
+    await pick(app, bad);
+    await attach(page);
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Riassumi");
+    await expect(page.locator(".ask-attachments li").filter({ hasText: "rotto.pdf" })).toContainText(/non riesce|leggere/, { timeout: 30000 });
+    // A slow window: the reply ends before the page has been drawn at the new chat's address, as on a busy CI machine.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 8 });
+    await box.press("Enter");
+    await expect(page.getByText("Ho mandato la domanda senza rotto.pdf.")).toBeVisible({ timeout: 30000 });
+    await expect(page).toHaveURL(/#\/ask\/.+/);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** A JPEG of `width` x `height` pixels that is a few hundred KB, with an EXIF block that turns it when `orientation` is above 1. */
 function photoJpeg(width: number, height: number, orientation = 1): Buffer {
   const data = Buffer.alloc(width * height * 4);
