@@ -291,7 +291,7 @@ describe("automatic engine choice", () => {
       const { features } = await handlers.autoConfigure({});
       expect(features.cards).toMatchObject({ provider: "antigravity", model: "gemini-4-hydrogen", auto: true });
       expect(selectionFor(db, "cards").model).toBe("gemini-4-hydrogen");
-      for (const row of Object.values(features)) expect(row.model).toMatch(/^gemini-4-(?:hydrogen|carbon)$/);
+      for (const row of Object.values(features)) expect(row.model).toMatch(/^gemini-4-(?:hydrogen|neon)$/);
       // When `agy models` gives nothing, the file's list is all there is, and it stays in use.
       vi.mocked(getFunnel).mockImplementation(() => agyOnly("file only"));
       const fallback = await handlers.autoConfigure({});
