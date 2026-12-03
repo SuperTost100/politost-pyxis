@@ -73,13 +73,50 @@ export function ChatMessage({
     const timer = setTimeout(() => setCopied(null), 2000);
     return () => clearTimeout(timer);
   }, [copied]);
+  const copyLabel =
+    copied === "done"
+      ? t("components.chat.copied")
+      : copied === "failed"
+        ? t("components.chat.copyFailed")
+        : t("components.chat.copy");
+  const copyAction = (
+    <>
+      <IconButton
+        icon={copied === "done" ? "check" : "copy"}
+        label={copyLabel}
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          if (!text) return;
+          navigator.clipboard.writeText(text).then(
+            () => setCopied("done"),
+            () => setCopied("failed"),
+          );
+        }}
+      />
+      <span className="visually-hidden" role="status">
+        {copied === "done"
+          ? t("components.chat.copied")
+          : copied === "failed"
+            ? t("components.chat.copyFailed")
+            : ""}
+      </span>
+    </>
+  );
   if (role === "user") {
     return (
       <div className="px-msg px-msg-user" data-message={messageId}>
         {attachments}
-        <div className="px-msg-bubble">
-          <span className="visually-hidden">{t("components.chat.you")}: </span>
-          {children}
+        <div className="px-msg-user-row">
+          <div className="px-msg-bubble">
+            <span className="visually-hidden">{t("components.chat.you")}: </span>
+            {children}
+          </div>
+          {text ? (
+            <div className={copied ? "px-msg-user-actions is-copied" : "px-msg-user-actions"}>
+              {copyAction}
+            </div>
+          ) : null}
         </div>
       </div>
     );
@@ -120,32 +157,7 @@ export function ChatMessage({
         {sources}
         {streaming ? null : (
           <div className="px-msg-foot">
-            <IconButton
-              icon={copied === "done" ? "check" : "copy"}
-              label={
-                copied === "done"
-                  ? t("components.chat.copied")
-                  : copied === "failed"
-                    ? t("components.chat.copyFailed")
-                    : t("components.chat.copy")
-              }
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                if (!text) return;
-                navigator.clipboard.writeText(text).then(
-                  () => setCopied("done"),
-                  () => setCopied("failed"),
-                );
-              }}
-            />
-            <span className="visually-hidden" role="status">
-              {copied === "done"
-                ? t("components.chat.copied")
-                : copied === "failed"
-                  ? t("components.chat.copyFailed")
-                  : ""}
-            </span>
+            {copyAction}
             <IconButton
               icon="thumbs-up"
               label={t("components.chat.helpful")}

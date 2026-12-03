@@ -295,14 +295,12 @@ export function PartPage({
   const read = plan.data?.steps.some((step) => step.activity === "lesson" && step.topicId === topicId);
   const openNext = useOpenNext(planId, topicId);
   const markRead = useMutation({
-    mutationFn: async (then: "done" | "continue") => {
+    mutationFn: async () => {
       if (!read) await invoke("plans.complete", { planId, activity: "lesson", topicId });
-      return then;
     },
-    onSuccess: async (then) => {
+    onSuccess: async () => {
       await refreshPlan(client, planId);
-      if (then === "continue") await openNext();
-      else toPath();
+      await openNext(toPath);
     },
   });
 
@@ -642,10 +640,9 @@ export function PartPage({
                 onExam={toPath}
                 state={!plan.data || !topic ? "other" : read ? "done" : "current"}
                 doneLabel={t("lesson.doneTitle")}
-                busy={markRead.isPending ? markRead.variables : undefined}
+                busy={markRead.isPending}
                 failed={markRead.isError}
-                onDone={() => markRead.mutate("done")}
-                onContinue={() => markRead.mutate("continue")}
+                onContinue={() => markRead.mutate()}
               />
             )}
           </div>

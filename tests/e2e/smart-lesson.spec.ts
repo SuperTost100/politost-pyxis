@@ -232,9 +232,9 @@ test("smart lesson: opening never completes it, checks give feedback, the recap 
     // Opening the lesson did not mark it done.
     expect(await done("lesson", learn.topicId)).toBe(false);
     await expect(page.getByText("Rispondi al ripasso finale per completare la lezione, oppure segnala che hai finito.")).toBeVisible();
-    // The end offers a primary "Done, continue" and a quieter "Done".
+    // The end offers one primary "Done, continue" button, without a separate neutral "Done" button.
     await expect(page.getByRole("button", { name: "Fatto, continua" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Fatto", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Fatto", exact: true })).toHaveCount(0);
     // The text carries no citation marks: each is an anchor with no words, and the row at the end names the sources.
     await expect(page.locator(".px-smart .px-cite-mark").first()).toBeAttached();
     await expect(page.locator(".px-smart")).not.toContainText(/\[P\d|\bP\d+\b/);

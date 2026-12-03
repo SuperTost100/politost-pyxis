@@ -271,7 +271,9 @@ test("a half-filled new exam and a guided exam are asked about by every way out,
     await page.getByRole("button", { name: "Continua", exact: true }).click();
     await page.getByRole("button", { name: "Continua", exact: true }).click();
     await expect(page).toHaveURL(/#\/plans\/new\/guided$/);
-    await expect(page.getByText("Passo 1 di 4 · Periodo")).toBeVisible();
+    await expect(page.locator("[aria-current=step]")).toHaveText("Passo 1 di 4: Periodo");
+    await expect(page.locator(".px-studybar-progress")).toHaveCount(0);
+    await expect(page.getByText("Passo 1 di 4 · Periodo")).toHaveCount(0);
     // Step 1 has no foot button for the way back. Moving to the new exam and forward again asks nothing.
     await expect(page.getByRole("button", { name: "Passo precedente" })).toHaveCount(0);
     await control("Nuovo esame").click();

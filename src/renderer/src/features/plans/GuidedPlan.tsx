@@ -245,13 +245,6 @@ function Guided({ seed }: { seed: WizardSeed }) {
     <StudyLayout
       back={back}
       title={t("wizard.title")}
-      // The line keeps what the page used to be called: this flow builds an exam without material.
-      subtitle={`${t("wizard.guided.title")} · ${t("wizard.stepLine", {
-        n: shown + 1,
-        total: stepIds.length,
-        name: t(`wizard.guided.steps.${stepIds[shown]}`),
-      })}`}
-      progress={(step + 1) / 6}
       secondary={
         step > 0 ? (
           <Button type="text" shape="round" onClick={previous}>
