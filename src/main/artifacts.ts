@@ -14,7 +14,7 @@ const fileName = z
   .refine((s) => !/[\\/\x00-\x1f]/.test(s));
 const artifact = z.object({
   filename: fileName.refine((s) =>
-    /\.(pyxis|md|csv|apkg|png|svg|ics)$/i.test(s),
+    /\.(pyxis|md|csv|apkg|png|svg|ics|zip)$/i.test(s),
   ),
   base64: z
     .string()

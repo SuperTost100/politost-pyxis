@@ -257,6 +257,12 @@ select.px-ctl-field.is-pinned {
 .engines-debug-failed {
   padding: 0 16px 12px;
 }
+/* What the last log export did, under its row. */
+.engines-logs-note {
+  margin: 0;
+  padding: 0 16px 12px;
+  color: var(--ink-subtle);
+}
 .engines-hint,
 .engines-terms {
   color: var(--ink-muted);

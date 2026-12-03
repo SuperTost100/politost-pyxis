@@ -3601,8 +3601,11 @@
     "notIncluded_one": "{{models}} isn't in your subscription",
     "notIncluded_other": "{{models}} aren't in your subscription",
     "debug": "Show technical details and debug",
-    "debugHint": "Pyxis keeps a log of every AI call the jobs in Activity make, on this computer: which AI and model, how long it took, the request and the reply. Keys and tokens are hidden, and nothing is sent anywhere.",
+    "debugHint": "Pyxis keeps a detailed log of every AI call, in chats and in the jobs in Activity, on this computer: which AI and model, how long it took, the request, the reply and the tools it used. Keys and tokens are hidden, and nothing is sent anywhere.",
     "debugFailed": "This choice couldn't be saved. Try again.",
+    "exportLogs": "Export logs",
+    "exportLogsHint": "Saves a zip with Pyxis's log and a summary of its state, to attach to a problem report. Keys, email addresses and your name are hidden.",
+    "exportLogsButton": "Export",
     "perFeatureHint": "Pyxis picks the model for each kind of work by itself. Here you can pin one for a single kind of work: the others stay automatic.",
     "intro": {
       "listed": "Pyxis uses the first one on the list. If it runs out of requests for the day, it moves on to the next."
@@ -4518,5 +4521,20 @@
     "supports": "For “{{sentence}}”",
     "version": "version {{n}}",
     "scrollHint": "The up and down arrows scroll the text"
+  },
+  "logs": {
+    "detailedTitle": "Include the detailed logs?",
+    "detailedBody": "Debug mode kept detailed logs, which contain the text of your material, your questions and the answers. Leave them out if you'd rather not share that.",
+    "withDetailed": "Export everything",
+    "withoutDetailed": "Export without them",
+    "saved": "Logs saved.",
+    "leftOut_one": "The oldest detailed log didn't fit and was left out.",
+    "leftOut_other": "The {{count}} oldest detailed logs didn't fit and were left out.",
+    "failed": "The logs couldn't be exported. Try again.",
+    "reportTitle": "Report a problem",
+    "reportBody": "The form on GitHub opens with the Pyxis version and your system filled in. If you export the logs and attach the file to the report, it's easier to find out what happened.",
+    "openForm": "Open the form",
+    "exportFirst": "Export logs",
+    "issueBody": "**What happened**\n\n\n**What you expected**\n\n\n**How to make it happen again**\n\n\n---\nPyxis {{version}}\nSystem: {{system}}\n"
   }
 }

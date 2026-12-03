@@ -907,6 +907,21 @@ export const requests = {
   /** "Show technical details and debug" in AI tools, Advanced. Off by default. */
   "debug.get": { input: z.object({}), output: z.object({ on: z.boolean() }) },
   "debug.set": { input: z.object({ on: z.boolean() }), output: z.object({ on: z.boolean() }) },
+  /** What "Export logs" would hold: whether debug mode left detailed logs, and the version and system for a report. */
+  "logs.status": {
+    input: z.object({}),
+    output: z.object({ detailed: z.boolean(), version: z.string(), system: z.string() }),
+  },
+  /** The log export as a zip, base64, for the save bridge. `detailed` adds debug mode's logs, which hold study text. */
+  "logs.export": {
+    input: z.object({ detailed: z.boolean() }),
+    output: z.object({
+      filename: z.string().regex(/^[\w.-]{1,120}\.zip$/),
+      base64: z.string(),
+      detailedFiles: z.number().int().min(0),
+      leftOut: z.number().int().min(0),
+    }),
+  },
   "engines.overview": {
     input: z.object({}),
     output: z.array(

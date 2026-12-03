@@ -198,6 +198,7 @@ describe("application menu", () => {
         "shortcuts",
         "check-updates",
         "report-problem",
+        "export-logs",
         "about",
       ]);
       expect(help.find((item) => item.id === "shortcuts")?.accelerator).toBe(
@@ -239,6 +240,7 @@ describe("application menu", () => {
       "Scorciatoie da tastiera",
       "Cerca aggiornamenti",
       "Segnala un problema",
+      "Esporta i log",
       "Informazioni",
     ]);
   });
