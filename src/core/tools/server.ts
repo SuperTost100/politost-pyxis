@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { z } from "zod";
 import type { runTurn } from "../engine/funnel";
 import type { UsageScope } from "../engine/usage";
+import { logToolEnd, type ToolReason } from "../debug/events";
 
 /**
  * The MCP server through which the model that answers a chat calls Pyxis's tools (`registry.ts`). It is Streamable HTTP
@@ -28,7 +29,8 @@ import type { UsageScope } from "../engine/usage";
  * - A body is at most `MAX_BODY` bytes of JSON. Each tool validates its arguments with its own Zod schema, and the
  *   number of calls in a turn is capped (`MAX_CALLS_PER_TURN`); each tool caps what one call and one turn may do.
  *
- * Nothing here logs: the token, the URL and the arguments stay out of the log and crash reports.
+ * The token and the URL are never logged. Each call goes to the app log as its tool's name, the keys and sizes of its
+ * arguments and how it ended; the arguments themselves go only to the chat's detailed log while debug mode is on.
  */
 
 /** Bytes of request body accepted. Thirty cards of a few thousand characters each fit with room to spare. */
@@ -45,6 +47,12 @@ export type ToolTurn = {
   readonly chatId: string;
   /** Where the chat's work goes: its exam, else its subject (for a new chat, the one Pyxis picks in this turn), by name. */
   place(): { planId: string | null; subject: string | null };
+  /**
+   * Where a tool that makes something files it (cards, a map, a quiz): `place()`, or for a chat with neither exam nor
+   * subject the likeliest subject (`guessSubject` in `chat/subject.ts`), with how it was guessed, or else the subjects to
+   * ask the student about. `words` are what the tool was asked to make, such as the map's topic. Absent, tools use `place()`.
+   */
+  fileIn?(words: readonly string[]): FilePlace;
   /** The engine answering, recorded with what a tool creates. */
   engine(): { provider: string; model: string };
   /** What this turn's calls have done so far, for the tool's own per-turn caps. Tools add to it. */
@@ -65,6 +73,12 @@ export type ToolTurn = {
   started(tool: string): unknown;
   /** The call ended: a result to show in the chat, or nothing when it failed (the model was told why). */
   finished(call: unknown, shown: ToolShown | null): void;
+};
+
+/** Where a tool files what it makes: the chat's place, with how a guessed subject was chosen or the subjects to ask about. */
+export type FilePlace = ReturnType<ToolTurn["place"]> & {
+  guessed?: "only" | "passages" | "named";
+  candidates?: readonly string[];
 };
 
 /** A result the chat shows where the tool was called: its stored id. */
@@ -334,20 +348,28 @@ const result = (text: string, failed = false) => ({ content: [{ type: "text", te
 
 async function call(chat: Chat, params: Record<string, unknown>) {
   const armed = chat.armed;
+  // Every way a call ends goes to the app log (`debug/events.ts`): its name, its arguments' shape, how and why.
+  const started = Date.now();
+  const refuse = (reason: ToolReason, text: string) => {
+    logToolEnd(chat.chatId, { tool: params.name, args: params.arguments, started, outcome: "declined", reason, text });
+    return result(text);
+  };
   // The token is the chat's, but no turn of it is running: nothing may act on the chat between questions.
   if (!armed || armed.turn.chatId !== chat.chatId)
-    return result("Nothing was done: this tool can only be used while you are answering the student.");
+    return refuse("no-turn", "Nothing was done: this tool can only be used while you are answering the student.");
   const { turn } = armed;
   const tool = offered(chat).find((entry) => entry.name === params.name);
-  if (!tool) return result("Nothing was done: there is no such tool here. Answer without it.");
+  if (!tool) return refuse("not-offered", "Nothing was done: there is no such tool here. Answer without it.");
   if (armed.calls >= MAX_CALLS_PER_TURN)
-    return result(`Nothing was done: no more tool calls in this answer (at most ${MAX_CALLS_PER_TURN}). Finish your answer.`);
+    return refuse("call-cap", `Nothing was done: no more tool calls in this answer (at most ${MAX_CALLS_PER_TURN}). Finish your answer.`);
   armed.calls += 1;
   const handle = turn.started(tool.name);
   let outcome: ToolOutcome;
   let failed = false;
+  let invalid = false;
   try {
     const parsed = tool.input.safeParse(params.arguments ?? {});
+    invalid = !parsed.success;
     outcome = parsed.success
       ? await tool.run(turn, parsed.data)
       : { text: `Nothing was done. Invalid arguments: ${z.prettifyError(parsed.error).slice(0, 1500)}`, declined: true };
@@ -357,5 +379,13 @@ async function call(chat: Chat, params: Record<string, unknown>) {
   }
   // The turn may have ended while the tool ran (Stop): its result is still stored, and the chat shows it once read.
   turn.finished(handle, outcome.shown ?? null);
+  logToolEnd(chat.chatId, {
+    tool: tool.name,
+    args: params.arguments,
+    started,
+    outcome: failed ? "failed" : outcome.declined ? "declined" : "made",
+    ...(failed ? { reason: "threw" as const } : outcome.declined ? { reason: invalid ? ("invalid-arguments" as const) : ("declined" as const) } : {}),
+    text: outcome.text,
+  });
   return result(outcome.text, failed);
 }

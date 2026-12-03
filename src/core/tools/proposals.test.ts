@@ -289,6 +289,49 @@ describe("propose_path_change", () => {
   });
 });
 
+describe("propose_path_change by a number of days", () => {
+  it("moves the next session by the days asked, counted from its date in core", async () => {
+    const { db, planId } = fixture();
+    const tool = proposePathTool(db);
+    const later = await tool.run(turn({ planId, subject: null }), pathInput.parse({ exam_date_shift_days: 2 }));
+    expect(later.declined).toBeUndefined();
+    expect((toolView(db, "chat", later.shown!.resultId) as PathProposalView).date).toMatchObject({
+      from: day(NEXT_YEAR, 1, 22),
+      to: day(NEXT_YEAR, 1, 24),
+      label: "Scritto",
+    });
+    const earlier = await tool.run(turn({ planId, subject: null }), pathInput.parse({ exam_date_shift_days: -2 }));
+    expect((toolView(db, "chat", earlier.shown!.resultId) as PathProposalView).date).toMatchObject({ to: day(NEXT_YEAR, 1, 20) });
+    // Across the end of a month too.
+    const across = await tool.run(turn({ planId, subject: null }), pathInput.parse({ exam_date_shift_days: 12 }));
+    expect((toolView(db, "chat", across.shown!.resultId) as PathProposalView).date).toMatchObject({ to: day(NEXT_YEAR, 2, 3) });
+  });
+
+  it("refuses a shift given with a date, a shift of no days, a shift into the past and an exam with no date", async () => {
+    const { db, planId } = fixture();
+    const tool = proposePathTool(db);
+    const both = await tool.run(turn({ planId, subject: null }), pathInput.parse({ exam_date: `${NEXT_YEAR}-01-25`, exam_date_shift_days: 2 }));
+    expect(both.declined).toBe(true);
+    expect(both.text).toMatch(/either exam_date or exam_date_shift_days/);
+    const none = await tool.run(turn({ planId, subject: null }), pathInput.parse({ exam_date_shift_days: 0 }));
+    expect(none.declined).toBe(true);
+    saveSessions(db, planId, [{ date: fromToday(1).at, label: "Scritto" }]);
+    const past = await tool.run(turn({ planId, subject: null }), pathInput.parse({ exam_date_shift_days: -3 }));
+    expect(past.declined).toBe(true);
+    expect(past.text).toContain(`${fromToday(-2).key} is already past`);
+    // A shift moves an upcoming session only, never one already over.
+    saveSessions(db, planId, [{ date: fromToday(-1).at, label: "Scritto" }]);
+    const over = await tool.run(turn({ planId, subject: null }), pathInput.parse({ exam_date_shift_days: 2 }));
+    expect(over.declined).toBe(true);
+    expect(over.text).toMatch(/no exam session ahead/);
+    saveSessions(db, planId, []);
+    const undated = await tool.run(turn({ planId, subject: null }), pathInput.parse({ exam_date_shift_days: 2 }));
+    expect(undated.declined).toBe(true);
+    expect(undated.text).toMatch(/has no exam date yet/);
+    expect(db.prepare("SELECT count(*) FROM chat_tool_results").pluck().get()).toBe(0);
+  });
+});
+
 describe("propose_exam", () => {
   it("drafts an exam with the subject's Library material and creates it only on the student's yes", async () => {
     const { db } = fixture();
@@ -861,6 +904,45 @@ describe("proposals and the rest of the chat", () => {
     dropStrayToolResults(db, "chat");
     expect(db.prepare("SELECT count(*) FROM chat_tool_results").pluck().get()).toBe(0);
     expect(readPlannerSettings(db).weeklyHours).toBe(9);
+  });
+
+  it("closes every waiting proposal when a later reply saves one of any kind, and keeps them when it saves none", async () => {
+    const { db, planId } = fixture();
+    const path = (await proposePathTool(db).run(turn({ planId, subject: "Fisica" }), pathInput.parse({ weekly_hours: 9 }))).shown!.resultId;
+    save(db, "chat", path);
+    const declined = (await proposePathTool(db).run(turn({ planId, subject: "Fisica" }), pathInput.parse({ weekly_hours: 10 }))).shown!.resultId;
+    save(db, "chat", declined);
+    // The second path proposal replaced the first, as before.
+    expect(toolView(db, "chat", path)).toMatchObject({ state: "expired" });
+    decideProposal(db, "chat", declined, "decline", undefined);
+    const waiting = (await proposePathTool(db).run(turn({ planId, subject: "Fisica" }), pathInput.parse({ weekly_hours: 11 }))).shown!.resultId;
+    save(db, "chat", waiting);
+    // A reply that makes something but proposes nothing leaves the waiting proposal as it is.
+    const cards = (await flashcardsTool(db).run(turn({ planId, subject: "Fisica" }), flashcardsInput.parse({ cards: [{ front: "Che cos’è la velocità?", back: "La derivata della posizione." }] }))).shown!.resultId;
+    save(db, "chat", cards);
+    expect(toolView(db, "chat", waiting)).toMatchObject({ state: "pending" });
+    // A reply with a proposal of another kind closes it for good, and a declined one can no longer be reopened.
+    const deletion = await proposeDeleteTool(db).run(turn({ planId, subject: "Fisica" }), deleteInput.parse({ kind: "flashcards", topic: "Cinematica" }));
+    expect(deletion.declined).toBeUndefined();
+    save(db, "chat", deletion.shown!.resultId);
+    expect(toolView(db, "chat", waiting)).toMatchObject({ state: "expired" });
+    expect(decideProposal(db, "chat", waiting, "apply", (toolView(db, "chat", waiting) as PathProposalView).seen).state).toBe("expired");
+    expect(decideProposal(db, "chat", declined, "reopen", undefined).state).toBe("expired");
+    expect(readPlannerSettings(db).weeklyHours).toBe(6);
+    expect(toolView(db, "chat", deletion.shown!.resultId)).toMatchObject({ state: "pending" });
+  });
+
+  it("reopens a declined proposal next to another one of the same reply", async () => {
+    const { db, planId } = fixture();
+    const hours = (await proposePathTool(db).run(turn({ planId, subject: "Fisica" }), pathInput.parse({ weekly_hours: 9 }))).shown!.resultId;
+    const deletion = (await proposeDeleteTool(db).run(turn({ planId, subject: "Fisica" }), deleteInput.parse({ kind: "flashcards", topic: "Cinematica" }))).shown!.resultId;
+    // Both are saved with one reply.
+    messages += 1;
+    db.prepare(`INSERT INTO messages (id, chat_id, role, body, created_at) VALUES (?, 'chat', 'assistant', 'both', ?)`).run(`m${messages}`, messages);
+    linkToolResults(db, "chat", `m${messages}`, [hours, deletion]);
+    expect(decideProposal(db, "chat", hours, "decline", undefined).state).toBe("declined");
+    expect(decideProposal(db, "chat", hours, "reopen", undefined).state).toBe("pending");
+    expect(toolView(db, "chat", deletion)).toMatchObject({ state: "pending" });
   });
 
   it("lists the decisions made since the model's last reply, for the next turn", async () => {

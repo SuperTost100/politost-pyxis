@@ -17,13 +17,17 @@ export function chatSystemPrompt(): string {
 }
 
 /**
- * What varies from turn to turn, as a block at the start of the message: the language, exam, subject, profile, whether to
- * end with follow-ups and which figure kinds can be drawn. A session is sent the block only when it differs from the one
+ * What varies from turn to turn, as a block at the start of the message: the language, today's date, the exam and its next
+ * session, subject, profile, whether to end with follow-ups and which figure kinds can be drawn. A session is sent the block only when it differs from the one
  * it last received.
  */
 export function contextBlock(input: {
   language: string;
+  /** Today's date, so the model can count days: "Today: 2026-12-03 (Thursday)." */
+  today: string;
   planLine: string;
+  /** The exam's next session, topics and hours, or empty (`examContext`). */
+  exam?: string;
   subject: string;
   profile: string;
   followups: boolean;
@@ -32,7 +36,9 @@ export function contextBlock(input: {
   return [
     "<context>",
     `Language: ${input.language}.`,
+    input.today,
     input.planLine,
+    input.exam,
     input.subject,
     input.profile,
     input.followups

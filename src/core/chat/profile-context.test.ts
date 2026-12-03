@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { openDatabase } from "../db/connection";
 import type { EngineResult } from "../engine/funnel";
 import { saveProfile } from "../profile/profile";
 import { setPlanEducation } from "../plans/education";
+import { savePlannerHours } from "../plans/planner";
 import { importSmartbook } from "../sources/smartbook";
 import { askTurn, chatContext, chatPlan, chatScope, readChat, seedChat } from "./turn";
 
@@ -202,6 +203,45 @@ describe("plan-scoped chat", () => {
     })).toThrow("plan-missing");
     expect(db.prepare("SELECT COUNT(*) AS n FROM chats").get()).toEqual(count);
     db.close();
+  });
+
+  it("names today's date and the exam's next session, so a model can move the exam by days without asking", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 3, 15, 30));
+    try {
+      const { db, sourceId } = setup();
+      plan(db, sourceId);
+      db.prepare("INSERT INTO plan_sessions (id, plan_id, date, label, created_at) VALUES ('s1', 'plan', ?, 'Written', 1)").run(
+        new Date(2027, 0, 22, 12).getTime(),
+      );
+      // A session already past is not the next one.
+      db.prepare("INSERT INTO plan_sessions (id, plan_id, date, label, created_at) VALUES ('s0', 'plan', ?, 'Mock', 1)").run(
+        new Date(2026, 10, 10, 12).getTime(),
+      );
+      for (const [id, title, archived] of [["t1", "Kinematics", null], ["t2", "Dynamics", null], ["t3", "Old", 5]] as const)
+        db.prepare("INSERT INTO topics (id, plan_id, title, position, archived_at, created_at) VALUES (?, 'plan', ?, 0, ?, 1)").run(id, title, archived);
+      savePlannerHours(db, { hours: 8 });
+      const { system } = await systemFor(db, { text: question, planId: "plan" });
+      expect(system).toContain("Today: 2026-12-03 (Thursday).");
+      expect(system).toContain("Next exam session: 2027-01-22 (Friday), Written.");
+      expect(system).toContain("Topics in the path: 2.");
+      expect(system).toContain("Weekly study hours, for all exams: 8.");
+      // A chat with no exam still knows the day.
+      const loose = await systemFor(db, { text: question, sourceIds: [sourceId] });
+      expect(loose.system).toContain("Today: 2026-12-03 (Thursday).");
+      expect(loose.system).not.toContain("Next exam session");
+      // When every session is over, none is called the next one.
+      db.prepare("DELETE FROM plan_sessions WHERE id = 's1'").run();
+      const over = await systemFor(db, { text: question, planId: "plan" });
+      expect(over.system).toContain("Next exam session: none ahead, the last one was 2026-11-10 (Tuesday).");
+      // An exam with no date says so, instead of leaving the model to guess.
+      db.prepare("DELETE FROM plan_sessions").run();
+      const undated = await systemFor(db, { text: question, planId: "plan" });
+      expect(undated.system).toContain("Next exam session: none set.");
+      db.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ASK-07 and ASK-09: the plan sets the sources and the language, and sticks for the next turn", async () => {

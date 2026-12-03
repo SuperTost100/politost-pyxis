@@ -457,12 +457,25 @@ export function toolsAttach(provider: string, platform: NodeJS.Platform = proces
 }
 
 /**
+ * True for CLI Funnel's refusal of a model the account does not offer (`Antigravity does not offer "gemini-3.8-flash" to
+ * this Google account. It offers: ...`). CLI Funnel 1.0.0 gives it the `invalid-selection` code it also gives a level or
+ * a server name it refuses, and no field of its own, so the wording tells it apart. The tool's other models still answer.
+ */
+export function modelNotOffered(err: unknown): boolean {
+  const code = err && typeof err === "object" && "code" in err ? String(err.code) : "";
+  const message = err instanceof Error ? err.message : String(err);
+  return code === "invalid-selection" && /\bdoes not offer "[^"]+" to this\b/.test(message);
+}
+
+/**
  * A run that failed because of the tools it was given, before it answered: a server name the user's Codex config already
  * has (`invalid-selection`), a transport that refuses servers (`unsupported`), or a CLI that could not start the server.
  * The turn then runs again without tools, as it would on a tool that takes none, but only when the attempt wrote nothing
  * and called none of Pyxis's tools: a call may already have saved cards, which a second attempt would make again.
  */
 function toolsRefused(err: unknown): boolean {
+  // A model the account does not offer carries the same code, and a run without tools would ask for that model again.
+  if (modelNotOffered(err)) return false;
   const code = err && typeof err === "object" && "code" in err ? String((err as { code: unknown }).code) : "";
   const message = err instanceof Error ? err.message : String(err);
   return code === "invalid-selection" || code === "unsupported" || /\bmcp\b/i.test(message);
@@ -556,6 +569,7 @@ async function turn(input: TurnInput): Promise<EngineResult> {
       const log = startCall(scope?.jobId, {
         provider: selection.provider,
         model: selection.model,
+        ...(selection.effort ? { effort: selection.effort } : {}),
         access,
         ...(scope?.kind ? { kind: scope.kind } : {}),
         prompt,

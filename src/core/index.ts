@@ -3,6 +3,7 @@ import type { FileGrant } from "./ipc/file-grants";
 import { receiveRuntimeReply, setRuntimeSender } from "./math/runtime-client";
 import { recordedPlanRun } from "./engine/recorded-plan";
 import { join } from "node:path";
+import { release } from "node:os";
 import type Database from "better-sqlite3";
 import { closeDatabase, openDatabase } from "./db/connection";
 import { closeLinkedWatches } from "./sources/linked";
@@ -36,7 +37,9 @@ import {
 import { demoJob } from "./jobs/demo";
 import { createRunner, defaultLimits } from "./jobs/runner";
 import { readDebugSetting } from "./jobs/handlers";
-import { pruneJobLogs, setDebugLogRoot, setDebugOn } from "./debug/log";
+import { capDetailLogs, clearJobLogs, pruneChatLogs, pruneJobLogs, setDebugLogRoot, setDebugOn } from "./debug/log";
+import { logAppStart, setAppLogRoot } from "./debug/events";
+import { setMaskName } from "./debug/mask";
 
 import { setSourceWorkerDirectory } from "./sources/worker-client";
 import { markStoppedImport } from "./sources/jobs";
@@ -143,8 +146,17 @@ if (!parent) {
     setScratch(join(workspacePath, "scratch"));
     setDebugLogRoot(join(workspacePath, "logs"));
     setDebugOn(readDebugSetting(db));
+    setAppLogRoot(join(workspacePath, "logs"));
+    setMaskName(readProfile(db)?.displayName);
+    logAppStart({ version: app.version, platform: process.platform, arch: process.arch, release: release() });
     const jobExists = db.prepare("SELECT 1 FROM jobs WHERE id = ?");
-    void pruneJobLogs((id) => jobExists.get(id) !== undefined);
+    const chatExists = db.prepare("SELECT 1 FROM chats WHERE id = ?");
+    // With the switch off no detailed log may stay, also one a quit cut off while the switch was turned off.
+    void (readDebugSetting(db) ? Promise.resolve() : clearJobLogs())
+      .then(() => pruneJobLogs((id) => jobExists.get(id) !== undefined))
+      .then(() => pruneChatLogs((id) => chatExists.get(id) !== undefined))
+      .then(() => capDetailLogs())
+      .catch(() => undefined);
     // Explicit recorded fixtures may use a deterministic selection in their
     // private test workspace. Normal launches require a confirmed engine.
     const recordedFixture =
@@ -230,9 +242,10 @@ if (!parent) {
     // Main keeps a copy of the crash-report switch so it can start the crash reporter before core is up. Core sends
     // the stored value now (a restore or a new workspace can change it) and again after every profile save.
     port.postMessage({ type: "crash-consent", enabled: readProfile(db)?.crashReports === true });
-    bindProfile(db, (profile) =>
-      port.postMessage({ type: "crash-consent", enabled: profile.crashReports === true }),
-    );
+    bindProfile(db, (profile) => {
+      setMaskName(profile.displayName);
+      port.postMessage({ type: "crash-consent", enabled: profile.crashReports === true });
+    });
     const planFixture = dev ? process.env["PYXIS_E2E_PLAN_REPLIES"] : undefined;
     bindPlans(
       db,

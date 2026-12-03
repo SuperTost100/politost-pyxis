@@ -211,6 +211,35 @@ describe("create_map", () => {
     db.close();
   });
 
+  it("files a map and a quiz of a chat with no subject in the subject Pyxis guessed, and names it on the card and to the model", async () => {
+    const db = fixture();
+    jobs(db);
+    const guessing = (asked: string[]): ToolTurn => ({
+      ...turn({ planId: null, subject: null }),
+      fileIn: (words) => {
+        asked.push(...words);
+        return { planId: null, subject: "Fisica 1", guessed: "named" };
+      },
+    });
+    const asked: string[] = [];
+    const map = await mapTool(db).run(guessing(asked), mapInput.parse({ topic: "Dinamica" }));
+    expect(asked).toEqual(["Dinamica"]);
+    expect(map.text).toContain("Pyxis put the map in Fisica 1, the subject the request names");
+    expect(mapOf(db, map.shown!.resultId)).toMatchObject({ subject: "Fisica 1", guessed: "Fisica 1" });
+    const quiz = await quizTool(db).run(guessing(asked), quizInput.parse({ topic: "Cinematica" }));
+    expect(quiz.text).toContain("Pyxis put the quiz in Fisica 1");
+    expect(toolView(db, "chat", quiz.shown!.resultId)).toMatchObject({ exam: "Meccanica", guessed: "Fisica 1" });
+    // With no guess the tool asks about the subjects the turn found, and makes nothing.
+    const unsure: ToolTurn = { ...turn({ planId: null, subject: null }), fileIn: () => ({ planId: null, subject: null, candidates: ["Chimica", "Fisica 1"] }) };
+    const ask = await quizTool(db).run(unsure, quizInput.parse({ topic: "Cinematica" }));
+    expect(ask).toMatchObject({ declined: true });
+    expect(ask.text).toContain("naming Chimica or Fisica 1");
+    // A map made where the chat named the subject carries no guess.
+    const named = await mapTool(db).run(turn({ planId: null, subject: "Chimica" }), mapInput.parse({ topic: "Legami" }));
+    expect(mapOf(db, named.shown!.resultId)).toMatchObject({ guessed: null });
+    db.close();
+  });
+
   it("«Annulla» takes the map out of every list, search and job with the student's edits, and «Ripristina» brings it back whole", async () => {
     const db = fixture();
     jobs(db);

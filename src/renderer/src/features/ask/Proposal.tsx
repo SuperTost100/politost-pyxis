@@ -24,7 +24,9 @@ type Action = "apply" | "decline" | "reopen" | "undo";
  * A proposal of an "ask first" tool in the reply where the model called it (`propose_*`, core `tools/proposals.ts`):
  * a card that says what would change, with the confirming button as the screen's one primary, or once decided the one
  * line that says what happened. Only these buttons decide: the model cannot. While the reply is still written the
- * buttons wait. A card that just became actionable takes the focus to its safe choice when nothing else holds it.
+ * buttons wait, and so do the buttons of every waiting card while the student's next message is answered (`locked`):
+ * a reply that proposes something new closes them for good in core, and one that does not leaves them as they were.
+ * A card that just became actionable takes the focus to its safe choice when nothing else holds it.
  */
 export function Proposal({
   chatId,
@@ -34,6 +36,7 @@ export function Proposal({
   onWaiting,
   onAsk,
   fresh,
+  locked = false,
 }: {
   chatId: string;
   view: ProposalView;
@@ -45,6 +48,8 @@ export function Proposal({
   onAsk?: (text: string) => void;
   /** Its reply was just written, so a card that waits takes the focus as it appears. */
   fresh: boolean;
+  /** An answer to a later message of the chat is being written: a waiting card cannot be decided until it ends. */
+  locked?: boolean;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -146,15 +151,20 @@ export function Proposal({
       {t("components.toolResult.proposal.failed")}
     </p>
   ) : null;
-  const props = { view, arriving, busy, failure, decide, resumeBuild, onAsk, rootRef: root, chatId };
-  if (view.tool === "propose_path_change") return <PathCard {...props} view={view} />;
-  if (view.tool === "propose_exam") return <ExamCard {...props} view={view} />;
-  if (view.tool === "propose_card_edit") return <EditCard {...props} view={view} />;
-  return <DeleteCard {...props} view={view} />;
+  // A locked card reads as one whose reply is not saved yet, with its own line: its buttons wait for the answer to end.
+  const held = locked && view.state === "pending" && view.ready;
+  const shown: ProposalView = held ? { ...view, ready: false } : view;
+  const props = { held, arriving, busy, failure, decide, resumeBuild, onAsk, rootRef: root, chatId };
+  if (shown.tool === "propose_path_change") return <PathCard {...props} view={shown} />;
+  if (shown.tool === "propose_exam") return <ExamCard {...props} view={shown} />;
+  if (shown.tool === "propose_card_edit") return <EditCard {...props} view={shown} />;
+  return <DeleteCard {...props} view={shown} />;
 }
 
 type CardProps<V> = {
   view: V;
+  /** Locked while a later message is answered (`Proposal`'s `locked`). */
+  held: boolean;
   arriving: boolean;
   busy: boolean;
   failure: ReactNode;
@@ -186,6 +196,7 @@ function AskCard({
   actions,
   failure,
   ready,
+  held = false,
 }: {
   title: string;
   arriving: boolean;
@@ -194,6 +205,7 @@ function AskCard({
   actions: ReactNode;
   failure: ReactNode;
   ready: boolean;
+  held?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -206,7 +218,11 @@ function AskCard({
       <p className="title-2 px-toolres-heading">{title}</p>
       {children}
       <div className="px-toolres-actions px-ask-actions">{actions}</div>
-      {ready ? null : <p className="small px-toolres-more">{t("components.toolResult.proposal.waiting")}</p>}
+      {ready ? null : (
+        <p className="small px-toolres-more" role={held ? "status" : undefined}>
+          {t(held ? "components.toolResult.proposal.locked" : "components.toolResult.proposal.waiting")}
+        </p>
+      )}
       {failure}
     </section>
   );
@@ -324,6 +340,7 @@ function PathCard(props: CardProps<PathProposalView>) {
       rootRef={rootRef}
       failure={failure}
       ready={view.ready}
+      held={props.held}
       actions={
         <>
           <Button variant="primary" size="sm" disabled={busy || !view.ready} onClick={() => void decide("apply")}>
@@ -531,6 +548,7 @@ function ExamCard(props: CardProps<ExamProposalView>) {
       rootRef={rootRef}
       failure={failure}
       ready={view.ready}
+      held={props.held}
       actions={
         <>
           {material ? (
@@ -673,6 +691,7 @@ function DeleteCard(props: CardProps<DeleteProposalView>) {
       rootRef={rootRef}
       failure={failure}
       ready={view.ready}
+      held={props.held}
       actions={
         <>
           <Button variant="secondary" size="sm" className="px-ask-safe" disabled={busy || !view.ready} onClick={() => void decide("decline")}>
@@ -783,6 +802,7 @@ function EditCard(props: CardProps<CardEditProposalView>) {
       rootRef={rootRef}
       failure={failure}
       ready={view.ready}
+      held={props.held}
       actions={
         <>
           <Button variant="primary" size="sm" disabled={busy || !view.ready} onClick={() => void decide("apply")}>

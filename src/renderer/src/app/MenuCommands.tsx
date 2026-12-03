@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { goPages, pageCommands, reportProblemUrl } from "@shared/menu";
+import { App } from "antd";
+import { goPages, pageCommands } from "@shared/menu";
 import { registeredBack, routerAt, watchBack, whenArrived } from "./back-slot";
 import { readTrail, watchTrail } from "./history";
 import { menuCommandAllowed } from "./menu-guard";
@@ -10,6 +11,7 @@ import { router } from "./router";
 import { sectionNavigation } from "./sections";
 import { canForward } from "./trail";
 import { checkUpdatesNow } from "../features/settings/UpdatesPanel";
+import { ReportProblemDialog, useLogsExport } from "../features/settings/LogsExport";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 
 /**
@@ -40,6 +42,12 @@ export function MenuCommands() {
   const { i18n } = useTranslation();
   const client = useQueryClient();
   const [shortcuts, setShortcuts] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const { message } = App.useApp();
+  // Help > Export logs says how it went in a message, since no row is there to show it.
+  const logs = useLogsExport((note) => void (note.tone === "done" ? message.success(note.text) : message.error(note.text)));
+  const startLogs = useRef(logs.start);
+  startLogs.current = logs.start;
   const language = i18n.language === "en" ? "en" : "it";
 
   useEffect(() => {
@@ -69,12 +77,8 @@ export function MenuCommands() {
         if (command === "back" || command === "forward") return step(command);
         if (!menuCommandAllowed(command, readMenuContext(pathname))) return;
         if (command === "shortcuts") return setShortcuts(true);
-        if (command === "report-problem") {
-          void window.pyxis
-            .openExternal(reportProblemUrl)
-            .catch(() => undefined);
-          return;
-        }
+        if (command === "report-problem") return setReporting(true);
+        if (command === "export-logs") return void startLogs.current();
         // A section goes straight to its main page, as the sidebar's row does.
         const section = goPages.find((page) => page.command === command);
         if (section || command === "new-chat") {
@@ -116,6 +120,10 @@ export function MenuCommands() {
   );
 
   return (
-    <ShortcutsDialog open={shortcuts} onClose={() => setShortcuts(false)} />
+    <>
+      <ShortcutsDialog open={shortcuts} onClose={() => setShortcuts(false)} />
+      <ReportProblemDialog open={reporting} onClose={() => setReporting(false)} onExport={() => void startLogs.current()} />
+      {logs.dialog}
+    </>
   );
 }

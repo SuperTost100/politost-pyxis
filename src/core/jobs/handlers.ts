@@ -117,10 +117,12 @@ export function jobHandlers(runner: Runner, dev: boolean, db?: Database.Database
     debugGet(): RequestOutput<"debug.get"> {
       return { on: db ? readDebugSetting(db) : false };
     },
-    debugSet(input: RequestInput<"debug.set">): RequestOutput<"debug.set"> {
+    async debugSet(input: RequestInput<"debug.set">): Promise<RequestOutput<"debug.set">> {
       if (db) putSetting(db, "debug", { on: input.on });
       setDebugOn(input.on);
-      if (!input.on) void clearJobLogs();
+      // The switch answers once the logs are gone, so a quit right after it leaves none behind (core also clears them at
+      // start while the switch is off).
+      if (!input.on) await clearJobLogs();
       return { on: input.on };
     },
   };

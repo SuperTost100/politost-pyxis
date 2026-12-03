@@ -127,6 +127,9 @@ const showing = (turn: Turn) =>
 /** Stands in for a turn's chat while none runs. */
 const noChat = { subscribe: () => () => undefined, get: () => "" };
 
+/** Whether a reply holds a proposal of an "ask first" tool, which a later message's answer locks (`Proposal`). */
+const holdsProposal = (row: ChatRow) => Object.values(row.tools ?? {}).some((view) => view.tool.startsWith("propose_"));
+
 /** Replies that have just been written and not drawn yet: their sources row grows out of the text when they appear. */
 const arrivedReplies = new Set<string>();
 
@@ -157,6 +160,7 @@ const Reply = memo(function Reply({
   row,
   last,
   busy,
+  locked = false,
   onRegenerate,
   onAnswerStronger,
   onSuggest,
@@ -170,6 +174,8 @@ const Reply = memo(function Reply({
   /** The reply that ends the chat: it carries Regenerate and the suggestions. */
   last: boolean;
   busy: boolean;
+  /** An answer in this chat is being written: the reply's waiting proposals cannot be decided until it ends. */
+  locked?: boolean;
   onRegenerate?: () => void;
   onAnswerStronger?: () => void;
   onSuggest: (text: string) => void;
@@ -253,9 +259,10 @@ const Reply = memo(function Reply({
         onWaiting={proposalWaiting}
         onAsk={busy ? undefined : onSuggest}
         fresh={arriving}
+        locked={locked}
       />
     ) : null;
-  }, [chatId, row.tools, proposalWaiting, busy, onSuggest, arriving]);
+  }, [chatId, row.tools, proposalWaiting, busy, onSuggest, arriving, locked]);
   return (
     <ChatMessage
       engine={engineTag(row)}
@@ -1119,6 +1126,8 @@ export function AskPage() {
                 row={row}
                 last={row.id === lastTutorId}
                 busy={row.id === lastTutorId && busy}
+                // Only a reply with a proposal changes with the lock, so the others are not drawn again for it.
+                locked={streamHere && holdsProposal(row)}
                 onRegenerate={chatId ? regenerateNow : undefined}
                 onAnswerStronger={chatId ? strongerNow : undefined}
                 onSuggest={suggest}

@@ -36,6 +36,7 @@ export function ToolResult({
   onWaiting,
   onAsk,
   fresh = false,
+  locked = false,
 }: {
   chatId: string;
   line: string;
@@ -48,6 +49,8 @@ export function ToolResult({
   onAsk?: (text: string) => void;
   /** The reply was just written: a proposal it holds takes the focus to its safe choice. */
   fresh?: boolean;
+  /** An answer to a later message of the chat is being written: a waiting proposal cannot be decided meanwhile. */
+  locked?: boolean;
 }) {
   const client = useQueryClient();
   const pending = line.startsWith("pending:");
@@ -89,7 +92,7 @@ export function ToolResult({
   if (shown.tool === "create_flashcards")
     return <Flashcards chatId={chatId} view={shown} arriving={arriving} onChange={onChange} />;
   if (shown.tool === "propose_path_change" || shown.tool === "propose_exam" || shown.tool === "propose_delete" || shown.tool === "propose_card_edit")
-    return <Proposal chatId={chatId} view={shown} arriving={arriving} onChange={onChange} onWaiting={onWaiting} onAsk={onAsk} fresh={fresh} />;
+    return <Proposal chatId={chatId} view={shown} arriving={arriving} onChange={onChange} onWaiting={onWaiting} onAsk={onAsk} fresh={fresh} locked={locked} />;
   return <Made chatId={chatId} view={shown} arriving={arriving} onChange={onChange} />;
 }
 
@@ -322,6 +325,7 @@ function Flashcards({
       {view.duplicates > 0 ? (
         <p className="small px-toolres-more">{t("components.toolResult.duplicates", { count: view.duplicates })}</p>
       ) : null}
+      {view.guessed ? <p className="small px-toolres-more">{t("components.toolResult.guessed", { subject: view.guessed })}</p> : null}
       <div className="px-toolres-actions">
         <Button variant="secondary" size="sm" onClick={() => navigate(`/flashcards/all?made=${encodeURIComponent(view.id)}`)}>
           {t("components.toolResult.open")}
@@ -484,6 +488,14 @@ function Made({
         </p>
         <p className="title-2 px-toolres-heading">{heading}</p>
         <p className="small px-toolres-where">{details}</p>
+        {view.guessed ? (
+          <p className="small px-toolres-more">
+            {/* A quiz handed in stays in its exam and has no «Annulla», so the line does not offer it. */}
+            {t(view.tool === "create_quiz" && view.handedIn ? "components.toolResult.guessedKept" : "components.toolResult.guessed", {
+              subject: view.guessed,
+            })}
+          </p>
+        ) : null}
         <div className="px-toolres-actions">
           <Button variant="secondary" size="sm" onClick={open}>
             {t("components.toolResult.open")}

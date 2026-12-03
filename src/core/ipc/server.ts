@@ -8,7 +8,7 @@ import { configureSignOuts, setModelRefusalListener } from "../engine/bench";
 import { setModelNamesListener } from "../engine/efforts";
 import { signOutStore } from "../engine/choice";
 import { setFallbackListener } from "../engine/generate";
-import { jobEngine } from "../engine/selection";
+import { jobEngine, setWithdrawnListener } from "../engine/selection";
 import { currentUsageScope, setUsageRecorder, storeUsage } from "../engine/usage";
 import type { z } from "zod";
 import {
@@ -30,6 +30,8 @@ import { sourceHandlers } from "../sources/handlers";
 import type { BooksTransport } from "../sources/books";
 import type { ProviderId } from "../engine/funnel";
 import { jobHandlers } from "../jobs/handlers";
+import { logBench, logFallback, logRequestError } from "../debug/events";
+import { logHandlers } from "../debug/handlers";
 import type { Runner } from "../jobs/runner";
 
 type CorePort = {
@@ -51,6 +53,7 @@ let plans: ReturnType<typeof planHandlers> | null = null;
 let study: ReturnType<typeof studyHandlers> | null = null;
 let maps: ReturnType<typeof mapHandlers> | null = null;
 let tools: ReturnType<typeof toolHandlers> | null = null;
+let logs: ReturnType<typeof logHandlers> | null = null;
 let port: CorePort | null = null;
 const inflight = new Map<string, AbortController>();
 const fileGrants = new FileGrants();
@@ -175,6 +178,7 @@ async function onRendererMessage(from: CorePort, data: unknown): Promise<void> {
     } satisfies PortMessage);
     if (LIBRARY_WRITES.has(message.name)) libraryChanged?.();
   } catch (err) {
+    logRequestError(message.name, err);
     from.postMessage({
       kind: "res",
       id: message.id,
@@ -273,10 +277,11 @@ type Handlers = {
   study: ReturnType<typeof studyHandlers>;
   maps: ReturnType<typeof mapHandlers>;
   tools: ReturnType<typeof toolHandlers>;
+  logs: ReturnType<typeof logHandlers>;
 };
 
 function boundHandlers(): { [K in keyof Handlers]: Handlers[K] | null } {
-  return { jobs: handlers, engines, sources, chats, profile, plans, study, maps, tools };
+  return { jobs: handlers, engines, sources, chats, profile, plans, study, maps, tools, logs };
 }
 
 /**
@@ -299,6 +304,8 @@ const routes = {
   "jobs.log": ["jobs", "log"],
   "debug.get": ["jobs", "debugGet", "bare"],
   "debug.set": ["jobs", "debugSet"],
+  "logs.status": ["logs", "status", "bare"],
+  "logs.export": ["logs", "export"],
   "engines.overview": ["engines", "overview", "bare"],
   "engines.acknowledge": ["engines", "acknowledge"],
   "engines.choice": ["engines", "choice", "bare"],
@@ -797,6 +804,7 @@ export function bindEngines(
   // A refused sign-in and a usage limit outlast a restart. When one starts or ends, Settings shows it, and for a
   // sign-in the automatic plan follows.
   configureSignOuts(signOutStore(db), (provider, change) => {
+    logBench(provider, change);
     broadcast("engine.status", { provider });
     // A limit leaves the plan as it is: its tasks go to the next tool until it resets, and the tool's own usage report
     // may know when that is. A program that is gone has its detection read again.
@@ -810,14 +818,21 @@ export function bindEngines(
   setModelNamesListener((provider) => broadcast("engine.names", { provider }));
   // A call can walk through several refused models in a row; one recomputation after the last is enough.
   let refusals: ReturnType<typeof setTimeout> | undefined;
-  setModelRefusalListener((provider) => {
+  setModelRefusalListener((provider, model) => {
+    logBench(provider, "model", model);
     broadcast("engine.status", { provider });
+    clearTimeout(refusals);
+    refusals = setTimeout(refreshAutoEngines, 500);
+  });
+  // A stored automatic choice named a model the account no longer lists: the call moved, and the plan rewrites the rows.
+  setWithdrawnListener(() => {
     clearTimeout(refusals);
     refusals = setTimeout(refreshAutoEngines, 500);
   });
   setFallbackListener((event) => {
     // A call a job made: the finished job tells which engine answered.
     const jobId = currentUsageScope()?.jobId;
+    logFallback(event, jobId);
     // The student just chose that tool for the job, so there is nothing to tell them again.
     if (!jobEngine(jobId)) broadcast("engine.fallback", event);
     if (jobId) jobRunner?.noteFallback(jobId, event);
@@ -830,6 +845,7 @@ export function bindEngines(
       console.error("pyxis: token usage not stored", err);
     }
   });
+  logs = logHandlers(db, async () => (await engines?.overview()) ?? []);
   engines = engineHandlers(db, (event) => broadcast("engine.login", event), {
     auto: true,
     onAuto: () => broadcast("engine.auto", {}),

@@ -264,6 +264,53 @@ describe("automatic engine choice", () => {
     db.close();
   });
 
+  it("plans Antigravity from the models the account lists, not the ones CLI Funnel's file adds, and rewrites a stored automatic row", async () => {
+    const db = openDatabase(":memory:");
+    const handlers = engineHandlers(db, () => undefined);
+    // The row a tester's database held after the account stopped offering Gemini 3.8 Flash.
+    db.prepare("INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('cards', ?, 1)").run(
+      JSON.stringify({ provider: "antigravity", model: "gemini-3.8-flash", effort: "low", auto: true }),
+    );
+    // What `agy models` lists for that account today, then what CLI Funnel adds from its bundled file.
+    const live = ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-pro-orchestrator", "claude-opus-5-5"];
+    const fromFile = ["gemini-4-argon", "gemini-3.8-flash", "claude-sonnet-4-6"];
+    const listing = (sources: "live" | "file only") => [
+      ...(sources === "live" ? live : []).map((id) => ({ id, name: id, efforts, source: "cli" })),
+      ...fromFile.map((id) => ({ id, name: id, efforts, source: "manifest" })),
+    ];
+    const agyOnly = (sources: "live" | "file only") =>
+      ({
+        overview: async () => [
+          {
+            id: "antigravity",
+            displayName: "Antigravity",
+            installation: { installed: true },
+            auth: { loggedIn: true },
+            capabilities: { effort: true, fast: false, access: ["none"] },
+          },
+        ],
+        models: async () => listing(sources),
+      }) as unknown as ReturnType<typeof getFunnel>;
+    const original = vi.mocked(getFunnel).getMockImplementation();
+    try {
+      vi.mocked(getFunnel).mockImplementation(() => agyOnly("live"));
+      const { features } = await handlers.autoConfigure({});
+      expect(features.cards).toMatchObject({ provider: "antigravity", model: "gemini-4-hydrogen", auto: true });
+      expect(selectionFor(db, "cards").model).toBe("gemini-4-hydrogen");
+      const models = Object.values(features).map((row) => row.model);
+      expect(models).not.toContain("gemini-3.8-flash");
+      expect(models).not.toContain("gemini-4-argon");
+      // When `agy models` gives nothing, the file's list is all there is, and it stays in use.
+      vi.mocked(getFunnel).mockImplementation(() => agyOnly("file only"));
+      const fallback = await handlers.autoConfigure({});
+      expect(fallback.features.cards).toMatchObject({ model: "gemini-3.8-flash" });
+    } finally {
+      if (original) vi.mocked(getFunnel).mockImplementation(original);
+      rememberReady([]);
+    }
+    db.close();
+  });
+
   it("keeps the current choices when a ready engine cannot list its models", async () => {
     const db = openDatabase(":memory:");
     const handlers = engineHandlers(db, () => undefined);

@@ -22,6 +22,7 @@ const PASSAGE =
 function messageFor(conv: Conversation): string {
   const header = `${contextBlock({
     language: conv.language === "it" ? "Italian" : "English",
+    today: `Today: ${new Date().toISOString().slice(0, 10)}.`,
     planLine: "",
     subject: "",
     profile: "Level: university.",

@@ -37,7 +37,8 @@ export type MenuCommand =
   | "back"
   | "forward"
   | "shortcuts"
-  | "report-problem";
+  | "report-problem"
+  | "export-logs";
 
 const commands: ReadonlySet<string> = new Set<MenuCommand>([
   ...goPages.map((page) => page.command),
@@ -46,6 +47,7 @@ const commands: ReadonlySet<string> = new Set<MenuCommand>([
   "forward",
   "shortcuts",
   "report-problem",
+  "export-logs",
 ]);
 
 /** Main sends a command and the preload checks it, so nothing outside this list reaches the renderer's router. */
@@ -71,3 +73,10 @@ export function isMenuLanguage(value: unknown): value is MenuLanguage {
 /** Where Help > Report a problem leads. It goes through the same `openExternal` as every other link. */
 export const reportProblemUrl =
   "https://github.com/SuperTost100/politost-pyxis/issues/new";
+
+/** The new-issue form with its body filled in (the version and the system, under headings for the student to fill). */
+export function reportProblemLink(body: string): string {
+  const url = new URL(reportProblemUrl);
+  url.searchParams.set("body", body);
+  return url.toString();
+}

@@ -8,9 +8,9 @@ import { GIVEN_UP } from "../jobs/runner";
 import { startChatMap } from "../maps/generate";
 import { mapShape } from "../maps/library";
 import { deleteMap, readStoredMap, storeMap, type StoredMap } from "../maps/store";
-import { askForSubject } from "./flashcards";
+import { askForSubject, guessedNote } from "./flashcards";
 import { goOnWithJob, hideJob, jobRow, jobState, showJob, stopJob, toolRunner } from "./jobs";
-import type { Tool, ToolTurn } from "./server";
+import type { FilePlace, Tool, ToolTurn } from "./server";
 
 /** Characters of the topic the model names. A topic is a few words; the map's root and title are this text. */
 export const MAP_TOPIC_MAX = 120;
@@ -35,7 +35,15 @@ export const MAP_DESCRIPTION = [
 ].join(" ");
 
 /** What a map result stores: the job that builds it, where the map goes and the id the finished map takes. */
-export type MapData = { jobId: string; subjectId: string; subject: string; topic: string; mapId: string };
+export type MapData = {
+  jobId: string;
+  subjectId: string;
+  subject: string;
+  topic: string;
+  mapId: string;
+  /** The subject's name when Pyxis guessed it for a chat that had none; absent when the chat named it. */
+  guessed?: string;
+};
 
 /** What «Annulla» took away: the map as it was, with the student's edits, and whether its build was stopped on the way. */
 export type MapUndone = {
@@ -79,18 +87,20 @@ export function mapTool(db: Database.Database): Tool {
           declined: true,
           text: "This answer already created a map, and one answer may create one. Nothing more was created: tell the student they can ask for another map in their next message.",
         };
-      const subject = mapSubject(db, turn.place());
+      const filed: FilePlace = turn.fileIn?.([args.topic]) ?? turn.place();
+      const subject = mapSubject(db, filed);
       if (!subject)
         return {
           declined: true,
-          text: askForSubject(db, "the map"),
+          text: askForSubject(db, "the map", filed.candidates),
         };
+      const guessed = filed.guessed ? subject.name : null;
       turn.tally.maps = 1;
       const topic = asTitle(args.topic);
       const resultId = db.transaction(() => {
         const { jobId, mapId } = startChatMap(db, toolRunner(), subject.id, topic);
         const id = uuidv7();
-        const data: MapData = { jobId, subjectId: subject.id, subject: subject.name, topic, mapId };
+        const data: MapData = { jobId, subjectId: subject.id, subject: subject.name, topic, mapId, ...(guessed ? { guessed } : {}) };
         db.prepare(
           `INSERT INTO chat_tool_results (id, chat_id, message_id, tool, data_json, created_at)
            VALUES (?, ?, NULL, 'create_map', ?, ?)`,
@@ -98,7 +108,7 @@ export function mapTool(db: Database.Database): Tool {
         return id;
       })();
       return {
-        text: `Pyxis started building the concept map "${topic}" in Mappe, under ${subject.name}. The student sees it as a card under your answer, at work and then finished. Write one short sentence that is true both while it is built and once it is ready, such as that they find it below: never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.`,
+        text: `Pyxis started building the concept map "${topic}" in Mappe, under ${subject.name}. The student sees it as a card under your answer, at work and then finished. Write one short sentence that is true both while it is built and once it is ready, such as that they find it below: never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.${guessedNote(filed, "the map")}`,
         shown: { resultId },
       };
     },
@@ -134,6 +144,7 @@ export function mapView(db: Database.Database, id: string, data: MapData, undone
     gone: !undone && !map && (state === "done" || (job?.dismissed ?? 0) >= GIVEN_UP),
     topic: map?.title ?? data.topic,
     subject: data.subject,
+    guessed: data.guessed ?? null,
     subjectId: data.subjectId,
     mapId: data.mapId,
     concepts: map?.graph.nodes.length ?? 0,
