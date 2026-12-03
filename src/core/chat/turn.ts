@@ -244,6 +244,12 @@ const HANDOVER_CHARS = 200_000;
 const HANDOVER_CHARS_LOCAL = 12_000;
 const handoverChars = (provider: string) => (provider === "ollama" ? HANDOVER_CHARS_LOCAL : HANDOVER_CHARS);
 
+/**
+ * How long a reply's math check may run before Pyxis gives up on it and the reply stops saying it is checking. The check
+ * asks its engine to stop after 20 seconds (`solverChecks`); this also ends a check whose engine does not stop.
+ */
+export const CHECK_LIMIT_MS = 25_000;
+
 /** Math checks still running after their reply was saved, by the message they are for. */
 const runningChecks = new Map<
   string,
@@ -269,9 +275,17 @@ function startChecks(
 ): void {
   const { chatId, messageId, body } = target;
   const controller = new AbortController();
-  const done = withUsageScope({ chatId, messageId, kind: "chat" }, () =>
-    solverChecks(body, { ...engine, signal: controller.signal }),
-  )
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  const overdue = new Promise<[]>((resolve) => {
+    limit = setTimeout(() => {
+      controller.abort();
+      resolve([]);
+    }, CHECK_LIMIT_MS);
+  });
+  const done = Promise.race([
+    withUsageScope({ chatId, messageId, kind: "chat" }, () => solverChecks(body, { ...engine, signal: controller.signal })),
+    overdue,
+  ])
     .then((checks) => {
       if (controller.signal.aborted || checks.length === 0 || activeSimulation(db)) return;
       // A reply regenerated or deleted meanwhile is gone, and nothing is attached.
@@ -288,6 +302,7 @@ function startChecks(
       console.error("pyxis: math check not saved", err);
     })
     .finally(() => {
+      clearTimeout(limit);
       runningChecks.delete(messageId);
       onChecked?.({ chatId, messageId });
     });
