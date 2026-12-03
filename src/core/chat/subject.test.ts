@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
 import { removeSubject, renameSubject } from "../plans/subjects";
 import type { EngineResult } from "../engine/funnel";
-import { guessSubject, pickSubject, settledSubject, type SubjectVote } from "./subject";
+import { askedSubject, guessSubject, pickSubject, settledSubject, type SubjectVote } from "./subject";
 import { chatToolList } from "../tools/registry";
 import { setTools, stopToolServer } from "../tools/server";
 import { askTurn, chatSubject, chatSubjectBy, readChat, setChatSubject } from "./turn";
@@ -61,6 +61,48 @@ describe("the subject a chat tool files in when the chat has none", () => {
     expect(guessSubject(tester, [], ["analisi"])).toEqual({ subject: null, candidates: both });
     // A name given in full counts before passages that lean to the other subject.
     expect(guessSubject(tester, votes([["Analisi Matematica I", 3]]), ["Analisi matematica II"])).toEqual({
+      subject: "Analisi matematica II",
+      by: "asked",
+    });
+  });
+
+  it("reads a numeral after a subject's word only when it is a numeral: a digit, an upper case or a list of them", () => {
+    const library = ["Fisica 1", "Fisica 2", "Analisi matematica I", "Analisi matematica II", "Physics 1", "Physics 2"];
+    const names: Array<[string, string]> = [
+      ["Fammi flashcard di Fisica I", "Fisica 1"],
+      ["fammi flashcard di fisica 1", "Fisica 1"],
+      ["una mappa di analisi 2", "Analisi matematica II"],
+      ["ANALISI II, per favore", "Analisi matematica II"],
+      ["flashcard di analisi ii", "Analisi matematica II"],
+      ["cards on Physics II please", "Physics 2"],
+      ["Analisi matematica II", "Analisi matematica II"],
+    ];
+    for (const [text, subject] of names) expect(askedSubject(library, text), text).toBe(subject);
+    // Ordinary words that look like numerals: the article "i" (lower case, or after a colon), "e", English "I" opening
+    // a sentence, and a count ("2 volte" is twice, not Fisica 2).
+    const none = [
+      "Fammi flashcard di fisica: i principi della dinamica",
+      "fammi flashcard di fisica i principi della dinamica",
+      "ripassiamo analisi e i limiti notevoli",
+      "analisi matematica i limiti",
+      "physics: I need five cards",
+      "Physics. I need five cards",
+      "ripeti la fisica 2 volte",
+      "do physics 2 times",
+      "fammi 2 flashcard su analisi",
+    ];
+    for (const text of none) expect(askedSubject(library, text), text).toBeNull();
+    // A list after the subject's word names each subject in it, a lower case "i" included.
+    for (const text of ["Analisi I e II", "analisi i e ii", "Analisi matematica I/II", "analisi 1 o 2"])
+      expect(guessSubject(library, [], [text]), text).toEqual({ subject: null, candidates: ["Analisi matematica I", "Analisi matematica II"] });
+  });
+
+  it("keeps two unrelated subjects named in full as a question, and drops only a name a fuller one contains", () => {
+    expect(guessSubject(["Analisi matematica II", "Fisica 1"], [], ["Fammi flashcard di Analisi matematica II e Fisica 1"])).toEqual({
+      subject: null,
+      candidates: ["Analisi matematica II", "Fisica 1"],
+    });
+    expect(guessSubject(["Analisi matematica", "Analisi matematica II", "Fisica 1"], [], ["flashcard di Analisi matematica II"])).toEqual({
       subject: "Analisi matematica II",
       by: "asked",
     });

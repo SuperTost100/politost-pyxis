@@ -331,6 +331,16 @@ describe("a chat turn with tools", () => {
       `INSERT INTO chats (id, title, scope_json, subject, created_at, updated_at)
        VALUES ('chosen', 'Flashcard', '{"sourceIds":[],"subjectBy":"student"}', 'Analisi matematica I', 1, 1)`,
     ).run();
+    // The article "i" after a subject's word is no numeral: the chat Pyxis filed under Fisica 2 keeps its cards there.
+    // Fisica 1 is already in the Library (`setup`).
+    db.prepare("INSERT INTO subjects (id, name, created_at) VALUES ('f2', 'Fisica 2', 1)").run();
+    db.prepare(
+      `INSERT INTO chats (id, title, scope_json, subject, created_at, updated_at)
+       VALUES ('physics', 'Flashcard', '{"sourceIds":[],"subjectBy":"pyxis"}', 'Fisica 2', 1, 1)`,
+    ).run();
+    const article = await cardsTurn(db, "Fammi flashcard di fisica: i principi della dinamica", undefined, "physics");
+    expect(article.told).toMatch(/ in the deck of Fisica 2[.,]/);
+    expect(chatSubject(db, "physics")).toBe("Fisica 2");
     const kept = await cardsTurn(db, "Analisi matematica II", undefined, "chosen");
     expect(kept.prompt).toContain("Subject: Analisi matematica I.");
     expect(kept.prompt).not.toContain("Pyxis chose it");
