@@ -480,11 +480,12 @@ const routes = [
   ["ask-quiz-done", "/ask/look-quiz-done"],
   ["ask-quiz-undone", "/ask/look-quiz-undone"],
   ["ask-quiz-stopped", "/ask/look-quiz-stopped"],
-  // The "ask first" tools: a change to the path, a new exam and a deletion waiting for the student, a path change applied
-  // and one declined, and one whose path changed before the student decided.
+  // The "ask first" tools: a change to the path, a new exam, a deletion and an edit of flashcards waiting for the student,
+  // a path change applied and one declined, and one whose path changed before the student decided.
   ["ask-propose-path", "/ask/look-propose-path"],
   ["ask-propose-exam", "/ask/look-propose-exam"],
   ["ask-propose-delete", "/ask/look-propose-delete"],
+  ["ask-propose-edit", "/ask/look-propose-edit"],
   ["ask-propose-applied", "/ask/look-propose-applied"],
   ["ask-propose-declined", "/ask/look-propose-declined"],
   ["ask-propose-stale", "/ask/look-propose-stale"],
@@ -3838,7 +3839,8 @@ async function openState(page: Page, name: string) {
       break;
     case "ask-propose-path":
     case "ask-propose-exam":
-    case "ask-propose-delete": {
+    case "ask-propose-delete":
+    case "ask-propose-edit": {
       // A proposal's fingerprint is the app's own, so the state asks and the recorded reply proposes through the server.
       await expect(page.getByText("La dinamica studia il moto dei corpi a partire dalle forze che lo causano.")).toBeVisible();
       const box = page.getByRole("textbox", { name: both("Messaggio", "Message") });

@@ -232,3 +232,54 @@ test("a deletion of cards picked by id names them, counts the one the student wr
     removeTestFolder(userData);
   }
 });
+
+test("a waiting edit locks while the next message is answered, and a later reply with a deletion closes it", async () => {
+  test.setTimeout(300000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-chat-card-edit-lock-"));
+  let { app, page } = await start(userData, {
+    PYXIS_E2E_REPLY: ["Ecco la correzione.", `@@tool propose_card_edit ${JSON.stringify({ cards: [{ id: "c1", back: AFTER_C1 }] })}`].join("\n"),
+  });
+  const title = "Da confermare: Modificare la flashcard";
+  try {
+    await openChat(page, "cards-chat");
+    await ask(page, "Correggi la flashcard sulla velocità media.");
+    const card = () => page.getByRole("region", { name: title });
+    await expect(card().getByRole("button", { name: "Applica" })).toBeEnabled({ timeout: 30000 });
+    await app.close();
+
+    // A slow answer with no proposal: the card waits, locked, while it is written, then can be answered again.
+    app = await launchPyxis({ userData, env: { PYXIS_E2E_REPLY: "Certo, ne parliamo.", PYXIS_E2E_REPLY_DELAY: "4000" } });
+    page = await app.firstWindow();
+    await openChat(page, "cards-chat");
+    await expect(card().getByRole("button", { name: "Applica" })).toBeEnabled({ timeout: 30000 });
+    await ask(page, "Prima spiegami la velocità media.");
+    await expect(card().getByText("Sta arrivando una risposta: potrai scegliere quando è finita.")).toBeVisible();
+    await expect(card().getByRole("button", { name: "Applica" })).toBeDisabled();
+    await expect(card().getByRole("button", { name: "Non cambiare" })).toBeDisabled();
+    for (const theme of ["light", "dark"] as const) {
+      await page.evaluate((value) => window.pyxis.setAppearance(value), theme);
+      await saveShot(card(), `chat-card-edit/locked-it-${theme}-card.png`, { animations: "disabled" });
+    }
+    await page.evaluate(() => window.pyxis.setAppearance("light"));
+    await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0, { timeout: 30000 });
+    await expect(card().getByRole("button", { name: "Applica" })).toBeEnabled();
+    expect(texts(userData)).toEqual(BEFORE);
+    await app.close();
+
+    // A later reply kept with a proposal of another kind closes the edit for good.
+    app = await launchPyxis({
+      userData,
+      env: { PYXIS_E2E_REPLY: ["Allora eliminiamola.", `@@tool propose_delete ${JSON.stringify({ kind: "flashcards", card_ids: ["c1"] })}`].join("\n") },
+    });
+    page = await app.firstWindow();
+    await openChat(page, "cards-chat");
+    await ask(page, "Anzi, eliminala.");
+    await expect(page.getByRole("region", { name: "Da confermare: Eliminare questa flashcard?" })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText("Questa proposta è stata sostituita da una più recente: non cambia niente.")).toBeVisible();
+    await expect(card()).toHaveCount(0);
+    expect(texts(userData)).toEqual(BEFORE);
+  } finally {
+    await app.close().catch(() => undefined);
+    removeTestFolder(userData);
+  }
+});

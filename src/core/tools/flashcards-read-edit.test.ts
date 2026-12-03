@@ -1,5 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
+import { flushAppLog, setAppLogRoot } from "../debug/events";
+import { tempDir } from "../test-temp";
 import { createRunner } from "../jobs/runner";
 import { createPlan } from "../plans/create";
 import { browseCards } from "../study/cardBrowser";
@@ -11,7 +15,7 @@ import { CARDS_PER_DELETION, deleteInput, proposeDeleteTool } from "./proposeDel
 import { readCardsInput, readFlashcardsTool } from "./readFlashcards";
 import { chatToolList } from "./registry";
 import { linkToolResults, toolNote, toolView } from "./results";
-import type { ToolTurn } from "./server";
+import { armChatTools, chatTools, setTools, stopToolServer, type FilePlace, type ToolTurn } from "./server";
 
 /*
  * The chat reads every flashcard, the ones the student wrote included, and proposes to rewrite or delete any of them;
@@ -57,11 +61,21 @@ function fixture() {
 
 let current: Db | undefined;
 
-function turn(place: { planId: string | null; subject: string | null }, chatId = "chat"): ToolTurn {
+function turn(place: { planId: string | null; subject: string | null }, chatId = "chat", guess?: FilePlace): ToolTurn {
   current
     ?.prepare("UPDATE chats SET scope_json = ?, subject = ? WHERE id = ?")
     .run(JSON.stringify({ planId: place.planId, ids: [], subjectBy: "student" }), place.subject, chatId);
-  return { chatId, tally: {}, kept: {}, place: () => place, engine: () => ({ provider: "claude", model: "s" }), started: () => undefined, finished: () => undefined };
+  return {
+    chatId,
+    tally: {},
+    kept: {},
+    place: () => place,
+    // The subject `chat/turn.ts` guesses for a chat with none, when the test gives one.
+    ...(guess ? { fileIn: () => guess } : {}),
+    engine: () => ({ provider: "claude", model: "s" }),
+    started: () => undefined,
+    finished: () => undefined,
+  };
 }
 
 let messages = 0;
@@ -75,7 +89,11 @@ function save(db: Db, chatId: string, resultId: string): void {
 function jobs(db: Db) {
   setToolRunner(createRunner(db, () => undefined));
 }
-afterEach(() => setToolRunner(undefined));
+afterEach(async () => {
+  setToolRunner(undefined);
+  setAppLogRoot("");
+  await stopToolServer();
+});
 
 type Listed = { total: number; listed: string; more?: string; looked_in?: string; missing?: string; cards: Array<Record<string, unknown>> };
 
@@ -155,6 +173,19 @@ describe("read_flashcards", () => {
     expect(out.text).toMatch(/2 exams are called "Fisica 1".*name the subject/);
     // Named with its subject, the exam is the one of that subject.
     expect(ids(await read(db, { planId: null, subject: null }, { exam: "Fisica 1", subject: "Fisica" })).sort()).toEqual(["gen", "here", "mine", "there"]);
+  });
+
+  it("reads the subject Pyxis guesses for a chat with none, says so, and reads every subject when there is no guess", async () => {
+    const { db } = fixture();
+    const none = { planId: null, subject: null };
+    const out = await readFlashcardsTool(db).run(turn(none, "chat", { ...none, subject: "Chimica generale", guessed: "named" }), readCardsInput.parse({}));
+    const guessed = JSON.parse(out.text) as Listed & { guessed: string };
+    expect(guessed.guessed).toMatch(/^This chat has no subject, so Pyxis read Chimica generale, the subject the question names\./);
+    expect(ids(guessed)).toEqual(["chem1"]);
+    // all_subjects reads past the guess, and a turn with no guess reads every subject.
+    expect((await read(db, none, { all_subjects: true })).total).toBe(6);
+    const noGuess = await readFlashcardsTool(db).run(turn(none, "chat", { ...none, candidates: ["Fisica", "Chimica generale"] }), readCardsInput.parse({}));
+    expect((JSON.parse(noGuess.text) as Listed).total).toBe(6);
   });
 
   it("says which subjects there are when the one asked for does not exist", async () => {
@@ -353,6 +384,29 @@ describe("propose_delete, the ways of naming cards that read_flashcards brings",
     expect((await tool.run(turn({ planId: null, subject: null }), deleteInput.parse({ kind: "flashcards", made_by_chats: true }))).text).toMatch(/no subject.*card_ids/);
   });
 
+  it("takes the subject Pyxis guesses for a chat with none into the request, so the card stays pending, and asks when there is no guess", async () => {
+    const { db } = fixture();
+    jobs(db);
+    const none = { planId: null, subject: null };
+    const tool = proposeDeleteTool(db);
+    const out = await tool.run(turn(none, "chat", { ...none, subject: "Fisica", guessed: "passages" }), deleteInput.parse({ kind: "flashcards", made_by_chats: true }));
+    expect(out.text).toMatch(/This chat had no subject, so Pyxis took Fisica/);
+    const id = out.shown!.resultId;
+    save(db, "chat", id);
+    // Read again with no turn, from the chat's place, which still has no subject: the request names it.
+    const view = toolView(db, "chat", id) as DeleteProposalView;
+    expect(view).toMatchObject({ state: "pending", set: "chats", place: "Fisica", count: 2 });
+    expect(decideProposal(db, "chat", id, "apply", view.seen).state).toBe("applied");
+    expect(db.prepare("SELECT id FROM cards WHERE removed = 1 ORDER BY id").pluck().all()).toEqual(["here", "there"]);
+
+    const asked = await tool.run(turn(none, "chat", { ...none, candidates: ["Fisica", "Chimica generale"] }), deleteInput.parse({ kind: "flashcards", whole_subject: true }));
+    expect(asked.declined).toBe(true);
+    expect(asked.text).toMatch(/which subject, naming Fisica, Chimica generale/);
+    // A subject the model names itself works from any chat, and only with a subject-wide set.
+    expect((await tool.run(turn(none), deleteInput.parse({ kind: "flashcards", whole_subject: true, subject: "chimica generale" }))).shown).toBeDefined();
+    expect((await tool.run(turn(none), deleteInput.parse({ kind: "flashcards", card_ids: ["gen"], subject: "Fisica" }))).text).toMatch(/goes with `made_by_chats` or `whole_subject` only/);
+  });
+
   it("keeps a proposal named the older ways resolving to the same action, so it stays pending across this update", async () => {
     const { db, planId } = fixture();
     jobs(db);
@@ -362,5 +416,48 @@ describe("propose_delete, the ways of naming cards that read_flashcards brings",
     expect(Object.keys(stored.proposal)).not.toContain("set");
     expect(Object.keys(stored.proposal)).not.toContain("handMadeIn");
     expect(toolView(db, "chat", id)).toMatchObject({ state: "pending", set: "chat", count: 1, handMadeIn: 0 });
+  });
+});
+
+describe("the edit card and the rest of the chat", () => {
+  it("closes for good when a later reply is kept with a proposal of another kind", async () => {
+    const { db, planId } = fixture();
+    jobs(db);
+    const place = { planId, subject: "Fisica" };
+    const edit = (await proposeCardEditTool(db).run(turn(place), cardEditInput.parse({ cards: [{ id: "here", front: "Velocità?" }] }))).shown!.resultId;
+    save(db, "chat", edit);
+    const seen = (toolView(db, "chat", edit) as CardEditProposalView).seen;
+    const deletion = (await proposeDeleteTool(db).run(turn(place), deleteInput.parse({ kind: "flashcards", card_ids: ["gen"] }))).shown!.resultId;
+    save(db, "chat", deletion);
+    expect(toolView(db, "chat", edit)).toMatchObject({ state: "expired" });
+    expect(decideProposal(db, "chat", edit, "apply", seen).state).toBe("expired");
+    expect(text(db, "here").front).toBe("Che cos'è la velocità?");
+  });
+
+  it("goes to the app log by name and the shape of its arguments, never the cards' text or the words searched", async () => {
+    const { db, planId } = fixture();
+    const dir = tempDir("pyxis-applog-");
+    setAppLogRoot(dir);
+    setTools(chatToolList(db, false));
+    const { url, token } = await chatTools("chat");
+    const disarm = armChatTools(turn({ planId, subject: "Fisica" }));
+    const call = (name: string, args: unknown) =>
+      fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      }).then((response) => response.json() as Promise<{ result: { content: Array<{ text: string }> } }>);
+    const read = await call("read_flashcards", { search: "velocità" });
+    expect(read.result.content[0]!.text).toContain("Che cos'è la velocità?");
+    await call("propose_card_edit", { cards: [{ id: "here", back: "Spazio diviso tempo" }] });
+    disarm();
+    await flushAppLog();
+    const log = readFileSync(join(dir, "app.log"), "utf8");
+    const lines = log.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line.event === "chat.tool");
+    expect(lines).toMatchObject([
+      { tool: "read_flashcards", args: "search:s8", outcome: "made" },
+      { tool: "propose_card_edit", args: "cards:a1", outcome: "made" },
+    ]);
+    for (const study of ["velocità", "Che cos'è", "Spazio diviso tempo", "frac"]) expect(log).not.toContain(study);
   });
 });

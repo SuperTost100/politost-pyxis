@@ -68,6 +68,13 @@ export const deleteInput = z
       .boolean()
       .optional()
       .describe("With whole_subject: true to take the cards the student wrote by hand too, only when their request clearly covers them."),
+    subject: z
+      .string()
+      .max(400)
+      .transform((text) => text.replace(/\s+/g, " ").trim())
+      .pipe(z.string().min(1).max(200))
+      .optional()
+      .describe("With made_by_chats or whole_subject: the subject by name. Leave it out for this chat's subject."),
   })
   .strict();
 
@@ -270,9 +277,17 @@ function cardSet(db: Database.Database, args: DeleteRequest, ctx: Omit<ProposalC
     const subjects = [...new Set(found.map((row) => row.name ?? ""))].filter(Boolean);
     return cards("ids", asked, subjects.join(", "), 0);
   }
-  const subject = subjectOf(db, ctx.place);
+  // A subject named in the request (by the model, or the one Pyxis guessed for a chat without one, kept in the request
+  // so the card resolves the same way later), else the chat's.
+  const subject = args.subject
+    ? ((db.prepare("SELECT id, name FROM subjects WHERE name = ? COLLATE NOCASE").get(args.subject) as { id: string; name: string } | undefined) ?? null)
+    : subjectOf(db, ctx.place);
   if (!subject)
-    return { refused: "This chat has no subject, so nothing was proposed. Read the cards with read_flashcards and propose them by `card_ids`, or ask the student which subject." };
+    return {
+      refused: args.subject
+        ? `No subject is called "${args.subject}", so nothing was proposed. Read the cards with read_flashcards to see the subjects.`
+        : "This chat has no subject, so nothing was proposed. Read the cards with read_flashcards and propose them by `card_ids`, or ask the student which subject.",
+    };
   if (args.made_by_chats) {
     const cardIds = db
       .prepare(`SELECT c.id FROM cards c JOIN (${CHAT_MADE}) m ON m.id = c.id WHERE c.subject_id = ? AND c.removed = 0 AND ${VISIBLE} ORDER BY c.id`)
@@ -305,6 +320,8 @@ function resolve(db: Database.Database, args: DeleteRequest, ctx: Omit<ProposalC
       return { refused: "Name the flashcards one way only: `card_ids`, `made_by_chats`, `whole_subject`, `made_in_chat` or `topic`. Nothing was proposed." };
     if (args.include_hand_written && !args.whole_subject)
       return { refused: "`include_hand_written` goes with `whole_subject` only; cards named by `card_ids` are taken as named. Nothing was proposed." };
+    if (args.subject && !args.made_by_chats && !args.whole_subject)
+      return { refused: "`subject` goes with `made_by_chats` or `whole_subject` only. Nothing was proposed." };
     if (args.card_ids || args.made_by_chats || args.whole_subject) return cardSet(db, args, ctx);
     if (args.made_in_chat) {
       // Only the cards in the chat's exam or subject now: a chat moved to another subject does not reach its old deck.
@@ -587,11 +604,26 @@ export function proposeDeleteTool(db: Database.Database): Tool {
           declined: true,
           text: "This answer already proposed a deletion, and one answer may propose one. Nothing more was proposed: the student can ask in their next message.",
         };
-      const made = propose<DeleteRequest, DeleteProposal>(db, turn, TOOL, raw as DeleteRequest);
+      let request = raw as DeleteRequest;
+      let guessed = "";
+      const place = turn.place();
+      // A subject-wide set in a chat with no exam or subject takes the subject Pyxis guesses for this question, as the
+      // tools that make things file in it, and writes it into the request, so the card resolves the same way later.
+      if (request.kind === "flashcards" && (request.made_by_chats || request.whole_subject) && !request.subject && !place.planId && !place.subject) {
+        const filed = turn.fileIn?.([]);
+        if (!filed?.subject)
+          return {
+            declined: true,
+            text: `This chat has no subject, and nothing in this request says which subject's cards to delete, so nothing was proposed. Ask the student in one short question which subject${filed?.candidates?.length ? `, naming ${filed.candidates.slice(0, 8).join(", ")}` : ""}, or read the cards with read_flashcards and propose them by \`card_ids\`.`,
+          };
+        request = { ...request, subject: filed.subject };
+        guessed = ` This chat had no subject, so Pyxis took ${filed.subject}: say in a few words that the cards are those of ${filed.subject}.`;
+      }
+      const made = propose<DeleteRequest, DeleteProposal>(db, turn, TOOL, request);
       if ("refused" in made) return { declined: true, text: made.refused };
       turn.tally[TOOL] = 1;
       return {
-        text: `Shown to the student as a card to confirm: deleting ${describe(made.action)}. They have not decided yet, and nothing is deleted. In one short sentence say what you prepared and that nothing is deleted until they confirm on the card; never say it is deleted.`,
+        text: `Shown to the student as a card to confirm: deleting ${describe(made.action)}.${guessed} They have not decided yet, and nothing is deleted. In one short sentence say what you prepared and that nothing is deleted until they confirm on the card; never say it is deleted.`,
         shown: { resultId: made.resultId },
       };
     },
