@@ -237,6 +237,48 @@ test("a proposal whose path changed is not applied, a pending one lapses on a re
   }
 });
 
+test("a waiting proposal locks while the next message is answered, and unlocks after a reply with no proposal or a stop", async () => {
+  test.setTimeout(240000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-chat-propose-lock-"));
+  let { app, page } = await start(userData, {
+    PYXIS_E2E_REPLY: ["Ecco la proposta.", `@@tool propose_path_change ${JSON.stringify({ weekly_hours: 9 })}`, "Dimmi tu."].join("\n"),
+  });
+  try {
+    await openChat(page, "path-chat");
+    await ask(page, "Portami a 9 ore a settimana.");
+    // The card of the page on screen, which is a new one after the restart.
+    const card = () => page.getByRole("region", { name: /^Da confermare/ });
+    await expect(card().getByRole("button", { name: "Applica" })).toBeEnabled({ timeout: 30000 });
+    await app.close();
+
+    // The next answers are text only, and slow enough to see the card while they are written.
+    app = await launchPyxis({ userData, env: { PYXIS_E2E_REPLY: "Certo, ne parliamo.", PYXIS_E2E_REPLY_DELAY: "4000" } });
+    page = await app.firstWindow();
+    await openChat(page, "path-chat");
+    await expect(card().getByRole("button", { name: "Applica" })).toBeEnabled({ timeout: 30000 });
+    await ask(page, "Prima dimmi quanto studio adesso.");
+    await expect(card().getByText("Sta arrivando una risposta: potrai scegliere quando è finita.")).toBeVisible();
+    await expect(card().getByRole("button", { name: "Applica" })).toBeDisabled();
+    await expect(card().getByRole("button", { name: "Non cambiare" })).toBeDisabled();
+    await shots(page, "path-locked");
+    // The reply proposes nothing: the card can be answered again.
+    await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0, { timeout: 30000 });
+    await expect(card().getByRole("button", { name: "Applica" })).toBeEnabled();
+    await expect(card().getByText("Sta arrivando una risposta: potrai scegliere quando è finita.")).toHaveCount(0);
+    // A stopped answer unlocks it too.
+    await ask(page, "E quante ne ho la prossima settimana?");
+    await expect(card().getByRole("button", { name: "Applica" })).toBeDisabled();
+    await page.getByRole("button", { name: "Interrompi", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0, { timeout: 30000 });
+    await expect(card().getByRole("button", { name: "Applica" })).toBeEnabled();
+    await card().getByRole("button", { name: "Applica" }).click();
+    await expect.poll(() => JSON.parse(query<{ value_json: string }>(userData, "SELECT value_json FROM settings WHERE key = 'planner'")[0]!.value_json).weeklyHours).toBe(9);
+  } finally {
+    await app.close().catch(() => undefined);
+    removeTestFolder(userData);
+  }
+});
+
 test("a new exam is a draft until «Crea l'esame», which starts its build; «Modifica prima» opens the form filled in", async () => {
   test.setTimeout(300000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-chat-propose-exam-"));

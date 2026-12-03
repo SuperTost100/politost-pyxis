@@ -29,6 +29,8 @@ export type FlashcardsData = {
   /** The subject's or the exam's name, for a result without a title. */
   deck: string;
   fronts: string[];
+  /** The subject's name when Pyxis guessed it for a chat that had none; absent when the chat named it. */
+  guessed?: string;
 };
 
 /** Fronts the result keeps for the chat to list. */
@@ -96,6 +98,7 @@ function view(db: Database.Database, row: Row): ToolResultView | null {
     duplicates: data.duplicates,
     title: data.title,
     deck: data.deck,
+    guessed: data.guessed ?? null,
     fronts: data.fronts,
     undone: undone ? (undone as string[]).length : null,
   };
@@ -121,14 +124,34 @@ export function toolView(db: Database.Database, chatId: string, id: string): Too
   return toolViews(db, chatId, [id])[id] ?? null;
 }
 
-/** Ties the results a saved reply shows to it. */
-export function linkToolResults(db: Database.Database, chatId: string, messageId: string, ids: readonly string[]): void {
+/** The subjects Pyxis guessed for what the results `ids` made (`guessed` in their data), each once. */
+export function guessedSubjects(db: Database.Database, chatId: string, ids: readonly string[]): string[] {
+  return db
+    .prepare(
+      `SELECT DISTINCT json_extract(data_json, '$.guessed') FROM chat_tool_results
+       WHERE chat_id = ? AND id IN (SELECT value FROM json_each(?)) AND json_extract(data_json, '$.guessed') IS NOT NULL`,
+    )
+    .pluck()
+    .all(chatId, JSON.stringify(ids)) as string[];
+}
+
+/**
+ * Ties the results a saved reply shows to it. A reply that answers a question again passes `expire: false`, and its
+ * proposals close the older ones only once it is kept (`regenerateTurn`).
+ */
+export function linkToolResults(
+  db: Database.Database,
+  chatId: string,
+  messageId: string,
+  ids: readonly string[],
+  { expire = true }: { expire?: boolean } = {},
+): void {
   if (ids.length === 0) return;
   db.prepare(
     `UPDATE chat_tool_results SET message_id = ? WHERE chat_id = ? AND id IN (SELECT value FROM json_each(?))`,
   ).run(messageId, chatId, JSON.stringify(ids));
-  // A proposal saved with the reply replaces, for good, the earlier ones of its kind still waiting.
-  expireOlderProposals(db, chatId, ids);
+  // A proposal saved with the reply replaces, for good, every earlier one still waiting, whatever its kind.
+  if (expire) expireOlderProposals(db, chatId, ids);
 }
 
 function resultRow(db: Database.Database, chatId: string, id: string): Row {

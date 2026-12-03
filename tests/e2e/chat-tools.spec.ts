@@ -159,3 +159,46 @@ test("a chat answer creates flashcards with the tool: at work, done, undone and 
     removeTestFolder(userData);
   }
 });
+
+test("a new chat with no subject files its flashcards in the likeliest subject, and the card and the chat say which", async () => {
+  test.setTimeout(240000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-chat-tools-guess-"));
+  const env = {
+    PYXIS_E2E_REPLY: [
+      "Ecco le flashcard.",
+      `@@tool create_flashcards ${JSON.stringify({ title: "sui tre principi della dinamica", cards: TOOL_CARDS })}`,
+      "Le ho messe in Fisica 1: se è la materia sbagliata, premi Annulla.",
+    ].join("\n"),
+  };
+  const app = await launchPyxis({ userData, env });
+  const page = await setUp(app, userData, async () => {
+    const first = await app.firstWindow();
+    await first.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(first);
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    try {
+      db.exec("INSERT INTO subjects(id,name,created_at) VALUES('phys','Fisica 1',1);");
+    } finally {
+      db.close();
+    }
+    await first.evaluate(() => window.pyxis.setAppearance("light"));
+    await first.reload();
+    return first;
+  });
+  try {
+    await page.evaluate(() => {
+      location.hash = "/ask";
+    });
+    await page.getByRole("textbox", { name: "Messaggio" }).fill(QUESTION);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0, { timeout: 30000 });
+    const card = page.locator(".px-msg:not(.px-msg-user)").last().getByRole("region", { name: "Flashcard create" });
+    await expect(card.getByText("La chat non aveva una materia, quindi Pyxis ha scelto Fisica 1, la più probabile. Se è sbagliata, premi Annulla.")).toBeVisible();
+    // The chat now belongs to the subject its cards went to, as Pyxis's choice.
+    await expect(page.getByRole("button", { name: /^Materia della chat: Fisica 1/ })).toBeVisible();
+    await shots(page, "guessed");
+  } finally {
+    await app.close().catch(() => undefined);
+    removeTestFolder(userData);
+  }
+});
