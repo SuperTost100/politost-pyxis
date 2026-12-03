@@ -373,6 +373,20 @@ describe("Antigravity with the Gemini 4 models", () => {
     ]);
   });
 
+  it("reads a model `agy models` listed at one effort only, and runs it under that listed id", () => {
+    // CLI Funnel 0.6.1 groups a model's effort variants, but keeps the suffix when the tool lists only one of them.
+    const oneLevel = (...ids: string[]): AutoProvider => ({ ...today, models: ids.map((id) => model(id, [])) });
+    const flash = oneLevel("gemini-3.8-flash-low", "claude-sonnet-5-5");
+    expect(pickModel(flash, "fast")?.id).toBe("gemini-3.8-flash-low");
+    const gemini4 = oneLevel("gemini-4-hydrogen-low", "gemini-4-carbon-high", "claude-sonnet-5-5", "claude-opus-5-5");
+    expect(["fast", "mid", "strong"].map((tier) => pickModel(gemini4, tier as "fast")?.id)).toEqual([
+      "gemini-4-hydrogen-low",
+      "gemini-4-hydrogen-low",
+      "gemini-4-carbon-high",
+    ]);
+    expect(pickModel(oneLevel("gemini-3.1-pro-high", "claude-opus-5-5"), "strong")?.id).toBe("gemini-3.1-pro-high");
+  });
+
   it("falls back from Carbon to Neon for the strong tier", () => {
     const withoutCarbon = { ...today, models: today.models.filter((entry) => entry.id !== "gemini-4-carbon") };
     expect(pickModel(withoutCarbon, "strong")?.id).toBe("gemini-4-neon");
