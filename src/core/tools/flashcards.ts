@@ -2,7 +2,7 @@ import type Database from "better-sqlite3";
 import { z } from "zod";
 import { saveProposedCardIds } from "../study/cardsFromText";
 import { addFlashcards, storeFlashcards } from "./results";
-import type { Tool, ToolTurn } from "./server";
+import type { FilePlace, Tool, ToolTurn } from "./server";
 
 /** Cards one call may create. A longer list is refused whole, before anything is saved. */
 export const CARDS_PER_CALL = 30;
@@ -75,15 +75,36 @@ const TOOL_NAME = "create_flashcards";
 const SUBJECTS_NAMED = 8;
 
 /**
- * What a tool that makes something in the chat's subject answers when the chat has none and the question pointed to
- * none (`place` in `chat/turn.ts`): the model asks which subject in one sentence, naming the ones there are.
+ * What a tool that makes something in the chat's subject answers when the chat has none and nothing in the turn says
+ * which one it is (`fileIn` in `chat/turn.ts`): the model asks which subject, naming the ones the clue pointed to, or
+ * else the ones there are.
  */
-export function askForSubject(db: Database.Database, what: string): string {
-  const names = db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE LIMIT ?").pluck().all(SUBJECTS_NAMED + 1) as string[];
-  const list = names.length > SUBJECTS_NAMED ? `${names.slice(0, SUBJECTS_NAMED).join(", ")} and others` : names.join(", ");
+export function askForSubject(db: Database.Database, what: string, candidates?: readonly string[]): string {
+  const names = candidates?.length
+    ? candidates.slice(0, SUBJECTS_NAMED + 1)
+    : (db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE LIMIT ?").pluck().all(SUBJECTS_NAMED + 1) as string[]);
+  const list =
+    names.length > SUBJECTS_NAMED
+      ? `${names.slice(0, SUBJECTS_NAMED).join(", ")} and others`
+      : names.length > 2
+        ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`
+        : names.join(" or ");
   return names.length === 0
     ? `This chat has no subject and the Library has none, so ${what} has nowhere to go and nothing was created. Tell the student in one sentence that they can create a subject in Libreria and then ask again.`
-    : `This chat has no subject or exam yet, and this question did not point to one, so ${what} has nowhere to go and nothing was created. Ask the student in one sentence which subject it is for (${list}), and say that choosing it with the subject button above the conversation puts it there.`;
+    : `This chat has no subject or exam yet, and nothing in this request says which subject ${what} is for, so nothing was created. Ask the student in one short question which subject it is for, naming ${list}, and make it when they answer: they choose by answering you, not anywhere else in the app.`;
+}
+
+/** Why Pyxis filed in a subject the chat did not have, as the model tells the student. */
+const GUESSED: Record<NonNullable<FilePlace["guessed"]>, string> = {
+  only: "the only subject in the Library",
+  passages: "the subject most of the passages found for this question belong to",
+  named: "the subject the request names",
+};
+
+/** What the model is told to say when Pyxis guessed the subject: where it went, and that the card's undo takes it back. */
+export function guessedNote(where: FilePlace, what: string): string {
+  if (!where.guessed || !where.subject) return "";
+  return ` This chat had no subject, so Pyxis put ${what} in ${where.subject}, ${GUESSED[where.guessed]}. In your reply, say in a few words that ${what} went to ${where.subject} and that the card's undo button takes ${what === "the cards" ? "them" : "it"} back if that is the wrong subject.`;
 }
 
 export function flashcardsTool(db: Database.Database): Tool {
@@ -102,12 +123,14 @@ export function flashcardsTool(db: Database.Database): Tool {
               ? `Too many cards: at most ${CARDS_PER_TURN} in one answer. Nothing was created.`
               : `This answer already created ${used} cards, and one answer may create at most ${CARDS_PER_TURN}. Nothing more was created: tell the student they can ask for more in their next message.`,
         };
-      const where = cardPlace(db, turn.place());
+      const filed: FilePlace = turn.fileIn?.([args.title ?? ""]) ?? turn.place();
+      const where = cardPlace(db, filed);
       if (!where)
         return {
           declined: true,
-          text: askForSubject(db, "the cards"),
+          text: askForSubject(db, "the cards", filed.candidates),
         };
+      const guessed = filed.guessed ? where.deck : null;
       const engine = turn.engine();
       turn.tally.cards = used + args.cards.length;
       const saved = db.transaction(() => {
@@ -124,8 +147,10 @@ export function flashcardsTool(db: Database.Database): Tool {
             .prepare(`SELECT front FROM cards WHERE id IN (SELECT value FROM json_each(?)) ORDER BY rowid LIMIT 3`)
             .all(JSON.stringify(result.ids)) as Array<{ front: string }>
         ).map((row) => row.front);
-        // A model that splits one request over several calls still gets one card in the reply.
-        const earlier = turn.kept[TOOL_NAME];
+        // A model that splits one request over several calls still gets one card in the reply, one per deck: a card's
+        // «Annulla» takes only the cards of the deck it names.
+        const key = `${TOOL_NAME}:${"planId" in where ? where.planId : where.subjectId}`;
+        const earlier = turn.kept[key];
         if (earlier) {
           addFlashcards(db, turn.chatId, earlier, { cardIds: result.ids, duplicates: result.skipped, fronts });
           return { ...result, resultId: earlier };
@@ -136,8 +161,9 @@ export function flashcardsTool(db: Database.Database): Tool {
           title: args.title || null,
           deck: where.deck,
           fronts,
+          ...(guessed ? { guessed } : {}),
         });
-        turn.kept[TOOL_NAME] = resultId;
+        turn.kept[key] = resultId;
         return { ...result, resultId };
       })();
       if (!saved.resultId)
@@ -148,7 +174,7 @@ export function flashcardsTool(db: Database.Database): Tool {
         ? ` ${saved.skipped} ${saved.skipped === 1 ? "was" : "were"} already in the deck and skipped.`
         : "";
       return {
-        text: `Created ${saved.saved} flashcard${saved.saved === 1 ? "" : "s"} in the deck of ${where.deck}.${skipped} The student sees them in the chat: write one short sentence and do not list them.`,
+        text: `Created ${saved.saved} flashcard${saved.saved === 1 ? "" : "s"} in the deck of ${where.deck}.${skipped} The student sees them in the chat: write one short sentence and do not list them.${guessedNote(filed, "the cards")}`,
         shown: { resultId: saved.resultId },
       };
     },

@@ -23,9 +23,11 @@ import {
 } from "../math/figures";
 import { isAbort, IpcError, toIpcError, type AttachmentError, type MessageFile, type ToolResultView } from "../../shared/ipc";
 import { armChatTools, chatTools, revokeChatTools } from "../tools/server";
+import { dayWithWeekday, examContext } from "../tools/proposePath";
 import {
   describeToolBlocks,
   dropStrayToolResults,
+  guessedSubjects,
   linkToolResults,
   madeResultIds,
   restoreToolResults,
@@ -36,12 +38,13 @@ import {
   toolViews,
 } from "../tools/results";
 import { toolBlockIds } from "../../shared/tool-blocks";
-import { decidedProposal, decidedSince, isProposal } from "../tools/proposals";
+import { decidedProposal, decidedSince, expireOlderProposals, isProposal } from "../tools/proposals";
 import { generate, type GenerateInput } from "../engine/generate";
 import { engineSeesImages } from "../engine/capabilities";
 import { LOCAL_PROVIDER } from "../engine/local";
 import { selectionFor, selectionOn, strongestSelection, type StoredSelection } from "../engine/selection";
 import { withUsageScope } from "../engine/usage";
+import { removeChatLog } from "../debug/log";
 import type { Embedder, PassageHit } from "../sources/retrieve";
 import { contentWords, fuseRanks, hitOf, queryEmbedder, retrieveWithModel, topicWords, type PassageRow } from "../sources/retrieve";
 import { readingOrder } from "../sources/smartbook";
@@ -59,7 +62,7 @@ import {
   contextBlock,
   dataBlock,
 } from "./prompts";
-import { liveSubject, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
+import { guessSubject, liveSubject, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
 import {
   contextHash,
   currentSession,
@@ -726,8 +729,11 @@ export function setChatSubject(db: Database.Database, chatId: string, subject: s
   })();
 }
 
-/** ASK-09: the plan's language and name, falling back to the profile for an unscoped chat. */
-function chatPrompt(db: Database.Database, planId: string | null) {
+/**
+ * ASK-09: the plan's language and name, falling back to the profile for an unscoped chat; today's date; and the exam's
+ * next session, topics and hours for a chat of an exam, or of a subject with one exam.
+ */
+function chatPrompt(db: Database.Database, planId: string | null, subject: string | null, now: number) {
   const plan = planId
     ? (db
         .prepare(
@@ -741,6 +747,8 @@ function chatPrompt(db: Database.Database, planId: string | null) {
     planLine: plan
       ? `Plan: ${oneLine(plan.title)}.${plan.subject ? ` Subject: ${oneLine(plan.subject)}.` : ""}`
       : "",
+    today: `Today: ${dayWithWeekday(now)}.`,
+    exam: planId || subject ? examContext(db, { planId, subject }, now) : "",
   };
 }
 
@@ -1421,14 +1429,16 @@ async function answer(
     : "Pinned context: none.";
   const profile = readProfile(db);
   const template = CHAT_TEMPLATE;
-  const where = chatPrompt(db, planId);
+  const where = chatPrompt(db, planId, subject || null, Date.now());
   const drawer = await figureRunner(input.python);
   // The system prompt is the same for the whole chat. What changes from turn to turn is in the context block that opens
   // the message, which a tool's session gets only when it differs from the one it last received.
   const system = chatSystemPrompt();
   const header = `${contextBlock({
     language: where.language,
+    today: where.today,
     planLine: where.planLine,
+    exam: where.exam,
     subject: subjectLine,
     profile: profileContext(db, planId, profile),
     followups: profile?.followups !== false,
@@ -1542,11 +1552,22 @@ async function answer(
   const tally: Record<string, number> = startingTally(db, chatId, resume);
   /** This turn's reply holds the student's results: read_progress ran, or the reply it continues had them. */
   const readResults = () => (tally.results ?? 0) > 0 || Boolean(input.resumeFrom?.results);
+  const place = () => ({ planId: planId ?? null, subject: subject || settled || null });
   const toolTurn: Parameters<typeof armChatTools>[0] = {
     chatId,
     tally,
     kept: {},
-    place: () => ({ planId: planId ?? null, subject: subject || settled || null }),
+    place,
+    // A chat with nowhere to file goes to the likeliest subject, which the card and the reply name; the card's «Annulla»
+    // is the way back. Only with no clue at all does the model ask, naming the subjects in question.
+    fileIn: (words) => {
+      const here = place();
+      if (here.planId || here.subject) return here;
+      const subjects = db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE").pluck().all() as string[];
+      const guess = guessSubject(subjects, votes, [input.text, ...words]);
+      if (guess.subject === null) return { ...here, candidates: guess.candidates };
+      return { planId: null, subject: guess.subject, guessed: guess.by };
+    },
     engine: () => ({ provider: answering.provider, model: answering.model }),
     // The student's results go only to a tool on this computer, or one whose notice naming them the student confirmed.
     results: () => isProviderCurrent(answering.provider),
@@ -1622,6 +1643,7 @@ async function answer(
         stopped: true,
         error,
         results: readResults(),
+        replacing: Boolean(replacing && !input.resumeFrom),
         now,
       },
       drawn,
@@ -1820,13 +1842,18 @@ async function answer(
     error: null,
     figures,
     results: readResults(),
+    replacing: Boolean(replacing && !input.resumeFrom),
     now,
   });
   keepSession(db, chatId, result.provider, messageId);
   // The subject Pyxis picked is kept only with a whole reply, and only if nobody set one while it was written: a failed
   // or stopped turn leaves the chat as it was. A subject the search only settled on is kept when a tool made something
-  // there, so the chat is where its cards, map or quiz are.
-  const pyxisSubject = picked ?? (settled && marks.some((mark) => mark.resultId) ? settled : null);
+  // there, so the chat is where its cards, map or quiz are. So is a subject a tool guessed, when what the reply made went
+  // to that one subject: material it made in two subjects names neither.
+  const made = marks.flatMap((mark) => (mark.resultId ? [mark.resultId] : []));
+  const guessedIn = guessedSubjects(db, chatId, made);
+  const filedIn = settled ?? (guessedIn.length === 1 ? guessedIn[0]! : null);
+  const pyxisSubject = picked ?? (filedIn && made.length > 0 ? filedIn : null);
   if (pyxisSubject) {
     const scopeNow = readScope(db, chatId);
     if (!scopeNow.subjectBy && !chatSubject(db, chatId))
@@ -1909,6 +1936,11 @@ type SavedReply = {
   figures?: Record<string, string>;
   /** The reply's turn read the student's results (`read_progress`): see `messages.results`. */
   results?: boolean;
+  /**
+   * It answers a question again (`regenerateTurn`), which keeps it only if it is not stopped: the older proposals it
+   * would close stay open until then.
+   */
+  replacing?: boolean;
   now: number;
 };
 
@@ -1978,7 +2010,7 @@ function saveReply(
   for (const cite of linked)
     link.run(messageId, cite.passageId, `P${cite.index}`);
   // What the reply's tool calls did is now the reply's, so the chat shows it when read again.
-  linkToolResults(db, chatId, messageId, toolBlockIds(parsed.body));
+  linkToolResults(db, chatId, messageId, toolBlockIds(parsed.body), { expire: !meta.replacing });
   return {
     chatId,
     covered: true,
@@ -2085,6 +2117,8 @@ export async function regenerateTurn(
   // A regenerate that ends with no reply (NOT_COVERED) keeps the earlier answer on screen too.
   if (!result.message) keepsEarlier();
   if (result.message && last?.role === "assistant") {
+    // The new answer stays: a proposal in it now closes the older ones still waiting, as a new reply's does.
+    expireOlderProposals(db, input.chatId, toolBlockIds(result.message.body));
     // A Continue keeps the reply, so the answers the student gave to its practice questions stay with it.
     if (resumeFrom) carryAnswers(db, last.id, result.message.id, result.message.body);
     db.prepare(`DELETE FROM messages WHERE id = ? AND chat_id = ?`).run(
@@ -2101,7 +2135,8 @@ export async function regenerateTurn(
     if (carried.length > 0) {
       const lead = carried.map((id) => `\`\`\`pyxis-tool\n${id}\n\`\`\`\n\n`).join("");
       db.prepare(`UPDATE messages SET body = ? || body WHERE id = ? AND chat_id = ?`).run(lead, result.message.id, input.chatId);
-      linkToolResults(db, input.chatId, result.message.id, carried);
+      // Only moved to the new answer: a decision the student made never closes another card.
+      linkToolResults(db, input.chatId, result.message.id, carried, { expire: false });
       const body = `${lead}${result.message.body}`;
       result.message = { ...result.message, body, ...toolsOf(db, input.chatId, body) };
     }
@@ -2185,6 +2220,8 @@ export function deleteChat(db: Database.Database, workspace: string, chatId: str
     ];
   })();
   removeUnreferencedBlobs(db, workspace, hashes);
+  // Debug mode's log of the chat goes with it, on every path that deletes it (a failed first question too).
+  void removeChatLog(chatId).catch(() => undefined);
 }
 
 /** A chat with a message. One that was only opened (seeded by "Chiedi") is not part of any list until its first message. */

@@ -499,6 +499,8 @@ const flashcardsResultView = z.object({
   duplicates: z.number().int(),
   title: z.string().nullable(),
   deck: z.string(),
+  /** The subject Pyxis chose for a chat that had none, as the likeliest one; null when the chat named it. */
+  guessed: z.string().nullable(),
   fronts: z.array(z.string()),
   /** Cards «Annulla» took out of the deck; null while the result stands. */
   undone: z.number().int().nullable(),
@@ -530,6 +532,8 @@ const mapResultView = z.object({
   gone: z.boolean(),
   topic: z.string(),
   subject: z.string(),
+  /** The subject Pyxis chose for a chat that had none, as the likeliest one; null when the chat named it. */
+  guessed: z.string().nullable(),
   subjectId: z.string(),
   mapId: z.string(),
   concepts: z.number().int(),
@@ -557,6 +561,8 @@ const quizResultView = z.object({
   gone: z.boolean(),
   topic: z.string(),
   exam: z.string(),
+  /** The subject Pyxis chose for a chat that had none, as the likeliest one; null when the chat named it. */
+  guessed: z.string().nullable(),
   planId: z.string(),
   attemptId: z.string(),
   /** The topic the quiz page opens under: the quiz's own, or the exam's first for a quiz across the exam. */
@@ -907,6 +913,21 @@ export const requests = {
   /** "Show technical details and debug" in AI tools, Advanced. Off by default. */
   "debug.get": { input: z.object({}), output: z.object({ on: z.boolean() }) },
   "debug.set": { input: z.object({ on: z.boolean() }), output: z.object({ on: z.boolean() }) },
+  /** What "Export logs" would hold: whether debug mode left detailed logs, and the version and system for a report. */
+  "logs.status": {
+    input: z.object({}),
+    output: z.object({ detailed: z.boolean(), version: z.string(), system: z.string() }),
+  },
+  /** The log export as a zip, base64, for the save bridge. `detailed` adds debug mode's logs, which hold study text. */
+  "logs.export": {
+    input: z.object({ detailed: z.boolean() }),
+    output: z.object({
+      filename: z.string().regex(/^[\w.-]{1,120}\.zip$/),
+      base64: z.string(),
+      detailedFiles: z.number().int().min(0),
+      leftOut: z.number().int().min(0),
+    }),
+  },
   "engines.overview": {
     input: z.object({}),
     output: z.array(

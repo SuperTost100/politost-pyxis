@@ -53,6 +53,7 @@ const words: Record<MenuLanguage, Words> = {
       shortcuts: "Keyboard shortcuts",
       "check-updates": "Check for updates",
       "report-problem": "Report a problem",
+      "export-logs": "Export logs",
       about: "About",
     },
     file: "File",
@@ -100,6 +101,7 @@ const words: Record<MenuLanguage, Words> = {
       shortcuts: "Scorciatoie da tastiera",
       "check-updates": "Cerca aggiornamenti",
       "report-problem": "Segnala un problema",
+      "export-logs": "Esporta i log",
       about: "Informazioni",
     },
     file: "File",
@@ -276,6 +278,7 @@ export function buildMenuTemplate(
       { type: "separator" },
       command("check-updates"),
       command("report-problem"),
+      command("export-logs"),
       ...(mac ? [] : [{ type: "separator" as const }, about]),
     ],
   };

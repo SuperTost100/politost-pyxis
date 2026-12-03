@@ -49,6 +49,8 @@ describe("menu command guard", () => {
     for (const command of navigation)
       expect(menuCommandAllowed(command, busy), command).toBe(false);
     expect(menuCommandAllowed("shortcuts", busy)).toBe(true);
+    // The log export opens over the page and moves nothing, so a problem seen during a quiz can be exported there.
+    expect(menuCommandAllowed("export-logs", busy)).toBe(true);
   });
 
   it("blocks navigation while text would be lost, but still lists the shortcuts", () => {

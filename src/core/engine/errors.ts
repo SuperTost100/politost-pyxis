@@ -1,6 +1,6 @@
 import { IpcError, isAbort } from "../../shared/ipc";
 import { DISCLOSURE_REQUIRED } from "./disclosure";
-import { FunnelError } from "./funnel";
+import { FunnelError, modelNotOffered } from "./funnel";
 
 export type EngineMessage = {
   messageKey: string;
@@ -93,6 +93,8 @@ export function translateEngineError(
   // CLI Funnel attaches the limit a provider reported to the error. That is firmer than any wording in the text.
   if (hasLimit(err))
     return { code: "quota", messageKey: "engines.errors.quota" };
+  if (modelNotOffered(err))
+    return { code: "model-not-included", messageKey: "engines.errors.model-not-included" };
   if (funnelCodes.has(rawCode))
     return { code: rawCode, messageKey: `engines.errors.${rawCode}` };
   const kind = textKind(rawCode, message);

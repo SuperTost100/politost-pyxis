@@ -1,60 +1,26 @@
 import { appendFile, mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { currentUsageScope } from "../engine/usage";
+import { noteCall } from "./last-call";
+import { maskValue, redactLoaded } from "./mask";
 
 /**
- * Debug mode's log: one JSON-lines file per job, `<workspace>/logs/jobs/<job id>.jsonl`, written only while the switch
- * "Show technical details and debug" is on. Each AI call adds a `call` line (which AI, model and access, the prompt),
- * the engine's events, then an `end` line with how long it took. Keys and tokens are masked before a line is written,
- * the files stay on this computer, and nothing reads them but the job details in Attività.
+ * Debug mode's log: one JSON-lines file per job, `<workspace>/logs/jobs/<job id>.jsonl`, and one per chat,
+ * `<workspace>/logs/chats/<chat id>.jsonl`, written only while the switch "Show technical details and debug" is on.
+ * Each AI call adds a `call` line (which AI, model and access, the prompt), the engine's events, then an `end` line with
+ * how long it took. A chat's file also gets a `tool` line per tool call, and a job's an `attempt` line per attempt.
+ * Everything is masked (`mask.ts`) before a line is written. The files stay on this computer; the job details in
+ * Attività read them, and the log export copies them only when the student says so.
  */
 
-const MASK = "[redacted]";
-const SECRET_NAMES =
-  "api[-_]?key|x-api-key|authorization|proxy-authorization|cookie|set-cookie|password|passwd|secret|client[-_]?secret|token|(?:access|refresh|id|auth|session|bearer)[-_]?token";
-const SECRET_JSON_FIELD = new RegExp(`("(?:${SECRET_NAMES})"\\s*:\\s*)"(?:\\\\.|[^"\\\\])*"`, "gi");
-const SECRET_FIELD = new RegExp(`^(?:${SECRET_NAMES})$`, "i");
-const ENV_SECRET = /\b([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)[A-Z0-9_]*)=("[^"]*"|'[^']*'|\S+)/g;
-const AUTH_HEADER =
-  /\b(authorization|proxy-authorization|x-api-key)(["']?\s*[:=]\s*["']?)(?:(?:bearer|basic|token)\s+)?[^\s"',;}]+/gi;
+export { redactText, redactValue, setRedact } from "./mask";
 
-type Redact = (text: string, secrets?: (string | undefined)[]) => string;
-// cli-funnel's `redact`. Only the engine module imports cli-funnel, so it hands the function over when it loads; until
-// then the log writes nothing, so no line can go out unmasked.
-let redact: Redact | null = null;
-export function setRedact(next: Redact): void {
-  redact = next;
-}
-
-/** Masks keys and tokens in text: cli-funnel's `redact`, then secret JSON fields, KEY=value pairs and auth headers. */
-export function redactText(text: string, secrets: (string | undefined)[] = []): string {
-  if (!redact) throw new Error("debug-log-unmasked");
-  return (
-    redact(text, secrets)
-      // JSON fields first: the patterns for environment values and headers stop at a space or an escaped quote.
-      .replace(SECRET_JSON_FIELD, `$1"${MASK}"`)
-      .replace(ENV_SECRET, `$1=${MASK}`)
-      .replace(AUTH_HEADER, `$1$2${MASK}`)
-  );
-}
-
-/** `redactText` on every string of a value. A field named like a secret, and every value under `env` or `headers`, is masked whole. */
-export function redactValue(value: unknown, secrets: (string | undefined)[] = [], key = ""): unknown {
-  if (typeof value === "string") return redactText(value, secrets);
-  if (Array.isArray(value)) return value.map((item) => redactValue(item, secrets));
-  if (value && typeof value === "object") {
-    const hide = key === "env" || key === "headers";
-    return Object.fromEntries(
-      Object.entries(value).map(([name, field]) => [
-        name,
-        hide || SECRET_FIELD.test(name) ? MASK : redactValue(field, secrets, name),
-      ]),
-    );
-  }
-  return value;
-}
-
-/** A job log past this size gets one `log.capped` line and nothing more, so a runaway job cannot fill the disk. */
+/** A job or chat log past this size gets one `log.capped` line and nothing more, so a runaway job cannot fill the disk. */
 export const JOB_LOG_MAX = 20 * 1024 * 1024;
+/** All detailed logs together: past this the oldest files are deleted first. */
+export const DETAIL_TOTAL_MAX = 100 * 1024 * 1024;
+/** How often, in bytes written, the total is checked again. */
+const TOTAL_CHECK_EVERY = 4 * 1024 * 1024;
 /** How much of one log the job details read back. The file keeps the rest. */
 export const JOB_LOG_READ_MAX = 2 * 1024 * 1024;
 /** One text field in a line: a prompt or a reply longer than this is cut, with its full length noted. */
@@ -66,6 +32,7 @@ export type CallLine = {
   id: string;
   provider: string;
   model: string;
+  effort?: string;
   access: "subscription" | "api-key" | "local";
   kind?: string;
   prompt: string;
@@ -85,11 +52,29 @@ export type EndLine = {
 };
 export type EventLine = { type: "event"; at: string; id: string; event: unknown };
 export type CappedLine = { type: "log.capped"; at: string; bytes: number };
-export type LogLine = CallLine | EndLine | EventLine | CappedLine;
+/** A chat tool call: its arguments and the text the model read back. */
+export type ToolLine = {
+  type: "tool";
+  at: string;
+  tool: string;
+  outcome: "made" | "declined" | "failed";
+  reason?: string;
+  ms: number;
+  args: unknown;
+  text: string;
+};
+/** One attempt of a job ended, so a failed first attempt stays readable after a retry under the same id. */
+export type AttemptLine = { type: "attempt"; at: string; attempt: number; outcome: string; ms: number; error?: string };
+export type LogLine = CallLine | EndLine | EventLine | CappedLine | ToolLine | AttemptLine;
+
+/** Detailed logs live in two folders: one file per job, one per chat. */
+export type DetailKind = "jobs" | "chats";
+const KINDS: DetailKind[] = ["jobs", "chats"];
 
 let root = "";
 let on = false;
 const sizes = new Map<string, number>();
+let sinceTotalCheck = 0;
 // Writes go one after another, so the lines of one file never interleave, and a failed write never reaches the job.
 let queue: Promise<void> = Promise.resolve();
 
@@ -99,18 +84,23 @@ export function setDebugLogRoot(path: string): void {
   sizes.clear();
 }
 
+/** The workspace's log folder, or "" before a workspace is open. */
+export function debugLogRoot(): string {
+  return root;
+}
+
 export function setDebugOn(next: boolean): void {
   on = next;
 }
 
 export function debugOn(): boolean {
-  return on && root !== "" && redact !== null;
+  return on && root !== "" && redactLoaded();
 }
 
-/** Job ids are uuids; anything else could name a path outside the folder. */
-function fileFor(jobId: string): string | null {
+/** Job and chat ids are uuids; anything else could name a path outside the folder. */
+function fileFor(jobId: string, kind: DetailKind = "jobs"): string | null {
   if (!root || !/^[A-Za-z0-9-]{1,64}$/.test(jobId)) return null;
-  return join(root, "jobs", `${jobId}.jsonl`);
+  return join(root, kind, `${jobId}.jsonl`);
 }
 
 export function jobLogPath(jobId: string): string | null {
@@ -121,14 +111,15 @@ function cut(text: string): string {
   return text.length > FIELD_MAX ? `${text.slice(0, FIELD_MAX)}… [${text.length} characters]` : text;
 }
 
-function write(jobId: string, line: LogLine): void {
-  const file = fileFor(jobId);
+function write(id: string, line: LogLine, kind: DetailKind = "jobs"): void {
+  const file = fileFor(id, kind);
   if (!file || !on) return;
-  const body = `${JSON.stringify(redactValue(line))}\n`;
   queue = queue.then(async () => {
     // A call that was already running when debug mode went off writes nothing more, so the cleared folder stays empty.
     if (!on) return;
     try {
+      // Masked here, off the stream that called `write`.
+      const body = `${JSON.stringify(maskValue(line))}\n`;
       let size = sizes.get(file);
       if (size === undefined) size = await stat(file).then((info) => info.size, () => 0);
       if (size >= JOB_LOG_MAX) return;
@@ -136,9 +127,14 @@ function write(jobId: string, line: LogLine): void {
       const text = capped
         ? `${JSON.stringify({ type: "log.capped", at: new Date().toISOString(), bytes: size } satisfies CappedLine)}\n`
         : body;
-      await mkdir(join(root, "jobs"), { recursive: true, mode: 0o700 });
+      await mkdir(join(root, kind), { recursive: true, mode: 0o700 });
       await appendFile(file, text, { mode: 0o600 });
       sizes.set(file, capped ? JOB_LOG_MAX : size + Buffer.byteLength(text));
+      sinceTotalCheck += Buffer.byteLength(text);
+      if (sinceTotalCheck >= TOTAL_CHECK_EVERY) {
+        sinceTotalCheck = 0;
+        await capTotal();
+      }
     } catch (err) {
       console.warn("debug log: a line could not be written", err instanceof Error ? err.message : err);
     }
@@ -153,43 +149,68 @@ export function flushDebugLog(): Promise<void> {
 let next = 0;
 
 /**
- * Starts one AI call's record in a job's log. The returned handle takes the engine's events and the end. A call made
- * while debug mode is off, or outside a job, gets null and costs nothing.
+ * Starts one AI call's record in its job's log, or its chat's when it runs for a chat turn. The returned handle takes the
+ * engine's events and the end. A call made while debug mode is off, or outside a job or a chat, gets null and costs
+ * nothing in the log. The app log hears of every call (`noteCall`), so a job's attempt and a chat turn name the model.
  */
 export function startCall(
   jobId: string | undefined,
   call: Omit<CallLine, "type" | "at" | "id">,
   now = Date.now(),
 ): { event(event: { type: string }): void; end(end: Omit<EndLine, "type" | "at" | "id" | "ms" | "textLength">): void } | null {
-  if (!jobId || !debugOn()) return null;
+  const scope = currentUsageScope();
+  const target = jobId ?? scope?.jobId ?? scope?.chatId;
+  const kind: DetailKind = jobId ?? scope?.jobId ? "jobs" : "chats";
+  noteCall(target, call);
+  if (!target || !debugOn()) return null;
   const id = `${now.toString(36)}-${(next++).toString(36)}`;
   const started = now;
-  write(jobId, {
-    type: "call",
-    at: new Date(now).toISOString(),
-    id,
-    ...call,
-    prompt: cut(call.prompt),
-    ...(call.system ? { system: cut(call.system) } : {}),
-  });
+  write(
+    target,
+    {
+      type: "call",
+      at: new Date(now).toISOString(),
+      id,
+      ...call,
+      prompt: cut(call.prompt),
+      ...(call.system ? { system: cut(call.system) } : {}),
+    },
+    kind,
+  );
   return {
     event(event) {
       // The streamed text comes once, whole, in the end line.
       if (event.type === "text.delta") return;
-      write(jobId, { type: "event", at: new Date().toISOString(), id, event });
+      write(target, { type: "event", at: new Date().toISOString(), id, event }, kind);
     },
     end(end) {
-      write(jobId, {
-        type: "end",
-        at: new Date().toISOString(),
-        id,
-        ms: Date.now() - started,
-        ...end,
-        text: cut(end.text),
-        textLength: end.text.length,
-      });
+      write(
+        target,
+        {
+          type: "end",
+          at: new Date().toISOString(),
+          id,
+          ms: Date.now() - started,
+          ...end,
+          text: cut(end.text),
+          textLength: end.text.length,
+        },
+        kind,
+      );
     },
   };
+}
+
+/** A chat tool call, in the chat's detailed log while debug mode is on. */
+export function logToolCall(chatId: string, line: Omit<ToolLine, "type" | "at">): void {
+  if (!debugOn()) return;
+  write(chatId, { type: "tool", at: new Date().toISOString(), ...line, text: cut(line.text) }, "chats");
+}
+
+/** The end of one attempt of a job, in its detailed log while debug mode is on. */
+export function logAttempt(jobId: string, line: Omit<AttemptLine, "type" | "at">): void {
+  if (!debugOn()) return;
+  write(jobId, { type: "attempt", at: new Date().toISOString(), ...line }, "jobs");
 }
 
 /** The job's log as lines, newest kept when the file is longer than the read limit. Null when there is none. */
@@ -215,13 +236,56 @@ export async function readJobLog(jobId: string): Promise<{ lines: LogLine[]; tex
   return { lines, text, truncated };
 }
 
-/** Deletes a job's log, with the job: dismissing it deletes the row and this file. */
-export async function removeJobLog(jobId: string): Promise<void> {
-  const file = fileFor(jobId);
+async function removeLog(id: string, kind: DetailKind): Promise<void> {
+  const file = fileFor(id, kind);
   if (!file) return;
   await flushDebugLog();
   sizes.delete(file);
   await rm(file, { force: true });
+}
+
+/** Deletes a job's log, with the job: dismissing it deletes the row and this file. */
+export async function removeJobLog(jobId: string): Promise<void> {
+  await removeLog(jobId, "jobs");
+}
+
+/** Deletes a chat's log, with the chat. */
+export async function removeChatLog(chatId: string): Promise<void> {
+  await removeLog(chatId, "chats");
+}
+
+/** Every detailed log file on disk, oldest first. */
+export async function detailFiles(): Promise<Array<{ kind: DetailKind; name: string; path: string; size: number; at: number }>> {
+  if (!root) return [];
+  const found: Array<{ kind: DetailKind; name: string; path: string; size: number; at: number }> = [];
+  for (const kind of KINDS) {
+    const names = await readdir(join(root, kind)).catch(() => [] as string[]);
+    for (const name of names) {
+      if (!name.endsWith(".jsonl")) continue;
+      const path = join(root, kind, name);
+      const info = await stat(path).catch(() => null);
+      if (info?.isFile()) found.push({ kind, name, path, size: info.size, at: info.mtimeMs });
+    }
+  }
+  return found.sort((a, b) => a.at - b.at);
+}
+
+/** Deletes the oldest detailed logs until all of them together fit in `max`. Runs inside the write queue. */
+async function capTotal(max = DETAIL_TOTAL_MAX): Promise<void> {
+  const files = await detailFiles();
+  let total = files.reduce((sum, file) => sum + file.size, 0);
+  for (const file of files) {
+    if (total <= max) break;
+    await rm(file.path, { force: true }).catch(() => undefined);
+    sizes.delete(file.path);
+    total -= file.size;
+  }
+}
+
+/** Checks the total now, after the lines written so far. Core runs it at start; tests pass a smaller `max`. */
+export function capDetailLogs(max = DETAIL_TOTAL_MAX): Promise<void> {
+  queue = queue.then(() => capTotal(max)).catch(() => undefined);
+  return queue;
 }
 
 /** The most events one call carries to the job details. The copied log keeps them all. */
@@ -256,6 +320,8 @@ export function callsOf(lines: LogLine[]): { calls: CallView[]; capped: boolean 
       capped = true;
       continue;
     }
+    // Tool calls and attempts belong to no call; the job details show calls only.
+    if (line.type === "tool" || line.type === "attempt") continue;
     if (line.type === "call") {
       calls.set(line.id, {
         id: line.id,
@@ -292,21 +358,29 @@ export function callsOf(lines: LogLine[]): { calls: CallView[]; capped: boolean 
   return { calls: [...calls.values()], capped };
 }
 
-/** Deletes the logs of jobs that are gone, such as an exam's jobs deleted with it. Core runs it at start. */
-export async function pruneJobLogs(exists: (jobId: string) => boolean): Promise<void> {
+async function pruneLogs(kind: DetailKind, exists: (id: string) => boolean): Promise<void> {
   if (!root) return;
-  const folder = join(root, "jobs");
-  const names = await readdir(folder).catch(() => [] as string[]);
+  const names = await readdir(join(root, kind)).catch(() => [] as string[]);
   for (const name of names) {
     const id = name.endsWith(".jsonl") ? name.slice(0, -".jsonl".length) : "";
-    if (id && !exists(id)) await removeJobLog(id);
+    if (id && !exists(id)) await removeLog(id, kind);
   }
 }
 
-/** Deletes every job log. Turning debug mode off does this, so nothing it kept stays on disk. */
+/** Deletes the logs of jobs that are gone, such as an exam's jobs deleted with it. Core runs it at start. */
+export async function pruneJobLogs(exists: (jobId: string) => boolean): Promise<void> {
+  await pruneLogs("jobs", exists);
+}
+
+/** Deletes the logs of chats that are gone, such as an empty chat removed when it was left. Core runs it at start. */
+export async function pruneChatLogs(exists: (chatId: string) => boolean): Promise<void> {
+  await pruneLogs("chats", exists);
+}
+
+/** Deletes every job and chat log. Turning debug mode off does this, so nothing it kept stays on disk. */
 export async function clearJobLogs(): Promise<void> {
   if (!root) return;
   await flushDebugLog();
   sizes.clear();
-  await rm(join(root, "jobs"), { recursive: true, force: true });
+  for (const kind of KINDS) await rm(join(root, kind), { recursive: true, force: true });
 }

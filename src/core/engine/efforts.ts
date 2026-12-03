@@ -46,6 +46,12 @@ export function wasReported(provider: string, model: string): boolean {
   return reported.get(provider)?.has(model) ?? false;
 }
 
+/** Whether the tool's last listing was read and left this id out, so the account no longer offers that model. */
+export function leftOut(provider: string, model: string): boolean {
+  const ids = reported.get(provider);
+  return !!ids && ids.size > 0 && !ids.has(model);
+}
+
 /**
  * Remembers the models a tool offers, with their efforts and names. Callers pass the maker's own models, so the screens
  * never read another company's. `reportedIds` are all the ids the tool listed, own or not, which the listing itself passes.

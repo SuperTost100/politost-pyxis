@@ -21,8 +21,8 @@ export type MenuContext = {
 };
 
 /**
- * Onboarding and open dialogs block every command. The shortcuts list changes nothing on screen behind it, so it also
- * opens during a quiz or a simulation, where its keys are worth looking up. Everything else needs no lock and no text
+ * Onboarding and open dialogs block every command. The shortcuts list and the log export change nothing on screen behind
+ * them, so they also open during a quiz or a simulation, where the keys are worth looking up and a problem may show. Everything else needs no lock and no text
  * at risk, unless the page keeps that text itself. A page that saves in its `beforeLeave` (a quiz, a flashcard
  * session) keeps it on Indietro only, which runs the page's own back control; Avanti goes through the router at once,
  * past that saving. A page with a leave guard asks before any move through the router, so every command that moves
@@ -34,7 +34,7 @@ export function menuCommandAllowed(
 ): boolean {
   if (context.pathname.startsWith("/onboarding") || context.modalOpen)
     return false;
-  if (command === "shortcuts") return true;
+  if (command === "shortcuts" || command === "export-logs") return true;
   if (context.locked) return false;
   if (!context.draftAtRisk) return true;
   if (context.keepsTyped === "asks") return command !== "report-problem";

@@ -11,6 +11,8 @@ export type ToolId = "claude" | "codex" | "antigravity";
 /**
  * Stand-ins for the AI tools' programs: shell scripts that report a version, a signed-in account and, where the real
  * program lists them, its models. They never answer a prompt; a test that needs answers adds the recorded replies.
+ * Pyxis plans only from the models `agy models` lists, not from the ones CLI Funnel's bundled file adds, so the list
+ * names every Gemini model the specs expect.
  * `signedIn` are the tools that say they are signed in; the others are not installed. The folder is also the home of
  * the app under test, so the tools installed on this computer stay hidden. Returns the folder to delete afterwards.
  */
@@ -42,7 +44,7 @@ export function standInTools(
       "agy",
       `case "$1" in
   --version) echo "${agyVersion}";;
-  models) printf 'gemini-3.8-flash\\tGemini 3.8 Flash\\ngemini-3.1-pro\\tGemini 3.1 Pro\\n';;
+  models) printf 'gemini-3.8-flash\\tGemini 3.8 Flash\\ngemini-4-argon\\tGemini 4 Argon\\ngemini-3.1-pro\\tGemini 3.1 Pro\\n';;
   *) exit 1;;
 esac`,
     ],

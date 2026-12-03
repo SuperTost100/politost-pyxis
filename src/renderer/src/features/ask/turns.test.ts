@@ -114,6 +114,7 @@ describe("the tool results of the Ask page's turn", () => {
     duplicates: 0,
     title: "sui tre principi",
     deck: "Fisica 1",
+    guessed: null,
     fronts: ["Primo?"],
     undone,
   });

@@ -52,3 +52,13 @@ export function variantsOf(listing: readonly Listed[]): Map<string, string> {
 export function offeredModels<T extends Listed>(provider: string, listing: readonly T[]): T[] {
   return collapseEffortVariants(ownModels(provider, listing));
 }
+
+/**
+ * The models a tool's account lists. For Antigravity CLI Funnel adds the models its bundled file knows to what `agy models`
+ * lists, marked `source: "manifest"`, and the tool then refuses the ones the account does not offer (`does not offer
+ * "gemini-3.8-flash" to this Google account`). Once the listing holds a model the tool itself listed, only those count; a
+ * listing the tool could not give is the file's alone, and stays as it is.
+ */
+export function liveModels<T extends { source?: string }>(listing: readonly T[]): T[] {
+  return listing.some((model) => model.source === "cli") ? listing.filter((model) => model.source !== "manifest") : [...listing];
+}

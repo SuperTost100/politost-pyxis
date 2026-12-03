@@ -22,6 +22,7 @@ import { isSolverCall, setSolverDeadline } from "../tools/solver";
 import { revokeChatTools, setTools } from "../tools/server";
 import type { ToolResultView } from "../../shared/ipc";
 import type { FigureEvent } from "../math/figures";
+import { logChatTurn } from "../debug/events";
 import { askTurn, chatContext, chatPickedSources, chatPlan, chatSubject, chatSubjectBy, chatTitle, clearChatContext, deleteChat, heldSources, listChats, rateMessage, removeEmptyChat, removeEmptyChats, readChat, regenerateTurn, renameChat, seedChat, setChatSubject } from "./turn";
 
 /**
@@ -305,12 +306,14 @@ export function chatHandlers(
       onPassages?: (passages: Array<{ index: number; label: string }>) => void;
       onTool?: (view: ToolResultView) => void;
     }) {
-      return regenerateTurn(db, {
-        ...input,
-        held,
-        workspace,
-        run: fixtureReply ? recordedChat(fixtureReply, replyDelayMs, figureFixes) : undefined,
-      });
+      return logChatTurn("regenerate", input.chatId, () =>
+        regenerateTurn(db, {
+          ...input,
+          held,
+          workspace,
+          run: fixtureReply ? recordedChat(fixtureReply, replyDelayMs, figureFixes) : undefined,
+        }),
+      );
     },
     ask(input: {
       chatId?: string;
@@ -327,12 +330,14 @@ export function chatHandlers(
       subject?: string | null;
       attachments?: string[];
     }) {
-      return askTurn(db, {
-        ...input,
-        held,
-        workspace,
-        run: fixtureReply ? recordedChat(fixtureReply, replyDelayMs, figureFixes) : undefined,
-      });
+      return logChatTurn("ask", input.chatId, () =>
+        askTurn(db, {
+          ...input,
+          held,
+          workspace,
+          run: fixtureReply ? recordedChat(fixtureReply, replyDelayMs, figureFixes) : undefined,
+        }),
+      );
     },
   };
 }

@@ -1,10 +1,13 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   callsOf,
+  capDetailLogs,
   clearJobLogs,
+  pruneChatLogs,
+  removeChatLog,
   pruneJobLogs,
   EVENTS_SHOWN,
   flushDebugLog,
@@ -152,6 +155,33 @@ describe("job log", () => {
     startCall(job, { provider: "claude", model: "m", access: "subscription", prompt: "p" })!.end({ text: "" });
     await removeJobLog(job);
     expect(await readJobLog(job)).toBeNull();
+  });
+
+  it("deletes the oldest detailed logs first once all of them pass the total cap", async () => {
+    const chat = "0190c8a2-0000-7000-8000-0000000000c1";
+    mkdirSync(join(root, "jobs"), { recursive: true });
+    mkdirSync(join(root, "chats"), { recursive: true });
+    const old = join(root, "jobs", "old.jsonl");
+    writeFileSync(old, "x".repeat(600));
+    utimesSync(old, new Date(2026, 0, 1), new Date(2026, 0, 1));
+    writeFileSync(join(root, "chats", `${chat}.jsonl`), "y".repeat(600));
+    await capDetailLogs(1000);
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(join(root, "chats", `${chat}.jsonl`))).toBe(true);
+  });
+
+  it("deletes a chat's log with the chat, and every chat log when debug mode goes off", async () => {
+    const chat = "0190c8a2-0000-7000-8000-0000000000c2";
+    mkdirSync(join(root, "chats"), { recursive: true });
+    writeFileSync(join(root, "chats", `${chat}.jsonl`), "{}\n");
+    writeFileSync(join(root, "chats", "other.jsonl"), "{}\n");
+    await removeChatLog(chat);
+    expect(existsSync(join(root, "chats", `${chat}.jsonl`))).toBe(false);
+    await pruneChatLogs((id) => id !== "other");
+    expect(existsSync(join(root, "chats", "other.jsonl"))).toBe(false);
+    writeFileSync(join(root, "chats", "again.jsonl"), "{}\n");
+    await clearJobLogs();
+    expect(existsSync(join(root, "chats"))).toBe(false);
   });
 });
 

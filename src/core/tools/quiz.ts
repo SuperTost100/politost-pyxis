@@ -8,7 +8,8 @@ import { SCHEMA_VERSION } from "../db/migrate";
 import { activityOf } from "../jobs/activity";
 import { enqueueQuiz } from "../study/quizJobs";
 import { goOnWithJob, insertRows, jobRow, jobState, readRows, showJob, stopJob, toolRunner } from "./jobs";
-import type { Tool, ToolTurn } from "./server";
+import { askForSubject, guessedNote } from "./flashcards";
+import type { FilePlace, Tool } from "./server";
 
 /** Characters of the topic the model names. */
 export const QUIZ_TOPIC_MAX = 120;
@@ -51,6 +52,8 @@ export type QuizData = {
   attemptId: string;
   itemId: string;
   count: number;
+  /** The subject's name when Pyxis guessed it for a chat that had none; absent when the chat named it. */
+  guessed?: string;
 };
 
 /** The quiz's rows as they were when «Annulla» took them away, and what it did to its jobs, so «Ripristina» undoes it. */
@@ -79,7 +82,7 @@ type Exam = { planId: string; title: string };
  * The exam a quiz from this chat goes in. Pyxis has no quiz outside an exam (a quiz is an exam's item, and its grade
  * counts on the exam's path), so a chat on a subject uses the subject's exam when it has exactly one.
  */
-function quizExam(db: Database.Database, place: ReturnType<ToolTurn["place"]>): Exam | { refused: string } {
+function quizExam(db: Database.Database, place: FilePlace): Exam | { refused: string } {
   const live = `archived_at IS NULL AND status != 'building' AND EXISTS (SELECT 1 FROM topics t WHERE t.plan_id = plans.id AND t.archived_at IS NULL)`;
   // A chat of an exam makes its quiz there or nowhere: never in another exam of its subject.
   if (place.planId) {
@@ -101,10 +104,15 @@ function quizExam(db: Database.Database, place: ReturnType<ToolTurn["place"]>): 
         .all(place.subject.trim()) as Exam[])
     : [];
   if (exams.length === 1) return exams[0]!;
+  const whose = place.guessed ? `${place.subject}, the likeliest subject for this chat,` : "this chat's subject";
+  if (place.guessed && exams.length === 0)
+    return {
+      refused: `In Pyxis a quiz belongs to an exam, and ${whose} has none, so no quiz was created. Tell the student that a quiz needs an exam (they can create one in Esami) and offer to ask them a few questions here instead.`,
+    };
   return {
     refused:
       exams.length > 1
-        ? `In Pyxis a quiz belongs to an exam, and this chat's subject has ${exams.length} exams (${exams.map((exam) => exam.title).join(", ")}), so no quiz was created. Tell the student to open a chat from the exam they want the quiz in, and offer to ask them a few questions here meanwhile.`
+        ? `In Pyxis a quiz belongs to an exam, and ${whose} has ${exams.length} exams (${exams.map((exam) => exam.title).join(", ")}), so no quiz was created. Tell the student to open a chat from the exam they want the quiz in, and offer to ask them a few questions here meanwhile.`
         : "In Pyxis a quiz belongs to an exam, and this chat has none, so no quiz was created. Tell the student that a quiz needs an exam (they can create one in Esami) and offer to ask them a few questions here instead.",
   };
 }
@@ -161,7 +169,10 @@ export function quizTool(db: Database.Database): Tool {
           declined: true,
           text: "This answer already created a quiz, and one answer may create one. Nothing more was created: tell the student they can ask for another quiz in their next message.",
         };
-      const exam = quizExam(db, turn.place());
+      const filed: FilePlace = turn.fileIn?.([args.topic]) ?? turn.place();
+      if (!filed.planId && !filed.subject && filed.candidates?.length)
+        return { declined: true, text: askForSubject(db, "the quiz", filed.candidates) };
+      const exam = quizExam(db, filed);
       if ("refused" in exam) return { declined: true, text: exam.refused };
       turn.tally.quizzes = 1;
       const topic = quizTopic(db, exam.planId, args.topic);
@@ -185,6 +196,7 @@ export function quizTool(db: Database.Database): Tool {
           attemptId: started.attemptId,
           itemId,
           count,
+          ...(filed.guessed && filed.subject ? { guessed: filed.subject } : {}),
         };
         const id = uuidv7();
         db.prepare(
@@ -194,7 +206,7 @@ export function quizTool(db: Database.Database): Tool {
         return id;
       })();
       return {
-        text: `Pyxis started writing a quiz of ${count} question${count === 1 ? "" : "s"} on "${title}" in the exam ${exam.title}. The student sees it as a card under your answer, at work and then ready to open. Write one short sentence that is true both while it is written and once it is ready, such as that they find it below: never that you are preparing it, and never how long it takes. Do not write the questions.`,
+        text: `Pyxis started writing a quiz of ${count} question${count === 1 ? "" : "s"} on "${title}" in the exam ${exam.title}. The student sees it as a card under your answer, at work and then ready to open. Write one short sentence that is true both while it is written and once it is ready, such as that they find it below: never that you are preparing it, and never how long it takes. Do not write the questions.${guessedNote(filed, "the quiz")}`,
         shown: { resultId },
       };
     },
@@ -263,6 +275,7 @@ export function quizView(db: Database.Database, id: string, stored: QuizData, un
     gone: !undone && (!item || !attempt),
     topic: stored.topic,
     exam: stored.exam,
+    guessed: stored.guessed ?? null,
     planId: stored.planId,
     attemptId: stored.attemptId,
     routeTopicId: item?.topic_id ?? body?.questions.find((question) => question.topicId)?.topicId ?? firstTopic ?? null,

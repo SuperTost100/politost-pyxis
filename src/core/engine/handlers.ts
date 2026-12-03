@@ -15,7 +15,7 @@ import {
   type Need,
 } from "./capabilities";
 import { translateEngineError } from "./errors";
-import { offeredModels } from "./effort-variants";
+import { liveModels, offeredModels } from "./effort-variants";
 import { automaticEffortOn } from "./model-roles";
 import {
   acknowledgeProviders,
@@ -315,7 +315,7 @@ export async function autoConfigureEngines(
   let failed = 0;
   for (const row of ready.filter((candidate) => candidate.acknowledged)) {
     try {
-      const all = await getFunnel().models(row.id as ProviderId);
+      const all = liveModels(await getFunnel().models(row.id as ProviderId));
       // A tool offers only its maker's models, whatever else the account reports.
       const models = offeredModels(row.id, all);
       rememberModels(row.id, models, all);
@@ -892,7 +892,7 @@ export function engineHandlers(
     },
     async models(input: { provider: ProviderId }) {
       await shellPathReady();
-      const all = await getFunnel().models(input.provider);
+      const all = liveModels(await getFunnel().models(input.provider));
       const list = offeredModels(input.provider, all);
       rememberModels(input.provider, list, all);
       return list.map((model) => ({
@@ -1285,7 +1285,7 @@ function testEffort(
 async function cheapestTest(
   provider: ProviderId,
 ): Promise<{ model: string; effort?: string }> {
-  const all = await getFunnel().models(provider);
+  const all = liveModels(await getFunnel().models(provider));
   const models = offeredModels(provider, all);
   rememberModels(provider, models, all);
   const listed: AutoProvider = {
