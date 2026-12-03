@@ -238,6 +238,11 @@ test("a new chat gets its page and sidebar entry at send, and Nuova chat opens a
     const send = page.getByRole("button", { name: "Invia", exact: true });
     await expect(send).toBeVisible();
     await expect(send).toBeDisabled();
+    // The composer says why Send waits, in a line beside it and in the button's tooltip.
+    const why = page.locator(".px-composer-wait");
+    await expect(why).toHaveText("Un'altra chat sta rispondendo");
+    await expect(why).toHaveAttribute("role", "status");
+    await expect(send).toHaveAttribute("title", "Un'altra chat sta rispondendo: potrai inviare quando ha finito.");
     await box.fill("Domanda sulla seconda chat");
     await expect(box).toHaveText("Domanda sulla seconda chat");
     await expect(chip).toBeEnabled();
@@ -251,6 +256,8 @@ test("a new chat gets its page and sidebar entry at send, and Nuova chat opens a
     // Once the first answer finishes, Send unlocks on the empty page and keeps the draft and subject.
     await expect.poll(() => messages(page, chatId), { timeout: 20_000 }).toBe(2);
     await expect(send).toBeEnabled();
+    await expect(why).toHaveCount(0);
+    await expect(send).not.toHaveAttribute("title");
     await expect(page).toHaveURL(/#\/ask$/);
     await expect(box).toHaveText("Domanda sulla seconda chat");
     await expect(chip).toContainText("Analisi");
