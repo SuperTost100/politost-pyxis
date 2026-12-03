@@ -81,15 +81,21 @@ export function ChoiceMenu(props: {
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
   return (
     <Dropdown
       trigger={["click"]}
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        // Escape closes the menu with the focus in it, which goes back to the button. A click away leaves it where the
+        // click put it.
+        if (!next && popup.current?.contains(document.activeElement)) trigger.current?.focus();
+        setOpen(next);
+      }}
       disabled={props.disabled}
       autoFocus
       popupRender={(menu) => (
-        <div role="region" aria-label={props.label}>
+        <div ref={popup} role="region" aria-label={props.label}>
           {menu}
         </div>
       )}
