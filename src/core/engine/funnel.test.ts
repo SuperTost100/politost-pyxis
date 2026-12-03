@@ -590,6 +590,23 @@ describe("Pyxis's tools in a run", () => {
     });
   });
 
+  it("does not take a model the account no longer offers for refused tools", async () => {
+    // CLI Funnel gives this refusal the same `invalid-selection` code as a server name it refuses.
+    const notOffered = () =>
+      Object.assign(new Error('Antigravity does not offer "gemini-3.8-flash" to this Google account. It offers: gemini-4-neon, gemini-4-hydrogen.'), {
+        code: "invalid-selection",
+      });
+    await onPlatform("linux", async () => {
+      run.mockResolvedValueOnce({ error: notOffered() }).mockResolvedValue({ text: "ok" });
+      await expect(
+        runTurn({ selection: { provider: "antigravity", model: "gemini-3.8-flash" }, prompt: "uno", tools }),
+      ).rejects.toThrow("does not offer");
+      // No second attempt on the same model without the tools, and the tool still gets them next time.
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(toolsAttach("antigravity")).toBe(true);
+    });
+  });
+
   it("does not run again without the tools once a call reached Pyxis's server, whatever the failure says", async () => {
     run.mockResolvedValueOnce({
       events: [{ type: "tool.start", id: "c1", name: "mcp__pyxis_tools__create_flashcards", mcp: { server: "pyxis_tools", tool: "create_flashcards" } }],
