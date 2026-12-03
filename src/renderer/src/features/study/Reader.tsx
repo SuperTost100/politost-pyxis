@@ -309,14 +309,14 @@ export function ReaderLoading({ label }: { label: string }) {
 }
 
 /**
- * After a reading is done, opens the plan's next suggested step, or the plan when there is none or the suggestion is
- * this same page.
+ * After a reading is done, opens the plan's next suggested step. When there is none, or the suggestion is this same page,
+ * it goes to the exam with `toExam`, the page's own way back, so a session begun on the exam returns to it.
  */
 export function useOpenNext(planId: string, lessonOf?: string) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  return async () => {
+  return async (toExam: () => void) => {
     const guide = await client.fetchQuery(recommendQuery(planId));
     // After a lesson, the plan's introduction and diagnostic are not what follows it (`lessonNext`).
     const steps = lessonOf ? ((await client.fetchQuery(planQuery(planId)))?.steps ?? []) : [];
@@ -329,12 +329,13 @@ export function useOpenNext(planId: string, lessonOf?: string) {
         })
       : guide?.next;
     const to = next ? stepPath(planId, next.activity, next.topicId) : null;
-    navigate(to && to.split("?")[0] !== pathname ? to : `/plans/${planId}`);
+    if (to && to.split("?")[0] !== pathname) navigate(to);
+    else toExam();
   };
 }
 
 /** Whether the plan has a step to suggest after this page, which "Continua" would open. */
-function useHasNextStep(planId: string, lessonOf?: string): boolean {
+function useHasNextStep(planId: string, lessonOf: string | undefined, done: boolean): boolean {
   const guide = useRecommend(planId);
   const plan = usePlan(planId);
   const { pathname } = useLocation();
@@ -348,13 +349,17 @@ function useHasNextStep(planId: string, lessonOf?: string): boolean {
     : guide.data?.next;
   const to = next ? stepPath(planId, next.activity, next.topicId) : null;
   // Until the plan says, the next step is assumed, as the button was before it could be told.
-  return guide.isPending || Boolean(to && to.split("?")[0] !== pathname);
+  if (guide.isPending) return true;
+  if (!to) return false;
+  if (to.split("?")[0] !== pathname) return true;
+  // While this page is not done yet, the plan may still point at it; once completed, any plan with topics moves on.
+  return !done && (plan.data?.topics.length ?? 0) > 0;
 }
 
 /**
- * The end of the reading. Not done yet: a hint, a quiet "Done" that stops here and a primary "Done, continue" that
- * opens the next step. Done: the next step as the primary action with "Torna all'esame" as the quiet second one, or
- * "Torna all'esame" alone when no step follows.
+ * The end of the reading. Not done yet: a hint and one primary button that marks the page done and opens the next step
+ * (or the exam when no step follows). Done: the next step as the primary action with "Torna all'esame" as the quiet
+ * second one, or "Torna all'esame" alone when no step follows.
  */
 export function ReaderEnd({
   planId,
@@ -362,7 +367,6 @@ export function ReaderEnd({
   state,
   doneLabel,
   pendingHint,
-  onDone,
   onContinue,
   onExam,
   busy,
@@ -375,20 +379,18 @@ export function ReaderEnd({
   doneLabel: string;
   /** Why the page is not done yet, such as the unanswered recap. */
   pendingHint?: string;
-  /** Marks the page done and goes back to the plan. */
-  onDone: () => void;
-  /** Marks the page done if it is not yet, then opens the next step. */
+  /** Marks the page done if it is not yet, then opens the next step (or the exam when none follows). */
   onContinue: () => void;
   /** Goes to the exam: back through history when that is where the session began, else opens it. */
   onExam: () => void;
-  /** Which action is running. */
-  busy?: "done" | "continue";
+  /** Whether the completion action is running. */
+  busy?: boolean;
   failed?: boolean;
 }) {
   const { t } = useTranslation();
-  const hasNext = useHasNextStep(planId, lessonOf);
-  if (state === "other") return null;
   const done = state === "done";
+  const hasNext = useHasNextStep(planId, lessonOf, done);
+  if (state === "other") return null;
   return (
     <section className={`px-reader-end${done ? " is-done" : ""}`} aria-live="polite">
       {done ? <CircleCheck size={20} strokeWidth={1.75} aria-hidden /> : null}
@@ -396,30 +398,23 @@ export function ReaderEnd({
         {done ? doneLabel : (pendingHint ?? t("lesson.finishPrompt"))}
       </p>
       <div className="px-reader-end-actions">
-        {/* Done: the next step, if any, and the way to the exam. Not done: "Fatto" records it and goes to the exam. */}
-        {done ? null : (
-          <Button shape="round" loading={busy === "done"} disabled={busy === "continue"} onClick={onDone}>
-            {t("lesson.done")}
-          </Button>
-        )}
         {done && !hasNext ? (
-          <Button type="primary" shape="round" disabled={busy === "done"} onClick={onExam}>
+          <Button type="primary" shape="round" onClick={onExam}>
             {t("places.backToExam")}
           </Button>
         ) : (
           <Button
             type="primary"
             shape="round"
-            loading={busy === "continue"}
-            disabled={busy === "done"}
+            loading={busy}
             onClick={onContinue}
           >
-            {t(done ? "lesson.continue" : "lesson.doneContinue")}
+            {t(done ? "lesson.continue" : hasNext ? "lesson.doneContinue" : "lesson.doneBackToExam")}
           </Button>
         )}
         {done && hasNext ? (
           // While Continue opens the next step, the way to the exam waits, so the two do not both navigate.
-          <Button shape="round" disabled={busy === "continue"} onClick={onExam}>
+          <Button shape="round" disabled={busy} onClick={onExam}>
             {t("places.backToExam")}
           </Button>
         ) : null}

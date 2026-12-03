@@ -81,7 +81,9 @@ test("PLAN-10 to PLAN-12 guided flow builds an editable draft plan whose general
     await page.getByRole("button", { name: "Continua", exact: true }).click();
     // No material chosen: Continua leads to the guided flow.
     await page.getByRole("button", { name: "Continua", exact: true }).click();
-    await expect(page.getByText("Esame senza materiale")).toBeVisible();
+    await expect(page).toHaveURL(/#\/plans\/new\/guided$/);
+    await expect(page.locator("[aria-current=step]")).toHaveText("Passo 1 di 4: Periodo");
+    await expect(page.locator(".px-studybar-progress")).toHaveCount(0);
     await page.getByRole("button", { name: "1° anno" }).click();
     await page.getByRole("button", { name: "Continua", exact: true }).click();
     await page.getByLabel("Cinematica", { exact: true }).check();

@@ -220,7 +220,7 @@ test("an unfinished old lesson is rewritten in parts when it is opened, once, an
     const recap = page.getByRole("region", { name: "Ripasso finale" });
     for (const option of await recap.getByRole("button").all()) await expect(option).toBeDisabled();
     await expect(page.getByRole("button", { name: /^Livello/ })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Fatto", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Fatto/ })).toHaveCount(0);
     await page.getByRole("button", { name: "Altre azioni" }).click();
     await expect(page.getByRole("menuitem")).toHaveText(["Mappa", "Esporta"]);
     await page.keyboard.press("Escape");

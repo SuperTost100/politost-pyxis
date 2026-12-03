@@ -160,7 +160,7 @@ export function questionStored(
   return last?.role === "user" && (last.id !== turn.after || last.id === turn.questionId.get());
 }
 
-/** Whether the page for `chatId` ("" for a new chat) shows the turn: the chat it was sent from, or the one it created. */
+/** Whether the page for `chatId` ("" for a new chat) shows the turn: the chat it runs in, once core has named it. */
 export function runsIn(turn: Turn, chatId: string): boolean {
-  return turn.from === chatId || turn.chat.get() === chatId;
+  return turn.chat.get() === chatId;
 }

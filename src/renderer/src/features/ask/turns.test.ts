@@ -96,7 +96,7 @@ describe("the Ask page's turn", () => {
     turn.onEvent({ type: "question", id: "m1", chatId: "chat-new" });
     expect(moved).toHaveBeenCalledOnce();
     expect(runsIn(turn, "chat-new")).toBe(true);
-    expect(runsIn(turn, "")).toBe(true);
+    expect(runsIn(turn, "")).toBe(false);
     expect(runsIn(turn, "chat-other")).toBe(false);
   });
 });

@@ -2,17 +2,20 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { launchPyxis, setUp } from "./app-under-test";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
+import { clickSettled } from "./settled";
 
-async function launch() {
+async function launch(extra: Record<string, string | undefined> = {}) {
   const userData = mkdtempSync(join(tmpdir(), "pyxis-ask-remount-"));
-  const env = {
+  const env: Record<string, string | undefined> = {
     // No signed-in AI command-line tools from the machine running the test: their notice would cover the page.
     HOME: userData,
     PYXIS_E2E_REPLY: "Ecco la risposta.\n<followups>\nUn esempio?\n</followups>",
     PYXIS_E2E_REPLY_DELAY: "8000",
+    ...extra,
   };
   const app = await launchPyxis({ userData, env });
   return setUp(app, userData, async () => {
@@ -21,6 +24,15 @@ async function launch() {
     await fromChiediToExams(page);
     return { app, page, userData };
   });
+}
+
+function seedSubjects(userData: string, names: string[]) {
+  const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10_000 });
+  const now = Date.now();
+  for (const [index, name] of names.entries()) {
+    db.prepare(`INSERT INTO subjects(id, name, created_at) VALUES(?, ?, ?)`).run(`sub-${index + 1}`, name, now + index);
+  }
+  db.close();
 }
 
 const go = (page: Page, hash: string) =>
@@ -71,7 +83,7 @@ test("coming back while a reply is written shows it running, and core refuses a 
     await box.fill("Prima domanda");
     await box.press("Enter");
     await expect(page).toHaveURL(/#\/ask\/.+/, { timeout: 20000 });
-    await expect(page.getByText("Un esempio?")).toBeVisible();
+    await expect(page.getByText("Un esempio?")).toBeVisible({ timeout: 20000 });
     const chatId = await page.evaluate(() => location.hash.split("/").at(-1)!);
 
     await box.fill("Seconda domanda");
@@ -124,7 +136,7 @@ test("a question sent again after Stop shows once while its reply is written", a
     await box.fill("Prima domanda");
     await box.press("Enter");
     await expect(page).toHaveURL(/#\/ask\/.+/, { timeout: 20000 });
-    await expect(page.getByText("Un esempio?")).toBeVisible();
+    await expect(page.getByText("Un esempio?")).toBeVisible({ timeout: 20000 });
     const chatId = await page.evaluate(() => location.hash.split("/").at(-1)!);
 
     // Stopped before any text of the reply, the question is taken back: the composer gets it and the chat holds no copy.
@@ -175,6 +187,169 @@ test("a first question's chat opened from the list while its reply is written sh
     await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toBeVisible();
     await expect(page.getByText("Un esempio?")).toBeVisible({ timeout: 20000 });
     await expect(page.locator(".px-msg-bubble", { hasText: "Che cos'è un integrale?" })).toHaveCount(1);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("a new chat gets its page and sidebar entry at send, and Nuova chat opens an empty page while the answer runs", async () => {
+  test.setTimeout(120_000);
+  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY_DELAY: "6000" });
+  try {
+    seedSubjects(userData, ["Fisica", "Analisi"]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await go(page, "/ask");
+    await page.reload();
+
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Che cos'è un integrale?");
+    await box.press("Enter");
+
+    // While the first answer is still running, the page moves to /ask/<id> and the chat appears in Chat recenti.
+    const stop = page.getByRole("button", { name: "Interrompi", exact: true });
+    await expect(stop).toBeVisible();
+    await expect(page).toHaveURL(/#\/ask\/.+/);
+    const chatId = await page.evaluate(() => location.hash.split("/").at(-1)!);
+    await expect(page.getByText("Sto pensando…")).toBeVisible();
+    await expect(page.locator(".px-msg-bubble", { hasText: "Che cos'è un integrale?" })).toHaveCount(1);
+
+    const recent = page.getByRole("list", { name: "Chat" });
+    const entry = recent.getByRole("link", { name: /Che cos'è un integrale\?/ });
+    await expect(entry).toBeVisible();
+    await expect(entry).toHaveAttribute("aria-current", "page");
+    const newChat = page.getByRole("link", { name: "Nuova chat" });
+    await expect(newChat).not.toHaveAttribute("aria-current", "page");
+
+    // The running chat's subject chip is disabled while its answer runs.
+    const chip = page.locator(".ask-bar button.ask-subject-chip");
+    await expect(chip).toBeVisible();
+    await expect(chip).toBeDisabled();
+
+    // Pressing Nuova chat while the first answer runs opens an empty new chat page.
+    await newChat.click();
+    await expect(page).toHaveURL(/#\/ask$/);
+    await expect(newChat).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Buongiorno|Buon pomeriggio|Buonasera)/);
+    await expect(stop).toHaveCount(0);
+    await expect(page.getByText("Sto pensando…")).toHaveCount(0);
+
+    // On that empty page the student can type and change the subject chip, while Send stays disabled until the first answer ends.
+    const send = page.getByRole("button", { name: "Invia", exact: true });
+    await expect(send).toBeVisible();
+    await expect(send).toBeDisabled();
+    await box.fill("Domanda sulla seconda chat");
+    await expect(box).toHaveText("Domanda sulla seconda chat");
+    await expect(chip).toBeEnabled();
+    await chip.click();
+    await clickSettled(page, page.getByRole("menuitemradio", { name: "Analisi" }));
+    await expect(chip).toContainText("Analisi");
+    // Pressing Enter while the first answer is still running does not send.
+    await box.press("Enter");
+    await expect(page).toHaveURL(/#\/ask$/);
+
+    // Once the first answer finishes, Send unlocks on the empty page and keeps the draft and subject.
+    await expect.poll(() => messages(page, chatId), { timeout: 20_000 }).toBe(2);
+    await expect(send).toBeEnabled();
+    await expect(page).toHaveURL(/#\/ask$/);
+    await expect(box).toHaveText("Domanda sulla seconda chat");
+    await expect(chip).toContainText("Analisi");
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("stopping or failing a new chat's first turn restores the question and leaves no orphan route", async () => {
+  test.setTimeout(120_000);
+  // First: Stop before any answer text arrives.
+  const stopped = await launch({ PYXIS_E2E_REPLY_DELAY: "6000" });
+  try {
+    seedSubjects(stopped.userData, ["Fisica", "Analisi"]);
+    await stopped.page.setViewportSize({ width: 1280, height: 800 });
+    await go(stopped.page, "/ask");
+    await stopped.page.reload();
+
+    const chip = stopped.page.locator(".ask-bar button.ask-subject-chip");
+    await chip.click();
+    await clickSettled(stopped.page, stopped.page.getByRole("menuitemradio", { name: "Fisica" }));
+    const box = stopped.page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Domanda da fermare");
+    await box.press("Enter");
+
+    await expect(stopped.page).toHaveURL(/#\/ask\/.+/);
+    const stop = stopped.page.getByRole("button", { name: "Interrompi", exact: true });
+    await expect(stop).toBeVisible();
+    await stop.click();
+
+    await expect(stopped.page).toHaveURL(/#\/ask$/);
+    await expect(box).toHaveText("Domanda da fermare");
+    await expect(chip).toContainText("Fisica");
+    await expect(stopped.page.getByRole("list", { name: "Chat" })).toHaveCount(0);
+    expect(
+      await stopped.page.evaluate(() => window.pyxis.invoke("chats.list", {})),
+    ).toEqual([]);
+  } finally {
+    await stopped.app.close();
+    removeTestFolder(stopped.userData);
+  }
+
+  // Second: failure before any answer text arrives (no engine configured, empty HOME).
+  const failed = await launch({ PYXIS_E2E_REPLY: undefined, PYXIS_E2E_REPLY_DELAY: undefined });
+  try {
+    await failed.page.setViewportSize({ width: 1280, height: 800 });
+    await go(failed.page, "/ask");
+    await failed.page.reload();
+
+    const box = failed.page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Domanda che fallisce");
+    await box.press("Enter");
+
+    await expect(failed.page).toHaveURL(/#\/ask$/);
+    await expect(box).toHaveText("Domanda che fallisce");
+    await expect(failed.page.locator(".px-notice")).toBeVisible({ timeout: 20_000 });
+    expect(
+      await failed.page.evaluate(() => window.pyxis.invoke("chats.list", {})),
+    ).toEqual([]);
+  } finally {
+    await failed.app.close();
+    removeTestFolder(failed.userData);
+  }
+});
+
+test("a page the student opened before the first question is stored wins over the new chat's address", async () => {
+  test.setTimeout(120_000);
+  const { app, page, userData } = await launch();
+  try {
+    await go(page, "/ask");
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Che cos'è un integrale?");
+    // Mappe's page is held while it loads, so Chiedi stays on screen with that navigation under way.
+    await app.evaluate(({ session }) => {
+      const hold = process as unknown as { releaseMaps?: () => void };
+      const waiting: Array<() => void> = [];
+      let released = false;
+      hold.releaseMaps = () => {
+        released = true;
+        for (const go of waiting.splice(0)) go();
+      };
+      session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+        if (!released && /\/assets\/MapsHome-[^/]+\.js$/.test(details.url)) waiting.push(() => callback({}));
+        else callback({});
+      });
+    });
+    const release = () => app.evaluate(() => (process as unknown as { releaseMaps?: () => void }).releaseMaps?.());
+    await go(page, "/maps");
+    await box.press("Enter");
+    // Core stores the question and names the new chat while Mappe is still loading.
+    const chats = () =>
+      page.evaluate(async () => (await window.pyxis.invoke("chats.list", {})) as Array<{ id: string }>);
+    await expect.poll(async () => (await chats()).length, { timeout: 20000 }).toBe(1);
+    // The window takes the question event a moment later; give it that moment before Mappe finishes loading.
+    await page.waitForTimeout(500);
+    await release();
+    await expect(page.getByRole("heading", { level: 1, name: "Mappe" })).toBeVisible();
+    await expect(page).toHaveURL(/#\/maps$/);
   } finally {
     await app.close();
     removeTestFolder(userData);

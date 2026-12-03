@@ -20,6 +20,7 @@ import "./Composer.css";
 export function Composer({
   placeholder,
   streaming,
+  sendDisabled,
   value,
   onValueChange,
   onSend,
@@ -34,6 +35,8 @@ export function Composer({
 }: {
   placeholder?: string;
   streaming?: boolean;
+  /** Another chat's reply is running: the student can still type here, while Send waits until it ends. */
+  sendDisabled?: boolean;
   value?: string;
   onValueChange?: (value: string) => void;
   onSend?: () => void;
@@ -128,7 +131,7 @@ export function Composer({
         onRefused={() => setRefused(true)}
         onChange={setText}
         onSubmit={() => {
-          if (!streaming) onSend?.();
+          if (!streaming && !sendDisabled) onSend?.();
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape" && streaming) onStop?.();
@@ -188,7 +191,7 @@ export function Composer({
                 {t("components.chat.continue")}
               </Button>
             ) : null}
-            <Button variant={waiting || quiet ? "secondary" : "primary"} onClick={onSend}>
+            <Button variant={waiting || quiet ? "secondary" : "primary"} disabled={sendDisabled} onClick={onSend}>
               {t("components.composer.send")}
             </Button>
           </>

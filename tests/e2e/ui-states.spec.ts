@@ -270,11 +270,12 @@ test("UI-03 the cards page announces the next card, names parked cards, and show
       `Flashcard successiva: ${next}`,
     ]);
 
-    // The wizard's progress line is a progress bar.
+    // The wizard's progress is its named steps alone: the first of two is current and spoken with its position.
     await goto(page, "/plans/new");
-    const progress = page.getByRole("progressbar");
-    await expect(progress).toHaveAttribute("aria-valuenow", "50");
-    await expect(progress).toHaveAttribute("aria-valuemax", "100");
+    const steps = page.getByRole("list", { name: "Avanzamento" });
+    await expect(steps.getByRole("listitem")).toHaveText([/L'esame$/, /Materiale$/]);
+    await expect(steps.locator("[aria-current=step]")).toHaveText("Passo 1 di 2: L'esame");
+    await expect(page.getByRole("progressbar")).toHaveCount(0);
   } finally {
     await app.close();
     removeTestFolder(userData);

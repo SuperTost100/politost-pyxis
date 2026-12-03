@@ -495,6 +495,73 @@ test("files picked while a new chat's first reply is written follow that chat, w
   }
 });
 
+test("a file picked for a new chat while its first question is answered comes back to the composer when the student stops", async () => {
+  test.setTimeout(120000);
+  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY_DELAY: "6000" });
+  const dir = mkdtempSync(join(tmpdir(), "pyxis-chat-files-"));
+  try {
+    const note = join(dir, "dopo.txt");
+    writeFileSync(note, "Un file scelto mentre la risposta si scrive.");
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Prima domanda");
+    await box.press("Enter");
+    // The chat has its own address once its question is stored, and the file is picked there.
+    await expect(page).toHaveURL(/#\/ask\/.+/, { timeout: 30000 });
+    const stop = page.getByRole("button", { name: "Interrompi", exact: true });
+    await expect(stop).toBeVisible();
+    await pick(app, note);
+    await attach(page);
+    const chip = page.locator(".ask-attachments li").filter({ hasText: "dopo.txt" });
+    await expect(chip).toBeVisible();
+    await expect.poll(() => rows(userData, "SELECT id FROM held_files").length).toBe(1);
+    // Stopped before any reply, the chat goes; the question and the file come back to the new chat's composer.
+    await stop.click();
+    await expect(page).toHaveURL(/#\/ask$/);
+    await expect(box).toHaveText("Prima domanda");
+    await expect(chip).toBeVisible();
+    expect(rows(userData, "SELECT id FROM chats")).toEqual([]);
+    expect(rows<{ draft: string }>(userData, "SELECT draft FROM held_files")).toEqual([{ draft: "" }]);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a file picked in Nuova chat while the previous chat's first reply is written stays in the new draft", async () => {
+  test.setTimeout(120000);
+  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY_DELAY: "6000" });
+  const dir = mkdtempSync(join(tmpdir(), "pyxis-chat-files-"));
+  try {
+    const note = join(dir, "nuova.txt");
+    writeFileSync(note, "Un file per la chat successiva.");
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Prima domanda");
+    await box.press("Enter");
+    await expect(page).toHaveURL(/#\/ask\/.+/, { timeout: 30000 });
+    await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toBeVisible();
+    const chatId = await page.evaluate(() => location.hash.split("/").at(-1)!);
+    // The student opens a new chat while the first reply is written and picks a file there.
+    await page.getByRole("link", { name: "Nuova chat" }).click();
+    await expect(page).toHaveURL(/#\/ask$/);
+    await pick(app, note);
+    await attach(page);
+    const chip = page.locator(".ask-attachments li").filter({ hasText: "nuova.txt" });
+    await expect(chip).toBeVisible();
+    // The first reply ends: the file stays in the new chat's draft, in core as in the window.
+    await expect.poll(() => rows(userData, "SELECT id FROM messages WHERE role = 'assistant'").length, { timeout: 60000 }).toBe(1);
+    expect(rows<{ draft: string }>(userData, "SELECT draft FROM held_files")).toEqual([{ draft: "" }]);
+    // Deleting the first chat leaves the file alone.
+    await page.evaluate((id) => window.pyxis.invoke("chats.delete", { chatId: id }), chatId);
+    expect(rows<{ draft: string }>(userData, "SELECT draft FROM held_files")).toEqual([{ draft: "" }]);
+    await expect(chip).toBeVisible();
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a question stopped before any answer is taken back with its files, and sending it again answers it and lets them go", async () => {
   test.setTimeout(120000);
   const { app, page, userData } = await launch({ PYXIS_E2E_REPLY_DELAY: "6000" });
@@ -505,6 +572,7 @@ test("a question stopped before any answer is taken back with its files, and sen
     await box.press("Enter");
     await expect(page).toHaveURL(/#\/ask\/.+/, { timeout: 30000 });
     await expect(page.getByText(REPLY.slice(0, 20))).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0, { timeout: 30000 });
     const note = join(dir, "appunti.txt");
     writeFileSync(note, "Il calore si trasmette per conduzione.");
     await pick(app, note);
@@ -555,6 +623,32 @@ test("the notice of files sent without does not follow the student to another ch
     }, other.chatId);
     await expect(page).toHaveURL(new RegExp(`#/ask/${other.chatId}`));
     await expect(page.getByText("Ho mandato la domanda senza rotto.pdf.")).toHaveCount(0);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the notice of files sent without shows on a new chat's page that the window draws late", async () => {
+  test.setTimeout(120000);
+  const { app, page, userData } = await launch();
+  const dir = mkdtempSync(join(tmpdir(), "pyxis-chat-files-"));
+  try {
+    const bad = join(dir, "rotto.pdf");
+    sparse(bad, 1);
+    await pick(app, bad);
+    await attach(page);
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Riassumi");
+    await expect(page.locator(".ask-attachments li").filter({ hasText: "rotto.pdf" })).toContainText(/non riesce|leggere/, { timeout: 30000 });
+    // A slow window: the reply ends before the page has been drawn at the new chat's address, as on a busy CI machine.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 8 });
+    await box.press("Enter");
+    await expect(page.getByText("Ho mandato la domanda senza rotto.pdf.")).toBeVisible({ timeout: 30000 });
+    await expect(page).toHaveURL(/#\/ask\/.+/);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   } finally {
     await app.close();
     removeTestFolder(userData);
