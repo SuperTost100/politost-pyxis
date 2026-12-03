@@ -31,7 +31,8 @@ const tool = (id: string, models: string[]): AutoProvider => ({
 });
 const claude = tool("claude", ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]);
 const codex = tool("codex", ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"]);
-const gemini = tool("antigravity", ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-carbon"]);
+const gemini = tool("antigravity", ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"]);
+const geminiWithoutNeon = tool("antigravity", ["gemini-4-hydrogen", "gemini-4-carbon"]);
 
 function setup(chat = { provider: "claude", model: "claude-sonnet-5-5" }) {
   const db = openDatabase(":memory:");
@@ -76,10 +77,27 @@ describe("ask_stronger_model: which model", () => {
     expect(solverSelection(db, { provider: "claude", model: "claude-sonnet-5-5" })).toMatchObject({ provider: "claude", model: "claude-opus-5-5", effort: "high" });
     expect(solverSelection(db, { provider: "codex", model: "gpt-6.1-terra" })).toMatchObject({ provider: "codex", model: "gpt-6.2-sol", effort: "high" });
     // Antigravity's 180-second limit cannot be raised: its strong model thinks at medium effort there.
-    expect(solverSelection(db, { provider: "antigravity", model: "gemini-3.8-flash" })).toEqual({ provider: "antigravity", model: "gemini-4-carbon", effort: "medium" });
+    expect(solverSelection(db, { provider: "antigravity", model: "gemini-3.8-flash" })).toEqual({ provider: "antigravity", model: "gemini-4-neon", effort: "medium" });
     // The chat's tool is out: no other tool's strong model takes its place.
     rememberReady([codex]);
     expect(solverSelection(db, { provider: "claude", model: "claude-sonnet-5-5" })).toBeNull();
+  });
+
+  it("takes Gemini 4 Neon on Antigravity, and Gemini 4 Carbon when the account lists no Neon", () => {
+    const db = setup();
+    // The account list of the timed runs: Hydrogen, Neon and Carbon.
+    rememberReady([tool("antigravity", ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"])]);
+    expect(solverSelection(db, { provider: "antigravity", model: "gemini-4-hydrogen" })).toMatchObject({ model: "gemini-4-neon" });
+    rememberReady([geminiWithoutNeon]);
+    expect(solverSelection(db, { provider: "antigravity", model: "gemini-4-hydrogen" })).toMatchObject({ model: "gemini-4-carbon" });
+  });
+
+  it("keeps a different model for the solver when the account lists only Flash and Hydrogen", () => {
+    const db = setup();
+    rememberReady([tool("antigravity", ["gemini-3.8-flash", "gemini-4-hydrogen"])]);
+    // The chat runs on Flash, the first model of the fast role, so the solver on Hydrogen is another model and is offered.
+    const solver = solverSelection(db, { provider: "antigravity", model: "gemini-3.8-flash" });
+    expect(solver).toMatchObject({ provider: "antigravity", model: "gemini-4-hydrogen" });
   });
 
   it("is always on the tool answering the chat, whatever a stored row names", () => {
@@ -105,8 +123,8 @@ describe("ask_stronger_model: which model", () => {
     expect(solverSelection(db, { provider: "claude", model: "claude-sonnet-5-5" })).toEqual({ provider: "claude", model: "claude-opus-5-5", effort: "medium" });
     // A level the student picked wins over Antigravity's cap.
     rememberModels("antigravity", gemini.models);
-    pin(db, { provider: "antigravity", model: "gemini-4-carbon", effort: "medium", auto: true, effortChoice: "high" });
-    expect(solverSelection(db, { provider: "antigravity", model: "gemini-3.8-flash" })).toEqual({ provider: "antigravity", model: "gemini-4-carbon", effort: "high" });
+    pin(db, { provider: "antigravity", model: "gemini-4-neon", effort: "medium", auto: true, effortChoice: "high" });
+    expect(solverSelection(db, { provider: "antigravity", model: "gemini-3.8-flash" })).toEqual({ provider: "antigravity", model: "gemini-4-neon", effort: "high" });
     setFeatureOff(db, "solve", true);
     expect(solverSelection(db, { provider: "antigravity", model: "gemini-3.8-flash" })).toBeNull();
     setFeatureOff(db, "solve", false);

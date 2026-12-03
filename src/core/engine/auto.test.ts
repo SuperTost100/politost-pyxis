@@ -256,7 +256,7 @@ const antigravity: AutoProvider = {
 /** provider/model per feature, in the order default chat plan lesson grading map vision cards. */
 const combinations: Record<string, string> = {
   antigravity:
-    "antigravity/gemini-4-hydrogen antigravity/gemini-3.8-flash antigravity/gemini-4-argon antigravity/gemini-4-hydrogen antigravity/gemini-4-hydrogen antigravity/gemini-3.8-flash antigravity/gemini-4-hydrogen antigravity/gemini-3.8-flash",
+    "antigravity/gemini-4-hydrogen antigravity/gemini-3.8-flash antigravity/gemini-4-neon antigravity/gemini-4-hydrogen antigravity/gemini-4-hydrogen antigravity/gemini-3.8-flash antigravity/gemini-4-hydrogen antigravity/gemini-3.8-flash",
   "claude+antigravity":
     "claude/claude-sonnet-5-5 antigravity/gemini-3.8-flash claude/claude-opus-5-5 claude/claude-sonnet-5-5 antigravity/gemini-4-hydrogen antigravity/gemini-3.8-flash claude/claude-sonnet-5-5 antigravity/gemini-3.8-flash",
   "codex+antigravity":
@@ -295,6 +295,12 @@ describe("automatic choice with Antigravity", () => {
       ).toBe(expected);
     },
   );
+
+  it("plans the strong tasks on Neon, and on Carbon when the account lists no Neon", () => {
+    const listing = (...ids: string[]): AutoProvider => ({ ...antigravity, models: ids.map((id) => model(id, all.slice(0, 3))) });
+    expect(planAuto([listing("gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon")]).plan?.model).toBe("gemini-4-neon");
+    expect(planAuto([listing("gemini-4-hydrogen", "gemini-4-carbon")]).plan?.model).toBe("gemini-4-carbon");
+  });
 
   it("covers every mix of the three CLIs, using each engine and only its maker's models", () => {
     const ids = ["claude", "codex", "antigravity"];
@@ -433,7 +439,7 @@ describe("the three roles of a tool, as its row shows them", () => {
     expect(rolesOf("antigravity", null)).toEqual({
       fast: "gemini-3.8-flash",
       mid: "gemini-4-hydrogen",
-      strong: "gemini-4-carbon",
+      strong: "gemini-4-neon",
     });
   });
 
