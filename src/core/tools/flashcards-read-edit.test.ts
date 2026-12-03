@@ -147,6 +147,16 @@ describe("read_flashcards", () => {
     expect(readCardsInput.safeParse({ ids: Array.from({ length: 21 }, (_, i) => `c${i}`) }).success).toBe(false);
   });
 
+  it("refuses an exam title two exams share instead of reading the first, and says to name the subject", async () => {
+    const { db } = fixture();
+    createPlan(db, { title: "Fisica 1", subject: "Chimica generale", sourceIds: [], sessions: [], draftTopics: [{ title: "Atomi" }] });
+    const out = await readFlashcardsTool(db).run(turn({ planId: null, subject: null }), readCardsInput.parse({ exam: "Fisica 1" }));
+    expect(out.declined).toBe(true);
+    expect(out.text).toMatch(/2 exams are called "Fisica 1".*name the subject/);
+    // Named with its subject, the exam is the one of that subject.
+    expect(ids(await read(db, { planId: null, subject: null }, { exam: "Fisica 1", subject: "Fisica" })).sort()).toEqual(["gen", "here", "mine", "there"]);
+  });
+
   it("says which subjects there are when the one asked for does not exist", async () => {
     const { db, planId } = fixture();
     const out = await readFlashcardsTool(db).run(turn({ planId, subject: "Fisica" }), readCardsInput.parse({ subject: "Storia" }));
@@ -242,6 +252,8 @@ describe("propose_card_edit", () => {
     expect(decideProposal(db, "chat", id, "undo", undefined)).toMatchObject({ state: "restored", back: 1 });
     expect(text(db, "here").front).toBe("Che cos'è la velocità?");
     expect(text(db, "there").front).toBe("La mia versione");
+    // The next turn hears that only one card went back, and that the other keeps the student's newer text.
+    expect(toolNote(toolView(db, "chat", id)!)).toMatch(/undid it for 1 of the 2 flashcards.*the other 1 kept the newer text/);
 
     const again = (await tool.run(turn({ planId, subject: "Fisica" }), cardEditInput.parse({ cards: [{ id: "gen", front: "p?" }] }))).shown!.resultId;
     save(db, "chat", again);

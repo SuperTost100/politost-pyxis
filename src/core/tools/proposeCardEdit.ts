@@ -101,7 +101,13 @@ const undoable = (db: Database.Database, action: CardEditProposal) => action.car
 export function editNote(view: CardEditProposalView): string {
   const what = `editing ${view.cards.length} flashcard${view.cards.length === 1 ? "" : "s"}`;
   if (view.state === "applied") return `[Pyxis tool ${TOOL}: you proposed ${what}; the student applied it, and the cards have the new text.]`;
-  if (view.state === "restored") return `[Pyxis tool ${TOOL}: you proposed ${what}; the student applied it, then undid it, so the cards have their old text again.]`;
+  if (view.state === "restored") {
+    const count = view.cards.length;
+    // The student edited some cards again after applying: «Annulla» left those with the student's newer text.
+    if (view.back !== null && view.back < count)
+      return `[Pyxis tool ${TOOL}: you proposed ${what}; the student applied it, then undid it for ${view.back} of the ${count} flashcards, which have their old text again; the other ${count - view.back} kept the newer text the student gave them.]`;
+    return `[Pyxis tool ${TOOL}: you proposed ${what}; the student applied it, then undid it, so the cards have their old text again.]`;
+  }
   if (view.state === "declined") return `[Pyxis tool ${TOOL}: you proposed ${what}; the student chose not to, so nothing changed.]`;
   if (view.state === "stale") return `[Pyxis tool ${TOOL}: you proposed ${what}; the cards changed before the student decided, so nothing was applied.]`;
   if (view.state === "expired") return `[Pyxis tool ${TOOL}: you proposed ${what}; a later proposal replaced it, so nothing changed through it.]`;

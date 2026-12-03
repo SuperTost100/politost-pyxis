@@ -172,6 +172,10 @@ export function readCards(db: Database.Database, chatId: string, where: Place, a
     const exams = db
       .prepare(`SELECT id, title FROM plans WHERE archived_at IS NULL AND (? IS NULL OR subject_id = ?) ORDER BY title COLLATE NOCASE`)
       .all(subject?.id ?? null, subject?.id ?? null) as Array<{ id: string; title: string }>;
+    // Two exams can share a title in different subjects: the words then name neither, as for topics below.
+    const twins = exams.filter((exam) => matchTitle([exam], args.exam!)?.exact);
+    if (twins.length > 1)
+      return { refused: `${twins.length} exams are called "${twins[0]!.title}", so nothing was read. Ask the student which subject it is, and name the subject too.` };
     const found = matchTitle(exams, args.exam);
     if (!found)
       return {
