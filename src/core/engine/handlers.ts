@@ -273,7 +273,7 @@ export async function autoConfigureEngines(
   let failed = 0;
   for (const row of ready.filter((candidate) => candidate.acknowledged)) {
     try {
-      const models = await getFunnel().models(row.id as ProviderId);
+      const models = await accountModels(row.id as ProviderId);
       rememberModels(row.id, models);
       listed.push({
         id: row.id,
@@ -760,7 +760,7 @@ export function engineHandlers(
     },
     async models(input: { provider: ProviderId }) {
       await shellPathReady();
-      const list = await getFunnel().models(input.provider);
+      const list = await accountModels(input.provider);
       rememberModels(input.provider, list);
       return list.map((model) => ({
         id: model.id,
@@ -1120,11 +1120,23 @@ function testEffort(
   return { model, ...(effort ? { effort } : {}) };
 }
 
+/**
+ * The models a tool's account lists. For Antigravity CLI Funnel adds the models its bundled file knows to what `agy models`
+ * lists, marked `source: "manifest"`, and the account may no longer offer them (Gemini 3.8 Flash). Once the listing holds
+ * a model the tool itself listed, only those count; a listing the tool could not give is the file's alone, and stays.
+ */
+async function accountModels(provider: ProviderId) {
+  const listing = await getFunnel().models(provider);
+  return listing.some((model) => model.source === "cli")
+    ? listing.filter((model) => model.source !== "manifest")
+    : listing;
+}
+
 /** Without the student's pick, a test runs on the provider's cheapest tier at its lowest effort. */
 async function cheapestTest(
   provider: ProviderId,
 ): Promise<{ model: string; effort?: string }> {
-  const models = await getFunnel().models(provider);
+  const models = await accountModels(provider);
   rememberModels(provider, models);
   const listed: AutoProvider = {
     id: provider,
