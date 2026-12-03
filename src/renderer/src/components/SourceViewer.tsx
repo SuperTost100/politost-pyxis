@@ -81,9 +81,10 @@ export function useSourceView(
 ): { head: ReactNode; body: ReactNode } {
   const { t } = useTranslation();
   const bookId = location?.bookId;
+  const panelOpen = location != null && !bookId;
   const source = useQuery({
     queryKey: ["source-panel", location],
-    enabled: location != null && !bookId,
+    enabled: panelOpen,
     queryFn: () => invoke("sources.panel", { sourceId: location?.sourceId, passageId: location?.passageId }),
   });
   // A free book not in the Library: its title and chapters, read from the package on the first look. Nothing is stored.
@@ -99,10 +100,11 @@ export function useSourceView(
   const sources = useSources(location != null);
   // A file renamed, removed or read again while the panel shows it: the panel reads it again, on the same page.
   const listedAt = sources.dataUpdatedAt;
+  // A manual refetch runs even a disabled query, and with no panel open it would ask core for neither a source nor a passage.
   const refetch = source.refetch;
   useEffect(() => {
-    if (listedAt && !bookId) void refetch();
-  }, [listedAt, refetch, bookId]);
+    if (listedAt && panelOpen) void refetch();
+  }, [listedAt, refetch, panelOpen]);
   const view = bookId ? (book.data ? bookPanel(bookId, book.data.title) : null) : (source.data ?? null);
   const listed = view ? sources.data?.find((row) => row.id === view.sourceId) : undefined;
   const menu = props.menu?.() ?? null;
