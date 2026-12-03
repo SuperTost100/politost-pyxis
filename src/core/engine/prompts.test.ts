@@ -53,7 +53,7 @@ describe("prompt templates", () => {
     // forbids ASCII diagrams. Version 15 tells the model the context block names today's date and the exam's next
     // session, and to move the exam by a number of days without asking the student for a date. Version 16 adds
     // read_flashcards and propose_card_edit: read the cards before changing them, and "the cards you made" means any chat's.
-    expect(loadTemplate("chat.tutor").version).toBe("16");
+    expect(loadTemplate("chat.tutor").version).toBe("17");
     expect(loadTemplate("chat.tutor").body).toContain("Never ask the student for today's date or the exam's date");
     expect(loadTemplate("chat.tutor").body).toContain("Read the cards before you propose to rewrite or delete cards you have not read");
     expect(loadTemplate("chat.tutor").body).toContain("point them to the Settings path named in the context block");
