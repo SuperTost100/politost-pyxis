@@ -30,6 +30,8 @@ type Field = string | number | boolean | null | undefined;
 
 let root = "";
 let size: number | undefined;
+/** The folder the queue has made, so a line costs no mkdir. A line that fails makes it again. */
+let made = "";
 let dropped = 0;
 let queue: Promise<void> = Promise.resolve();
 
@@ -37,6 +39,7 @@ let queue: Promise<void> = Promise.resolve();
 export function setAppLogRoot(path: string): void {
   root = path;
   size = undefined;
+  made = "";
 }
 
 /** Waits for the lines queued so far. Tests and the export use it. */
@@ -70,18 +73,30 @@ export function appEvent(event: string, fields: Record<string, Field> = {}): voi
       const text = `${JSON.stringify(line)}\n`;
       const bytes = Buffer.byteLength(text);
       const file = join(dir, APP_LOG_NAMES[0]!);
-      await mkdir(dir, { recursive: true, mode: 0o700 });
+      if (made !== dir) {
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        made = dir;
+      }
       if (size === undefined) size = await stat(file).then((info) => info.size, () => 0);
       if (size > 0 && size + bytes > APP_LOG_MAX) {
         await rotate(dir);
         size = 0;
       }
-      await appendFile(file, text, { mode: 0o600 });
+      try {
+        await appendFile(file, text, { mode: 0o600 });
+      } catch (err) {
+        // The folder was deleted under the app: it is made again, and the line starts a new file.
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        await appendFile(file, text, { mode: 0o600 });
+        size = 0;
+      }
       size += bytes;
       dropped = 0;
     } catch {
-      // The size on disk is read again before the next line.
+      // The folder is made and the size on disk read again before the next line.
       size = undefined;
+      made = "";
       dropped += 1;
     }
   });

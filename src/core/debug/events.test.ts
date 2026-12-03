@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { IpcError } from "../../shared/ipc";
@@ -50,18 +50,32 @@ describe("app log", () => {
   it("rotates at its size cap and keeps only three files", async () => {
     const dir = tempDir("pyxis-applog-");
     setAppLogRoot(dir);
-    const filler = "x".repeat(200);
-    // Enough lines for more than four full files.
-    const perFile = Math.ceil(APP_LOG_MAX / 250);
-    for (let i = 0; i < perFile * 4.5; i++) appEvent("test.line", { i, code: filler });
+    // Long lines keep the test quick: ten strings at the 300 characters a string keeps make a line of over 3 KB.
+    const filler = Object.fromEntries(Array.from({ length: 10 }, (_, n) => [`f${n}`, "x".repeat(300)]));
+    // Enough lines for 4.5 MB, more than four full files.
+    const count = Math.ceil((APP_LOG_MAX * 4.5) / 3000);
+    for (let i = 0; i < count; i++) appEvent("test.line", { i, ...filler });
     await flushAppLog();
     const names = readdirSync(dir).sort();
     expect(names).toEqual([...APP_LOG_NAMES].sort());
     for (const name of names) expect(readFileSync(join(dir, name)).length).toBeLessThanOrEqual(APP_LOG_MAX);
-    // The newest line is in app.log, older ones moved down.
+    // The newest line is in app.log, older ones moved down, and the oldest file was deleted with the first lines.
     const newest = lines(dir).at(-1)!;
-    expect(newest.i).toBe(Math.ceil(perFile * 4.5) - 1);
+    expect(newest.i).toBe(count - 1);
     expect(Number(lines(dir, "app.2.log")[0]!.i)).toBeLessThan(Number(lines(dir, "app.1.log")[0]!.i));
+    expect(Number(lines(dir, "app.2.log")[0]!.i)).toBeGreaterThan(0);
+  });
+
+  it("makes its folder again when it is deleted under the app", async () => {
+    const dir = join(tempDir("pyxis-applog-"), "logs");
+    setAppLogRoot(dir);
+    appEvent("first");
+    await flushAppLog();
+    rmSync(dir, { recursive: true });
+    appEvent("again");
+    await flushAppLog();
+    expect(lines(dir)).toMatchObject([{ event: "again" }]);
+    expect(lines(dir)[0]).not.toHaveProperty("dropped");
   });
 
   it("counts a line it could not write in the next one it can", async () => {

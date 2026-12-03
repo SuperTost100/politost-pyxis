@@ -3289,6 +3289,9 @@ async function openSources(page: Page, name: string) {
   if (name === "ask-sources-open") return;
   const place = host.getByRole("button", { name: "Analisi matematica 2, p. 172", exact: true });
   await atRest(place);
+  // The pointer may still rest on the place from the first look, with the card closed by the keyboard check. Moving
+  // within the place fires no pointerenter, so the pointer leaves first and points at it again.
+  await page.mouse.move(0, 0);
   await place.hover();
   // The page stands for two passages behind two sentences: the card quotes each, introduced by its sentence, and both
   // sentences are tinted, each the words that end at its mark and nothing else.
