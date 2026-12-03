@@ -40,6 +40,8 @@ function workspace() {
   putSetting(db, "interests", { on: true, items: ["pallavolo"] });
   putSetting(db, "tutor", { followups: true, year: "terzo anno di ingegneria" });
   putSetting(db, "debug", { on: true });
+  // A syllabus check caches the plan's title and the source's headings.
+  putSetting(db, "syllabus.src-1", { title: "rolle", headings: ["limiti", "Derivate parziali"], at: 5 });
   writeFileSync(
     join(logs, "chats", "c-1.jsonl"),
     `${JSON.stringify({ type: "call", prompt: "Giulia Verdi chiede: Dimostra il teorema di Rolle. Scrivi a giulia@example.com, file in /home/giulia/Documenti" })}\n`,
@@ -64,7 +66,7 @@ describe("log export", () => {
       const files = unzipSync(out.zip);
       expect(Object.keys(files).sort()).toEqual(["app.log", "summary.json"]);
       const text = strFromU8(files["summary.json"]!);
-      for (const leak of ["Rolle", "Dimostra", "Giulia", "Verdi", "giulia@", "example.com", "/home/giulia", "pallavolo", "terzo anno"])
+      for (const leak of ["Rolle", "rolle", "limiti", "Derivate", "Dimostra", "Giulia", "Verdi", "giulia@", "example.com", "/home/giulia", "pallavolo", "terzo anno"])
         expect(text, leak).not.toContain(leak);
       const summary = JSON.parse(text) as Record<string, any>;
       expect(summary.app).toEqual({ version: "0.5.0-dev.15" });
@@ -73,8 +75,11 @@ describe("log export", () => {
       expect(summary.jobs).toEqual([expect.objectContaining({ id: "j-1", kind: "lesson", state: "failed", error: "not-logged-in" })]);
       expect(summary.tools).toEqual([{ id: "codex", kind: "cli", installed: true, signedIn: false, version: "codex-cli 0.80.0" }]);
       expect(summary.settings.debug).toEqual({ on: true });
-      expect(summary.settings.interests).toBe("[set]");
-      expect(summary.settings.tutor).toEqual({ followups: true, year: "[text 24]" });
+      // Only settings known to be diagnostic, and only their diagnostic fields; the rest are counted.
+      expect(summary.settings.interests).toEqual({ on: true });
+      expect(summary.settings.tutor).toEqual({ followups: true });
+      expect(summary.settings["syllabus.src-1"]).toBeUndefined();
+      expect(summary.otherSettings).toBe(1);
       expect(out.detailedFiles).toBe(0);
     } finally {
       db.close();
@@ -93,6 +98,22 @@ describe("log export", () => {
       expect(detail).not.toContain("Giulia");
       expect(detail).not.toContain("giulia@example.com");
       expect(detail).toContain("~/Documenti");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps every exported log record valid JSON when a value already holds a mask", async () => {
+    const { db, logs } = workspace();
+    try {
+      writeFileSync(
+        join(logs, "chats", "c-1.jsonl"),
+        `${JSON.stringify({ type: "call", prompt: "run it with DEMO_TOKEN=[redacted]" })}\n${JSON.stringify({ type: "end", text: "ok" })}\n`,
+      );
+      writeFileSync(join(logs, "app.log"), `${JSON.stringify({ event: "x", note: "SECRET_KEY=[redacted]" })}\n`);
+      const files = unzipSync((await buildLogExport({ db, logsDir: logs, version: "0.5.0", detailed: true, tools })).zip);
+      for (const name of ["detailed/chats/c-1.jsonl", "app.log"])
+        for (const line of strFromU8(files[name]!).split("\n").filter(Boolean)) expect(() => JSON.parse(line), `${name}: ${line}`).not.toThrow();
     } finally {
       db.close();
     }

@@ -8,8 +8,10 @@ import { maskText } from "./mask";
 /**
  * The app log: `<workspace>/logs/app.log`, always on, one JSON line per event. It names what happened with ids, tool
  * names, models, sizes, codes and durations, and never holds the text of the student's material, questions or answers.
- * Error messages go in masked (`mask.ts`) and cut short. At `APP_LOG_MAX` the file moves to app.1.log, the one before to
- * app.2.log, and the oldest is deleted, so the three files never pass 3 MB.
+ * An error goes in as its code, its message key and the length of its message: a message or a detail can quote the
+ * model's reply or a file's name, so its text belongs only in debug mode's detailed logs. Strings are still masked
+ * (`mask.ts`) and cut short. At `APP_LOG_MAX` the file moves to app.1.log, the one before to app.2.log, and the oldest is
+ * deleted, so the three files never pass 3 MB.
  *
  * Writing is best effort: lines are queued and written one after another off the caller's path, and a line that cannot
  * be written is dropped and counted in the next line that can (`dropped`).
@@ -19,9 +21,9 @@ export const APP_LOG_MAX = 1024 * 1024;
 export const APP_LOG_FILES = 3;
 /** The app log's files, newest first. */
 export const APP_LOG_NAMES = Array.from({ length: APP_LOG_FILES }, (_, i) => (i === 0 ? "app.log" : `app.${i}.log`));
-/** An error message in a line is cut to this many characters, after masking. */
+/** A string in a line is cut to this many characters, after masking. */
 const TEXT_MAX = 300;
-/** A longer message is cut to this before it is masked, so a huge one costs little. */
+/** A longer string is cut to this before it is masked, so a huge one costs little. */
 const MASK_INPUT_MAX = 4000;
 
 type Field = string | number | boolean | null | undefined;
@@ -97,19 +99,31 @@ export function logAppStart(info: { version?: string; platform: string; arch: st
   appEvent("app.start", { version: info.version ?? "unknown", platform: info.platform, arch: info.arch, os: info.release });
 }
 
-/** An error's code and message: a Pyxis error's code and detail, else the error's name and message. */
-function errorOf(err: unknown): { code: string; message: string } {
+/** A code as the app log keeps it: short, without spaces or punctuation beyond `.`, `_`, `:` and `-`. */
+const CODE = /^[\w.:-]{1,64}$/;
+const codeOr = (value: unknown, fallback: string) => (typeof value === "string" && CODE.test(value) ? value : fallback);
+
+/** A stored job error's code: "not-logged-in [codex]: 401 Unauthorized" is "not-logged-in". */
+export function errorCode(error: string | null | undefined): string | undefined {
+  if (!error) return undefined;
+  return /^[a-z0-9][a-z0-9_-]{0,63}/i.exec(error.trim())?.[0] ?? "error";
+}
+
+/** An error as the app log keeps it: a Pyxis error's code and message key, else the error's name, and the message's length. */
+function errorOf(err: unknown): { code: string; key?: string; messageLength: number } {
   const body = toIpcError(err);
-  if (body.code !== "internal") return { code: body.code, message: body.detail };
-  if (err instanceof Error) return { code: err.name || "Error", message: err.message };
-  return { code: "internal", message: typeof err };
+  if (body.code !== "internal") return { code: codeOr(body.code, "error"), key: codeOr(body.messageKey, "unknown"), messageLength: body.detail.length };
+  if (err instanceof Error) return { code: codeOr(err.name, "Error"), messageLength: err.message.length };
+  return { code: "internal", messageLength: 0 };
 }
 
 /**
  * Runs one chat turn and logs it: the chat, the engine that answered, how long it took and how it ended. The question
  * and the reply stay out.
  */
-export async function logChatTurn<T extends { chatId: string; message: { provider: string | null; modelId: string | null } | null }>(
+export async function logChatTurn<
+  T extends { chatId: string; message: { provider: string | null; modelId: string | null; stopped?: boolean; error?: string | null } | null },
+>(
   kind: "ask" | "regenerate",
   chatId: string | undefined,
   run: () => Promise<T>,
@@ -125,12 +139,13 @@ export async function logChatTurn<T extends { chatId: string; message: { provide
       model: result.message?.modelId ?? call?.model,
       effort: call?.effort,
       ms: Date.now() - started,
-      outcome: result.message ? "answered" : "no-reply",
+      // A reply the student stopped, or one an engine failure cut short, comes back saved with what streamed.
+      outcome: !result.message ? "no-reply" : result.message.stopped ? "stopped" : result.message.error ? "failed" : "answered",
+      key: result.message?.error ? codeOr(result.message.error, "unknown") : undefined,
     });
     return result;
   } catch (err) {
     const call = chatId ? takeCall(chatId) : undefined;
-    const { code, message } = errorOf(err);
     appEvent("chat.turn", {
       kind,
       chat: chatId ?? "new",
@@ -139,8 +154,7 @@ export async function logChatTurn<T extends { chatId: string; message: { provide
       effort: call?.effort,
       ms: Date.now() - started,
       outcome: isAbort(err) ? "stopped" : "failed",
-      code,
-      message,
+      ...errorOf(err),
     });
     throw err;
   }
@@ -208,7 +222,8 @@ export function logJobAttempt(jobId: string, kind: string): (row: { state: strin
       effort: call?.effort,
       ms,
       outcome,
-      error: row?.error ?? undefined,
+      error: errorCode(row?.error),
+      errorLength: row?.error ? row.error.length : undefined,
     });
     logAttempt(jobId, { attempt, outcome, ms, ...(row?.error ? { error: row.error } : {}) });
   };
@@ -230,9 +245,9 @@ export function logRequestError(request: string, err: unknown): void {
   const body = toIpcError(err);
   if (body.code === "aborted") return;
   appEvent("ui.error", {
-    request: /^[\w.-]{1,64}$/.test(request) ? request : "unknown",
-    code: body.code,
-    key: body.messageKey,
-    message: body.detail || (err instanceof Error ? err.message : undefined),
+    request: codeOr(request, "unknown"),
+    code: codeOr(body.code, "error"),
+    key: codeOr(body.messageKey, "unknown"),
+    detailLength: body.detail.length || undefined,
   });
 }

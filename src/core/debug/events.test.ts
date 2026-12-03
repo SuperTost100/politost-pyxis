@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { IpcError } from "../../shared/ipc";
 import { openDatabase } from "../db/connection";
 import { createRunner } from "../jobs/runner";
 import { withUsageScope } from "../engine/usage";
@@ -12,6 +13,7 @@ import {
   argsShape,
   flushAppLog,
   logChatTurn,
+  logRequestError,
   logToolEnd,
   setAppLogRoot,
 } from "./events";
@@ -100,7 +102,45 @@ describe("app log", () => {
     expect(text).not.toContain("integrale");
     expect(lines(dir)).toMatchObject([
       { event: "chat.turn", kind: "ask", chat: "c-1", provider: "claude", model: "sonnet", effort: "high", outcome: "answered" },
-      { event: "chat.turn", kind: "regenerate", chat: "c-1", outcome: "failed", code: "FunnelError", message: "401 Unauthorized" },
+      { event: "chat.turn", kind: "regenerate", chat: "c-1", outcome: "failed", code: "FunnelError", messageLength: 16 },
+    ]);
+    // An error message can quote the model's reply or a file name, so only its length is kept.
+    expect(text).not.toContain("401 Unauthorized");
+  });
+
+  it("keeps an error's code and the length of its detail, never the detail, which can hold the model's reply", async () => {
+    const dir = tempDir("pyxis-applog-");
+    setAppLogRoot(dir);
+    const reply = "Il teorema di Rolle afferma che una funzione continua";
+    logRequestError("maps.edit", new IpcError("invalid-output", "errors.invalidOutput", {}, reply));
+    logRequestError("chats.ask", new Error(`ENOENT: no such file, open '/x/Appunti di Rolle.pdf'`));
+    await expect(
+      logChatTurn("ask", "c-9", async () => {
+        throw new IpcError("invalid-output", "errors.invalidOutput", {}, reply);
+      }),
+    ).rejects.toThrow();
+    await flushAppLog();
+    const text = readFileSync(join(dir, "app.log"), "utf8");
+    expect(text).not.toContain("Rolle");
+    expect(lines(dir)).toMatchObject([
+      { event: "ui.error", request: "maps.edit", code: "invalid-output", key: "errors.invalidOutput", detailLength: reply.length },
+      { event: "ui.error", request: "chats.ask", code: "internal", key: "errors.internal" },
+      { event: "chat.turn", chat: "c-9", outcome: "failed", code: "invalid-output", key: "errors.invalidOutput", messageLength: reply.length },
+    ]);
+  });
+
+  it("logs a stopped reply and one cut short by an engine failure as such, not as answered", async () => {
+    const dir = tempDir("pyxis-applog-");
+    setAppLogRoot(dir);
+    const message = (fields: { stopped: boolean; error: string | null }) => ({ provider: "claude", modelId: "sonnet", ...fields });
+    await logChatTurn("ask", "c-5", async () => ({ chatId: "c-5", message: message({ stopped: true, error: null }) }));
+    await logChatTurn("ask", "c-5", async () => ({ chatId: "c-5", message: message({ stopped: false, error: "engines.errors.cli-failed" }) }));
+    await logChatTurn("ask", "c-5", async () => ({ chatId: "c-5", message: message({ stopped: false, error: null }) }));
+    await flushAppLog();
+    expect(lines(dir).map((line) => [line.outcome, line.key])).toEqual([
+      ["stopped", undefined],
+      ["failed", "engines.errors.cli-failed"],
+      ["answered", undefined],
     ]);
   });
 
@@ -193,12 +233,14 @@ describe("job attempts", () => {
       await flushDebugLog();
       const attempts = lines(logs).filter((line) => line.event === "job.attempt");
       expect(attempts).toMatchObject([
-        { job: jobId, kind: "flaky", attempt: 1, retry: 0, outcome: "failed", provider: "codex", model: "gpt-5", error: "not-logged-in [codex]: 401 Unauthorized" },
+        { job: jobId, kind: "flaky", attempt: 1, retry: 0, outcome: "failed", provider: "codex", model: "gpt-5", error: "not-logged-in", errorLength: "not-logged-in [codex]: 401 Unauthorized".length },
         { job: jobId, kind: "flaky", attempt: 2, retry: 1, outcome: "succeeded" },
       ]);
+      expect(readFileSync(join(logs, "app.log"), "utf8")).not.toContain("Unauthorized");
       const detail = lines(join(logs, "jobs"), `${jobId}.jsonl`).filter((line) => line.type === "attempt");
       expect(detail).toMatchObject([
-        { attempt: 1, outcome: "failed" },
+        // The detailed log, kept only in debug mode, has the whole error.
+        { attempt: 1, outcome: "failed", error: "not-logged-in [codex]: 401 Unauthorized" },
         { attempt: 2, outcome: "succeeded" },
       ]);
     } finally {

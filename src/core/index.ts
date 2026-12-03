@@ -37,7 +37,7 @@ import {
 import { demoJob } from "./jobs/demo";
 import { createRunner, defaultLimits } from "./jobs/runner";
 import { readDebugSetting } from "./jobs/handlers";
-import { capDetailLogs, pruneChatLogs, pruneJobLogs, setDebugLogRoot, setDebugOn } from "./debug/log";
+import { capDetailLogs, clearJobLogs, pruneChatLogs, pruneJobLogs, setDebugLogRoot, setDebugOn } from "./debug/log";
 import { logAppStart, setAppLogRoot } from "./debug/events";
 import { setMaskName } from "./debug/mask";
 
@@ -151,9 +151,12 @@ if (!parent) {
     logAppStart({ version: app.version, platform: process.platform, arch: process.arch, release: release() });
     const jobExists = db.prepare("SELECT 1 FROM jobs WHERE id = ?");
     const chatExists = db.prepare("SELECT 1 FROM chats WHERE id = ?");
-    void pruneJobLogs((id) => jobExists.get(id) !== undefined)
+    // With the switch off no detailed log may stay, also one a quit cut off while the switch was turned off.
+    void (readDebugSetting(db) ? Promise.resolve() : clearJobLogs())
+      .then(() => pruneJobLogs((id) => jobExists.get(id) !== undefined))
       .then(() => pruneChatLogs((id) => chatExists.get(id) !== undefined))
-      .then(() => capDetailLogs());
+      .then(() => capDetailLogs())
+      .catch(() => undefined);
     // Explicit recorded fixtures may use a deterministic selection in their
     // private test workspace. Normal launches require a confirmed engine.
     const recordedFixture =

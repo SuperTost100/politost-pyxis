@@ -23,7 +23,6 @@ import { revokeChatTools, setTools } from "../tools/server";
 import type { ToolResultView } from "../../shared/ipc";
 import type { FigureEvent } from "../math/figures";
 import { logChatTurn } from "../debug/events";
-import { removeChatLog } from "../debug/log";
 import { askTurn, chatContext, chatPickedSources, chatPlan, chatSubject, chatSubjectBy, chatTitle, clearChatContext, deleteChat, heldSources, listChats, rateMessage, removeEmptyChat, removeEmptyChats, readChat, regenerateTurn, renameChat, seedChat, setChatSubject } from "./turn";
 
 /**
@@ -288,7 +287,6 @@ export function chatHandlers(
       // The files its composer still held go first: what a stored question names stays with the chat until it is deleted.
       held?.discardDraft(input.chatId);
       deleteChat(db, workspace, input.chatId);
-      void removeChatLog(input.chatId).catch(() => undefined);
       return { ok: true as const };
     },
     search(input: { query: string; subject?: string }) {

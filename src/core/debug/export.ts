@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type Database from "better-sqlite3";
 import { strToU8, zipSync } from "fflate";
-import { APP_LOG_NAMES, flushAppLog } from "./events";
+import { APP_LOG_NAMES, errorCode, flushAppLog } from "./events";
 import { debugOn, detailFiles, flushDebugLog } from "./log";
-import { MASK, maskText } from "./mask";
+import { MASK, maskText, maskValue } from "./mask";
 
 /**
  * The log export: one zip with the app log, the detailed logs when the student includes them, and `summary.json`, a
@@ -32,8 +32,32 @@ export type ExportInput = {
   now?: Date;
 };
 
-/** Settings whose values the student typed (interests) or that name a file or a link. Only their presence is kept. */
-const TYPED_SETTINGS = new Set(["interests", "syllabus.src"]);
+/**
+ * The settings the summary reports, and which of their fields. Every other row (cached syllabus checks with titles and
+ * headings, plan imports, the student's typed text) is only counted. `value` keeps the whole value, which `safeSetting`
+ * still reduces to codes, booleans and numbers.
+ */
+const DIAGNOSTIC_SETTINGS: Array<[RegExp, readonly string[] | "value"]> = [
+  [/^debug$/, ["on"]],
+  [/^privacy$/, ["crashReports"]],
+  [/^reading$/, ["dyslexia", "textSize"]],
+  [/^tutor$/, ["followups"]],
+  [/^grades$/, ["scale"]],
+  [/^interests$/, ["on"]],
+  [/^engines\.(?:allowed|order)$/, "value"],
+  [/^engine-(?:disclosure|signed-out|limited):[\w-]{1,40}$/, "value"],
+  [/^(?:embedding|ocr)\.consent$/, "value"],
+];
+
+/** A setting's diagnostic part, or undefined for a setting the summary only counts. */
+function diagnosticSetting(key: string, value: unknown): unknown {
+  const fields = DIAGNOSTIC_SETTINGS.find(([pattern]) => pattern.test(key))?.[1];
+  if (!fields) return undefined;
+  if (fields === "value") return safeSetting(value, key);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "[unexpected]";
+  const record = value as Record<string, unknown>;
+  return Object.fromEntries(fields.filter((field) => field in record).map((field) => [field, safeSetting(record[field], field)]));
+}
 const SECRET_KEY = /key|token|secret|password|cookie|auth/i;
 /** A string kept in the summary looks like a code: short, lower case, no spaces. Anything else is reduced to its length. */
 const CODE = /^[a-z0-9][a-z0-9._:-]{0,31}$/;
@@ -48,13 +72,6 @@ export function safeSetting(value: unknown, key = ""): unknown {
       Object.entries(value).map(([field, inner]) => [CODE.test(field) || /^[\w-]{1,32}$/.test(field) ? field : "?", safeSetting(inner, field)]),
     );
   return value;
-}
-
-/** A job's error as its code only: "not-logged-in [codex]: 401 Unauthorized" becomes "not-logged-in". */
-function errorCode(error: string | null): string | null {
-  if (!error) return null;
-  const code = /^[a-z0-9][a-z0-9_-]{0,63}/i.exec(error.trim())?.[0];
-  return code ?? "error";
 }
 
 function rows<T>(db: Database.Database, sql: string): T[] {
@@ -108,17 +125,18 @@ export async function buildSummary(input: Omit<ExportInput, "logsDir" | "detaile
       },
     ),
   );
-  const settings = Object.fromEntries(
-    rows<{ key: string; value_json: string }>(db, "SELECT key, value_json FROM settings ORDER BY key").map(({ key, value_json }) => {
-      const name = /^[\w.:-]{1,64}$/.test(key) ? key : "?";
-      if (TYPED_SETTINGS.has(key)) return [name, "[set]"];
-      try {
-        return [name, safeSetting(JSON.parse(value_json), key)];
-      } catch {
-        return [name, "[unreadable]"];
-      }
-    }),
-  );
+  const settings: Record<string, unknown> = {};
+  let otherSettings = 0;
+  for (const { key, value_json } of rows<{ key: string; value_json: string }>(db, "SELECT key, value_json FROM settings ORDER BY key")) {
+    let value: unknown;
+    try {
+      value = diagnosticSetting(key, JSON.parse(value_json));
+    } catch {
+      value = DIAGNOSTIC_SETTINGS.some(([pattern]) => pattern.test(key)) ? "[unreadable]" : undefined;
+    }
+    if (value === undefined) otherSettings += 1;
+    else settings[key] = value;
+  }
   const jobs = rows<{ id: string; kind: string; state: string; error: string | null; created_at: number; updated_at: number }>(
     db,
     `SELECT id, kind, state, error, created_at, updated_at FROM jobs ORDER BY updated_at DESC LIMIT ${RECENT_JOBS}`,
@@ -126,7 +144,7 @@ export async function buildSummary(input: Omit<ExportInput, "logsDir" | "detaile
     id: job.id,
     kind: job.kind,
     state: job.state,
-    error: errorCode(job.error),
+    error: errorCode(job.error) ?? null,
     created: new Date(job.created_at).toISOString(),
     updated: new Date(job.updated_at).toISOString(),
   }));
@@ -154,9 +172,29 @@ export async function buildSummary(input: Omit<ExportInput, "logsDir" | "detaile
       : "unavailable",
     engines,
     settings,
+    otherSettings,
     tables,
     jobs,
   };
+}
+
+/**
+ * A JSONL file masked again record by record: each line is parsed, its fields masked and the record written back, so a
+ * value that already holds a mask cannot take the record's closing quote with it. A line that is not JSON, such as
+ * one cut by a crash, is masked as text.
+ */
+export function maskJsonLines(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      if (!line) return line;
+      try {
+        return JSON.stringify(maskValue(JSON.parse(line)));
+      } catch {
+        return maskText(line);
+      }
+    })
+    .join("\n");
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -181,7 +219,7 @@ export async function buildLogExport(input: ExportInput): Promise<{ filename: st
   const now = input.now ?? new Date();
   for (const name of [...APP_LOG_NAMES].reverse()) {
     const text = await readFile(join(input.logsDir, name), "utf8").catch(() => null);
-    if (text !== null) files[name] = strToU8(maskText(text));
+    if (text !== null) files[name] = strToU8(maskJsonLines(text));
   }
   const onDisk = await detailFiles();
   let included = 0;
@@ -197,7 +235,7 @@ export async function buildLogExport(input: ExportInput): Promise<{ filename: st
       if (text === null) continue;
       used += file.size;
       included += 1;
-      files[`detailed/${file.kind}/${file.name}`] = strToU8(maskText(text));
+      files[`detailed/${file.kind}/${file.name}`] = strToU8(maskJsonLines(text));
     }
   }
   const summary = await buildSummary(input, { included, leftOut, onDisk: onDisk.length });
