@@ -3,7 +3,7 @@ import { z } from "zod";
 import { foldText } from "../../shared/fold-text";
 import { nextExamDate, SESSION_DATE_MAX } from "../../shared/exam-sessions";
 import type { PathProposalView } from "../../shared/ipc";
-import { dayKey, startOfDay } from "../../shared/local-day";
+import { addDays, dayKey, startOfDay } from "../../shared/local-day";
 import { readPlannerSettings, savePlannerHours } from "../plans/planner";
 import { readSessions } from "../plans/sessions";
 import { savePlanSettings } from "../plans/settings";
@@ -43,7 +43,16 @@ export const pathInput = z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .optional()
-      .describe("The exam's new date as YYYY-MM-DD, only when the student gave a new date."),
+      .describe("The exam's new date as YYYY-MM-DD, only when the student gave a new date. Not with exam_date_shift_days."),
+    exam_date_shift_days: z
+      .number()
+      .int()
+      .min(-365)
+      .max(365)
+      .optional()
+      .describe(
+        "Days to move the exam's next session by: positive for later, negative for earlier. Use it when the student asks to move the exam by a number of days; Pyxis counts from the session's date. Not with exam_date.",
+      ),
     weekly_hours: z
       .number()
       .min(0)
@@ -67,7 +76,7 @@ export const pathInput = z
 export const PATH_DESCRIPTION = [
   "Proposes a change to the path of this chat's exam in Pyxis: the exam's date, the topics of the path (remove, add, move), or the student's weekly study hours. It changes nothing by itself: the student sees the change as a card in your answer, with the old and new values, and applies it or not.",
   "Call it when the student asks to change their exam's date, the topics of their path or their study hours, or accepts your offer to. Never call it on your own initiative.",
-  "Give only what the student asked to change. Name topics by their title in the path. Removing a topic archives it: its lessons, flashcards and grades stay, and come back if it is added again.",
+  "Give only what the student asked to change. To move the exam by a number of days (\"two days later\", \"una settimana prima\"), give exam_date_shift_days and let Pyxis count from the date of the next session; never ask the student for a date the context block already names. Name topics by their title in the path. Removing a topic archives it: its lessons, flashcards and grades stay, and come back if it is added again.",
   "The weekly hours are the student's for all their exams, not for this one only.",
   "If a title does not match the path, the result lists the path's topics: then call again with titles from that list, or ask the student.",
   "One proposal of this kind per answer. After the call, say in one short sentence what you prepared and that nothing changes until the student presses Apply on the card. Never say the change is made: you will be told what the student chose in their next message.",
@@ -150,11 +159,48 @@ function noonOf(text: string): number | null {
   return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date.getTime() : null;
 }
 
+/** The session today or later that comes first, or null when there is none: a session already over is never "next". */
+function upcomingSession(db: Database.Database, planId: string, now: number) {
+  const today = startOfDay(now);
+  return readSessions(db, planId).find((session) => session.date >= today) ?? null;
+}
+
 /** The session a new date moves: the next one, as the exam page counts down to it. Null for an exam with no date. */
 function nextSession(db: Database.Database, planId: string, now: number) {
   const sessions = readSessions(db, planId);
   const next = nextExamDate(sessions.map((session) => session.date), now);
   return next === null ? null : (sessions.find((session) => session.date === next) ?? null);
+}
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** A day as the context block writes it: "2026-12-03 (Thursday)", in the computer's own time zone. */
+export const dayWithWeekday = (at: number) => `${dayKey(at)} (${WEEKDAYS[new Date(at).getDay()]})`;
+
+/**
+ * What the chat's context block says about the exam `propose_path_change` acts on, so the model never asks the student
+ * for a date the app knows: the next session with its label, the path's topics and the weekly hours. Empty for a chat
+ * with no such exam. A chat of a subject names the exam, which its plan line does not.
+ */
+export function examContext(db: Database.Database, where: ReturnType<ToolTurn["place"]>, now: number): string {
+  const exam = chatExam(db, where);
+  if ("refused" in exam) return "";
+  const session = upcomingSession(db, exam.id, now);
+  const last = session ? undefined : readSessions(db, exam.id).at(-1);
+  const topics = db.prepare("SELECT count(*) FROM topics WHERE plan_id = ? AND archived_at IS NULL").pluck().get(exam.id) as number;
+  const hours = readPlannerSettings(db).weeklyHours;
+  return [
+    where.planId ? "" : `Exam of this subject: ${plainName(exam.title).replace(/\s+/g, " ").trim()}.`,
+    session
+      ? `Next exam session: ${dayWithWeekday(session.date)}${session.label ? `, ${plainName(session.label).replace(/\s+/g, " ").trim()}` : ""}.`
+      : last
+        ? `Next exam session: none ahead, the last one was ${dayWithWeekday(last.date)}.`
+        : "Next exam session: none set.",
+    `Topics in the path: ${topics}.`,
+    hours === null ? "" : `Weekly study hours, for all exams: ${hours}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 function planTopics(
@@ -293,14 +339,30 @@ function resolve(db: Database.Database, args: PathRequest, ctx: Omit<ProposalCon
   if ("refused" in exam) return exam;
   const already: string[] = [];
   let date: PathProposal["date"] = null;
-  if (args.exam_date) {
-    const to = noonOf(args.exam_date);
+  const shift = args.exam_date_shift_days;
+  if (args.exam_date !== undefined && shift !== undefined)
+    return { refused: "Give either exam_date or exam_date_shift_days, never both, so nothing was proposed. Call again with one of them." };
+  // A shift is counted here, from the date of the session it moves, so the model never has to know or compute the date.
+  let wanted = args.exam_date;
+  if (shift !== undefined) {
+    if (shift === 0) return { refused: "A shift of 0 days changes nothing, so nothing was proposed." };
+    const session = upcomingSession(db, exam.id, ctx.now);
+    if (!session)
+      return {
+        refused: readSessions(db, exam.id).length
+          ? `${exam.title} has no exam session ahead (every one is over), so there is no date to move by ${shift} days and nothing was proposed. Ask the student for the new date and call again with exam_date.`
+          : `${exam.title} has no exam date yet, so there is no date to move by ${shift} days and nothing was proposed. Ask the student for the date and call again with exam_date.`,
+      };
+    wanted = dayKey(addDays(session.date, shift));
+  }
+  if (wanted) {
+    const to = noonOf(wanted);
     if (to === null || to > SESSION_DATE_MAX)
-      return { refused: `${args.exam_date} is not a valid date, so nothing was proposed. Give the date as YYYY-MM-DD.` };
-    if (to < startOfDay(ctx.now)) return { refused: `${args.exam_date} is already past, so nothing was proposed. Ask the student for the new date.` };
+      return { refused: `${wanted} is not a valid date, so nothing was proposed. Give the date as YYYY-MM-DD.` };
+    if (to < startOfDay(ctx.now)) return { refused: `${wanted} is already past, so nothing was proposed. Ask the student for the new date.` };
     const sessions = readSessions(db, exam.id);
     const session = nextSession(db, exam.id, ctx.now);
-    if (session?.date === to) already.push(`the exam is already on ${args.exam_date}`);
+    if (session?.date === to) already.push(`the exam is already on ${wanted}`);
     else {
       const after = session ? sessions.map((entry) => (entry.id === session.id ? { ...entry, date: to } : entry)) : [...sessions, { id: "", date: to, label: null }];
       const nextDate = nextExamDate(after.map((entry) => entry.date), ctx.now);

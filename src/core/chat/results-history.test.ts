@@ -73,6 +73,8 @@ async function ask(
 }
 
 const NEUTRAL = "used the student's own results";
+/** The grade as a number of its own: the year in the context block's date ("2026-12-03") is not it. */
+const GRADE = /(?<![\d-])26(?![\d-])/;
 
 describe("results in earlier replies and the tool that answers", () => {
   it("keeps a reply built from the student's results out of the history a tool without the new notice gets", async () => {
@@ -86,7 +88,7 @@ describe("results in earlier replies and the tool that answers", () => {
     const next = await ask(db, "E adesso?", { chatId: first.chatId, provider: "codex", sessionId: "x1" });
     expect(next.prompt).toContain("Come vado nei quiz?");
     expect(next.prompt).toContain(NEUTRAL);
-    expect(next.prompt).not.toContain("26");
+    expect(next.prompt).not.toMatch(GRADE);
     // Claude, confirmed with the notice that names results, gets the whole reply.
     const back = await ask(db, "E ancora?", { chatId: first.chatId, provider: "claude", sessionId: "c2" });
     expect(back.prompt).toContain("26/30");
@@ -113,7 +115,7 @@ describe("results in earlier replies and the tool that answers", () => {
     expect(back.followUp).toContain("since the last turn you completed");
     expect(back.followUp).toContain("Come vado nei quiz?");
     expect(back.followUp).toContain(NEUTRAL);
-    expect(back.followUp).not.toContain("26");
+    expect(back.followUp).not.toMatch(GRADE);
   });
 
   it("hands on a chart of numbers from the material, which are not the student's results", async () => {

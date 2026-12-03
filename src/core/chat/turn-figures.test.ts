@@ -419,6 +419,7 @@ it("keeps the earlier reply, figures included, when a regenerated one is stopped
 it("tells the tutor the right Settings path for drawings when no figure kinds can be drawn", () => {
   const itBlock = contextBlock({
     language: "Italian",
+    today: "Today: 2026-12-03 (Thursday).",
     planLine: "",
     subject: "",
     profile: "",
@@ -429,6 +430,7 @@ it("tells the tutor the right Settings path for drawings when no figure kinds ca
   expect(itBlock).toContain("do not draw with ASCII or text characters");
   const enBlock = contextBlock({
     language: "English",
+    today: "Today: 2026-12-03 (Thursday).",
     planLine: "",
     subject: "",
     profile: "",

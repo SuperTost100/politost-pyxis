@@ -47,6 +47,12 @@ export type ToolTurn = {
   readonly chatId: string;
   /** Where the chat's work goes: its exam, else its subject (for a new chat, the one Pyxis picks in this turn), by name. */
   place(): { planId: string | null; subject: string | null };
+  /**
+   * Where a tool that makes something files it (cards, a map, a quiz): `place()`, or for a chat with neither exam nor
+   * subject the likeliest subject (`guessSubject` in `chat/subject.ts`), with how it was guessed, or else the subjects to
+   * ask the student about. `words` are what the tool was asked to make, such as the map's topic. Absent, tools use `place()`.
+   */
+  fileIn?(words: readonly string[]): FilePlace;
   /** The engine answering, recorded with what a tool creates. */
   engine(): { provider: string; model: string };
   /** What this turn's calls have done so far, for the tool's own per-turn caps. Tools add to it. */
@@ -67,6 +73,12 @@ export type ToolTurn = {
   started(tool: string): unknown;
   /** The call ended: a result to show in the chat, or nothing when it failed (the model was told why). */
   finished(call: unknown, shown: ToolShown | null): void;
+};
+
+/** Where a tool files what it makes: the chat's place, with how a guessed subject was chosen or the subjects to ask about. */
+export type FilePlace = ReturnType<ToolTurn["place"]> & {
+  guessed?: "only" | "passages" | "named";
+  candidates?: readonly string[];
 };
 
 /** A result the chat shows where the tool was called: its stored id. */

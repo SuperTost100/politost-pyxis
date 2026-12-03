@@ -499,6 +499,8 @@ const flashcardsResultView = z.object({
   duplicates: z.number().int(),
   title: z.string().nullable(),
   deck: z.string(),
+  /** The subject Pyxis chose for a chat that had none, as the likeliest one; null when the chat named it. */
+  guessed: z.string().nullable(),
   fronts: z.array(z.string()),
   /** Cards «Annulla» took out of the deck; null while the result stands. */
   undone: z.number().int().nullable(),
@@ -530,6 +532,8 @@ const mapResultView = z.object({
   gone: z.boolean(),
   topic: z.string(),
   subject: z.string(),
+  /** The subject Pyxis chose for a chat that had none, as the likeliest one; null when the chat named it. */
+  guessed: z.string().nullable(),
   subjectId: z.string(),
   mapId: z.string(),
   concepts: z.number().int(),
@@ -557,6 +561,8 @@ const quizResultView = z.object({
   gone: z.boolean(),
   topic: z.string(),
   exam: z.string(),
+  /** The subject Pyxis chose for a chat that had none, as the likeliest one; null when the chat named it. */
+  guessed: z.string().nullable(),
   planId: z.string(),
   attemptId: z.string(),
   /** The topic the quiz page opens under: the quiz's own, or the exam's first for a quiz across the exam. */

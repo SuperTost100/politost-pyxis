@@ -162,6 +162,37 @@ describe("translateEngineError", () => {
     ).toBe("cli-failed");
   });
 
+  it("reads Antigravity's refusal of a model the account no longer offers as that model's refusal, not a bad choice", () => {
+    // CLI Funnel 1.0.0 gives this refusal only the `invalid-selection` code; its wording tells it apart.
+    const message =
+      'Antigravity does not offer "gemini-3.8-flash" to this Google account. It offers: gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, gemini-pro-orchestrator-neon, gemini-pro-orchestrator, gemini-pro-orchestrator-argon, claude-opus-5-5, claude-sonnet-5-5.';
+    for (const err of [
+      new FunnelError(message, "invalid-selection"),
+      // The same failure as a stream error, which carries the code on a plain error.
+      Object.assign(new Error(message), { code: "invalid-selection" }),
+    ]) {
+      expect(translateEngineError(err, "antigravity")).toEqual({
+        code: "model-not-included",
+        messageKey: "engines.errors.model-not-included",
+      });
+      expect(fallbackReason(err, "antigravity")).toBe("model");
+      expect(engineIpcError(err, "antigravity")).toMatchObject({
+        code: "model-not-included",
+        messageKey: "engines.errors.model-not-included",
+        params: { provider: "antigravity" },
+      });
+    }
+    // Other choices CLI Funnel refuses stay what they are: another model would not get round them.
+    for (const other of [
+      'gemini-4-neon has no thinking level "max". It has: low, medium, high.',
+      'MCP server name "clifunnel1_0" is reserved on Antigravity over ACP.',
+    ]) {
+      const err = new FunnelError(other, "invalid-selection");
+      expect(translateEngineError(err, "antigravity").code).toBe("invalid-selection");
+      expect(fallbackReason(err, "antigravity")).toBeUndefined();
+    }
+  });
+
   it("trusts the limit CLI Funnel attached before any text", () => {
     const limit = { kind: "quota", detail: "Weekly limit reached" };
     expect(

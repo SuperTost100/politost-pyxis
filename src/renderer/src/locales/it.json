@@ -3086,6 +3086,8 @@
       "more_other": "e altre {{count}}",
       "duplicates_one": "{{count}} era già nel mazzo e non è stata aggiunta.",
       "duplicates_other": "{{count}} erano già nel mazzo e non sono state aggiunte.",
+      "guessed": "La chat non aveva una materia, quindi Pyxis ha scelto {{subject}}, la più probabile. Se è sbagliata, premi Annulla.",
+      "guessedKept": "La chat non aveva una materia, quindi Pyxis ha scelto {{subject}}, la più probabile.",
       "open": "Apri",
       "undo": "Annulla",
       "undone_one": "{{count}} flashcard annullata: non è più nel mazzo.",
@@ -3142,6 +3144,7 @@
       "proposal": {
         "kicker": "Da confermare",
         "waiting": "Pronta quando la risposta è finita.",
+        "locked": "Sta arrivando una risposta: potrai scegliere quando è finita.",
         "failed": "Non ha funzionato. Riprova.",
         "expired": "Questa proposta è stata sostituita da una più recente: non cambia niente.",
         "reopen": "Rivedi la proposta",

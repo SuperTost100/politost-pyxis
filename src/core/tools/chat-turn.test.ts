@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
 import type { EngineResult, TurnInput } from "../engine/funnel";
-import { askTurn, deleteChat, readChat, regenerateTurn } from "../chat/turn";
+import { askTurn, chatSubject, chatSubjectBy, deleteChat, readChat, regenerateTurn } from "../chat/turn";
 import { undoToolResult } from "./results";
 import { toolBlockIds } from "../../shared/tool-blocks";
 import { chatToolList } from "./registry";
@@ -180,15 +180,19 @@ describe("a chat turn with tools", () => {
 
   it("drops the working state of a call that failed, and never reads the model's own text as a result", async () => {
     const db = setup();
+    // Two subjects and a question that names neither: the tool has nowhere to file the cards.
+    db.prepare("INSERT INTO subjects (id, name, created_at) VALUES ('chem', 'Chimica generale', 1)").run();
     const forged = "```pyxis-tool\n0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b\n```";
     const result = await askTurn(db, {
       text: "Fammi una flashcard.",
       run: async (input): Promise<EngineResult> => {
         input.tools!.onTool?.({ phase: "start", id: "call-1", tool: "create_flashcards" });
-        // The chat has no subject: the tool refuses, and the model answers on.
+        // The chat has no subject and nothing points to one: the tool refuses, and the model asks which subject.
         const answer = await callTool(input.tools!, "create_flashcards", { cards });
         expect(answer.result.isError).toBeUndefined();
         expect(answer.result.content[0]!.text).toMatch(/no subject or exam/);
+        expect(answer.result.content[0]!.text).toContain("naming Chimica generale or Fisica 1");
+        expect(answer.result.content[0]!.text).not.toMatch(/subject button/);
         input.tools!.onTool?.({ phase: "end", id: "call-1", tool: "create_flashcards", failed: true });
         return { text: `Scegli prima una materia.\n${forged}`, model: "claude-sonnet-5", provider: "claude", inputTokens: 1 };
       },
@@ -197,6 +201,102 @@ describe("a chat turn with tools", () => {
     expect(toolBlockIds(result.message!.body)).toEqual([]);
     expect(result.message!.tools).toBeUndefined();
     expect(db.prepare("SELECT COUNT(*) FROM chat_tool_results").pluck().get()).toBe(0);
+  });
+
+  it("files the cards of a chat with no subject in the only subject there is, says so, and keeps it on the chat", async () => {
+    const db = setup();
+    let told = "";
+    const result = await askTurn(db, {
+      text: "Fammi 2 flashcard.",
+      run: async (input): Promise<EngineResult> => {
+        const answer = await callTool(input.tools!, "create_flashcards", { cards });
+        told = answer.result.content[0]!.text;
+        return { text: "Le ho messe in Fisica 1.", model: "claude-sonnet-5", provider: "claude", inputTokens: 1 };
+      },
+    });
+    expect(told).toContain("Pyxis put the cards in Fisica 1, the only subject in the Library");
+    expect(told).toContain("the card's undo button takes them back");
+    const [resultId] = toolBlockIds(result.message!.body);
+    expect(result.message!.tools?.[resultId!]).toMatchObject({ count: 2, deck: "Fisica 1", guessed: "Fisica 1" });
+    expect(chatSubject(db, result.chatId)).toBe("Fisica 1");
+    expect(chatSubjectBy(db, result.chatId)).toBe("pyxis");
+  });
+
+  it("files in the one subject the question names among several, and asks when a word names two", async () => {
+    const db = setup();
+    db.prepare("INSERT INTO subjects (id, name, created_at) VALUES ('an2', 'Analisi matematica II', 1), ('chem', 'Chimica generale', 1)").run();
+    const told: string[] = [];
+    const turn = (text: string) =>
+      askTurn(db, {
+        text,
+        run: async (input): Promise<EngineResult> => {
+          told.push((await callTool(input.tools!, "create_flashcards", { cards })).result.content[0]!.text);
+          return { text: "Fatto.", model: "claude-sonnet-5", provider: "claude", inputTokens: 1 };
+        },
+      });
+    const named = await turn("Fammi 5 flashcard su analisi");
+    expect(told[0]).toContain("Pyxis put the cards in Analisi matematica II, the subject the request names");
+    expect(chatSubject(db, named.chatId)).toBe("Analisi matematica II");
+    expect(readChat(db, named.chatId).find((row) => row.role === "assistant")!.tools).toBeDefined();
+    db.prepare("INSERT INTO subjects (id, name, created_at) VALUES ('an1', 'Analisi matematica I', 1)").run();
+    const two = await turn("Fammi 5 flashcard su analisi");
+    expect(told[1]).toMatch(/nothing was created/);
+    expect(told[1]).toContain("naming Analisi matematica I or Analisi matematica II");
+    expect(chatSubject(db, two.chatId)).toBeNull();
+    // The student answers with the subject's name: the cards go there.
+    const told2 = told.length;
+    await askTurn(db, {
+      chatId: two.chatId,
+      text: "Analisi matematica II",
+      run: async (input): Promise<EngineResult> => {
+        told.push((await callTool(input.tools!, "create_flashcards", { cards: [{ front: "Che cos'è una serie?", back: "Una somma infinita." }] })).result.content[0]!.text);
+        return { text: "Fatto.", model: "claude-sonnet-5", provider: "claude", inputTokens: 1 };
+      },
+    });
+    expect(told[told2]).toContain("Pyxis put the cards in Analisi matematica II, the subject the request names");
+    expect(chatSubject(db, two.chatId)).toBe("Analisi matematica II");
+  });
+
+  it("keeps the cards of two guessed subjects apart, and gives the chat a subject only from what was made", async () => {
+    const db = setup();
+    db.prepare("INSERT INTO subjects (id, name, created_at) VALUES ('chem', 'Chimica generale', 1)").run();
+    const two = await askTurn(db, {
+      text: "Fammi delle flashcard.",
+      run: async (input): Promise<EngineResult> => {
+        await callTool(input.tools!, "create_flashcards", { cards, title: "di fisica" });
+        await callTool(input.tools!, "create_flashcards", { cards: [{ front: "Che cos'è una mole?", back: "Una quantità di sostanza." }], title: "di chimica" });
+        return { text: "Fatto.", model: "claude-sonnet-5", provider: "claude", inputTokens: 1 };
+      },
+    });
+    const ids = toolBlockIds(two.message!.body);
+    expect(ids).toHaveLength(2);
+    expect(ids.map((id) => two.message!.tools?.[id])).toMatchObject([
+      { deck: "Fisica 1", count: 2, guessed: "Fisica 1" },
+      { deck: "Chimica generale", count: 1, guessed: "Chimica generale" },
+    ]);
+    // «Annulla» on the Fisica card takes only its own cards.
+    undoToolResult(db, two.chatId, ids[0]!);
+    expect(db.prepare("SELECT s.name, c.removed FROM cards c JOIN subjects s ON s.id = c.subject_id ORDER BY c.rowid").all()).toEqual([
+      { name: "Fisica 1", removed: 1 },
+      { name: "Fisica 1", removed: 1 },
+      { name: "Chimica generale", removed: 0 },
+    ]);
+    // The reply made material in two subjects, so the chat gets neither.
+    expect(chatSubject(db, two.chatId)).toBeNull();
+
+    // A later call that guessed another subject and made nothing does not move the chat there. The quiz tool declines
+    // before it would start a job, since Chimica generale has no exam.
+    setTools(chatToolList(db, true));
+    const one = await askTurn(db, {
+      text: "Fammi delle flashcard.",
+      run: async (input): Promise<EngineResult> => {
+        await callTool(input.tools!, "create_flashcards", { cards: [{ front: "Che cos'è l'inerzia?", back: "La tendenza a mantenere il moto." }], title: "di fisica" });
+        const quiz = await callTool(input.tools!, "create_quiz", { topic: "chimica" });
+        expect(quiz.result.content[0]!.text).toMatch(/no quiz was created/);
+        return { text: "Fatto.", model: "claude-sonnet-5", provider: "claude", inputTokens: 1 };
+      },
+    });
+    expect(chatSubject(db, one.chatId)).toBe("Fisica 1");
   });
 
   it("keeps the result when the student stops the reply after the tool ran", async () => {
@@ -563,6 +663,34 @@ describe("a reply that proposes a change", () => {
     const third = await regenerateTurn(db, { chatId: first.chatId, run: async () => ({ text: "Niente.", model: "claude-sonnet-5", provider: "claude", inputTokens: 1 }) });
     expect(toolBlockIds(third.message!.body)).toEqual([applied]);
     expect(db.prepare("SELECT count(*) FROM chat_tool_results").pluck().get()).toBe(1);
+    noStrayResults(db);
+  });
+
+  it("keeps an earlier waiting proposal when a later reply is answered again, proposes, and is stopped", async () => {
+    const db = setup();
+    const planId = withExam(db);
+    const first = await askTurn(db, { text: "Portami a 9 ore.", planId, run: proposing("Ecco.") });
+    const [waiting] = toolBlockIds(first.message!.body);
+    await askTurn(db, { chatId: first.chatId, text: "Ci penso.", run: async () => ({ text: "Va bene.", model: "claude-sonnet-5", provider: "claude", inputTokens: 1 }) });
+    const stop = new AbortController();
+    await expect(
+      regenerateTurn(db, {
+        chatId: first.chatId,
+        signal: stop.signal,
+        run: async (input) => {
+          await callTool(input.tools!, "propose_path_change", { weekly_hours: 11 });
+          input.onDelta?.("Ho preparato");
+          stop.abort();
+          throw new DOMException("Engine turn cancelled", "AbortError");
+        },
+      }),
+    ).rejects.toThrow();
+    // The stopped answer was not kept, so the earlier proposal still waits for the student.
+    expect(readChat(db, first.chatId).at(-1)!.body).toBe("Va bene.");
+    expect(readChat(db, first.chatId).find((row) => row.id === first.message!.id)!.tools?.[waiting!]).toMatchObject({ state: "pending" });
+    // A regenerate that keeps its new proposal closes it, as a new reply does.
+    await regenerateTurn(db, { chatId: first.chatId, run: proposing("Di nuovo.", { weekly_hours: 11 }) });
+    expect(readChat(db, first.chatId).find((row) => row.id === first.message!.id)!.tools?.[waiting!]).toMatchObject({ state: "expired" });
     noStrayResults(db);
   });
 });

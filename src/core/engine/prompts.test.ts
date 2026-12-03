@@ -50,8 +50,10 @@ describe("prompt templates", () => {
     // version 8 joins them. Version 9 adds ask_stronger_model, the stronger model a hard exercise can be handed to, and
     // version 11 the proposal tools (10 was their own branch's number before 9 landed), versions 12 and 13 the map and
     // quiz card wording after tool calls and refusals, and version 14 adds the missing-drawings Settings guidance and
-    // forbids ASCII diagrams.
-    expect(loadTemplate("chat.tutor").version).toBe("14");
+    // forbids ASCII diagrams. Version 15 tells the model the context block names today's date and the exam's next
+    // session, and to move the exam by a number of days without asking the student for a date.
+    expect(loadTemplate("chat.tutor").version).toBe("15");
+    expect(loadTemplate("chat.tutor").body).toContain("Never ask the student for today's date or the exam's date");
     expect(loadTemplate("chat.tutor").body).toContain("point them to the Settings path named in the context block");
     expect(loadTemplate("chat.tutor").body).toContain("Never draw a diagram, graph, plot or schema with ASCII art");
     expect(loadTemplate("chat.tutor").body).toContain("When the tool made a map or a quiz");
