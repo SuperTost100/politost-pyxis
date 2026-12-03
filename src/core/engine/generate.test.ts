@@ -921,7 +921,7 @@ describe("a chosen engine whose subscription refuses the model", () => {
     });
 
   /** The plan task on Antigravity alone, as "Scelgo io" with only Gemini ticked leaves it. */
-  function geminiOnly(model = "gemini-4-carbon") {
+  function geminiOnly(model = "gemini-4-neon") {
     const db = openDatabase(":memory:");
     db.prepare(
       "INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('plan', ?, 1)",
@@ -952,15 +952,15 @@ describe("a chosen engine whose subscription refuses the model", () => {
       prompt: "hi",
       run: async (input) => {
         asked.push(input.selection.model);
-        if (input.selection.model === "gemini-4-carbon") throw refusal("Gemini 4 Carbon");
+        if (input.selection.model === "gemini-4-neon") throw refusal("Gemini 4 Neon");
         return result({ text: "ciao", provider: "antigravity", model: input.selection.model });
       },
     });
-    expect(asked).toEqual(["gemini-4-carbon", "gemini-4-argon"]);
+    expect(asked).toEqual(["gemini-4-neon", "gemini-4-carbon"]);
     expect(output.text).toBe("ciao");
     expect(output.fallback).toEqual({
       from: "Gemini",
-      to: "Gemini (Gemini 4 Argon)",
+      to: "Gemini (Gemini 4 Carbon)",
       reason: "model",
     });
     db.close();
@@ -993,7 +993,7 @@ describe("a chosen engine whose subscription refuses the model", () => {
         effort: "high",
         chosenFor: "plan",
       });
-      expect(asked).toEqual(["antigravity/gemini-4-carbon"]);
+      expect(asked).toEqual(["antigravity/gemini-4-neon"]);
       expect(fallback).toBeUndefined();
     });
 
@@ -1019,7 +1019,7 @@ describe("a chosen engine whose subscription refuses the model", () => {
       // The job's task decides the role: the plan runs on the strong model, the default task on the middle one.
       expect(
         (await asking({ provider: "agent", model: "grok-4.7", effort: "high", chosenFor: "plan" })).asked,
-      ).toEqual(["antigravity/gemini-4-carbon"]);
+      ).toEqual(["antigravity/gemini-4-neon"]);
       const pinned = await asking({ provider: "agent", model: "cursor-grok-4.6" });
       expect(pinned.asked).toEqual(["antigravity/gemini-4-hydrogen"]);
       // Nothing says the job ran on another tool than the one the student has now.
@@ -1050,7 +1050,7 @@ describe("a chosen engine whose subscription refuses the model", () => {
       // The plan arrives with Gemini: the job goes on there.
       rememberReady([gemini]);
       await answer;
-      expect(asked).toEqual(["antigravity/gemini-4-carbon"]);
+      expect(asked).toEqual(["antigravity/gemini-4-neon"]);
     });
 
     it("stops a held job with no engine when no plan arrives in time", async () => {
@@ -1195,11 +1195,11 @@ describe("a chosen engine whose subscription refuses the model", () => {
         prompt: "hi",
         run: async (input) => {
           asked.push(input.selection.model);
-          if (input.selection.model === "gemini-4-carbon") throw refusal("Gemini 4 Carbon");
+          if (input.selection.model === "gemini-4-neon") throw refusal("Gemini 4 Neon");
           return result({ text: "ciao", provider: "antigravity", model: input.selection.model });
         },
       });
-      expect(asked).toEqual(["gemini-4-carbon", "gemini-4-argon"]);
+      expect(asked).toEqual(["gemini-4-neon", "gemini-4-carbon"]);
       db.close();
     });
   });
@@ -1215,7 +1215,7 @@ describe("a chosen engine whose subscription refuses the model", () => {
         return result({ text: "ciao", provider: "antigravity" });
       },
     });
-    expect(sent).toEqual([{ provider: "antigravity", model: "gemini-4-carbon", effort: "high" }]);
+    expect(sent).toEqual([{ provider: "antigravity", model: "gemini-4-neon", effort: "high" }]);
     db.close();
   });
 
@@ -1227,12 +1227,12 @@ describe("a chosen engine whose subscription refuses the model", () => {
       prompt: "hi",
       run: async (input) => {
         asked.push(input.selection.model);
-        if (["gemini-4-carbon", "gemini-4-argon"].includes(input.selection.model)) throw refusal("Gemini");
+        if (["gemini-4-neon", "gemini-4-carbon"].includes(input.selection.model)) throw refusal("Gemini");
         return result({ text: "ciao", provider: "antigravity", model: input.selection.model });
       },
     });
-    // Never a Claude or GPT model of the account: after Carbon and Argon the file's next Gemini model is used.
-    expect(asked).toEqual(["gemini-4-carbon", "gemini-4-argon", "gemini-4-neon"]);
+    // Never a Claude or GPT model of the account: after Neon and Carbon the file's next Gemini model is used.
+    expect(asked).toEqual(["gemini-4-neon", "gemini-4-carbon", "gemini-4-argon"]);
     expect(output.text).toBe("ciao");
     db.close();
   });

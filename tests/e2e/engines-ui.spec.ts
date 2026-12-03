@@ -683,8 +683,8 @@ test("Settings: a tool's row says its three roles with the model each one runs, 
             .filter({ hasText: "Gemini" }),
         ).toContainText(
           language === "en"
-            ? "Uses Gemini 3.8 Flash, Gemini 4 Hydrogen and Gemini 4 Carbon."
-            : "Usa Gemini 3.8 Flash, Gemini 4 Hydrogen e Gemini 4 Carbon.",
+            ? "Uses Gemini 4 Hydrogen and Gemini 4 Neon."
+            : "Usa Gemini 4 Hydrogen e Gemini 4 Neon.",
         );
         // Under Advanced each kind of work names its role, and a pinned one is tinted until everything goes back.
         const chat = page.getByRole("combobox", { name: "Chat", exact: true });

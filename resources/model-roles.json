@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-20T18:00:00Z",
+  "updatedAt": "2026-12-03T12:00:00Z",
   "tools": {
     "claude": {
       "own": "^claude-",
@@ -52,7 +52,7 @@
       "roles": {
         "fast": {
           "effort": "low",
-          "models": ["gemini-3.8-flash", "gemini-4-hydrogen"]
+          "models": ["gemini-4-hydrogen", "gemini-3.8-flash"]
         },
         "mid": {
           "effort": "medium",
@@ -61,9 +61,9 @@
         "strong": {
           "effort": "high",
           "models": [
+            "gemini-4-neon",
             "gemini-4-carbon",
             "gemini-4-argon",
-            "gemini-4-neon",
             "gemini-4-hydrogen"
           ]
         }

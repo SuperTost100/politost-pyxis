@@ -719,7 +719,7 @@ export function EnginesPanel() {
       ) : null}
     </>
   );
-  /** The models a tool still to connect would use, from the model file: "Uses Gemini 4 Hydrogen and Gemini 4 Carbon." */
+  /** The models a tool still to connect would use, from the model file: "Uses Gemini 4 Hydrogen and Gemini 4 Neon." */
   function usesLine(provider: string): string {
     const data = rolesByProvider[provider];
     if (!data) return "";
