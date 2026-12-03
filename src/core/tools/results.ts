@@ -32,6 +32,8 @@ export type FlashcardsData = {
   fronts: string[];
   /** The subject's name when Pyxis guessed it for a chat that had none; absent when the chat named it. */
   guessed?: string;
+  /** The subject's name when Pyxis filed in it for a chat that had none without guessing (`filedSubject`). */
+  chosen?: string;
 };
 
 /** Fronts the result keeps for the chat to list. */
@@ -129,8 +131,9 @@ export function toolView(db: Database.Database, chatId: string, id: string): Too
 export function guessedSubjects(db: Database.Database, chatId: string, ids: readonly string[]): string[] {
   return db
     .prepare(
-      `SELECT DISTINCT json_extract(data_json, '$.guessed') FROM chat_tool_results
-       WHERE chat_id = ? AND id IN (SELECT value FROM json_each(?)) AND json_extract(data_json, '$.guessed') IS NOT NULL`,
+      `SELECT DISTINCT COALESCE(json_extract(data_json, '$.guessed'), json_extract(data_json, '$.chosen')) AS subject
+         FROM chat_tool_results
+        WHERE chat_id = ? AND id IN (SELECT value FROM json_each(?)) AND subject IS NOT NULL`,
     )
     .pluck()
     .all(chatId, JSON.stringify(ids)) as string[];

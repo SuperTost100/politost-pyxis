@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
 import { removeSubject, renameSubject } from "../plans/subjects";
 import type { EngineResult } from "../engine/funnel";
-import { guessSubject, pickSubject, settledSubject, type SubjectVote } from "./subject";
+import { askedSubject, guessSubject, pickSubject, settledSubject, type SubjectVote } from "./subject";
 import { chatToolList } from "../tools/registry";
 import { setTools, stopToolServer } from "../tools/server";
 import { askTurn, chatSubject, chatSubjectBy, readChat, setChatSubject } from "./turn";
@@ -47,21 +47,86 @@ describe("the subject a chat tool files in when the chat has none", () => {
   it("tells apart subjects whose names differ by a numeral when the request names it, and asks when it does not", () => {
     const tester = ["Analisi Matematica I", "Analisi matematica II", "Fisica 1"];
     const both = ["Analisi Matematica I", "Analisi matematica II"];
-    // The student's answer to the question, word for word.
-    expect(guessSubject(tester, [], ["Analisi matematica II"])).toEqual({ subject: "Analisi matematica II", by: "named" });
-    expect(guessSubject(tester, [], ["analisi matematica I"])).toEqual({ subject: "Analisi Matematica I", by: "named" });
+    // The student's answer to the question, word for word: their own choice.
+    expect(guessSubject(tester, [], ["Analisi matematica II"])).toEqual({ subject: "Analisi matematica II", by: "asked" });
+    expect(guessSubject(tester, [], ["analisi matematica I"])).toEqual({ subject: "Analisi Matematica I", by: "asked" });
     // A numeral right after a word of the name, roman or arabic.
-    expect(guessSubject(tester, [], ["fammi 5 flashcard su analisi 2"])).toEqual({ subject: "Analisi matematica II", by: "named" });
-    expect(guessSubject(tester, [], ["flashcard di Analisi II"])).toEqual({ subject: "Analisi matematica II", by: "named" });
-    expect(guessSubject(tester, [], ["una mappa di analisi 1"])).toEqual({ subject: "Analisi Matematica I", by: "named" });
+    expect(guessSubject(tester, [], ["fammi 5 flashcard su analisi 2"])).toEqual({ subject: "Analisi matematica II", by: "asked" });
+    expect(guessSubject(tester, [], ["flashcard di Analisi II"])).toEqual({ subject: "Analisi matematica II", by: "asked" });
+    expect(guessSubject(tester, [], ["una mappa di analisi 1"])).toEqual({ subject: "Analisi Matematica I", by: "asked" });
+    // Named only in the tool's own words (a topic), it is Pyxis's guess.
+    expect(guessSubject(tester, [], ["fammi una mappa", "Analisi 2: serie"])).toEqual({ subject: "Analisi matematica II", by: "named" });
     // A count elsewhere in the request is not the subject's numeral.
     expect(guessSubject(tester, [], ["fammi 2 flashcard su analisi"])).toEqual({ subject: null, candidates: both });
     expect(guessSubject(tester, [], ["analisi"])).toEqual({ subject: null, candidates: both });
     // A name given in full counts before passages that lean to the other subject.
     expect(guessSubject(tester, votes([["Analisi Matematica I", 3]]), ["Analisi matematica II"])).toEqual({
       subject: "Analisi matematica II",
-      by: "named",
+      by: "asked",
     });
+  });
+
+  it("reads a numeral after a subject's word only when it is a numeral: a digit, an upper case or a list of them", () => {
+    const library = ["Fisica 1", "Fisica 2", "Analisi matematica I", "Analisi matematica II", "Physics 1", "Physics 2"];
+    const names: Array<[string, string]> = [
+      ["Fammi flashcard di Fisica I", "Fisica 1"],
+      ["fammi flashcard di fisica 1", "Fisica 1"],
+      ["una mappa di analisi 2", "Analisi matematica II"],
+      ["ANALISI II, per favore", "Analisi matematica II"],
+      ["flashcard di analisi ii", "Analisi matematica II"],
+      ["cards on Physics II please", "Physics 2"],
+      ["Analisi matematica II", "Analisi matematica II"],
+    ];
+    for (const [text, subject] of names) expect(askedSubject(library, text), text).toBe(subject);
+    // Ordinary words that look like numerals: the article "i" (lower case, or after a colon), "e", English "I" opening
+    // a sentence, and a count ("2 volte" is twice, not Fisica 2).
+    const none = [
+      "Fammi flashcard di fisica: i principi della dinamica",
+      "fammi flashcard di fisica i principi della dinamica",
+      "ripassiamo analisi e i limiti notevoli",
+      "analisi matematica i limiti",
+      "physics: I need five cards",
+      "Physics. I need five cards",
+      "ripeti la fisica 2 volte",
+      "do physics 2 times",
+      "fammi 2 flashcard su analisi",
+    ];
+    for (const text of none) expect(askedSubject(library, text), text).toBeNull();
+    // A list after the subject's word names each subject in it, a lower case "i" included.
+    for (const text of ["Analisi I e II", "analisi i e ii", "Analisi matematica I/II", "analisi 1 o 2"])
+      expect(guessSubject(library, [], [text]), text).toEqual({ subject: null, candidates: ["Analisi matematica I", "Analisi matematica II"] });
+  });
+
+  it("keeps two unrelated subjects named in full as a question, and drops only a name a fuller one contains", () => {
+    expect(guessSubject(["Analisi matematica II", "Fisica 1"], [], ["Fammi flashcard di Analisi matematica II e Fisica 1"])).toEqual({
+      subject: null,
+      candidates: ["Analisi matematica II", "Fisica 1"],
+    });
+    expect(guessSubject(["Analisi matematica", "Analisi matematica II", "Fisica 1"], [], ["flashcard di Analisi matematica II"])).toEqual({
+      subject: "Analisi matematica II",
+      by: "asked",
+    });
+  });
+
+  it("asks when the question or the tool's words name both subjects of a numbered pair, whatever the passages lean to", () => {
+    const tester = ["Analisi Matematica I", "Analisi matematica II", "Fisica 1"];
+    const both = ["Analisi Matematica I", "Analisi matematica II"];
+    const leanToFirst = votes([["Analisi Matematica I", 4]]);
+    // A title that names both, as a model wrote it for "fammi 5 flashcard su analisi": no subject is guessed from it.
+    for (const title of ["5 flashcard su Analisi matematica I e II", "Analisi 1 e 2", "analisi I o II", "Analisi matematica I/II"])
+      expect(guessSubject(tester, leanToFirst, ["fammi 5 flashcard su analisi", title]), title).toEqual({ subject: null, candidates: both });
+    // A word shared by both, with passages that all come from one of them.
+    expect(guessSubject(tester, leanToFirst, ["fammi 5 flashcard su analisi"])).toEqual({ subject: null, candidates: both });
+    expect(guessSubject(tester, leanToFirst, ["fammi 5 flashcard su analisi", "Analisi"])).toEqual({ subject: null, candidates: both });
+    // The question asking for both, in the student's words.
+    expect(guessSubject(tester, [], ["flashcard di analisi 1 e 2"])).toEqual({ subject: null, candidates: both });
+    // The student's answer names one in full: it wins over a title that still names both.
+    expect(guessSubject(tester, leanToFirst, ["Analisi matematica II", "5 flashcard su Analisi matematica I e II"])).toEqual({
+      subject: "Analisi matematica II",
+      by: "asked",
+    });
+    // A numeral of a list that is not the subject's leaves it out: "analisi 2 e 3" names only II here.
+    expect(guessSubject(tester, [], ["fammi una mappa", "analisi 2 e 3"])).toEqual({ subject: "Analisi matematica II", by: "named" });
   });
 
   it("asks, naming the subjects in question, when passages tie or a word names several and nothing settles it", () => {
@@ -221,6 +286,19 @@ describe("flashcards asked in a chat whose subject Pyxis chooses", () => {
     // The chat is now where its cards are, as Pyxis's choice, so a later request about them finds them.
     expect(chatSubject(db, chatId)).toBe("Analisi 1");
     expect(chatSubjectBy(db, chatId)).toBe("pyxis");
+    db.close();
+  });
+
+  it("asks when the request names a word two subjects share, though every relevant passage is in one of them", async () => {
+    const db = library([
+      { id: "an1", subject: "Analisi matematica I", texts: calculus },
+      { id: "an2", subject: "Analisi matematica II", texts: filler },
+    ]);
+    setTools(chatToolList(db, false));
+    const { chatId, answer } = await askCards(db, "Fammi una flashcard di analisi sulla serie geometrica e la sua ragione");
+    expect(answer).toContain("naming Analisi matematica I or Analisi matematica II");
+    expect(db.prepare("SELECT count(*) FROM cards").pluck().get()).toBe(0);
+    expect(chatSubject(db, chatId)).toBeNull();
     db.close();
   });
 

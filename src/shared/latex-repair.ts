@@ -73,13 +73,14 @@ const PATTERNS = Object.entries(BY_LETTER).map(([letter, rest]) => ({
 /**
  * A model told to write each LaTeX backslash twice in JSON does so again in a structured answer that is already decoded,
  * so `\\vec{A}` arrives as two backslashes, which KaTeX reads as a line break before "vec". In a formula, two
- * backslashes in front of a known command name go back to one. A real line break (`\\` then a space, a line end, `[2pt]`
- * or a single letter) is not touched.
+ * backslashes in front of a known command name go back to one, and so do two in front of a spacing command (`\\,`, `\\;`,
+ * `\\:`, `\\!`), which KaTeX would draw as a line break and a comma. A real line break (`\\` then a space, a line end,
+ * `[2pt]` or a single letter) is not touched.
  */
 function undoubled(text: string): string {
   if (!text.includes("\\\\")) return text;
-  return text.replace(/(?<!\\)\\\\([A-Za-z]{2,})/g, (match, name: string, offset: number, whole: string) =>
-    DOUBLED_OK.has(name) && insideMath(whole, offset) ? `\\${name}` : match,
+  return text.replace(/(?<!\\)\\\\([A-Za-z]{2,}|[,;:!])/g, (match, name: string, offset: number, whole: string) =>
+    (DOUBLED_OK.has(name) || /^[,;:!]$/.test(name)) && insideMath(whole, offset) ? `\\${name}` : match,
   );
 }
 

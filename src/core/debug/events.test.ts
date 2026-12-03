@@ -19,6 +19,12 @@ import {
 } from "./events";
 import { flushDebugLog, setDebugLogRoot, setDebugOn, startCall } from "./log";
 import { setRedact } from "./mask";
+import { askTurn } from "../chat/turn";
+import type { EngineResult } from "../engine/funnel";
+import { rememberReady } from "../engine/selection";
+import { chatToolList } from "../tools/registry";
+import { setTools, stopToolServer } from "../tools/server";
+import { isSolverCall, SOLVER_TOOL } from "../tools/solver";
 
 beforeAll(async () => {
   const { redact } = await import("../engine/funnel");
@@ -152,6 +158,64 @@ describe("app log", () => {
     await flushAppLog();
     expect(readFileSync(join(dir, "app.log"), "utf8")).not.toContain("Derivate");
     expect(lines(dir)).toMatchObject([{ event: "chat.tool", chat: "c-1", tool: "make_cards", args: "topic:s17", outcome: "declined", reason: "call-cap" }]);
+  });
+
+  it("names the provider and model a tool's own call ran on, as ids only", async () => {
+    const dir = tempDir("pyxis-applog-");
+    setAppLogRoot(dir);
+    logToolEnd("c-1", { tool: "ask_stronger_model", args: {}, started: Date.now(), outcome: "made", text: "x", engine: { provider: "antigravity", model: "gemini-4-neon" } });
+    // Anything that is not an id stays out of the line.
+    logToolEnd("c-1", { tool: "ask_stronger_model", args: {}, started: Date.now(), outcome: "made", text: "x", engine: { provider: "codex", model: "a model\nwith Giulia's notes" } });
+    await flushAppLog();
+    expect(lines(dir)).toMatchObject([
+      { tool: "ask_stronger_model", provider: "antigravity", model: "gemini-4-neon" },
+      { tool: "ask_stronger_model", provider: "codex" },
+    ]);
+    expect(lines(dir)[1]).not.toHaveProperty("model");
+    expect(readFileSync(join(dir, "app.log"), "utf8")).not.toContain("Giulia");
+  });
+
+  it("records which stronger model answered a hard exercise in a chat turn", async () => {
+    const dir = tempDir("pyxis-applog-");
+    setAppLogRoot(dir);
+    const db = openDatabase(":memory:");
+    db.prepare("INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('default', ?, 1)").run(
+      JSON.stringify({ provider: "claude", model: "claude-sonnet-5-5" }),
+    );
+    db.prepare("INSERT INTO subjects (id, name, created_at) VALUES ('an', 'Analisi 2', 1)").run();
+    const efforts = ["low", "medium", "high"].map((id) => ({ id }));
+    rememberReady([{ id: "claude", kind: "cli", effort: true, models: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"].map((id) => ({ id, efforts })) }]);
+    setTools(chatToolList(db, false));
+    try {
+      await askTurn(db, {
+        text: "Calcola l'integrale doppio di x^2+y^2 sulla corona 1 <= r <= 2.",
+        subject: "Analisi 2",
+        run: async (input): Promise<EngineResult> => {
+          if (isSolverCall(input.system))
+            return { text: "Risultato: 15π/2.", model: "claude-opus-5-5", provider: "claude", inputTokens: 1 };
+          await fetch(input.tools!.url, {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: `Bearer ${input.tools!.token}` },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: { name: SOLVER_TOOL, arguments: { exercise: "Integrale doppio di x^2+y^2 sulla corona.", request: "La soluzione." } },
+            }),
+          });
+          return { text: "Il risultato è 15π/2.", model: "claude-sonnet-5-5", provider: "claude", inputTokens: 1 };
+        },
+      });
+      await flushAppLog();
+      expect(lines(dir).filter((line) => line.event === "chat.tool")).toMatchObject([
+        { tool: SOLVER_TOOL, outcome: "made", provider: "claude", model: "claude-opus-5-5" },
+      ]);
+      expect(readFileSync(join(dir, "app.log"), "utf8")).not.toContain("Integrale");
+    } finally {
+      await stopToolServer();
+      rememberReady([]);
+      db.close();
+    }
   });
 });
 

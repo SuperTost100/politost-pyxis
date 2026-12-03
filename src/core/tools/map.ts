@@ -8,7 +8,7 @@ import { GIVEN_UP } from "../jobs/runner";
 import { startChatMap } from "../maps/generate";
 import { mapShape } from "../maps/library";
 import { deleteMap, readStoredMap, storeMap, type StoredMap } from "../maps/store";
-import { askForSubject, guessedNote } from "./flashcards";
+import { askForSubject, filedSubject, guessedNote } from "./flashcards";
 import { goOnWithJob, hideJob, jobRow, jobState, showJob, stopJob, toolRunner } from "./jobs";
 import type { FilePlace, Tool, ToolTurn } from "./server";
 
@@ -30,8 +30,8 @@ export const MAP_DESCRIPTION = [
   "Creates a concept map in Pyxis's Mappe section, under the subject of this chat, built from the student's material on that subject.",
   "Call it when the student asks for a concept map or a mind map of a topic (\"fammi una mappa su…\"), or accepts your offer to make one. Never call it on your own initiative, and never to draw a diagram that explains something in your answer (an automaton, a circuit, a graph of a function): draw those as figures.",
   "Give `topic` as a few words naming what the map covers, in the student's language: it becomes the map's title.",
-  "Pyxis builds the map in the background: the call returns once the build has started, and the student sees a card under your answer that shows the map at work and then finished.",
-  "At most one map per answer. After the call, write one short sentence that is true both while it is built and once it is ready, such as that they find it below: never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.",
+  "Pyxis builds the map in the background: the call returns once the build has started, and the student sees a card in your answer, where you made the call, that shows the map at work and then finished.",
+  "At most one map per answer. After the call, write one short sentence that is true both while it is built and once it is ready, such as that they can open it from its card: never where the card is on the page, never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.",
 ].join(" ");
 
 /** What a map result stores: the job that builds it, where the map goes and the id the finished map takes. */
@@ -43,6 +43,8 @@ export type MapData = {
   mapId: string;
   /** The subject's name when Pyxis guessed it for a chat that had none; absent when the chat named it. */
   guessed?: string;
+  /** The subject's name when Pyxis filed in it for a chat that had none without guessing (`filedSubject`). */
+  chosen?: string;
 };
 
 /** What «Annulla» took away: the map as it was, with the student's edits, and whether its build was stopped on the way. */
@@ -94,13 +96,12 @@ export function mapTool(db: Database.Database): Tool {
           declined: true,
           text: askForSubject(db, "the map", filed.candidates),
         };
-      const guessed = filed.guessed ? subject.name : null;
       turn.tally.maps = 1;
       const topic = asTitle(args.topic);
       const resultId = db.transaction(() => {
         const { jobId, mapId } = startChatMap(db, toolRunner(), subject.id, topic);
         const id = uuidv7();
-        const data: MapData = { jobId, subjectId: subject.id, subject: subject.name, topic, mapId, ...(guessed ? { guessed } : {}) };
+        const data: MapData = { jobId, subjectId: subject.id, subject: subject.name, topic, mapId, ...filedSubject(filed, subject.name) };
         db.prepare(
           `INSERT INTO chat_tool_results (id, chat_id, message_id, tool, data_json, created_at)
            VALUES (?, ?, NULL, 'create_map', ?, ?)`,
@@ -108,7 +109,7 @@ export function mapTool(db: Database.Database): Tool {
         return id;
       })();
       return {
-        text: `Pyxis started building the concept map "${topic}" in Mappe, under ${subject.name}. The student sees it as a card under your answer, at work and then finished. Write one short sentence that is true both while it is built and once it is ready, such as that they find it below: never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.${guessedNote(filed, "the map")}`,
+        text: `Pyxis started building the concept map "${topic}" in Mappe, under ${subject.name}. The student sees it as a card at work and then finished. The card appears in your answer where you made the call, so never say where it is on the page: words such as below or above are often wrong. Write one short sentence that is true both while it is built and once it is ready, such as that they can open it from its card: never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.${guessedNote(filed, "the map")}`,
         shown: { resultId },
       };
     },
