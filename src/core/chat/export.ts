@@ -40,7 +40,7 @@ const labels = {
 /** What a chat tool made, in the export's language, where the reply showed its card. */
 function toolLine(view: Exclude<ToolResultView, { tool: "ask_stronger_model" }>, language: ChatExportLanguage): string {
   const it = language === "it";
-  if (view.tool === "propose_path_change" || view.tool === "propose_exam" || view.tool === "propose_delete")
+  if (view.tool === "propose_path_change" || view.tool === "propose_exam" || view.tool === "propose_delete" || view.tool === "propose_card_edit")
     return proposalLine(view, it);
   if (view.tool === "create_map") {
     const map = it
@@ -93,12 +93,26 @@ function proposalLine(view: ProposalView, it: boolean): string {
   } else if (view.tool === "propose_exam") {
     what = it ? `un nuovo esame, «${view.title}»` : `a new exam, "${view.title}"`;
     done = it ? "l'hai creato" : "you created it";
+  } else if (view.tool === "propose_card_edit") {
+    const count = view.cards.length;
+    what = it ? `di modificare ${count} flashcard` : `new text for ${count} flashcard${count === 1 ? "" : "s"}`;
+    done = it ? "hai applicato la modifica" : "you applied it";
   } else {
+    const which =
+      view.set === "ids"
+        ? it ? " scelte una per una" : " picked one by one"
+        : view.set === "chats"
+          ? it ? ` create dalla chat in ${view.place}` : ` made by the chat in ${view.place}`
+          : view.set === "all"
+            ? it ? ` di ${view.place}, tutte` : ` of ${view.place}, all of them`
+            : view.name
+              ? it ? ` di ${view.name}` : ` of ${view.name}`
+              : it ? " create in questa chat" : " made in this chat";
     const thing =
       view.kind === "flashcards"
         ? it
-          ? `${view.count} flashcard${view.name ? ` di ${view.name}` : " create in questa chat"}`
-          : `${view.count} flashcard${view.count === 1 ? "" : "s"}${view.name ? ` of ${view.name}` : " made in this chat"}`
+          ? `${view.count} flashcard${which}`
+          : `${view.count} flashcard${view.count === 1 ? "" : "s"}${which}`
         : view.kind === "map"
           ? it
             ? `la mappa «${view.name}»`

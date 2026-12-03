@@ -615,6 +615,7 @@ export const PROPOSAL_QUESTIONS = {
   path: "Il prof ha anticipato l'esame al 15 gennaio. Mi sistemi il percorso?",
   exam: "A febbraio ho Chimica generale, lo scritto è lunedì 9. Me lo prepari?",
   delete: "Le flashcard di Cinematica sono fatte male, eliminale.",
+  edit: "Correggi le flashcard di Cinematica, la velocità media è scritta male.",
 } as const;
 
 /** The arguments of the recorded proposal calls, as the model would give them. */
@@ -631,17 +632,26 @@ export const PROPOSAL_CALLS = {
   },
   exam: { tool: "propose_exam", args: { title: "Chimica generale", exam_date: `${new Date().getFullYear() + 1}-02-09` } },
   delete: { tool: "propose_delete", args: { kind: "flashcards", topic: "Cinematica" } },
+  edit: {
+    tool: "propose_card_edit",
+    args: {
+      cards: [
+        { id: "look-card-0", back: "La velocità media è $v_m = \\frac{\\Delta s}{\\Delta t}$, lo spazio percorso diviso il tempo." },
+        { id: "look-card-mine", front: "Che cos'è l'accelerazione istantanea?" },
+      ],
+    },
+  },
 } as const;
 
 const LOOK_TOPICS = ["Cinematica", "Dinamica", "Lavoro ed energia", "Fluidi", "Termodinamica", "Oscillazioni"];
 
 /**
- * A chat on the exam Fisica 1 (`look-propose-<state>`) for the "ask first" tools. `path`, `exam` and `delete` hold an
+ * A chat on the exam Fisica 1 (`look-propose-<state>`) for the "ask first" tools. `path`, `exam`, `delete` and `edit` hold an
  * earlier answer only: the state sends the question, and the recorded reply proposes through the app's own server, so the
  * card's fingerprint is the app's. `applied`, `declined` and `stale` hold a decided path proposal, or one whose data moved
  * on, written here.
  */
-export function seedProposalChat(db: DatabaseSync, state: "path" | "exam" | "delete" | "applied" | "declined" | "stale") {
+export function seedProposalChat(db: DatabaseSync, state: "path" | "exam" | "delete" | "edit" | "applied" | "declined" | "stale") {
   const id = `look-propose-${state}`;
   const year = new Date().getFullYear() + 1;
   if (!db.prepare("SELECT 1 FROM subjects WHERE id = 'look-phys'").get())
@@ -666,7 +676,7 @@ export function seedProposalChat(db: DatabaseSync, state: "path" | "exam" | "del
     "Fisica 1",
     JSON.stringify({ planId: state === "exam" ? null : "look-plan", ids: [], subjectBy: "student" }),
   );
-  if (state === "path" || state === "exam" || state === "delete") {
+  if (state === "path" || state === "exam" || state === "delete" || state === "edit") {
     db.prepare("INSERT INTO messages(id,chat_id,role,body,created_at) VALUES(?,?,'user',?,1)").run(`${id}-q0`, id, "Che cosa studia la dinamica?");
     db.prepare(
       "INSERT INTO messages(id,chat_id,role,body,engine_provider,model_id,model_source,created_at) VALUES(?,?,'assistant',?,'claude','claude-sonnet-5-5','reported',2)",

@@ -3,13 +3,16 @@ import dayjs from "dayjs";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import type { DeleteProposalView, ExamProposalView, PathProposalView, ProposalView, ToolResultView } from "@shared/ipc";
+import type { CardEditProposalView, DeleteProposalView, ExamProposalView, PathProposalView, ProposalView, ToolResultView } from "@shared/ipc";
 import { ActivityNote } from "../../components/ActivityNote";
 import { Button } from "../../components/Button";
 import { Icon, type IconName } from "../../components/Icon";
+import { InlineMarkdown } from "../../components/InlineMarkdown";
+import { MarkdownView } from "../../components/MarkdownView";
 import { invoke } from "../../lib/ipc";
 import { useEngineError } from "../../lib/engineError";
 import { jobErrorEngine, jobErrorKey } from "../jobs/jobErrors";
+import { frontText } from "../home/cardBrowserLogic";
 import { emptyDraft } from "../plans/examSessions";
 import type { WizardSeed } from "../plans/wizardSeed";
 import "./Proposal.css";
@@ -107,7 +110,9 @@ export function Proposal({
           ? ["plans", "plan", "planner", "plan-schedule", "unfinished", "rings", "today"]
           : view.tool === "propose_exam"
             ? ["plans", "plan", "jobs", "subjects"]
-            : ["card-browse", "card-sections", "maps", "maps-all", "map", "unfinished", "plans", "plan", "jobs"];
+            : view.tool === "propose_card_edit"
+              ? ["card-browse", "card-queue", "cards", "subject-cards", "cards-everywhere"]
+              : ["card-browse", "card-sections", "maps", "maps-all", "map", "unfinished", "plans", "plan", "jobs"];
       for (const family of families) void client.invalidateQueries({ queryKey: [family] });
     } catch {
       setFailed(true);
@@ -152,6 +157,7 @@ export function Proposal({
   const props = { held, arriving, busy, failure, decide, resumeBuild, onAsk, rootRef: root, chatId };
   if (shown.tool === "propose_path_change") return <PathCard {...props} view={shown} />;
   if (shown.tool === "propose_exam") return <ExamCard {...props} view={shown} />;
+  if (shown.tool === "propose_card_edit") return <EditCard {...props} view={shown} />;
   return <DeleteCard {...props} view={shown} />;
 }
 
@@ -588,9 +594,11 @@ function DeleteCard(props: CardProps<DeleteProposalView>) {
         icon="trash-2"
         text={
           view.kind === "flashcards"
-            ? view.name
-              ? own("doneCards", { count: view.count, name: view.name })
-              : own("doneChatCards", { count: view.count })
+            ? view.set === "all"
+              ? own("doneCards", { count: view.count, name: view.place })
+              : view.name
+                ? own("doneCards", { count: view.count, name: view.name })
+                : own("doneChatCards", { count: view.count })
             : view.kind === "map"
               ? own("doneMap", { name: view.name })
               : own("doneQuiz", { place: view.place })
@@ -654,9 +662,11 @@ function DeleteCard(props: CardProps<DeleteProposalView>) {
     );
   const title =
     view.kind === "flashcards"
-      ? view.name
-        ? own("cardsTitle", { count: view.count, name: view.name })
-        : own("chatCardsTitle", { count: view.count })
+      ? view.set === "ids" || view.set === "chats" || view.set === "all"
+        ? own(`${view.set}Title`, { count: view.count, place: view.place })
+        : view.name
+          ? own("cardsTitle", { count: view.count, name: view.name })
+          : own("chatCardsTitle", { count: view.count })
       : view.kind === "map"
         ? own("mapTitle", { name: view.name })
         : view.name
@@ -665,6 +675,7 @@ function DeleteCard(props: CardProps<DeleteProposalView>) {
   const body =
     view.kind === "flashcards"
       ? [
+          view.handMadeIn ? (view.handMadeIn === view.count ? own("handMadeAll", { count: view.count }) : own("handMadeIn", { count: view.handMadeIn })) : "",
           view.reviewed ? own("reviewed", { count: view.reviewed }) : "",
           view.handMade ? own("handMade", { count: view.handMade }) : "",
           view.others ? own("others", { count: view.others, place: view.place }) : "",
@@ -692,7 +703,143 @@ function DeleteCard(props: CardProps<DeleteProposalView>) {
         </>
       }
     >
+      {view.fronts.length ? (
+        <ul className="px-ask-fronts">
+          {view.fronts.map((front, index) => (
+            <li key={index}>
+              <InlineMarkdown>{frontText({ front })}</InlineMarkdown>
+            </li>
+          ))}
+          {view.count > view.fronts.length ? <li className="is-more">{own("more", { count: view.count - view.fronts.length })}</li> : null}
+        </ul>
+      ) : null}
       <p className="body px-ask-body">{body.filter(Boolean).join(" ")}</p>
+    </AskCard>
+  );
+}
+
+/** One side of a card as the edit shows it: drawn as Flashcard draws cards, tinted when the edit changes it. */
+function Face({ label, text, changed, front = false }: { label: string; text: string; changed: boolean; front?: boolean }) {
+  return (
+    <div className={`px-ask-face${changed ? " is-changed" : ""}${front ? " is-front" : ""}`}>
+      <p className="label px-ask-face-label">{label}</p>
+      <MarkdownView variant="body" runnable={false}>
+        {front ? frontText({ front: text }) : text}
+      </MarkdownView>
+    </div>
+  );
+}
+
+function EditCard(props: CardProps<CardEditProposalView>) {
+  const { view, busy, decide, arriving, rootRef, failure, onAsk } = props;
+  const { t } = useTranslation();
+  const own = (key: string, values?: Record<string, unknown>) => t(`components.toolResult.proposal.edit.${key}`, values);
+  const count = view.cards.length;
+  if (view.state === "expired") return expired(props, t("components.toolResult.proposal.expired"));
+  if (view.state === "applied")
+    return (
+      <Outcome
+        done
+        icon="circle-check"
+        text={own("applied", { count })}
+        detail={view.restorable ? undefined : own("unrestorable")}
+        arriving={arriving}
+        rootRef={rootRef}
+        failure={failure}
+        action={
+          view.restorable ? (
+            <Button variant="ghost" size="sm" icon="undo-2" disabled={busy} onClick={() => void decide("undo")}>
+              {own("undo")}
+            </Button>
+          ) : undefined
+        }
+      />
+    );
+  if (view.state === "restored")
+    return (
+      <Outcome
+        icon="rotate-ccw"
+        text={view.back !== null && view.back < count ? own("restoredSome", { count: view.back, other: count - view.back }) : own("restored")}
+        arriving={arriving}
+        rootRef={rootRef}
+      />
+    );
+  if (view.state === "declined")
+    return (
+      <Outcome
+        icon="x"
+        text={own("declined")}
+        arriving={arriving}
+        rootRef={rootRef}
+        failure={failure}
+        action={
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void decide("reopen")}>
+            {t("components.toolResult.proposal.reopen")}
+          </Button>
+        }
+      />
+    );
+  if (view.state === "stale")
+    return (
+      <Outcome
+        icon="circle-alert"
+        text={own("stale")}
+        arriving={arriving}
+        rootRef={rootRef}
+        action={
+          onAsk ? (
+            <Button variant="ghost" size="sm" onClick={() => onAsk(own("askMessage"))}>
+              {t("components.toolResult.proposal.askAgain")}
+            </Button>
+          ) : undefined
+        }
+      />
+    );
+  return (
+    <AskCard
+      title={own("title", { count })}
+      arriving={arriving}
+      rootRef={rootRef}
+      failure={failure}
+      ready={view.ready}
+      held={props.held}
+      actions={
+        <>
+          <Button variant="primary" size="sm" disabled={busy || !view.ready} onClick={() => void decide("apply")}>
+            {own("apply")}
+          </Button>
+          <Button variant="ghost" size="sm" className="px-ask-safe" disabled={busy || !view.ready} onClick={() => void decide("decline")}>
+            {own("decline")}
+          </Button>
+        </>
+      }
+    >
+      <ol className="px-ask-edit">
+        {view.cards.map((card) => {
+          const frontChanged = card.before.front !== card.after.front;
+          const backChanged = card.before.back !== card.after.back;
+          return (
+            <li key={card.id} className="px-ask-edit-card">
+              {card.place || card.handMade ? (
+                <p className="small px-ask-edit-place">{[card.place, card.handMade ? own("handMade") : ""].filter(Boolean).join(" · ")}</p>
+              ) : null}
+              <div className="px-ask-edit-sides">
+                <div className="px-ask-edit-side is-before">
+                  <p className="label px-ask-diff-head">{own("now")}</p>
+                  <Face front label={own("front")} text={card.before.front} changed={frontChanged} />
+                  <Face label={own("back")} text={card.before.back} changed={backChanged} />
+                </div>
+                <div className="px-ask-edit-side is-after">
+                  <p className="label px-ask-diff-head">{own("after")}</p>
+                  <Face front label={own("front")} text={card.after.front} changed={frontChanged} />
+                  <Face label={own("back")} text={card.after.back} changed={backChanged} />
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="small px-ask-note">{own("note")}</p>
     </AskCard>
   );
 }

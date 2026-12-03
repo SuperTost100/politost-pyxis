@@ -160,3 +160,80 @@
     justify-self: start;
   }
 }
+
+/* Flashcards picked by id: their first fronts, so the card says which ones go. */
+.px-ask-fronts {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding-left: 1.2em;
+  color: var(--ink);
+}
+.px-ask-fronts li {
+  overflow-wrap: anywhere;
+}
+.px-ask-fronts li.is-more {
+  list-style: none;
+  color: var(--ink-muted);
+}
+
+/* An edit of flashcards: each card's text now and after, side by side; one above the other when the reply is narrow.
+   A side the edit changes is tinted, the old one as a removal and the new one as an addition. */
+.px-ask-edit {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.px-ask-edit-card {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.px-ask-edit-place {
+  margin: 0 0 6px;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+.px-ask-edit-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  /* The faces' tint reaches 8px past their text on each side, so the columns keep 10px of plain card between them. */
+  gap: 10px 26px;
+}
+.px-ask-edit-side {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+.px-ask-face {
+  min-width: 0;
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+.px-ask-face-label {
+  margin: 0 0 2px;
+  color: var(--ink-subtle);
+}
+.px-ask-face.is-front .px-markdown {
+  font-weight: 600;
+}
+.px-ask-face.is-changed {
+  color: var(--ink);
+}
+.is-before .px-ask-face.is-changed {
+  background: var(--danger-soft);
+}
+.is-after .px-ask-face.is-changed {
+  background: var(--ok-soft);
+}
+.px-ask-face .px-markdown > :first-child {
+  margin-top: 0;
+}
+.px-ask-face .px-markdown > :last-child {
+  margin-bottom: 0;
+}

@@ -91,7 +91,7 @@ export function ToolResult({
   };
   if (shown.tool === "create_flashcards")
     return <Flashcards chatId={chatId} view={shown} arriving={arriving} onChange={onChange} />;
-  if (shown.tool === "propose_path_change" || shown.tool === "propose_exam" || shown.tool === "propose_delete")
+  if (shown.tool === "propose_path_change" || shown.tool === "propose_exam" || shown.tool === "propose_delete" || shown.tool === "propose_card_edit")
     return <Proposal chatId={chatId} view={shown} arriving={arriving} onChange={onChange} onWaiting={onWaiting} onAsk={onAsk} fresh={fresh} locked={locked} />;
   return <Made chatId={chatId} view={shown} arriving={arriving} onChange={onChange} />;
 }
@@ -99,7 +99,7 @@ export function ToolResult({
 function stateKey(view: ToolResultView | undefined): string {
   if (!view) return "none";
   if (view.tool === "propose_exam") return `${view.state}${view.created ? `-${view.created.job}` : ""}`;
-  if (view.tool === "propose_path_change" || view.tool === "propose_delete") return view.state;
+  if (view.tool === "propose_path_change" || view.tool === "propose_delete" || view.tool === "propose_card_edit") return view.state;
   if (view.tool === "ask_stronger_model") return "done";
   if (view.tool === "create_flashcards") return view.undone === null ? "done" : "undone";
   return view.undone ? (view.stopped ? "stopped" : "undone") : view.gone ? "gone" : view.job;
@@ -176,10 +176,12 @@ function Working({
   const { t } = useTranslation();
   if (tool === "ask_stronger_model") return <Solving />;
   // A tool that only reads, such as `read_progress`, leaves no card, so its line stands alone and goes when the call ends.
-  if (tool === "read_progress")
+  if (tool === "read_progress" || tool === "read_flashcards")
     return (
       <div className="px-toolres is-working" role="status">
-        <span className="small px-toolres-working-line">{t("components.toolResult.reading")}</span>
+        <span className="small px-toolres-working-line">
+          {t(tool === "read_flashcards" ? "components.toolResult.readingCards" : "components.toolResult.reading")}
+        </span>
       </div>
     );
   const map = tool === "create_map";

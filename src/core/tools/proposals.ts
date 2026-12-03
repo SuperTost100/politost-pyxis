@@ -25,7 +25,7 @@ import type { ToolTurn } from "./server";
  * turn (`decidedSince`), in the message, as a short fixed line.
  */
 
-export const PROPOSAL_TOOLS = ["propose_path_change", "propose_exam", "propose_delete"] as const;
+export const PROPOSAL_TOOLS = ["propose_path_change", "propose_exam", "propose_delete", "propose_card_edit"] as const;
 export type ProposalTool = (typeof PROPOSAL_TOOLS)[number];
 
 export const isProposal = (tool: string): tool is ProposalTool => (PROPOSAL_TOOLS as readonly string[]).includes(tool);
