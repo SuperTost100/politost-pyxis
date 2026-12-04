@@ -110,6 +110,9 @@ test("a chat answer creates flashcards with the tool: at work, done, undone and 
     await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0, { timeout: 30000 });
     // The stored reply keeps the card in the same place, between the two sentences.
     const stored = page.locator(".px-msg:not(.px-msg-user)").last();
+    // A message has `content-visibility: auto`, so the stored reply that has just replaced the streamed one has no
+    // innerText until its first frame is drawn. Its last sentence in innerText shows the frame has been drawn.
+    await expect(stored.locator(".px-msg-text")).toContainText("Le trovi nel mazzo", { useInnerText: true });
     const order = await stored.locator(".px-msg-text").innerText();
     expect(order.indexOf("Ecco le flashcard")).toBeLessThan(order.indexOf("Flashcard create"));
     expect(order.indexOf("Flashcard create")).toBeLessThan(order.indexOf("Le trovi nel mazzo"));
