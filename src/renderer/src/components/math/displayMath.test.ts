@@ -106,6 +106,15 @@ describe("parseDisplayMath", () => {
     expect(parseDisplayMath("Vale x^{2} d'altra parte.")).toEqual([text("Vale "), math("x^{2}"), text(" d'altra parte.")]);
   });
 
+  it("reads a mapping written like a drive letter, f:\\mathbb{R}, as math and not as a path", () => {
+    expect(parseDisplayMath(String.raw`Sia f:\mathbb{R}\to\mathbb{R} continua.`)).toEqual([
+      text("Sia f:"),
+      math(String.raw`\mathbb{R}\to\mathbb{R}`),
+      text(" continua."),
+    ]);
+    expect(parseDisplayMath(String.raw`g:\alpha\to\beta`)).toEqual([text("g:"), math(String.raw`\alpha\to\beta`)]);
+  });
+
   it("keeps a Windows path plain even where a folder is named like a command, and the command alone a formula", () => {
     expect(parseDisplayMath("C:\\Users\\max\\file.txt")).toEqual([text("C:\\Users\\max\\file.txt")]);
     expect(parseDisplayMath("Salvato in D:\\dati\\sin\\x.csv, poi \\max f.")).toEqual([

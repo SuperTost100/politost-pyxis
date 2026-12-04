@@ -111,6 +111,8 @@ describe.skipIf(!live)("ask_stronger_model, live", () => {
       if (outOfUsage) break;
     }
     for (const name of wanted.filter((entry) => !entry.endsWith("-direct"))) {
+      // A usage limit met by a direct scenario ends the run before any chat starts.
+      if (outOfUsage) break;
       const alone = name.endsWith("-alone");
       const question = SCENARIOS[alone ? name.slice(0, -"-alone".length) : name]!;
       setFeatureOff(db, "solve", alone);

@@ -297,7 +297,10 @@ function expandLeft(text: string, startPos: number, floor: number): number {
 /** Finds unambiguous bare LaTeX spans in a plain text segment. */
 function splitBareLatex(text: string): MathSegment[] {
   // URLs and Windows paths are never read as math: `C:\Users\max` holds a folder named like a command.
-  const urls = [...text.matchAll(/https?:\/\/\S+|(?<![A-Za-z])[A-Za-z]:\\\S*/g)].map((m) => [m.index, m.index + m[0].length] as const);
+  // A mapping such as `f:\mathbb{R}\to\mathbb{R}` looks like a drive, so a path's first folder must not be a command.
+  const urls = [...text.matchAll(/https?:\/\/\S+|(?<![A-Za-z])[A-Za-z]:\\\S*/g)]
+    .filter((m) => !MATH_COMMANDS.has(/^[A-Za-z]:\\([A-Za-z]+)/.exec(m[0])?.[1] ?? ""))
+    .map((m) => [m.index, m.index + m[0].length] as const);
   const inUrl = (at: number) => urls.some(([from, to]) => at >= from && at < to);
 
   const ranges: Array<[number, number]> = [];

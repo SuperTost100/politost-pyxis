@@ -142,6 +142,24 @@ describe("create_flashcards", () => {
     expect(next.text).toMatch(/^Created 1 flashcard in the deck of Fisica 1\./);
   });
 
+  it("counts against the cap only the new cards of a call that repeats fronts already there", async () => {
+    const db = fixture();
+    const tool = flashcardsTool(db);
+    // 24 cards are in the deck from an earlier answer.
+    await tool.run(turn({ planId: null, subject: "Fisica 1" }), args(24));
+    const answer = turn({ planId: null, subject: "Fisica 1" });
+    expect((await tool.run(answer, flashcardsInput.parse({ cards: cards(10, 100) }))).text).toMatch(/^Created 10 flashcards/);
+    // The same 24 fronts and one new one: one card would be made, 11 in all, within the 30.
+    const mixed = await tool.run(answer, flashcardsInput.parse({ cards: [...cards(24), ...cards(1, 200)] }));
+    expect(mixed.declined).toBeUndefined();
+    expect(mixed.text).toMatch(/^Created 1 flashcard in the deck of Fisica 1\. 24 were already in the deck and skipped\./);
+    // Past the cap, nothing of the call is kept.
+    const over = await tool.run(answer, flashcardsInput.parse({ cards: cards(20, 300) }));
+    expect(over.declined).toBe(true);
+    expect(over.text).toMatch(/already created 11 cards/);
+    expect(db.prepare("SELECT COUNT(*) FROM cards").pluck().get()).toBe(35);
+  });
+
   it("adds a later call of the same answer to the result the first one stored", async () => {
     const db = fixture();
     const tool = flashcardsTool(db);

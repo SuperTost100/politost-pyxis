@@ -171,6 +171,9 @@ describe("a backslash written twice", () => {
     // After the environment ends, and in a formula with none, the thin space is repaired as before.
     expect(repairLatexEscapes("$$\\begin{aligned}a&=1\\end{aligned}\\\\,dx$$")).toBe("$$\\begin{aligned}a&=1\\end{aligned}\\,dx$$");
     expect(repairLatexEscapes("$$\\int f(x)\\\\,dx$$")).toBe("$$\\int f(x)\\,dx$$");
+    // An environment named in the prose, or left open in an earlier formula, is not the one this formula is in.
+    expect(repairLatexEscapes(String.raw`Use \begin{aligned} here. $f(x)\\,dx$`)).toBe(String.raw`Use \begin{aligned} here. $f(x)\,dx$`);
+    expect(repairLatexEscapes(String.raw`$$\begin{aligned}a&=1$$ e poi $g(x)\\,dx$`)).toBe(String.raw`$$\begin{aligned}a&=1$$ e poi $g(x)\,dx$`);
   });
 
   it("leaves two backslashes in prose alone", () => {

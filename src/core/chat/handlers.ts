@@ -134,20 +134,25 @@ function recordedChat(text: string, delayMs: number, figureFixes?: string) {
   const engine = /^@@engine (\S+) (\S+)\n?/m.exec(recorded);
   const tutor = engine ? recorded.replace(engine[0], "") : recorded;
   // A reply that is only `@@fail` fails after the delay, with no text, as an engine that gives up before answering.
-  const replied: ReturnType<typeof recordedReply> =
-    tutor.trim() === "@@fail"
-      ? async (input) => {
-          await new Promise<void>((resolve, reject) => {
+  // `@@fail <path>` fails once the test creates that file instead.
+  const failing = /^@@fail(?: (.+))?$/.exec(tutor.trim());
+  const replied: ReturnType<typeof recordedReply> = failing
+    ? async (input) => {
+        const wait = (ms: number) =>
+          new Promise<void>((resolve, reject) => {
             if (input.signal?.aborted) return reject(new DOMException("aborted", "AbortError"));
-            const timer = setTimeout(resolve, delayMs);
+            const timer = setTimeout(resolve, ms);
             input.signal?.addEventListener("abort", () => {
               clearTimeout(timer);
               reject(new DOMException("aborted", "AbortError"));
             }, { once: true });
           });
-          throw new Error("recorded-failure");
-        }
-      : recordedReply(tutor, delayMs);
+        const hold = failing[1];
+        if (hold) while (!existsSync(hold)) await wait(50);
+        else await wait(delayMs);
+        throw new Error("recorded-failure");
+      }
+    : recordedReply(tutor, delayMs);
   const reply = (engine
     ? async (input: Parameters<typeof replied>[0]) => ({ ...(await replied(input)), provider: engine[1]!, model: engine[2]! })
     : replied) as typeof replied;

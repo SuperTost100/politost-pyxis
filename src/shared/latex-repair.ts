@@ -1,4 +1,4 @@
-import { insideMath } from "./inside-math";
+import { insideMath, mathStart } from "./inside-math";
 import { mapOutsideCode } from "./outside-code";
 
 /**
@@ -94,10 +94,10 @@ function undoubled(text: string): string {
 /** Environments whose `\\` ends a row. */
 const ROW_ENVIRONMENT = /^(?:align|alignat|aligned|alignedat|array|[pbBvV]?matrix|smallmatrix|d?cases|rcases|gather|gathered|split|eqnarray|multline|subarray)\*?$/;
 
-/** Whether `at` is inside an environment made of rows that began before it and has not ended. */
+/** Whether `at` is inside an environment made of rows that began before it in the same formula and has not ended. */
 function inRows(text: string, at: number): boolean {
   const open: string[] = [];
-  for (const [, kind, name] of text.slice(0, at).matchAll(/\\{1,2}(begin|end)\{([A-Za-z]+\*?)\}/g)) {
+  for (const [, kind, name] of text.slice(mathStart(text, at) ?? at, at).matchAll(/\\{1,2}(begin|end)\{([A-Za-z]+\*?)\}/g)) {
     if (kind === "begin") open.push(name!);
     else if (open.at(-1) === name) open.pop();
   }

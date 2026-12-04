@@ -117,6 +117,8 @@ type Screen = {
   /** The chat whose draft and files the composer holds. */
   composer: () => string;
   restore: (held: Held) => void;
+  /** The new chat's page's stored draft changed outside the composer: show it, if this composer is that page's. */
+  draftStored: () => void;
   /** Core created the new chat for this turn: move there in place so the sidebar and Nuova chat work during the reply. */
   openCreated: (to: string) => void;
   /** Core deleted the new chat because its first turn failed or stopped before any reply text: return to /ask in place. */
@@ -737,6 +739,8 @@ export function AskPage() {
       if (typed) {
         const restored = sessionStorage.getItem(draftKey())?.trim();
         sessionStorage.setItem(draftKey(), restored ? `${restored}\n\n${typed}` : typed);
+        // A student already on the new chat's page sees it there now, and the next edit keeps it.
+        screen?.current.draftStored();
       }
       sessionStorage.removeItem(draftKey(droppedId));
       // Files picked for the chat while its first turn ran go back to the new chat's draft, after the question's own, as
@@ -817,6 +821,9 @@ export function AskPage() {
     restore(held) {
       setDraft((current) => current || held.draft);
       if (!chatNow.current) setNewSubject(readPendingSubject(sessionStorage));
+    },
+    draftStored() {
+      if (!composerFor.current) setDraft(sessionStorage.getItem(draftKey()) ?? "");
     },
     openCreated(to) {
       // A page the student already asked for, still loading, wins: moving here would cancel it, and the new chat's draft

@@ -176,21 +176,36 @@ function partOf(tokens: Token[], at: number, short: readonly string[], long: rea
 }
 
 /**
- * The subjects the texts name exactly. A name that a fuller named one contains goes when every place the texts name it is
- * part of the fuller one ("Analisi matematica" in "flashcard di Analisi matematica II"), and stays when it is also said on
- * its own; two unrelated names both stay, so the question names both.
+ * The subjects the texts name exactly. A name that fuller named ones contain goes when every place the texts name it is
+ * part of one of them ("Analisi matematica" in "flashcard di Analisi matematica II", or in "Analisi matematica I e
+ * Analisi matematica II"), and stays when it is also said on its own, its numeral written any way; two unrelated names
+ * both stay, so the question names both.
  */
 function exactlyNamed(subjects: readonly string[], texts: readonly string[]): string[] {
   const textTokens = texts.map(tokensOf);
   const exact = subjects.filter((name) => namesExactly(name, textTokens));
-  const alone = (name: string, other: string) => {
+  return exact.filter((name) => {
     const short = wordsOf(name);
-    const long = wordsOf(other);
-    return textTokens.some((tokens) =>
-      tokens.some((_, at) => short.every((word, i) => tokens[at + i]?.word === word) && !partOf(tokens, at, short, long)),
-    );
-  };
-  return exact.filter((name) => !exact.some((other) => contains(wordsOf(other), wordsOf(name)) && !alone(name, other)));
+    const longer = exact.map(wordsOf).filter((other) => contains(other, short));
+    if (longer.length === 0) return true;
+    // Named when one mention is part of no longer named subject; mentions that each belong to one name nothing.
+    return textTokens.some((tokens) => mentions(short, tokens).some((at) => !longer.some((long) => partOf(tokens, at, short, long))));
+  });
+}
+
+/**
+ * Where the texts' tokens name a subject of these words: its whole name in a row, or for a numbered name its name
+ * without the numeral followed by that numeral written any way ("Analisi 1" for Analisi I).
+ */
+function mentions(own: readonly string[], tokens: Token[]): number[] {
+  const number = own.length > 1 ? numeral(own.at(-1)!) : null;
+  const stem = number === null ? own : own.slice(0, -1);
+  return tokens.flatMap((_, at) =>
+    own.every((word, i) => tokens[at + i]?.word === word) ||
+    (number !== null && stem.every((word, i) => tokens[at + i]?.word === word) && numeralsAfter(tokens, at + stem.length).includes(number))
+      ? [at]
+      : [],
+  );
 }
 
 /** The one subject the student's question names in full, numeral included, or null when it names none or several. */

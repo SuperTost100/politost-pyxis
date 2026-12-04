@@ -66,17 +66,18 @@ export function useExamDraft({
   const [picked, setPicked] = useState<string[]>(seed?.picked ?? []);
   // The sources a chat's proposal seeded are checked once the Library is read: one removed or failed since leaves the
   // form, and the step says how many did. Only a list read since the form opened counts: a list kept from earlier can
-  // predate a source the chat proposed.
+  // predate a source the chat proposed, and so does the kept list after a read that failed.
   const [seedDropped, setSeedDropped] = useState(0);
   const seedChecked = useRef(!seed?.picked?.length);
+  const [openedAt] = useState(() => Date.now());
   useEffect(() => {
-    if (seedChecked.current || !sources.data || !sources.isFetchedAfterMount) return;
+    if (seedChecked.current || !sources.data || sources.dataUpdatedAt < openedAt) return;
     seedChecked.current = true;
     const { kept, dropped } = availableSeed(seed?.picked ?? [], sources.data);
     if (!dropped) return;
     setPicked((current) => current.filter((id) => kept.includes(id) || !seed?.picked?.includes(id)));
     setSeedDropped(dropped);
-  }, [sources.data, sources.isFetchedAfterMount]);
+  }, [sources.data, sources.dataUpdatedAt]);
   // A free PoliTost book named like the exam's subject or title, which the student does not have, is offered as one more
   // source, ticked. Leaving it out is remembered per book; nothing is downloaded until the exam is created with it ticked.
   const freeBooks = useFreeBooks(offers);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -324,9 +324,17 @@ test("stopping or failing a new chat's first turn restores the question and leav
   }
 });
 
+/** A file whose creation makes the recorded engine fail the turn (`@@fail <path>`), so a test decides when. */
+function failHold() {
+  const folder = mkdtempSync(join(tmpdir(), "pyxis-fail-hold-"));
+  const path = join(folder, "fail");
+  return { reply: `@@fail ${path}`, release: () => writeFileSync(path, ""), done: () => removeTestFolder(folder) };
+}
+
 test("a first turn that fails after the new chat opened brings back the question, what was typed meanwhile, the subject and the error", async () => {
   test.setTimeout(120_000);
-  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY: "@@fail", PYXIS_E2E_REPLY_DELAY: "4000" });
+  const hold = failHold();
+  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY: hold.reply });
   try {
     seedSubjects(userData, ["Fisica", "Analisi"]);
     await go(page, "/ask");
@@ -338,8 +346,10 @@ test("a first turn that fails after the new chat opened brings back the question
     await box.fill("Domanda che fallisce");
     await box.press("Enter");
     await expect(page).toHaveURL(/#\/ask\/.+/);
-    // The next question is typed while the first is answered.
+    // The next question is typed while the first is answered, and only then does the first fail.
     await box.fill("E poi la seconda");
+    await expect.poll(() => page.evaluate(() => sessionStorage.length)).toBeGreaterThan(0);
+    hold.release();
     await expect(page).toHaveURL(/#\/ask$/, { timeout: 20_000 });
     await expect(box).toHaveText("Domanda che fallisce\n\nE poi la seconda");
     await expect(chip).toContainText("Fisica");
@@ -347,12 +357,44 @@ test("a first turn that fails after the new chat opened brings back the question
   } finally {
     await app.close();
     removeTestFolder(userData);
+    hold.done();
+  }
+});
+
+test("a first turn that fails after the student opened a new chat's page shows what was typed in the chat with the question", async () => {
+  test.setTimeout(120_000);
+  const hold = failHold();
+  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY: hold.reply });
+  try {
+    await go(page, "/ask");
+    await page.reload();
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Domanda che fallisce");
+    await box.press("Enter");
+    await expect(page).toHaveURL(/#\/ask\/.+/);
+    await box.fill("E poi la seconda");
+    // The student opens Nuova chat's empty page while the first answer is still written, then it fails.
+    await go(page, "/ask");
+    await expect(page).toHaveURL(/#\/ask$/);
+    await expect(box).toHaveText("");
+    hold.release();
+    await expect(page.locator(".px-notice")).toBeVisible({ timeout: 20_000 });
+    await expect(box).toHaveText("Domanda che fallisce\n\nE poi la seconda");
+    // What is on screen is what is kept: an edit now keeps both.
+    await box.press("End");
+    await box.pressSequentially("!");
+    await expect.poll(() => page.evaluate(() => Object.values(sessionStorage).join("|"))).toContain("E poi la seconda!");
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+    hold.done();
   }
 });
 
 test("a first turn that fails while another page loads still shows its error on the new chat's page", async () => {
   test.setTimeout(120_000);
-  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY: "@@fail", PYXIS_E2E_REPLY_DELAY: "1500" });
+  const hold = failHold();
+  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY: hold.reply });
   try {
     await go(page, "/ask");
     const box = page.getByRole("textbox", { name: "Messaggio" });
@@ -374,6 +416,7 @@ test("a first turn that fails while another page loads still shows its error on 
     // Core stores the question, then the turn fails and core deletes the chat it made.
     const chats = () => page.evaluate(async () => ((await window.pyxis.invoke("chats.list", {})) as unknown[]).length);
     await expect.poll(chats, { timeout: 20_000 }).toBe(1);
+    hold.release();
     await expect.poll(chats, { timeout: 20_000 }).toBe(0);
     await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0);
     // The student comes back from the page that never finished loading: Chiedi is still the new chat's page.
@@ -385,6 +428,7 @@ test("a first turn that fails while another page loads still shows its error on 
   } finally {
     await app.close();
     removeTestFolder(userData);
+    hold.done();
   }
 });
 
