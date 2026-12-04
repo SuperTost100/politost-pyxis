@@ -342,3 +342,71 @@ describe("automatic choice with Cursor Agent and Antigravity", () => {
     }
   });
 });
+
+describe("Antigravity with the Gemini 4 models", () => {
+  /** What `agy models` listed for a tester's Google account on 2026-12-02: no Flash or Pro model is left. */
+  const today: AutoProvider = {
+    ...antigravity,
+    models: [
+      "gemini-4-neon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-pro-orchestrator-neon",
+      "gemini-pro-orchestrator",
+      "gemini-pro-orchestrator-argon",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+    ].map((id) => model(id, [])),
+  };
+
+  it("runs every task on a Gemini 4 model, never on an orchestrator or a Claude model", () => {
+    const plan = planAuto([today]);
+    expect(order.map((feature) => plan[feature]?.model)).toEqual([
+      "gemini-4-hydrogen", // default
+      "gemini-4-hydrogen", // chat
+      "gemini-4-neon", // plan
+      "gemini-4-hydrogen", // lesson
+      "gemini-4-hydrogen", // grading
+      "gemini-4-hydrogen", // map
+      "gemini-4-hydrogen", // vision
+      "gemini-4-hydrogen", // cards
+    ]);
+  });
+
+  it("reads a model `agy models` listed at one effort only, and runs it under that listed id", () => {
+    // CLI Funnel 0.6.1 groups a model's effort variants, but keeps the suffix when the tool lists only one of them.
+    const oneLevel = (...ids: string[]): AutoProvider => ({
+      ...today,
+      models: ids.map((id) => model(id, [])),
+    });
+    const flash = oneLevel("gemini-3.8-flash-low", "claude-sonnet-5-5");
+    expect(pickModel(flash, "fast")?.id).toBe("gemini-3.8-flash-low");
+    const gemini4 = oneLevel(
+      "gemini-4-hydrogen-low",
+      "gemini-4-carbon-high",
+      "claude-sonnet-5-5",
+      "claude-opus-5-5",
+    );
+    expect(
+      ["fast", "mid", "strong"].map(
+        (tier) => pickModel(gemini4, tier as "fast")?.id,
+      ),
+    ).toEqual([
+      "gemini-4-hydrogen-low",
+      "gemini-4-hydrogen-low",
+      "gemini-4-carbon-high",
+    ]);
+    expect(
+      pickModel(oneLevel("gemini-3.1-pro-high", "claude-opus-5-5"), "strong")
+        ?.id,
+    ).toBe("gemini-3.1-pro-high");
+  });
+
+  it("falls back from Neon to Carbon for the strong tier", () => {
+    const withoutNeon = {
+      ...today,
+      models: today.models.filter((entry) => entry.id !== "gemini-4-neon"),
+    };
+    expect(pickModel(withoutNeon, "strong")?.id).toBe("gemini-4-carbon");
+  });
+});

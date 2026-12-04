@@ -6,23 +6,25 @@ Each release lists what changed for students, in English and Italian. The GitHub
 
 ### English
 
-Pyxis 0.4.3 fixes two problems of 0.4.2. Your workspace stays as it is, so 0.4.2 can still open it.
+Pyxis 0.4.3 fixes three problems of 0.4.2. Your workspace stays as it is, so 0.4.2 can still open it.
 
 #### Fixed
 
 - While your computer had no network connection, Pyxis didn't answer: a search in the flashcard list didn't return and a new subject wasn't saved until the connection came back. These reads and saves happen on your computer, so they no longer wait for the network.
 - On Windows and Linux, if you closed the window after Pyxis had run Python code, Pyxis kept running without a window. Closing the window now quits Pyxis.
 - On macOS, in the same case, clicking Pyxis in the Dock opened no window. It now opens one.
+- With Antigravity, Pyxis could choose Gemini 3.8 Flash, which Google no longer offers to every account, and, for an account without a Gemini Pro model, it ran the other tasks on Claude models through Antigravity. Pyxis now chooses only among the models your account lists, and uses Gemini 4: Hydrogen for most tasks, and Neon, or Carbon if your account lacks it, to plan an exam.
 
 ### Italiano
 
-Pyxis 0.4.3 corregge due problemi della 0.4.2. Il tuo spazio di lavoro resta com'è, quindi la 0.4.2 lo apre ancora.
+Pyxis 0.4.3 corregge tre problemi della 0.4.2. Il tuo spazio di lavoro resta com'è, quindi la 0.4.2 lo apre ancora.
 
 #### Corretti
 
 - Quando il computer era senza connessione di rete, Pyxis non rispondeva: una ricerca nell'elenco delle flashcard non dava risultati e una nuova materia non veniva salvata finché la connessione non tornava. Queste letture e questi salvataggi avvengono sul tuo computer, quindi non aspettano più la rete.
 - Su Windows e Linux, se chiudevi la finestra dopo che Pyxis aveva eseguito codice Python, Pyxis restava in esecuzione senza finestra. Ora chiudere la finestra chiude anche Pyxis.
 - Su macOS, nello stesso caso, un clic su Pyxis nel Dock non apriva nessuna finestra. Ora ne apre una.
+- Con Antigravity, Pyxis poteva scegliere Gemini 3.8 Flash, che Google non offre più a tutti gli account, e, per un account senza un modello Gemini Pro, usava modelli Claude tramite Antigravity per le altre attività. Ora Pyxis sceglie solo tra i modelli che il tuo account elenca e usa Gemini 4: Hydrogen per quasi tutto, e Neon, o Carbon se il tuo account non lo ha, per pianificare un esame.
 
 ## 0.4.2
 
