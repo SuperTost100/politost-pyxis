@@ -500,7 +500,13 @@ export function deleteNote(view: DeleteProposalView): string {
         ? `deleting the concept map "${view.name}"`
         : `deleting the unfinished quiz${view.name ? ` on ${view.name}` : ""}`;
   if (view.state === "applied") return `[Pyxis tool ${TOOL}: you proposed ${what}; the student confirmed, and it is deleted.]`;
-  if (view.state === "restored") return `[Pyxis tool ${TOOL}: you proposed ${what}; the student deleted it, then undid the deletion, so it is back.]`;
+  if (view.state === "restored") {
+    // «Annulla» brings back only the cards nobody restored or removed again since, which can be fewer than it took.
+    const left = view.kind === "flashcards" && view.back !== null ? view.count - view.back : 0;
+    return left > 0
+      ? `[Pyxis tool ${TOOL}: you proposed ${what}; the student deleted it, then undid the deletion, which brought back ${view.back} of the ${view.count} flashcards: the other${left === 1 ? " one was" : "s were"} restored or deleted again since.]`
+      : `[Pyxis tool ${TOOL}: you proposed ${what}; the student deleted it, then undid the deletion, so it is back.]`;
+  }
   if (view.state === "declined") return `[Pyxis tool ${TOOL}: you proposed ${what}; the student chose not to, so nothing was deleted.]`;
   if (view.state === "stale") return `[Pyxis tool ${TOOL}: you proposed ${what}; it changed before the student decided, so nothing was deleted.]`;
   if (view.state === "expired") return `[Pyxis tool ${TOOL}: you proposed ${what}; a later proposal replaced it, so nothing was deleted through it.]`;

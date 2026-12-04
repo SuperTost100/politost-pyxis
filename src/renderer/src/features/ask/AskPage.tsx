@@ -166,6 +166,7 @@ const Reply = memo(function Reply({
   last,
   busy,
   locked = false,
+  sending = false,
   onRegenerate,
   onAnswerStronger,
   onSuggest,
@@ -181,6 +182,8 @@ const Reply = memo(function Reply({
   busy: boolean;
   /** An answer in this chat is being written: the reply's waiting proposals cannot be decided until it ends. */
   locked?: boolean;
+  /** An answer is being written, here or in another chat: a proposal's «Chiedi di nuovo» could not be sent until it ends. */
+  sending?: boolean;
   onRegenerate?: () => void;
   onAnswerStronger?: () => void;
   onSuggest: (text: string) => void;
@@ -262,12 +265,12 @@ const Reply = memo(function Reply({
         line={saved}
         view={row.tools?.[saved]}
         onWaiting={proposalWaiting}
-        onAsk={busy ? undefined : onSuggest}
+        onAsk={busy || sending ? undefined : onSuggest}
         fresh={arriving}
         locked={locked}
       />
     ) : null;
-  }, [chatId, row.tools, proposalWaiting, busy, onSuggest, arriving, locked]);
+  }, [chatId, row.tools, proposalWaiting, busy, sending, onSuggest, arriving, locked]);
   return (
     <ChatMessage
       engine={engineTag(row)}
@@ -1204,6 +1207,7 @@ export function AskPage() {
                 busy={row.id === lastTutorId && busy}
                 // Only a reply with a proposal changes with the lock, so the others are not drawn again for it.
                 locked={streamHere && holdsProposal(row)}
+                sending={busy && holdsProposal(row)}
                 onRegenerate={chatId ? regenerateNow : undefined}
                 onAnswerStronger={chatId ? strongerNow : undefined}
                 onSuggest={suggest}

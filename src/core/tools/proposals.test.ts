@@ -235,6 +235,25 @@ describe("propose_path_change", () => {
     expect(db.prepare("SELECT count(*) FROM chat_tool_results").pluck().get()).toBe(0);
   });
 
+  it("refuses to remove, move or place after a title that two of the path's topics share", async () => {
+    const { db, planId } = fixture();
+    // A path built from two books can hold two topics of one name, which the card could not tell apart.
+    db.prepare("INSERT INTO topics (id, plan_id, title, position, created_at) VALUES ('dyn-2', ?, 'Dinamica', 99, 1)").run(planId);
+    const tool = proposePathTool(db);
+    for (const args of [
+      { remove_topics: ["Dinamica"] },
+      { move_topics: [{ title: "dinamica", first: true }] },
+      { move_topics: [{ title: "Fluidi", after: "Dinamica" }] },
+      { add_topics: [{ title: "Statica", after: "Dinamica" }] },
+    ]) {
+      const out = await tool.run(turn({ planId, subject: null }), pathInput.parse(args));
+      expect(out.declined).toBe(true);
+      expect(out.text).toMatch(/2 topics called "Dinamica"/);
+    }
+    // A unique title still works.
+    expect((await tool.run(turn({ planId, subject: null }), pathInput.parse({ remove_topics: ["Fluidi"] }))).declined).toBeUndefined();
+  });
+
   it("tells the model what it asked for and is already so", async () => {
     const { db, planId } = fixture();
     const out = await proposePathTool(db).run(
@@ -599,6 +618,8 @@ describe("what the security read asked for", () => {
     const back = decideProposal(db, "chat", id, "undo", undefined) as DeleteProposalView;
     expect(back).toMatchObject({ state: "restored", back: 2 });
     expect(db.prepare("SELECT id FROM cards WHERE removed = 1").pluck().all()).toEqual(["c2"]);
+    // The model's next turn hears that only some came back.
+    expect(toolNote(back)).toMatch(/undid the deletion, which brought back 2 of the 3 flashcards: the other one was restored or deleted again since\.\]$/);
   });
 
   it("does not put a map back over a map that holds its id again, and says it can no longer", async () => {

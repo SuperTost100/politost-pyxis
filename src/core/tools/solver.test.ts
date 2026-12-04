@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
 import { askTurn, readChat, regenerateTurn } from "../chat/turn";
 import { currentSession } from "../chat/sessions";
-import { clearBench, isBenched } from "../engine/bench";
+import { benchEngine, clearBench, isBenched } from "../engine/bench";
 import type { EngineResult, TurnInput } from "../engine/funnel";
-import { rememberReady, setFeatureOff, solverSelection } from "../engine/selection";
+import { forgetFirstPlan, rememberReady, setFeatureOff, solverSelection } from "../engine/selection";
 import { setUsageRecorder, type UsageScope } from "../engine/usage";
 import type { AutoProvider } from "../engine/auto";
 import { forgetModels, rememberModels } from "../engine/efforts";
@@ -80,6 +80,16 @@ describe("ask_stronger_model: which model", () => {
     expect(solverSelection(db, { provider: "antigravity", model: "gemini-3.8-flash" })).toEqual({ provider: "antigravity", model: "gemini-4-neon", effort: "medium" });
     // The chat's tool is out: no other tool's strong model takes its place.
     rememberReady([codex]);
+    expect(solverSelection(db, { provider: "claude", model: "claude-sonnet-5-5" })).toBeNull();
+  });
+
+  it("takes the stored automatic row when no plan holds the tool, but not for a tool out of requests", () => {
+    const db = setup();
+    pin(db, { provider: "claude", model: "claude-opus-5-5", effort: "high", auto: true });
+    forgetFirstPlan();
+    expect(solverSelection(db, { provider: "claude", model: "claude-sonnet-5-5" })).toMatchObject({ model: "claude-opus-5-5" });
+    rememberReady([claude, codex]);
+    benchEngine("claude", "limit");
     expect(solverSelection(db, { provider: "claude", model: "claude-sonnet-5-5" })).toBeNull();
   });
 

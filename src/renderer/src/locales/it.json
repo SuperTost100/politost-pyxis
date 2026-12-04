@@ -2208,8 +2208,8 @@
     "buildProgress": "{{percent}}% fatto",
     "topicsFound": "Gli argomenti che ho trovato",
     "topicsFoundNote": "Ogni argomento ha già il suo posto nel percorso. Nomi e ordine li cambi dopo.",
-    "seedDropped_one": "Una fonte proposta dalla chat non è più nella Libreria e non è tra quelle scelte.",
-    "seedDropped_other": "{{count}} fonti proposte dalla chat non sono più nella Libreria e non sono tra quelle scelte."
+    "seedDropped_one": "Una fonte proposta dalla chat non è più nella Libreria o non si può usare, quindi non è tra quelle scelte.",
+    "seedDropped_other": "{{count}} fonti proposte dalla chat non sono più nella Libreria o non si possono usare, quindi non sono tra quelle scelte."
   },
   "shared": {
     "title": "Apri un esame condiviso",

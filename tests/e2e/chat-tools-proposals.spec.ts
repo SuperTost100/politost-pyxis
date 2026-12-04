@@ -279,6 +279,81 @@ test("a waiting proposal locks while the next message is answered, and unlocks a
   }
 });
 
+test("«Chiedi di nuovo» on an earlier reply's changed proposal waits while another answer is written", async () => {
+  test.setTimeout(240000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-chat-propose-ask-again-"));
+  let { app, page } = await start(userData, {
+    PYXIS_E2E_REPLY: ["Ecco la proposta.", `@@tool propose_path_change ${JSON.stringify({ weekly_hours: 9 })}`, "Dimmi tu."].join("\n"),
+  });
+  try {
+    await openChat(page, "path-chat");
+    await ask(page, "Portami a 9 ore a settimana.");
+    const card = () => page.getByRole("region", { name: /^Da confermare/ });
+    await expect(card().getByRole("button", { name: "Applica" })).toBeEnabled({ timeout: 30000 });
+    await app.close();
+
+    app = await launchPyxis({ userData, env: { PYXIS_E2E_REPLY: "Certo, ne parliamo.", PYXIS_E2E_REPLY_DELAY: "4000" } });
+    page = await app.firstWindow();
+    await openChat(page, "path-chat");
+    // The exam changes before Applica: the card says so and offers to ask again.
+    await page.evaluate(() =>
+      window.pyxis.invoke("plans.settings", { planId: "p-phys", title: "Fisica I", target: 0.75, sessions: [] }),
+    );
+    await card().getByRole("button", { name: "Applica" }).click();
+    const askAgain = page.getByRole("button", { name: "Chiedi di nuovo" });
+    await expect(askAgain).toBeVisible({ timeout: 30000 });
+    // A later reply makes that card an earlier reply's.
+    await ask(page, "Intanto parliamo d'altro.");
+    await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0, { timeout: 30000 });
+    await expect(askAgain).toBeVisible();
+    // While the next answer is written, asking again could not be sent, so the button waits for it.
+    await ask(page, "E poi?");
+    await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toBeVisible();
+    await expect(askAgain).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0, { timeout: 30000 });
+    await expect(askAgain).toBeVisible();
+  } finally {
+    await app.close().catch(() => undefined);
+    removeTestFolder(userData);
+  }
+});
+
+test("«Modifica prima» keeps a proposed source the Library list on screen was read before", async () => {
+  test.setTimeout(240000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-chat-propose-exam-seed-"));
+  const { app, page } = await start(userData, {
+    PYXIS_E2E_REPLY: ["Posso crearlo così.", `@@tool propose_exam ${JSON.stringify({ title: "Chimica generale" })}`, "Dimmi tu."].join("\n"),
+  });
+  try {
+    // The Library is read once, with only the first source of Chimica.
+    await page.evaluate(() => {
+      location.hash = "/exams/library";
+    });
+    await expect(page.getByText("Dispense di Chimica 2026").first()).toBeVisible({ timeout: 30000 });
+    await openChat(page, "exam-chat");
+    // A second source arrives while the Library is not on screen, so the list read above is not read again.
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    try {
+      seedSource(db, { id: "notes", title: "Appunti di stechiometria", subjectId: "chem", document: { id: "notes-doc" }, passages: [{ id: "pn1", text: "Le moli.", section: "Moli" }] });
+    } finally {
+      db.close();
+    }
+    await ask(page, "Mi prepari l'esame di Chimica generale?");
+    const card = page.getByRole("region", { name: "Da confermare: Nuovo esame: Chimica generale" });
+    await expect(card.getByText(/Appunti di stechiometria/)).toBeVisible({ timeout: 30000 });
+    await card.getByRole("button", { name: "Modifica prima" }).click();
+    await expect(page.locator("#plan-title")).toHaveValue("Chimica generale");
+    await page.getByRole("button", { name: "Non ho ancora la data" }).click();
+    await page.getByRole("button", { name: "Continua" }).click();
+    await expect(page.getByText("Dispense di Chimica 2026").first()).toBeVisible();
+    await expect(page.getByText("Appunti di stechiometria").first()).toBeVisible();
+    await expect(page.getByText(/proposte? dalla chat non (è|sono) più/)).toHaveCount(0);
+  } finally {
+    await app.close().catch(() => undefined);
+    removeTestFolder(userData);
+  }
+});
+
 test("a new exam is a draft until «Crea l'esame», which starts its build; «Modifica prima» opens the form filled in", async () => {
   test.setTimeout(300000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-chat-propose-exam-"));

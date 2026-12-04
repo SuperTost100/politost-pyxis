@@ -349,8 +349,9 @@ export function setFeatureOff(db: Database.Database, feature: string, off: boole
 /**
  * The model a chat turn hands a hard exercise to (`tools/solver.ts`), or null when the chat has none to hand it to. It
  * is always a model of the tool answering the chat, which already holds this conversation, so nothing the chat could
- * not send reaches another tool: the strong model the automatic choice gives that tool (`plannedOn`), or before the
- * first plan of this run the one the stored row names for it. "Esercizi difficili" has no model of its own to pin, only
+ * not send reaches another tool: the strong model the automatic choice gives that tool (`plannedOn`), or, when no plan
+ * holds that tool (before the first plan of this run), the one the stored row names for it, unless the tool is out of
+ * requests. "Esercizi difficili" has no model of its own to pin, only
  * the effort the student may pick for it. Null when the task is switched off, when the tool has no such model, and when
  * that model is the one already answering (a chat pinned to the strong model, or "answer again with the strongest
  * model").
@@ -361,7 +362,10 @@ export function solverSelection(
 ): Omit<StoredSelection, "auto" | "effortChoice" | "chosenFor"> | null {
   if (isFeatureOff(db, "solve")) return null;
   const own = readRow(db, "solve");
-  const base = plannedOn(chat.provider, "solve") ?? (own?.auto === true && own.provider === chat.provider ? own : undefined);
+  // A tool out of requests takes no sub-call through the stored row either: it would only fail there.
+  const base =
+    plannedOn(chat.provider, "solve") ??
+    (own?.auto === true && own.provider === chat.provider && !isBenched(chat.provider) ? own : undefined);
   if (!base) return null;
   const listed = effortsOf(base.provider, base.model);
   const picked = own?.effortChoice && listed?.includes(own.effortChoice) ? own.effortChoice : undefined;
