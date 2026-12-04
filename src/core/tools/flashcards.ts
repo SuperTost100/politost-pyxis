@@ -141,7 +141,6 @@ export function flashcardsTool(db: Database.Database): Tool {
           text: askForSubject(db, "the cards", filed.candidates),
         };
       const engine = turn.engine();
-      turn.tally.cards = used + args.cards.length;
       const saved = db.transaction(() => {
         const result = saveProposedCardIds(db, {
           ...("planId" in where ? { planId: where.planId, topicId: null } : { subjectId: where.subjectId }),
@@ -175,6 +174,8 @@ export function flashcardsTool(db: Database.Database): Tool {
         turn.kept[key] = resultId;
         return { ...result, resultId };
       })();
+      // Only cards created count: a call whose fronts were all in the deck leaves the answer room for new ones.
+      turn.tally.cards = used + saved.saved;
       if (!saved.resultId)
         return {
           text: `All ${saved.skipped} cards were already in the deck of ${where.deck}, so none was added. Tell the student in one sentence.`,

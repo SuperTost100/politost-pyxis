@@ -469,16 +469,18 @@ export function modelNotOffered(err: unknown): boolean {
 
 /**
  * A run that failed because of the tools it was given, before it answered: a server name the user's Codex config already
- * has (`invalid-selection`), a transport that refuses servers (`unsupported`), or a CLI that could not start the server.
- * The turn then runs again without tools, as it would on a tool that takes none, but only when the attempt wrote nothing
- * and called none of Pyxis's tools: a call may already have saved cards, which a second attempt would make again.
+ * has (`invalid-selection`) or a transport that refuses servers (`unsupported`), which last until core restarts
+ * (`"refused"`), or a CLI that could not start the server, which may be passing (`"failed"`). The turn then runs again
+ * without tools, as it would on a tool that takes none, but only when the attempt wrote nothing and called none of
+ * Pyxis's tools: a call may already have saved cards, which a second attempt would make again.
  */
-function toolsRefused(err: unknown): boolean {
+function toolsRefused(err: unknown): "refused" | "failed" | false {
   // A model the account does not offer carries the same code, and a run without tools would ask for that model again.
   if (modelNotOffered(err)) return false;
   const code = err && typeof err === "object" && "code" in err ? String((err as { code: unknown }).code) : "";
+  if (code === "invalid-selection" || code === "unsupported") return "refused";
   const message = err instanceof Error ? err.message : String(err);
-  return code === "invalid-selection" || code === "unsupported" || /\bmcp\b/i.test(message);
+  return /\bmcp\b/i.test(message) ? "failed" : false;
 }
 
 export async function runTurn(input: TurnInput): Promise<EngineResult> {
@@ -715,11 +717,12 @@ async function turn(input: TurnInput): Promise<EngineResult> {
           sessionId = undefined;
           continue;
         }
-        // The tools were refused before anything was written or called: the same turn runs again without them, and this
-        // tool is not offered them again until core restarts.
-        if (servers && !text && !reached && !input.signal?.aborted && toolsRefused(err)) {
+        // The tools were refused or failed before anything was written or called: the same turn runs again without them.
+        // A tool that refused them is not offered them again until core restarts.
+        const refusal = servers && !text && !reached && !input.signal?.aborted ? toolsRefused(err) : false;
+        if (refusal) {
           servers = undefined;
-          markToolsRefused(selection.provider);
+          if (refusal === "refused") markToolsRefused(selection.provider);
           continue;
         }
         if (reached && err && typeof err === "object") Object.assign(err, { toolsReached: true });

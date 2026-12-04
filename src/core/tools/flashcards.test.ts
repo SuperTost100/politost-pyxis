@@ -130,6 +130,18 @@ describe("create_flashcards", () => {
     expect(flashcardsInput.parse({ cards: cards(1), title: "x".repeat(120) }).title).toHaveLength(80);
   });
 
+  it("counts only the cards it created against the cap, so an answer that proposed fronts already there can go on", async () => {
+    const db = fixture();
+    const tool = flashcardsTool(db);
+    await tool.run(turn({ planId: null, subject: "Fisica 1" }), args(CARDS_PER_TURN));
+    const answer = turn({ planId: null, subject: "Fisica 1" });
+    const repeated = await tool.run(answer, args(CARDS_PER_TURN));
+    expect(repeated.text).toMatch(/^All 30 cards were already in the deck/);
+    const next = await tool.run(answer, flashcardsInput.parse({ cards: cards(1, 100) }));
+    expect(next.declined).toBeUndefined();
+    expect(next.text).toMatch(/^Created 1 flashcard in the deck of Fisica 1\./);
+  });
+
   it("adds a later call of the same answer to the result the first one stored", async () => {
     const db = fixture();
     const tool = flashcardsTool(db);

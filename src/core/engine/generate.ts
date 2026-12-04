@@ -73,7 +73,7 @@ export type GenerateInput = {
    * instead included, runs it at the lowest effort the model file gives that tool for it (`atLowEffort()`).
    */
   lowEffort?: string;
-  /** Called with the engine that answers instead when the selected one is out, before it starts. */
+  /** Called with the engine that answers instead, before it starts: one the selected engine moved to, or the one a saved selection now names. */
   onEngine?: (selection: Omit<Selection, "cwd" | "access">) => void;
   run?: typeof runTurn;
 };
@@ -261,6 +261,8 @@ export async function generate(input: GenerateInput): Promise<GenerateOutput> {
     // The replacement must read the pictures the call carries, as every other move does (`seenBy`).
     if (!seenBy(input, current)) throw new IpcError("engine-missing", "engines.errors.engine-missing");
     input = { ...input, selection: current };
+    // The caller still holds the saved selection: a chat must know its token went to Antigravity (`chat/turn.ts`).
+    input.onEngine?.(current);
   }
   const start = startingMove(input);
   if (start) return moveOn(input, start.to, start.reason);

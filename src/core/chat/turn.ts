@@ -354,12 +354,20 @@ export function splitFollowups(text: string): { body: string; followups: string[
   // A reply cut short, or a model that forgets the closing tag, still has its suggestions read and kept out of the text.
   const match = text.match(/<followups>([\s\S]*?)(?:<\/followups>|$)/i);
   if (!match?.[1]) return { body: text.trim(), followups: [] };
+  // A tool the model called while writing its suggestions keeps its result in the reply, where the card and «Annulla» are.
+  const blocks: string[] = [];
   const followups = match[1]
+    .replace(/^```pyxis-tool\n[^\n]*\n```$/gm, (block) => {
+      blocks.push(block);
+      return "";
+    })
     .split("\n")
     .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim())
     .filter(Boolean)
     .slice(0, 3);
-  return { body: text.replace(match[0], "").trim(), followups };
+  const before = text.slice(0, match.index).trimEnd();
+  const after = text.slice(match.index! + match[0].length).trimStart();
+  return { body: [before, ...blocks, after].filter(Boolean).join("\n\n"), followups };
 }
 
 /**
@@ -595,7 +603,9 @@ async function gatherWithFiles(
   const sourceIds = scope.sourceIds.filter((id) => !own.includes(id));
   if (!scope.withLibrary && sourceIds.length === 0) return { hits: [], covered: false, usedVectors: false, relevant: [] };
   const topic = topicWords(text, POINTING).join(" ");
-  const options = { ...scope, sourceIds, limit: CHAT_PASSAGES, nearDistance: FILES_NEAR_DISTANCE };
+  // Every ranked hit: the merge keeps only the relevant ones, so a relevant one ranked below passages that are not still
+  // has its place.
+  const options = { ...scope, sourceIds, limit: Number.POSITIVE_INFINITY, nearDistance: FILES_NEAR_DISTANCE };
   const files = filesText ? await retrieveWithModel(db, `${topic}\n${filesText}`, { ...options, embed }) : undefined;
   // The question's own vector, already computed, with only its topic words for the lexical side.
   const asked = topic ? await retrieveWithModel(db, topic, { ...options, embed: question }) : undefined;
@@ -1053,6 +1063,10 @@ export async function askTurn(
       ? { ...result, leftOut: report.leftOut.map(({ name, kind, error }) => ({ name, kind, error })) }
       : result;
   } catch (err) {
+    // What this turn's tools made, when no reply was saved to hold it (an exam began while it was written, say), goes as
+    // «Annulla» takes it: nothing on screen could undo it. A stopped or failed reply that was saved keeps its results. A
+    // reply answered again settles them in `regenerateTurn`, which may put the earlier answer's back.
+    if (!replacing) dropStrayToolResults(db, chat.id);
     // A chat this turn created and could not answer is removed with its question and attachments. The student's
     // message goes back to the composer, so a retry starts one new chat instead of leaving an empty one behind.
     if (

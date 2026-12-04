@@ -427,6 +427,61 @@ describe("the Library search of a message with files", () => {
     expect(library).toContain("la loro formula generale è CnH2n+2");
   });
 
+  it("searches the Library by every file's words, not only the first file's, with no local search model", async () => {
+    const { library } = await ask("riassumi questi", async ({ db, workspace, write, attached }) => {
+      libraryFile(db, workspace, "Botanica", ["Nelle piante lo xilema e il floema trasportano la linfa."]);
+      return attached(
+        write("meccanica.txt", "Il moto rettilineo uniforme ha velocità costante e accelerazione nulla lungo una traiettoria rettilinea."),
+        write("botanica.txt", "Xilema e floema trasportano linfa grezza ed elaborata nelle piante vascolari."),
+      );
+    });
+    expect(library).toContain("lo xilema e il floema trasportano la linfa");
+  });
+
+  it("keeps a two-letter topic such as pH, with no local search model", async () => {
+    const { library } = await ask("pH?", async ({ db, workspace, write, attached }) => {
+      libraryFile(db, workspace, "Acidi", ["Il pH = −log[H⁺] misura l'acidità di una soluzione."]);
+      return attached(write("chimica.md", CHEMISTRY));
+    });
+    expect(library).toContain("Il pH = −log[H⁺]");
+  });
+
+  it("brings the passage the question asks about when a dozen passages its vector is near outrank it", async () => {
+    // A stand-in for the local search model: the question is near thirteen passages that share one of its words, close
+    // enough to rank and not to count as on topic, and far from the passage that has its words.
+    const unit = (index: number) => {
+      const vector = new Float32Array(384);
+      vector[index] = 1;
+      return vector;
+    };
+    const tangent = new Float32Array(384);
+    tangent[1] = 0.755;
+    tangent[2] = Math.sqrt(1 - 0.755 ** 2);
+    const near = (text: string) => (text.includes("alcani") ? unit(5) : unit(1));
+    const t = setup();
+    mathsSubject(t.db, t.workspace);
+    libraryFile(t.db, t.workspace, "Piante", Array.from({ length: 13 }, (_, i) => `La fotosintesi avviene nelle foglie, esempio ${i + 1}.`));
+    libraryFile(t.db, t.workspace, "Biologia", ["La fotosintesi clorofilliana trasforma luce, acqua e anidride carbonica in glucosio."]);
+    for (const row of t.db.prepare(`SELECT p.rowid AS n, p.text FROM passages p JOIN sources s ON s.id = p.source_id WHERE s.title IN ('Piante', 'Biologia')`).all() as Array<{ n: number; text: string }>)
+      t.db
+        .prepare(`INSERT INTO passages_vec (passage_rowid, embedding) VALUES (?, ?)`)
+        .run(BigInt(row.n), Buffer.from((row.text.includes("clorofilliana") ? unit(3) : tangent).buffer));
+    let prompt = "";
+    await askTurn(t.db, {
+      text: "come funziona la fotosintesi clorofilliana?",
+      subject: "Analisi",
+      ...(await t.attached(t.write("chimica.md", CHEMISTRY))),
+      workspace: t.workspace,
+      embed: near,
+      run: async (input) => {
+        prompt = input.prompt;
+        return reply;
+      },
+    });
+    t.db.close();
+    expect(prompt.slice(prompt.indexOf("<passages>"))).toContain("La fotosintesi clorofilliana trasforma luce");
+  });
+
   it("does not search the Library for the words of a request that only points at the file, in Italian or English", async () => {
     for (const [question, passage] of [
       ["Can you summarize this?", "You can differentiate a polynomial term by term."],

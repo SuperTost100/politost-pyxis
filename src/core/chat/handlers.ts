@@ -36,11 +36,17 @@ function recordedReply(text: string, delayMs: number) {
   return async (input: { signal?: AbortSignal; onDelta?: (text: string) => void; tools?: TurnInput["tools"] }) => {
     const pause = (ms: number) =>
       new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(resolve, ms);
-        input.signal?.addEventListener("abort", () => {
+        // A Stop that came before the pause, while the turn was set up, ends it too.
+        if (input.signal?.aborted) return reject(new DOMException("aborted", "AbortError"));
+        const stop = () => {
           clearTimeout(timer);
           reject(new DOMException("aborted", "AbortError"));
-        });
+        };
+        const timer = setTimeout(() => {
+          input.signal?.removeEventListener("abort", stop);
+          resolve();
+        }, ms);
+        input.signal?.addEventListener("abort", stop, { once: true });
       });
     const parts = text.split(/^@@tool (\S+) (.*)$\n?/m);
     let shown = "";
