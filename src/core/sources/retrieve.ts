@@ -161,12 +161,29 @@ const STOP = new Set([
   "definizione",
 ]);
 
+/** A word long enough to name something: three letters, or two with a capital after the first, as pH, UV or AI. */
+function namesSomething(word: string): boolean {
+  return word.length >= 3 || (word.length === 2 && /\p{Lu}/u.test(word[1]!));
+}
+
+/**
+ * The eight words a keyword search looks for. Each line of the query gives one in turn, so a query made of several texts
+ * (the opening of each file of a message) searches them all, not only the first one's words.
+ */
 export function contentWords(query: string): string[] {
-  const words = query.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [];
-  const kept = words.filter(
-    (word) => word.length >= 3 && !STOP.has(word.toLocaleLowerCase("it")),
-  );
-  return (kept.length > 0 ? kept : words).slice(0, 8);
+  const lines = query.split("\n").map((line) => line.match(/\p{L}[\p{L}\p{N}]*/gu) ?? []);
+  const kept = lines.map((words) => words.filter((word) => namesSomething(word) && !STOP.has(word.toLocaleLowerCase("it"))));
+  const from = kept.some((words) => words.length > 0) ? kept : lines;
+  const taken: string[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; taken.length < 8 && from.some((words) => index < words.length); index += 1)
+    for (const words of from) {
+      const word = words[index];
+      if (word === undefined || seen.has(word.toLocaleLowerCase("it"))) continue;
+      seen.add(word.toLocaleLowerCase("it"));
+      taken.push(word);
+    }
+  return taken.slice(0, 8);
 }
 
 /**
@@ -176,7 +193,7 @@ export function contentWords(query: string): string[] {
 export function topicWords(query: string, skip: ReadonlySet<string>): string[] {
   return (query.match(/\p{L}[\p{L}\p{N}]*/gu) ?? []).filter((word) => {
     const lower = word.toLocaleLowerCase("it");
-    return word.length >= 3 && !STOP.has(lower) && !skip.has(lower);
+    return namesSomething(word) && !STOP.has(lower) && !skip.has(lower);
   });
 }
 

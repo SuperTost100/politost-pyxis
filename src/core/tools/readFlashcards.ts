@@ -154,12 +154,12 @@ export function readCards(db: Database.Database, chatId: string, where: Place, a
   };
   if (args.ids) {
     const rows = db
-      .prepare(`${select} WHERE c.removed = 0 AND c.id IN (SELECT value FROM json_each(?)) ORDER BY c.rowid`)
+      .prepare(`${select} WHERE c.removed = 0 AND ${VISIBLE} AND c.id IN (SELECT value FROM json_each(?)) ORDER BY c.rowid`)
       .all(chatId, JSON.stringify(args.ids)) as Row[];
     const missing = args.ids.filter((id) => !rows.some((row) => row.id === id));
     return {
       total: rows.length,
-      ...(missing.length ? { missing: `${missing.length} of the ids are not in the deck (deleted, or never cards): ${listOf(missing)}.` } : {}),
+      ...(missing.length ? { missing: `${missing.length} of the ids are not in the deck (deleted, in an archived exam or topic, or never cards): ${listOf(missing)}.` } : {}),
       cards: rows.map((row) => card(row, true)),
     };
   }

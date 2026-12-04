@@ -2208,8 +2208,8 @@
     "buildProgress": "{{percent}}% done",
     "topicsFound": "The topics I found",
     "topicsFoundNote": "Each topic already has its place in the path. You can change names and order later.",
-    "seedDropped_one": "A source the chat proposed is no longer in the Library, so it is not among the chosen ones.",
-    "seedDropped_other": "{{count}} sources the chat proposed are no longer in the Library, so they are not among the chosen ones."
+    "seedDropped_one": "A source the chat proposed is no longer in the Library or can't be used, so it is not among the chosen ones.",
+    "seedDropped_other": "{{count}} sources the chat proposed are no longer in the Library or can't be used, so they are not among the chosen ones."
   },
   "shared": {
     "title": "Open a shared exam",
@@ -4574,6 +4574,7 @@
     "reportTitle": "Report a problem",
     "reportBody": "The form on GitHub opens with the Pyxis version and your system filled in. If you export the logs and attach the file to the report, it's easier to find out what happened.",
     "openForm": "Open the form",
+    "openFormFailed": "The browser didn't open. Try again.",
     "exportFirst": "Export logs",
     "issueBody": "**What happened**\n\n\n**What you expected**\n\n\n**How to make it happen again**\n\n\n---\nPyxis {{version}}\nSystem: {{system}}\n"
   }

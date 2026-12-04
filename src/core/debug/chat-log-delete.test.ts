@@ -1,13 +1,19 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { deleteChat } from "../chat/turn";
 import { openDatabase } from "../db/connection";
 import { jobHandlers } from "../jobs/handlers";
 import { createRunner } from "../jobs/runner";
 import { putSetting } from "../settings";
 import { tempDir } from "../test-temp";
-import { flushDebugLog, setDebugLogRoot, setDebugOn } from "./log";
+import { flushDebugLog, logToolCall, removeChatLog, setDebugLogRoot, setDebugOn } from "./log";
+import { setRedact } from "./mask";
+
+beforeAll(async () => {
+  const { redact } = await import("../engine/funnel");
+  setRedact(redact);
+});
 
 afterEach(() => {
   setDebugLogRoot("");
@@ -33,6 +39,27 @@ describe("detailed logs leave with what they belong to", () => {
     } finally {
       db.close();
     }
+  });
+
+  it("stays deleted when a turn still running when its chat was deleted writes to it afterwards", async () => {
+    const root = tempDir("pyxis-chatlog-");
+    const logs = join(root, "logs");
+    setDebugLogRoot(logs);
+    setDebugOn(true);
+    const chatId = "0190c8a2-0000-7000-8000-0000000000d2";
+    logToolCall(chatId, { tool: "create_flashcards", outcome: "made", ms: 1, args: { topic: "Teorema di Rolle" }, text: "ok" });
+    await flushDebugLog();
+    const file = join(logs, "chats", `${chatId}.jsonl`);
+    expect(existsSync(file)).toBe(true);
+    // A late line queued while the removal waits, and one after it, as a turn's engine call ends after the delete.
+    const removed = removeChatLog(chatId);
+    logToolCall(chatId, { tool: "create_flashcards", outcome: "made", ms: 1, args: { topic: "Teorema di Rolle" }, text: "ok" });
+    await removed;
+    logToolCall(chatId, { tool: "create_flashcards", outcome: "made", ms: 1, args: { topic: "Teorema di Rolle" }, text: "ok" });
+    await flushDebugLog();
+    expect(existsSync(file)).toBe(false);
+    const left = readdirSync(join(logs, "chats")).map((name) => readFileSync(join(logs, "chats", name), "utf8")).join("");
+    expect(left).not.toContain("Rolle");
   });
 
   it("are all gone once turning debug mode off has returned", async () => {

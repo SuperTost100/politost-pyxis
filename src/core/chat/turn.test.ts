@@ -67,6 +67,12 @@ describe("splitFollowups", () => {
       "**Perché** vale?",
     ]);
   });
+  it("keeps a tool's result the model called from inside the suggestions in the reply, where its card can be undone", () => {
+    const id = "0193a7c2-0000-7000-8000-000000000001";
+    const split = splitFollowups(`Risposta.\n<followups>\n- Spiegami meglio\n\n\`\`\`pyxis-tool\n${id}\n\`\`\`\n\nE poi?\n</followups>`);
+    expect(split.body).toBe(`Risposta.\n\n\`\`\`pyxis-tool\n${id}\n\`\`\``);
+    expect(split.followups).toEqual(["Spiegami meglio", "E poi?"]);
+  });
 });
 
 describe("chatTitleFrom", () => {

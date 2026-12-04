@@ -141,6 +141,10 @@ describe("read_flashcards", () => {
     db.prepare("UPDATE cards SET removed = 1 WHERE id = 'gen'").run();
     db.prepare("UPDATE topics SET archived_at = 1 WHERE title = 'Cinematica'").run();
     expect(ids(await read(db, place)).sort()).toEqual(["loose", "there"]);
+    // Nor by id, read before the topic was archived.
+    const byId = await read(db, place, { ids: ["here", "there"] });
+    expect(ids(byId)).toEqual(["there"]);
+    expect(byId.missing).toMatch(/1 of the ids are not in the deck.*archived.*"here"/);
   });
 
   it("caps the list, counts what it left out, cuts a long text and gives it whole by id", async () => {
@@ -353,6 +357,18 @@ describe("propose_delete, the ways of naming cards that read_flashcards brings",
     expect(db.prepare("SELECT removed FROM cards WHERE id = 'chem1'").pluck().get()).toBe(0);
     decideProposal(db, "chat", id, "undo", undefined);
     expect(db.prepare("SELECT count(*) FROM cards WHERE removed = 1").pluck().get()).toBe(0);
+  });
+
+  it("finds a subject named with two spaces inside, as the Library lets a student write it, by its name with one or two", async () => {
+    const { db, planId } = fixture();
+    jobs(db);
+    db.prepare("UPDATE subjects SET name = 'Chimica  generale' WHERE id = 'chem'").run();
+    const tool = proposeDeleteTool(db);
+    for (const subject of ["Chimica  generale", "chimica generale"]) {
+      const out = await tool.run(turn({ planId, subject: "Fisica" }), deleteInput.parse({ kind: "flashcards", whole_subject: true, subject }));
+      expect(out.declined, subject).toBeUndefined();
+      expect(toolView(db, "chat", out.shown!.resultId), subject).toMatchObject({ set: "all", count: 1, place: "Chimica  generale" });
+    }
   });
 
   it("deletes exact cards by id in any subject, counts the student's among them, and refuses ids that are not cards", async () => {

@@ -87,6 +87,43 @@ describe("parseDisplayMath", () => {
     expect(parseDisplayMath("a - x^{2}")).toEqual([math("a - x^{2}")]);
   });
 
+  it("keeps a factor a student wrote after a space, and the one-letter words of the prose out", () => {
+    expect(parseDisplayMath("x^{2} + v t")).toEqual([math("x^{2} + v t")]);
+    expect(parseDisplayMath("Ho scritto x^{2} + v t^{2}, poi basta.")).toEqual([
+      text("Ho scritto "),
+      math("x^{2} + v t^{2}"),
+      text(", poi basta."),
+    ]);
+    expect(parseDisplayMath("Ottengo x^{2} e poi y^{2} o z^{2} a parte.")).toEqual([
+      text("Ottengo "),
+      math("x^{2}"),
+      text(" e poi "),
+      math("y^{2}"),
+      text(" o "),
+      math("z^{2}"),
+      text(" a parte."),
+    ]);
+    expect(parseDisplayMath("Vale x^{2} d'altra parte.")).toEqual([text("Vale "), math("x^{2}"), text(" d'altra parte.")]);
+  });
+
+  it("reads a mapping written like a drive letter, f:\\mathbb{R}, as math and not as a path", () => {
+    expect(parseDisplayMath(String.raw`Sia f:\mathbb{R}\to\mathbb{R} continua.`)).toEqual([
+      text("Sia f:"),
+      math(String.raw`\mathbb{R}\to\mathbb{R}`),
+      text(" continua."),
+    ]);
+    expect(parseDisplayMath(String.raw`g:\alpha\to\beta`)).toEqual([text("g:"), math(String.raw`\alpha\to\beta`)]);
+  });
+
+  it("keeps a Windows path plain even where a folder is named like a command, and the command alone a formula", () => {
+    expect(parseDisplayMath("C:\\Users\\max\\file.txt")).toEqual([text("C:\\Users\\max\\file.txt")]);
+    expect(parseDisplayMath("Salvato in D:\\dati\\sin\\x.csv, poi \\max f.")).toEqual([
+      text("Salvato in D:\\dati\\sin\\x.csv, poi "),
+      math("\\max f"),
+      text("."),
+    ]);
+  });
+
   it("keeps plain text, units, prices, snake_case, paths and URLs plain", () => {
     for (const plain of [
       "La soluzione esiste ed è unica.",

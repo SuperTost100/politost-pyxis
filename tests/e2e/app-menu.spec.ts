@@ -272,15 +272,24 @@ test("menu items open their pages, the shortcuts list, the updates check and the
 
     // Report a problem says what the form gets and offers the log export, then goes through openExternal to the issue
     // tracker only, with the version and the system filled in.
+    // The browser fails to open the first time: the dialog stays, says so, and the second try goes through.
     await app.evaluate(({ shell }) => {
-      (globalThis as unknown as { opened: string[] }).opened = [];
+      const state = globalThis as unknown as { opened: string[]; refused: boolean };
+      state.opened = [];
+      state.refused = false;
       shell.openExternal = async (url: string) => {
-        (globalThis as unknown as { opened: string[] }).opened.push(url);
+        if (!state.refused) {
+          state.refused = true;
+          throw new Error("no browser");
+        }
+        state.opened.push(url);
       };
     });
     await pick(app, "report-problem");
     const report = page.getByRole("dialog", { name: "Segnala un problema" });
     await expect(report.getByRole("button", { name: "Esporta i log" })).toBeVisible();
+    await report.getByRole("button", { name: "Apri il modulo" }).click();
+    await expect(report.getByRole("alert")).toHaveText("Il browser non si è aperto. Riprova.");
     await report.getByRole("button", { name: "Apri il modulo" }).click();
     await expect(report).toHaveCount(0);
     await expect

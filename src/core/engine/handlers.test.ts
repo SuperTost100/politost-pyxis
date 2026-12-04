@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/connection";
 import { engineHandlers } from "./handlers";
 import { selectionFor } from "./selection";
-import { getFunnel, runTurn } from "./funnel";
+import { endConversations, getFunnel, runTurn } from "./funnel";
 vi.mock("./funnel", async (original) => {
   const actual = await original<typeof import("./funnel")>();
-  return { ...actual, getFunnel: vi.fn(actual.getFunnel), runTurn: vi.fn() };
+  return { ...actual, getFunnel: vi.fn(actual.getFunnel), runTurn: vi.fn(), endConversations: vi.fn(actual.endConversations) };
 });
 
 describe("confirmed default engine", () => {
@@ -448,8 +448,11 @@ describe("hard exercises switched off", () => {
       handlers.setFeatureOff({ feature: "solve", off: true });
       expect(handlers.features()).toEqual({});
       expect(handlers.switchedOff()).toEqual({ solve: true });
+      vi.mocked(endConversations).mockClear();
       await handlers.autoConfigure({ reset: true, features: ["solve"] });
       expect(handlers.switchedOff()).toEqual({ solve: false });
+      // A live chat listed its tools while the task was off, so it starts over with the stronger model offered.
+      expect(endConversations).toHaveBeenCalled();
     } finally {
       vi.mocked(getFunnel).mockImplementation(real);
       db.close();

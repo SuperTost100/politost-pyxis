@@ -1026,6 +1026,23 @@ describe("a chosen engine whose subscription refuses the model", () => {
       expect(pinned.fallback).toBeUndefined();
     });
 
+    it("tells the caller which tool the moved call runs on before it runs, so a chat knows its token went to Antigravity", async () => {
+      const db = geminiOnly();
+      rememberReady([gemini]);
+      const order: string[] = [];
+      await generate({
+        selection: { provider: "agent", model: "grok-4.7", chosenFor: "chat" } as ReturnType<typeof selectionFor>,
+        prompt: "hi",
+        onEngine: (engine) => order.push(`engine:${engine.provider}`),
+        run: async (input) => {
+          order.push(`run:${input.selection.provider}`);
+          return result({ text: "ciao", provider: input.selection.provider, model: input.selection.model });
+        },
+      });
+      db.close();
+      expect(order).toEqual(["engine:antigravity", "run:antigravity"]);
+    });
+
     it("holds a job that names Cursor until the first plan exists, then moves it, so the first launch after the update does not fail it", async () => {
       forgetFirstPlan();
       rememberReady([]);

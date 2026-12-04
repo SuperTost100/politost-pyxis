@@ -214,6 +214,19 @@ function planTopics(
   const unknown = (title: string) => ({
     refused: `No topic of the path matches "${title}", so nothing was proposed. The path's topics are: ${list()}. Call again with titles from this list, or ask the student which one they mean.`,
   });
+  // Two topics of one name (a path built from two books) cannot be told apart on the card, so neither is named.
+  const named = [
+    ...(args.remove_topics ?? []),
+    ...(args.move_topics ?? []).flatMap((move) => [move.title, ...(move.after ? [move.after] : [])]),
+    ...(args.add_topics ?? []).flatMap((add) => (add.after ? [add.after] : [])),
+  ];
+  for (const title of named) {
+    const twins = before.filter((topic) => folded(topic.title) === folded(title)).length;
+    if (twins > 1)
+      return {
+        refused: `The path has ${twins} topics called "${before.find((topic) => folded(topic.title) === folded(title))!.title}", and the card could not show which one you mean, so nothing was proposed. Tell the student, who can change the path from the exam's page.`,
+      };
+  }
   const work: TopicAfter[] = before.map((topic) => ({ id: topic.id, title: topic.title, added: false, restored: false, movedFrom: null }));
   const existing = (title: string) => quizTopic(db, planId, title);
   /** Where a topic goes: after the one `after` names (in the list as it is now), first, or at the end. */

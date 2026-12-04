@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
 import { createRunner } from "../jobs/runner";
 import { IpcError } from "../../shared/ipc";
-import { extractPlain, storeExtracted } from "./documents";
+import { addExtractionVersion, addLinkedVersion, extractPlain, storeExtracted } from "./documents";
 import { sourceHandlers } from "./handlers";
 import { enqueueReextract, registerSourceJobs, type Extraction } from "./jobs";
 import { extForMime } from "./manage";
@@ -97,6 +97,21 @@ describe("SRC-12 re-extract from the stored original", () => {
     expect(db.prepare(`SELECT error FROM jobs WHERE id = ?`).get(jobId)).toEqual({ error: "reextract-no-text" });
     expect(db.prepare(`SELECT COUNT(*) AS n FROM source_documents WHERE source_id = ?`).get(sourceId)).toEqual({ n: 1 });
     expect(db.prepare(`SELECT status FROM sources WHERE id = ?`).get(sourceId)).toEqual({ status: "ready" });
+    db.close();
+  });
+
+  it("leaves a deck read as a scan open to OCR when its notes have text, as a new source would be", () => {
+    const { db, sourceId } = setup(async () => ({ document: extractPlain("x", false) }));
+    const notes = "Note del relatore: la legge di Ohm lega tensione, corrente e resistenza in un conduttore.";
+    const scan = { pages: [{ text: notes, locator: { slide: 1 }, section: "Slide 1" }], scanned: true };
+    const status = () => db.prepare(`SELECT status FROM sources WHERE id = ?`).pluck().get(sourceId);
+    addExtractionVersion(db, sourceId, scan);
+    expect(status()).toBe("needs-ocr");
+    // A reading that is not a scan is ready.
+    addExtractionVersion(db, sourceId, extractPlain(notes, false));
+    expect(status()).toBe("ready");
+    addLinkedVersion(db, sourceId, scan);
+    expect(status()).toBe("needs-ocr");
     db.close();
   });
 

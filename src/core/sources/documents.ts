@@ -600,9 +600,10 @@ export function addExtractionVersion(
   // A link import records its snapshot's kind as a document of that type, so a fetched-again one does the same.
   const kind = snapshot ? kindFor(snapshot.ext) : source.kind;
   appendVersion(db, sourceId, snapshot?.sha ?? source.sha, kind, kept, extracted.extractor, (now) => {
+    // A scan's pictures are not in the new version until OCR reads them, so it stays open to OCR, as a new source does.
     db.prepare(
-      `UPDATE sources SET status = 'ready', updated_at = ? WHERE id = ?`,
-    ).run(now, sourceId);
+      `UPDATE sources SET status = ?, updated_at = ? WHERE id = ?`,
+    ).run(extracted.scanned ? "needs-ocr" : "ready", now, sourceId);
     if (snapshot)
       db.prepare(
         `UPDATE sources SET blob_sha = ?, mime = ?, kind = ?, origin_url = ?, fetched_at = ? WHERE id = ?`,
@@ -642,7 +643,11 @@ export function addLinkedVersion(
   const kept = keptPages(extracted);
   if (!hasText(extracted, kept)) throw new Error("reextract-no-text");
   appendVersion(db, sourceId, null, source.kind, kept, extracted.extractor, (now) => {
-    db.prepare(`UPDATE sources SET status = 'ready', blob_sha = NULL, updated_at = ? WHERE id = ?`).run(now, sourceId);
+    db.prepare(`UPDATE sources SET status = ?, blob_sha = NULL, updated_at = ? WHERE id = ?`).run(
+      extracted.scanned ? "needs-ocr" : "ready",
+      now,
+      sourceId,
+    );
   });
   return { sourceId, title: source.title, chapters: 0, passages: kept.length, exercises: 0 };
 }

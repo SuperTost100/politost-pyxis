@@ -607,6 +607,14 @@ describe("Pyxis's tools in a run", () => {
     });
   });
 
+  it("runs a turn whose failure names MCP again without the tools, and still offers them to that tool next time", async () => {
+    run.mockResolvedValueOnce({ error: new Error("MCP server pyxis_tools failed to start") }).mockResolvedValue({ text: "ok" });
+    await runTurn({ selection: { provider: "claude", model: "m" }, prompt: "uno", tools });
+    expect(run.mock.calls.map((call) => Boolean(call[0].mcpServers))).toEqual([true, false]);
+    // A start-up or transport failure can pass: only CLI Funnel's refusal codes keep the tools away until a restart.
+    expect(toolsAttach("claude")).toBe(true);
+  });
+
   it("does not run again without the tools once a call reached Pyxis's server, whatever the failure says", async () => {
     run.mockResolvedValueOnce({
       events: [{ type: "tool.start", id: "c1", name: "mcp__pyxis_tools__create_flashcards", mcp: { server: "pyxis_tools", tool: "create_flashcards" } }],

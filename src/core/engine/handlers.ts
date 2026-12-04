@@ -304,7 +304,11 @@ export async function autoConfigureEngines(
   options: { reset?: boolean; features?: string[]; rows?: OverviewRow[] } = {},
 ): Promise<{ ready: string[]; features: Record<string, StoredSelection> }> {
   // Hard exercises handed back to Pyxis are on again, whether or not any tool can be planned now.
-  if (options.reset && (!options.features?.length || options.features.includes("solve"))) setFeatureOff(db, "solve", false);
+  if (options.reset && (!options.features?.length || options.features.includes("solve")) && isFeatureOff(db, "solve")) {
+    setFeatureOff(db, "solve", false);
+    // A live session listed its tools when it started, so it starts over with the stronger model offered again.
+    endConversations();
+  }
   const rows = options.rows ?? (await overviewRows());
   // Only the engines the student lets Pyxis use, and only while they are ready.
   const allowed = readAllowed(db);
@@ -363,7 +367,11 @@ export async function autoConfigureEngines(
   // model's tool, whatever the plan would have given the chat.
   const chatRow = db.prepare("SELECT selection_json FROM feature_engines WHERE feature = 'chat'").pluck().get() as string | undefined;
   const chatPin = chatRow ? (JSON.parse(chatRow) as StoredSelection) : undefined;
-  if (chatPin && chatPin.auto !== true) {
+  // A pin the reset below removes, or one on a model its tool no longer offers, no longer decides the chat's tool.
+  const pinGoes =
+    (options.reset && (!options.features?.length || options.features.includes("chat"))) ||
+    (chatPin !== undefined && offLimits(chatPin.provider, chatPin.model));
+  if (chatPin && chatPin.auto !== true && !pinGoes) {
     const chatTool = withoutRefusedModels(listed).find((provider) => provider.id === chatPin.provider);
     const solve = chatTool ? planAuto([chatTool], ["solve"])["solve"] : undefined;
     if (solve) plan.solve = solve;

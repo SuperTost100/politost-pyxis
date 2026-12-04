@@ -36,11 +36,17 @@ function recordedReply(text: string, delayMs: number) {
   return async (input: { signal?: AbortSignal; onDelta?: (text: string) => void; tools?: TurnInput["tools"] }) => {
     const pause = (ms: number) =>
       new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(resolve, ms);
-        input.signal?.addEventListener("abort", () => {
+        // A Stop that came before the pause, while the turn was set up, ends it too.
+        if (input.signal?.aborted) return reject(new DOMException("aborted", "AbortError"));
+        const stop = () => {
           clearTimeout(timer);
           reject(new DOMException("aborted", "AbortError"));
-        });
+        };
+        const timer = setTimeout(() => {
+          input.signal?.removeEventListener("abort", stop);
+          resolve();
+        }, ms);
+        input.signal?.addEventListener("abort", stop, { once: true });
       });
     const parts = text.split(/^@@tool (\S+) (.*)$\n?/m);
     let shown = "";
@@ -127,7 +133,26 @@ function recordedChat(text: string, delayMs: number, figureFixes?: string) {
   // A line `@@engine <provider> <model>` names the model the reply says it came from, for the tag under it.
   const engine = /^@@engine (\S+) (\S+)\n?/m.exec(recorded);
   const tutor = engine ? recorded.replace(engine[0], "") : recorded;
-  const replied = recordedReply(tutor, delayMs);
+  // A reply that is only `@@fail` fails after the delay, with no text, as an engine that gives up before answering.
+  // `@@fail <path>` fails once the test creates that file instead.
+  const failing = /^@@fail(?: (.+))?$/.exec(tutor.trim());
+  const replied: ReturnType<typeof recordedReply> = failing
+    ? async (input) => {
+        const wait = (ms: number) =>
+          new Promise<void>((resolve, reject) => {
+            if (input.signal?.aborted) return reject(new DOMException("aborted", "AbortError"));
+            const timer = setTimeout(resolve, ms);
+            input.signal?.addEventListener("abort", () => {
+              clearTimeout(timer);
+              reject(new DOMException("aborted", "AbortError"));
+            }, { once: true });
+          });
+        const hold = failing[1];
+        if (hold) while (!existsSync(hold)) await wait(50);
+        else await wait(delayMs);
+        throw new Error("recorded-failure");
+      }
+    : recordedReply(tutor, delayMs);
   const reply = (engine
     ? async (input: Parameters<typeof replied>[0]) => ({ ...(await replied(input)), provider: engine[1]!, model: engine[2]! })
     : replied) as typeof replied;

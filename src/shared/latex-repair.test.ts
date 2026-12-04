@@ -107,6 +107,18 @@ describe("a line break before e, u or i that the formula around it shows is real
     expect(repairLatexEscapes("$$\\ne^{-st} e^{2t} = e^{(2-s)t}.$$")).toBe("$$\ne^{-st} e^{2t} = e^{(2-s)t}.$$");
   });
 
+  it("reads \\ne after a written line break that opens a display formula as a line break and e", () => {
+    // A structured answer that escaped its line breaks twice: `$$`, a written line break, then `\ne^{x}`.
+    expect(repairLatexEscapes(String.raw`$$\n\ne^{x}\n$$`)).toBe("$$\n\ne^{x}\n$$");
+    expect(repairLatexEscapes(String.raw`$$\n\ni_{k} = 1\n$$`)).toBe("$$\n\ni_{k} = 1\n$$");
+    // With something on its left, or nothing after it, it stays the relation.
+    for (const text of [String.raw`$$a \ne^{x}$$`, String.raw`$$\n a \ne^{*} b\n$$`])
+      expect(repairLatexEscapes(text), text).toContain(String.raw`\ne^`);
+    expect(repairLatexEscapes(String.raw`$$\n\ne 0\n$$`)).toBe("$$\n\\ne 0\n$$");
+    // A thin space written with two backslashes is still one.
+    expect(repairLatexEscapes(String.raw`$$\n x\\,dx\n$$`)).toBe("$$\n x\\,dx\n$$");
+  });
+
   it("leaves a formula inside Markdown code as written", () => {
     // A LaTeX listing in a fenced block, with a display formula that opens with a line break before e and a `\nu`.
     const listing = "Scrivi così:\n\n```latex\n$$\ne^{x} \\nu\n$$\n```\n";
@@ -146,6 +158,22 @@ describe("a backslash written twice", () => {
     for (const text of ["$$a = b \\\\ c = d$$", "$$a\\\\x + y$$", "$$\\begin{aligned} a &= 1 \\\\ ,b &= 2 \\end{aligned}$$", "Il file è C:\\\\,dati"]) {
       expect(repairLatexEscapes(text), text).toBe(text);
     }
+  });
+
+  it("keeps a row break before punctuation inside an environment made of rows, and repairs the thin space outside one", () => {
+    for (const text of [
+      "$$\\begin{aligned}a&=1\\\\,b&=2\\end{aligned}$$",
+      "$$\\begin{cases} x & x>0\\\\;y & x\\le 0\\end{cases}$$",
+      "$$\\begin{array}{cc} 1 & 2\\\\!3 & 4 \\end{array}$$",
+      "$$\\begin{pmatrix} a \\\\, b \\end{pmatrix}$$",
+    ])
+      expect(repairLatexEscapes(text), text).toBe(text);
+    // After the environment ends, and in a formula with none, the thin space is repaired as before.
+    expect(repairLatexEscapes("$$\\begin{aligned}a&=1\\end{aligned}\\\\,dx$$")).toBe("$$\\begin{aligned}a&=1\\end{aligned}\\,dx$$");
+    expect(repairLatexEscapes("$$\\int f(x)\\\\,dx$$")).toBe("$$\\int f(x)\\,dx$$");
+    // An environment named in the prose, or left open in an earlier formula, is not the one this formula is in.
+    expect(repairLatexEscapes(String.raw`Use \begin{aligned} here. $f(x)\\,dx$`)).toBe(String.raw`Use \begin{aligned} here. $f(x)\,dx$`);
+    expect(repairLatexEscapes(String.raw`$$\begin{aligned}a&=1$$ e poi $g(x)\\,dx$`)).toBe(String.raw`$$\begin{aligned}a&=1$$ e poi $g(x)\,dx$`);
   });
 
   it("leaves two backslashes in prose alone", () => {

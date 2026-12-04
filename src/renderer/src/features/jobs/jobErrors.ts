@@ -1,23 +1,6 @@
+import { ENGINE_ERROR_CODES as ENGINE_CODES } from "../../../../shared/job-errors";
 import { sourceErrorKey } from "../../../../shared/source-errors";
 import { ocrErrorKey } from "../../components/ocrErrors";
-
-/**
- * Engine failures a model call raises. A job's error is the code, the engine in brackets when known, then the engine's
- * own text after a colon (see the job runner): "not-logged-in [codex]: 401 Unauthorized".
- */
-const ENGINE_CODES = new Set([
-  "not-installed",
-  "not-logged-in",
-  "unsupported",
-  "invalid-selection",
-  "invalid-output",
-  "cli-failed",
-  "refused",
-  "quota",
-  "model-not-included",
-  "timeout",
-  "stream-truncated",
-]);
 
 const ENGINE_ERROR = /^([a-z-]+)(?: \[([\w-]+)\])?(?::|$)/;
 

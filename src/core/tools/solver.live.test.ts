@@ -20,7 +20,7 @@ import { isSolverCall, solverInput, solverTool } from "./solver";
  * PYXIS_LIVE_SCENARIOS picks scenarios by name (comma-separated). A scenario ending in `-alone` asks the same exercise
  * with the task switched off, so the chat's model answers by itself, for comparison. One ending in `-direct` skips the
  * chat and calls the tool with the exercise as its argument, to time the stronger model alone. Each turn's reply, the solver's
- * text and the times go to PYXIS_LIVE_OUT as JSON. A usage notice ends the run: nothing is retried against it.
+ * text and the times go to PYXIS_LIVE_OUT as JSON. A usage notice ends the run, the solver's included: nothing is retried against it.
  */
 const live = process.env["PYXIS_LIVE_SOLVER"] === "1";
 
@@ -53,7 +53,7 @@ describe.skipIf(!live)("ask_stronger_model, live", () => {
     setScratch(tempDir("pyxis-live-scratch-"));
     const [provider, model, effort] = process.env["PYXIS_LIVE_CHAT"]!.split("/") as [string, string, string?];
     const [solveProvider, solveModel, solveEffort] = process.env["PYXIS_LIVE_SOLVE"]!.split("/") as [string, string, string?];
-    // No call may run on Fable or on Opus: the Claude path is checked with Sonnet pinned for hard exercises.
+    // No call may run on Fable or on Opus: the Claude path is checked with Sonnet as the model for hard exercises.
     for (const id of [model, solveModel]) expect(id).not.toMatch(/fable|opus/i);
     const wanted = process.env["PYXIS_LIVE_SCENARIOS"]?.split(",") ?? Object.keys(SCENARIOS);
 
@@ -62,12 +62,24 @@ describe.skipIf(!live)("ask_stronger_model, live", () => {
     db.prepare("INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('default', ?, 1), ('chat', ?, 1), ('solve', ?, 1)").run(
       chat,
       chat,
-      JSON.stringify({ provider: solveProvider, model: solveModel, ...(solveEffort ? { effort: solveEffort } : {}) }),
+      // Automatic, as Settings stores it: before the first plan, `solverSelection` takes only such a row, on the chat's tool.
+      JSON.stringify({ provider: solveProvider, model: solveModel, ...(solveEffort ? { effort: solveEffort } : {}), auto: true }),
     );
     db.prepare("INSERT INTO subjects (id, name, created_at) VALUES ('math', 'Analisi 2', 1)").run();
     setTools(chatToolList(db, false));
 
     const report: Turn[] = [];
+    // The solver tool answers a usage limit with text, not an error, so the runs note it here and stop.
+    let outOfUsage = false;
+    const noted = async (input: TurnInput) => {
+      try {
+        return await runTurn(input);
+      } catch (err) {
+        const code = err && typeof err === "object" && "code" in err ? String(err.code) : "";
+        if (/quota|limit/i.test(`${code} ${err instanceof Error ? err.message : String(err)}`)) outOfUsage = true;
+        throw err;
+      }
+    };
     db.prepare("INSERT INTO chats (id, title, created_at, updated_at) VALUES ('direct', 'direct', 1, 1)").run();
     for (const name of wanted.filter((entry) => entry.endsWith("-direct"))) {
       const question = SCENARIOS[name.slice(0, -"-direct".length)]!;
@@ -82,7 +94,7 @@ describe.skipIf(!live)("ask_stronger_model, live", () => {
           engine: () => ({ provider, model }),
           call: () => ({
             run: async (input: TurnInput) => {
-              const answer = await runTurn(input);
+              const answer = await noted(input);
               solverModel = answer.model;
               return answer;
             },
@@ -96,8 +108,11 @@ describe.skipIf(!live)("ask_stronger_model, live", () => {
       )).catch((err: unknown) => ({ text: `error: ${String(err)}` }));
       report.push({ scenario: name, question, body: "", turnMs: Date.now() - t0, called: true, solverMs: Date.now() - t0, solver: outcome.text, solverModel, error: null });
       writeFileSync(join(out, `${provider}-${model}.json`), JSON.stringify(report, null, 2));
+      if (outOfUsage) break;
     }
     for (const name of wanted.filter((entry) => !entry.endsWith("-direct"))) {
+      // A usage limit met by a direct scenario ends the run before any chat starts.
+      if (outOfUsage) break;
       const alone = name.endsWith("-alone");
       const question = SCENARIOS[alone ? name.slice(0, -"-alone".length) : name]!;
       setFeatureOff(db, "solve", alone);
@@ -112,9 +127,9 @@ describe.skipIf(!live)("ask_stronger_model, live", () => {
           text: question,
           subject: "Analisi 2",
           run: async (input: TurnInput) => {
-            if (!isSolverCall(input.system)) return runTurn(input);
+            if (!isSolverCall(input.system)) return noted(input);
             const t0 = Date.now();
-            const answer = await runTurn(input);
+            const answer = await noted(input);
             solverMs = Date.now() - t0;
             solver = answer.text;
             solverModel = answer.model;
@@ -129,7 +144,7 @@ describe.skipIf(!live)("ask_stronger_model, live", () => {
       writeFileSync(join(out, `${provider}-${model}.json`), JSON.stringify(report, null, 2));
       endConversations();
       // A usage limit: nothing more runs against it.
-      if (error && /quota|limit/i.test(error)) break;
+      if (outOfUsage || (error && /quota|limit/i.test(error))) break;
     }
     await stopToolServer();
     expect(report.length).toBeGreaterThan(0);

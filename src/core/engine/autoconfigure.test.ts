@@ -70,6 +70,9 @@ describe("automatic engine choice", () => {
     db.prepare("UPDATE feature_engines SET selection_json = ? WHERE feature = 'chat'").run(JSON.stringify({ provider: other, model }));
     const pinned = await withFunnel({ claude: true, codex: true }, () => handlers.autoConfigure({}));
     expect(pinned.features.solve).toMatchObject({ provider: other, model: other === "claude" ? "claude-opus-5-5" : "gpt-6-sol", auto: true });
+    // Resetting every task removes that pin, so hard exercises go back with the chat to the tool the plan gives it.
+    const reset = await withFunnel({ claude: true, codex: true }, () => handlers.autoConfigure({ reset: true }));
+    expect(reset.features.solve).toMatchObject({ provider: reset.features.chat!.provider, auto: true });
     db.close();
   });
 

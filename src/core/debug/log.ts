@@ -111,12 +111,19 @@ function cut(text: string): string {
   return text.length > FIELD_MAX ? `${text.slice(0, FIELD_MAX)}… [${text.length} characters]` : text;
 }
 
+/**
+ * The logs deleted with their chat or job. A turn or a call still running when its chat was deleted can end later, and
+ * its line must not make the file again. Ids are never reused, so the list only grows while core runs.
+ */
+const removed = new Set<string>();
+
 function write(id: string, line: LogLine, kind: DetailKind = "jobs"): void {
   const file = fileFor(id, kind);
-  if (!file || !on) return;
+  if (!file || !on || removed.has(file)) return;
   queue = queue.then(async () => {
     // A call that was already running when debug mode went off writes nothing more, so the cleared folder stays empty.
-    if (!on) return;
+    // Nor does one whose log was deleted after the line was queued.
+    if (!on || removed.has(file)) return;
     try {
       // Masked here, off the stream that called `write`.
       const body = `${JSON.stringify(maskValue(line))}\n`;
@@ -239,6 +246,7 @@ export async function readJobLog(jobId: string): Promise<{ lines: LogLine[]; tex
 async function removeLog(id: string, kind: DetailKind): Promise<void> {
   const file = fileFor(id, kind);
   if (!file) return;
+  removed.add(file);
   await flushDebugLog();
   sizes.delete(file);
   await rm(file, { force: true });
@@ -276,7 +284,9 @@ async function capTotal(max = DETAIL_TOTAL_MAX): Promise<void> {
   let total = files.reduce((sum, file) => sum + file.size, 0);
   for (const file of files) {
     if (total <= max) break;
-    await rm(file.path, { force: true }).catch(() => undefined);
+    // A file that could not be deleted still takes its room: the next ones go instead.
+    const gone = await rm(file.path, { force: true }).then(() => true, () => false);
+    if (!gone) continue;
     sizes.delete(file.path);
     total -= file.size;
   }

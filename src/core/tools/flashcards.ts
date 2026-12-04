@@ -125,14 +125,16 @@ export function flashcardsTool(db: Database.Database): Tool {
     run(turn, raw) {
       const args = raw as z.infer<typeof flashcardsInput>;
       const used = turn.tally.cards ?? 0;
-      if (used + args.cards.length > CARDS_PER_TURN)
-        return {
-          declined: true,
-          text:
-            used === 0
-              ? `Too many cards: at most ${CARDS_PER_TURN} in one answer. Nothing was created.`
-              : `This answer already created ${used} cards, and one answer may create at most ${CARDS_PER_TURN}. Nothing more was created: tell the student they can ask for more in their next message.`,
-        };
+      // The cap counts the cards a call would create, so fronts already in the deck take no room: the call is saved
+      // and taken back whole when its new cards do not fit.
+      const overCap = {
+        declined: true as const,
+        text:
+          used === 0
+            ? `Too many cards: at most ${CARDS_PER_TURN} in one answer. Nothing was created.`
+            : `This answer already created ${used} cards, and one answer may create at most ${CARDS_PER_TURN}. Nothing more was created: tell the student they can ask for more in their next message.`,
+      };
+      const over = new Error("over-cap");
       const filed: FilePlace = turn.fileIn?.([args.title ?? ""]) ?? turn.place();
       const where = cardPlace(db, filed);
       if (!where)
@@ -141,40 +143,48 @@ export function flashcardsTool(db: Database.Database): Tool {
           text: askForSubject(db, "the cards", filed.candidates),
         };
       const engine = turn.engine();
-      turn.tally.cards = used + args.cards.length;
-      const saved = db.transaction(() => {
-        const result = saveProposedCardIds(db, {
-          ...("planId" in where ? { planId: where.planId, topicId: null } : { subjectId: where.subjectId }),
-          cards: args.cards.map((card) => ({ ...card, passageId: null })),
-          provider: engine.provider,
-          model: engine.model,
-          prompt: "chat.tutor",
-        });
-        if (result.ids.length === 0) return { ...result, resultId: null };
-        const fronts = (
-          db
-            .prepare(`SELECT front FROM cards WHERE id IN (SELECT value FROM json_each(?)) ORDER BY rowid LIMIT 3`)
-            .all(JSON.stringify(result.ids)) as Array<{ front: string }>
-        ).map((row) => row.front);
-        // A model that splits one request over several calls still gets one card in the reply, one per deck: a card's
-        // «Annulla» takes only the cards of the deck it names.
-        const key = `${TOOL_NAME}:${"planId" in where ? where.planId : where.subjectId}`;
-        const earlier = turn.kept[key];
-        if (earlier) {
-          addFlashcards(db, turn.chatId, earlier, { cardIds: result.ids, duplicates: result.skipped, fronts });
-          return { ...result, resultId: earlier };
-        }
-        const resultId = storeFlashcards(db, turn.chatId, {
-          cardIds: result.ids,
-          duplicates: result.skipped,
-          title: args.title || null,
-          deck: where.deck,
-          fronts,
-          ...filedSubject(filed, where.deck),
-        });
-        turn.kept[key] = resultId;
-        return { ...result, resultId };
-      })();
+      let saved;
+      try {
+        saved = db.transaction(() => {
+          const result = saveProposedCardIds(db, {
+            ...("planId" in where ? { planId: where.planId, topicId: null } : { subjectId: where.subjectId }),
+            cards: args.cards.map((card) => ({ ...card, passageId: null })),
+            provider: engine.provider,
+            model: engine.model,
+            prompt: "chat.tutor",
+          });
+          if (used + result.ids.length > CARDS_PER_TURN) throw over;
+          if (result.ids.length === 0) return { ...result, resultId: null };
+          const fronts = (
+            db
+              .prepare(`SELECT front FROM cards WHERE id IN (SELECT value FROM json_each(?)) ORDER BY rowid LIMIT 3`)
+              .all(JSON.stringify(result.ids)) as Array<{ front: string }>
+          ).map((row) => row.front);
+          // A model that splits one request over several calls still gets one card in the reply, one per deck: a card's
+          // «Annulla» takes only the cards of the deck it names.
+          const key = `${TOOL_NAME}:${"planId" in where ? where.planId : where.subjectId}`;
+          const earlier = turn.kept[key];
+          if (earlier) {
+            addFlashcards(db, turn.chatId, earlier, { cardIds: result.ids, duplicates: result.skipped, fronts });
+            return { ...result, resultId: earlier };
+          }
+          const resultId = storeFlashcards(db, turn.chatId, {
+            cardIds: result.ids,
+            duplicates: result.skipped,
+            title: args.title || null,
+            deck: where.deck,
+            fronts,
+            ...filedSubject(filed, where.deck),
+          });
+          turn.kept[key] = resultId;
+          return { ...result, resultId };
+        })();
+      } catch (err) {
+        if (err === over) return overCap;
+        throw err;
+      }
+      // Only cards created count: a call whose fronts were all in the deck leaves the answer room for new ones.
+      turn.tally.cards = used + saved.saved;
       if (!saved.resultId)
         return {
           text: `All ${saved.skipped} cards were already in the deck of ${where.deck}, so none was added. Tell the student in one sentence.`,

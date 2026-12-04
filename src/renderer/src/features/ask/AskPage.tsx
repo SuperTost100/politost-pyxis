@@ -117,6 +117,8 @@ type Screen = {
   /** The chat whose draft and files the composer holds. */
   composer: () => string;
   restore: (held: Held) => void;
+  /** The new chat's page's stored draft changed outside the composer: show it, if this composer is that page's. */
+  draftStored: () => void;
   /** Core created the new chat for this turn: move there in place so the sidebar and Nuova chat work during the reply. */
   openCreated: (to: string) => void;
   /** Core deleted the new chat because its first turn failed or stopped before any reply text: return to /ask in place. */
@@ -166,6 +168,7 @@ const Reply = memo(function Reply({
   last,
   busy,
   locked = false,
+  sending = false,
   onRegenerate,
   onAnswerStronger,
   onSuggest,
@@ -181,6 +184,8 @@ const Reply = memo(function Reply({
   busy: boolean;
   /** An answer in this chat is being written: the reply's waiting proposals cannot be decided until it ends. */
   locked?: boolean;
+  /** An answer is being written, here or in another chat: a proposal's «Chiedi di nuovo» could not be sent until it ends. */
+  sending?: boolean;
   onRegenerate?: () => void;
   onAnswerStronger?: () => void;
   onSuggest: (text: string) => void;
@@ -262,12 +267,12 @@ const Reply = memo(function Reply({
         line={saved}
         view={row.tools?.[saved]}
         onWaiting={proposalWaiting}
-        onAsk={busy ? undefined : onSuggest}
+        onAsk={busy || sending ? undefined : onSuggest}
         fresh={arriving}
         locked={locked}
       />
     ) : null;
-  }, [chatId, row.tools, proposalWaiting, busy, onSuggest, arriving, locked]);
+  }, [chatId, row.tools, proposalWaiting, busy, sending, onSuggest, arriving, locked]);
   return (
     <ChatMessage
       engine={engineTag(row)}
@@ -364,6 +369,8 @@ export function AskPage() {
   // before the router commits the new chatId so the conversation never flashes or remounts.
   const turnChat = useSyncExternalStore((turn?.chat ?? noChat).subscribe, (turn?.chat ?? noChat).get);
   const arrived = useRef<string | null>(null);
+  /** The new chat core deleted when its first turn failed or stopped, while the page goes back to /ask (`leaveDeleted`). */
+  const leaving = useRef<string | null>(null);
   const streamHere = turn !== null && (turnChat === (chatId ?? "") || (!chatId && arrived.current === turnChat));
   // The question just sent, shown at once: the stored message only arrives with the reply.
   const pendingQuestion = turn?.question ?? null;
@@ -442,6 +449,9 @@ export function AskPage() {
 
   // Notices belong to the chat they were raised in; a new chat moving in place (or returning on failure) keeps its own.
   useEffect(() => {
+    // On the way back from a new chat core deleted, the page can be drawn at that chat first: the error stays.
+    if (leaving.current !== null && leaving.current === (chatId ?? "") && chatId) return;
+    leaving.current = null;
     if (arrived.current !== null && arrived.current === (chatId ?? "")) {
       arrived.current = null;
       return;
@@ -724,6 +734,14 @@ export function AskPage() {
     const dropCreated = (err?: unknown) => {
       if (!movedToChat) return;
       const droppedId = movedToChat;
+      // What the student typed in the new chat while its first turn ran goes back with the question, after it.
+      const typed = sessionStorage.getItem(draftKey(droppedId))?.trim();
+      if (typed) {
+        const restored = sessionStorage.getItem(draftKey())?.trim();
+        sessionStorage.setItem(draftKey(), restored ? `${restored}\n\n${typed}` : typed);
+        // A student already on the new chat's page sees it there now, and the next edit keeps it.
+        screen?.current.draftStored();
+      }
       sessionStorage.removeItem(draftKey(droppedId));
       // Files picked for the chat while its first turn ran go back to the new chat's draft, after the question's own, as
       // core moves them when it deletes the chat.
@@ -732,8 +750,11 @@ export function AskPage() {
       if (picked.length > 0) drafts.files.set("", (current) => mergeFiles(current, picked));
       void client.invalidateQueries({ queryKey: ["chats"] });
       const onChat = showing(turn);
+      const page = screen?.current;
       if (onChat && onChat.chat() === droppedId) onChat.leaveDeleted(err);
-      else if (err) onChat?.fail(err);
+      // A page that did not move to the new chat, because another navigation was under way, is still the new chat's
+      // page the question was sent from: the error is shown there.
+      else if (err) (onChat ?? (page && page.chat() === "" ? page : null))?.fail(err);
       window.setTimeout(() => client.removeQueries({ queryKey: ["chat", droppedId], exact: true }), 0);
     };
     try {
@@ -801,6 +822,9 @@ export function AskPage() {
       setDraft((current) => current || held.draft);
       if (!chatNow.current) setNewSubject(readPendingSubject(sessionStorage));
     },
+    draftStored() {
+      if (!composerFor.current) setDraft(sessionStorage.getItem(draftKey()) ?? "");
+    },
     openCreated(to) {
       // A page the student already asked for, still loading, wins: moving here would cancel it, and the new chat's draft
       // stays where it is.
@@ -817,10 +841,14 @@ export function AskPage() {
       navigate(`/ask/${to}`, { replace: true, state: { via: "sidebar" } });
     },
     leaveDeleted(err) {
-      if (err) {
-        arrived.current = "";
-        fail(err);
-      }
+      // The page may still be drawn at the deleted chat on the way back, or never be, when this navigation replaces the
+      // one to it: either way the composer is the new chat's page's again, with the question and what was typed since.
+      leaving.current = shownChat();
+      composerFor.current = undefined;
+      setDraft(sessionStorage.getItem(draftKey()) ?? "");
+      setNewSubject(readPendingSubject(sessionStorage));
+      arrived.current = err ? "" : null;
+      if (err) fail(err);
       navigate("/ask", { replace: true, state: { via: "sidebar" } });
     },
     replied(to, notCovered, skippedImages, reply, left = []) {
@@ -1204,6 +1232,7 @@ export function AskPage() {
                 busy={row.id === lastTutorId && busy}
                 // Only a reply with a proposal changes with the lock, so the others are not drawn again for it.
                 locked={streamHere && holdsProposal(row)}
+                sending={busy && holdsProposal(row)}
                 onRegenerate={chatId ? regenerateNow : undefined}
                 onAnswerStronger={chatId ? strongerNow : undefined}
                 onSuggest={suggest}

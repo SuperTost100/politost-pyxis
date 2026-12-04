@@ -71,7 +71,8 @@ export const deleteInput = z
     subject: z
       .string()
       .max(400)
-      .transform((text) => text.replace(/\s+/g, " ").trim())
+      // Trimmed only: a subject's name keeps the spaces inside it as the student typed them.
+      .transform((text) => text.trim())
       .pipe(z.string().min(1).max(200))
       .optional()
       .describe("With made_by_chats or whole_subject: the subject by name. Leave it out for this chat's subject."),
@@ -279,9 +280,7 @@ function cardSet(db: Database.Database, args: DeleteRequest, ctx: Omit<ProposalC
   }
   // A subject named in the request (by the model, or the one Pyxis guessed for a chat without one, kept in the request
   // so the card resolves the same way later), else the chat's.
-  const subject = args.subject
-    ? ((db.prepare("SELECT id, name FROM subjects WHERE name = ? COLLATE NOCASE").get(args.subject) as { id: string; name: string } | undefined) ?? null)
-    : subjectOf(db, ctx.place);
+  const subject = args.subject ? subjectNamed(db, args.subject) : subjectOf(db, ctx.place);
   if (!subject)
     return {
       refused: args.subject
@@ -309,6 +308,20 @@ function cardSet(db: Database.Database, args: DeleteRequest, ctx: Omit<ProposalC
         : `${subject.name} has no flashcards, so nothing was proposed. Tell the student in one sentence.`,
     };
   return cards("all", taken, subject.name, kept);
+}
+
+/**
+ * The subject a request names: the one with that exact name, ignoring case, else the only one whose name reads the same
+ * with its spaces folded, since the Library keeps a name as the student typed it ("Fisica  1") and a model may write one
+ * space there.
+ */
+function subjectNamed(db: Database.Database, name: string): { id: string; name: string } | null {
+  const rows = db.prepare("SELECT id, name FROM subjects").all() as Array<{ id: string; name: string }>;
+  const fold = (text: string) => text.replace(/\s+/g, " ").trim().toLocaleLowerCase();
+  const exact = rows.find((row) => row.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+  if (exact) return exact;
+  const spaced = rows.filter((row) => fold(row.name) === fold(name));
+  return spaced.length === 1 ? spaced[0]! : null;
 }
 
 /** What a deletion request means now, in the chat's place: what would go, counted, or why nothing can. */
@@ -500,7 +513,13 @@ export function deleteNote(view: DeleteProposalView): string {
         ? `deleting the concept map "${view.name}"`
         : `deleting the unfinished quiz${view.name ? ` on ${view.name}` : ""}`;
   if (view.state === "applied") return `[Pyxis tool ${TOOL}: you proposed ${what}; the student confirmed, and it is deleted.]`;
-  if (view.state === "restored") return `[Pyxis tool ${TOOL}: you proposed ${what}; the student deleted it, then undid the deletion, so it is back.]`;
+  if (view.state === "restored") {
+    // «Annulla» brings back only the cards nobody restored or removed again since, which can be fewer than it took.
+    const left = view.kind === "flashcards" && view.back !== null ? view.count - view.back : 0;
+    return left > 0
+      ? `[Pyxis tool ${TOOL}: you proposed ${what}; the student deleted it, then undid the deletion, which brought back ${view.back} of the ${view.count} flashcards: the other${left === 1 ? " one was" : "s were"} restored or deleted again since.]`
+      : `[Pyxis tool ${TOOL}: you proposed ${what}; the student deleted it, then undid the deletion, so it is back.]`;
+  }
   if (view.state === "declined") return `[Pyxis tool ${TOOL}: you proposed ${what}; the student chose not to, so nothing was deleted.]`;
   if (view.state === "stale") return `[Pyxis tool ${TOOL}: you proposed ${what}; it changed before the student decided, so nothing was deleted.]`;
   if (view.state === "expired") return `[Pyxis tool ${TOOL}: you proposed ${what}; a later proposal replaced it, so nothing was deleted through it.]`;

@@ -352,12 +352,22 @@ function describe(tool: Tool) {
  */
 const result = (text: string, failed = false) => ({ content: [{ type: "text", text }], ...(failed ? { isError: true } : {}) });
 
+/** The argument names a tool's input schema declares: none for a tool Pyxis does not know. */
+function declaredKeys(tool: Tool | undefined): ReadonlySet<string> {
+  const shape = tool && "shape" in tool.input ? (tool.input.shape as Record<string, unknown>) : undefined;
+  return new Set(shape ? Object.keys(shape) : []);
+}
+
 async function call(chat: Chat, params: Record<string, unknown>) {
   const armed = chat.armed;
   // Every way a call ends goes to the app log (`debug/events.ts`): its name, its arguments' shape, how and why.
   const started = Date.now();
+  // The app log names only a tool Pyxis has and the argument keys it declares, refused calls included: a model can send
+  // any word of the student's text as either.
+  const known = tools.find((entry) => entry.name === params.name);
+  const keys = declaredKeys(known);
   const refuse = (reason: ToolReason, text: string) => {
-    logToolEnd(chat.chatId, { tool: params.name, args: params.arguments, started, outcome: "declined", reason, text });
+    logToolEnd(chat.chatId, { tool: known ? known.name : "unknown", args: params.arguments, keys, started, outcome: "declined", reason, text });
     return result(text);
   };
   // The token is the chat's, but no turn of it is running: nothing may act on the chat between questions.
@@ -388,6 +398,7 @@ async function call(chat: Chat, params: Record<string, unknown>) {
   logToolEnd(chat.chatId, {
     tool: tool.name,
     args: params.arguments,
+    keys,
     started,
     outcome: failed ? "failed" : outcome.declined ? "declined" : "made",
     ...(failed ? { reason: "threw" as const } : outcome.declined ? { reason: invalid ? ("invalid-arguments" as const) : ("declined" as const) } : {}),

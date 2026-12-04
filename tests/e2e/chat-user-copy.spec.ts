@@ -54,8 +54,12 @@ test("student messages offer Copy on hover and keyboard focus, for older message
     const firstUser = userMessages.nth(0);
     const firstCopy = firstUser.getByRole("button", { name: "Copia", exact: true });
     await expect(firstCopy).toHaveCount(1);
+    // The reveal acts on the row of actions, which the button's own opacity does not show.
+    const firstActions = firstUser.locator(".px-msg-user-actions");
+    await page.mouse.move(0, 0);
+    await expect(firstActions).toHaveCSS("opacity", "0");
     await firstUser.hover();
-    await expect(firstCopy).toHaveCSS("opacity", "1");
+    await expect(firstActions).toHaveCSS("opacity", "1");
     await firstCopy.click();
     await expect(firstUser.getByRole("button", { name: "Copiato", exact: true })).toBeVisible();
     await expect(firstUser.getByRole("status")).toHaveText("Copiato");
@@ -64,9 +68,11 @@ test("student messages offer Copy on hover and keyboard focus, for older message
     // Keyboard focus reaches the second older user message's Copy button, reveals it and copies on Enter.
     const secondUser = userMessages.nth(1);
     const secondCopy = secondUser.getByRole("button", { name: "Copia", exact: true });
+    const secondActions = secondUser.locator(".px-msg-user-actions");
+    await expect(secondActions).toHaveCSS("opacity", "0");
     await secondCopy.focus();
     await expect(secondCopy).toBeFocused();
-    await expect(secondCopy).toHaveCSS("opacity", "1");
+    await expect(secondActions).toHaveCSS("opacity", "1");
     await page.keyboard.press("Enter");
     await expect(secondUser.getByRole("button", { name: "Copiato", exact: true })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Fammi un esempio con $m = 2$ kg.");

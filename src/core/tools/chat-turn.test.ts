@@ -640,6 +640,39 @@ describe("regenerating a reply that created cards", () => {
   });
 });
 
+describe("a question whose reply cannot be saved after its tool made cards", () => {
+  /** An exam simulation that starts while the reply is written: the reply is refused (`requireTutorAvailable`). */
+  const examStarts = (db: ReturnType<typeof setup>, made = cards) => async (input: TurnInput): Promise<EngineResult> => {
+    await callTool(input.tools!, "create_flashcards", { cards: made });
+    db.exec(`
+      INSERT INTO plans (id,title,status,created_at,updated_at) VALUES ('p','Physics','ready',1,1);
+      INSERT INTO items (id,plan_id,kind,body_json,created_at) VALUES ('exam','p','simulation','{"minutes":30,"questions":[]}',1);
+      INSERT INTO attempts (id,plan_id,item_id,started_at) VALUES ('attempt','p','exam',1);
+    `);
+    return { text: "Fatto.", model: "claude-sonnet-5", provider: "claude", inputTokens: 1 };
+  };
+
+  it("takes its cards out of the deck, since no reply holds their «Annulla»", async () => {
+    const db = setup();
+    await expect(askTurn(db, { text: "Fammi 2 flashcard.", subject: "Fisica 1", run: examStarts(db) })).rejects.toMatchObject({
+      code: "exam-active",
+    });
+    expect(removed(db).map((card) => card.removed)).toEqual([1, 1]);
+    noStrayResults(db);
+  });
+
+  it("does the same in a chat that already had a reply, and leaves that reply's cards alone", async () => {
+    const db = setup();
+    const first = await askTurn(db, { text: "Fammi 2 flashcard.", subject: "Fisica 1", run: replying("Fatto.", cards) });
+    const more = [{ front: "Che cosa dice il terzo principio?", back: "Azione e reazione." }];
+    await expect(
+      askTurn(db, { chatId: first.chatId, text: "Un'altra.", run: examStarts(db, more) }),
+    ).rejects.toMatchObject({ code: "exam-active" });
+    expect(removed(db).map((card) => card.removed)).toEqual([0, 0, 1]);
+    noStrayResults(db);
+  });
+});
+
 describe("a tool that refuses Pyxis's server", () => {
   it("resumes its session on the next question instead of starting a new one", async () => {
     const db = setup();

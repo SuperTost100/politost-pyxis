@@ -32,7 +32,8 @@ export const isProposal = (tool: string): tool is ProposalTool => (PROPOSAL_TOOL
 
 export type Decision =
   | { state: "applied"; at: number; outcome: unknown; restoredAt?: number; restored?: unknown }
-  | { state: "declined"; at: number }
+  /** `replaced`: a later proposal was saved since, so reopening it lapses it, even once that one's reply is gone. */
+  | { state: "declined"; at: number; replaced?: true }
   /** The reply that made it is being answered again: nothing can act on it unless that answer fails and it comes back. */
   | { state: "withdrawn"; at: number }
   /** A later proposal, of any kind, was saved in the chat: it never comes back. */
@@ -242,7 +243,7 @@ export function decideProposal(
       decision = { state: "declined", at: now };
     } else if (action === "reopen" && state === "declined") {
       // A later proposal saved since replaced it for good: reopened, it reads as lapsed, never pending.
-      decision = newerSaved(db, row) ? { state: "expired", at: now } : null;
+      decision = newerSaved(db, row) || data.decision?.state === "declined" && data.decision.replaced ? { state: "expired", at: now } : null;
     } else if (action === "undo" && state === "applied" && kind.undo && data.decision?.state === "applied") {
       const applied = data.decision;
       const result = guarded(db, () => kind.undo!(db, data.proposal, applied.outcome, ctx));
@@ -272,9 +273,18 @@ export function expireOlderProposals(db: Database.Database, chatId: string, ids:
     if (!isProposal(row.tool) || ids.includes(row.id)) continue;
     const newer = saved.some((other) => other.seq > row.seq);
     const data = JSON.parse(row.data_json) as ProposalData;
+    if (!newer) continue;
+    // A declined one is marked replaced, so it cannot reopen once the reply that replaced it is answered again.
+    if (data.decision?.state === "declined" && !data.decision.replaced) {
+      db.prepare(`UPDATE chat_tool_results SET data_json = ? WHERE id = ?`).run(
+        JSON.stringify({ ...data, decision: { ...data.decision, replaced: true } } satisfies ProposalData),
+        row.id,
+      );
+      continue;
+    }
     // Only a proposal still waiting lapses. One withdrawn by a regenerate stays withdrawn, so a stopped or failed new
     // answer still brings it back (`unwithdrawProposal`); a regenerate that keeps its new answer drops it with the old one.
-    if (!newer || data.decision) continue;
+    if (data.decision) continue;
     db.prepare(`UPDATE chat_tool_results SET data_json = ? WHERE id = ?`).run(
       JSON.stringify({ ...data, decision: { state: "expired", at: now } } satisfies ProposalData),
       row.id,

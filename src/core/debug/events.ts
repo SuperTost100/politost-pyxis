@@ -1,6 +1,7 @@
 import { appendFile, mkdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { isAbort, toIpcError } from "../../shared/ipc";
+import { knownErrorCode } from "../../shared/job-errors";
 import { takeCall } from "./last-call";
 import { logAttempt, logToolCall } from "./log";
 import { maskText } from "./mask";
@@ -118,10 +119,13 @@ export function logAppStart(info: { version?: string; platform: string; arch: st
 const CODE = /^[\w.:-]{1,64}$/;
 const codeOr = (value: unknown, fallback: string) => (typeof value === "string" && CODE.test(value) ? value : fallback);
 
-/** A stored job error's code: "not-logged-in [codex]: 401 Unauthorized" is "not-logged-in". */
+/**
+ * A stored job error's code: "not-logged-in [codex]: 401 Unauthorized" is "not-logged-in". A message that opens with no
+ * code the app knows is "error", whatever its first word: that word can be the student's text.
+ */
 export function errorCode(error: string | null | undefined): string | undefined {
   if (!error) return undefined;
-  return /^[a-z0-9][a-z0-9_-]{0,63}/i.exec(error.trim())?.[0] ?? "error";
+  return knownErrorCode(error) ?? "error";
 }
 
 /** An error as the app log keeps it: a Pyxis error's code and message key, else the error's name, and the message's length. */
@@ -175,8 +179,11 @@ export async function logChatTurn<
   }
 }
 
-/** A tool call's arguments as keys and sizes: `title:s24,cards:a3`. Values never appear. */
-export function argsShape(args: unknown): string {
+/**
+ * A tool call's arguments as keys and sizes: `title:s24,cards:a3`. Values never appear, and neither does a key the tool
+ * does not declare (`declared`): a model can put a word of the student's text there, so those are only counted, `?:2`.
+ */
+export function argsShape(args: unknown, declared: ReadonlySet<string> = new Set()): string {
   const sizeOf = (value: unknown): string => {
     if (typeof value === "string") return `s${value.length}`;
     if (Array.isArray(value)) return `a${value.length}`;
@@ -185,10 +192,10 @@ export function argsShape(args: unknown): string {
     return typeof value === "number" ? "n" : typeof value === "boolean" ? "b" : "?";
   };
   if (!args || typeof args !== "object" || Array.isArray(args)) return sizeOf(args);
-  return Object.entries(args)
-    .slice(0, 20)
-    .map(([key, value]) => `${/^[\w-]{1,40}$/.test(key) ? key : "?"}:${sizeOf(value)}`)
-    .join(",");
+  const entries = Object.entries(args);
+  const named = entries.filter(([key]) => declared.has(key)).slice(0, 20);
+  const others = entries.length - entries.filter(([key]) => declared.has(key)).length;
+  return [...named.map(([key, value]) => `${key}:${sizeOf(value)}`), ...(others ? [`?:${others}`] : [])].join(",");
 }
 
 /** Why a tool call did nothing, as a code. */
@@ -207,6 +214,8 @@ export function logToolEnd(
   call: {
     tool: unknown;
     args: unknown;
+    /** The argument names the tool's schema declares, the only ones the app log names. */
+    keys?: ReadonlySet<string>;
     started: number;
     outcome: "made" | "declined" | "failed";
     reason?: ToolReason;
@@ -219,7 +228,7 @@ export function logToolEnd(
   appEvent("chat.tool", {
     chat: chatId,
     tool,
-    args: argsShape(call.args),
+    args: argsShape(call.args, call.keys),
     outcome: call.outcome,
     reason: call.reason,
     provider: engineId(call.engine?.provider),
