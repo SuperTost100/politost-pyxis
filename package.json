@@ -89,6 +89,7 @@
   },
   "overrides": {
     "playwright-core": "1.65.2",
+    "@rc-component/dropdown": "2.0.1",
     "katex": "$katex",
     "sharp": "$sharp",
     "onnxruntime-node": {

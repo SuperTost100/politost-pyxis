@@ -36,22 +36,15 @@ function partNoun(data: PartData): "part" | "recap" | "lesson" {
 function LevelMenu({ wording, disabled, onChoose }: { wording: Wording; disabled: boolean; onChoose: (value: Wording) => void }) {
   const { t } = useTranslation();
   const hintId = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
   return (
     <>
       <Dropdown
         trigger={["click"]}
         disabled={disabled}
         autoFocus
-        // Escape closes the menu with the focus in it, which goes back to the button. A choice leaves the focus to the
-        // part, which starts writing again.
-        onOpenChange={(next, info) => {
-          if (!next && info.source === "trigger" && popup.current?.contains(document.activeElement)) trigger.current?.focus();
-        }}
         // The menu is drawn in the document's body, so it sits in a landmark named like the setting it changes.
         popupRender={(menu) => (
-          <div ref={popup} role="region" aria-label={t("lesson.wording.label")}>
+          <div role="region" aria-label={t("lesson.wording.label")}>
             {menu}
           </div>
         )}
@@ -69,7 +62,7 @@ function LevelMenu({ wording, disabled, onChoose }: { wording: Wording; disabled
           onClick: ({ key }) => onChoose(key as Wording),
         }}
       >
-        <Button ref={trigger} type="text" className="px-studybar-action" icon={<SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden />} aria-describedby={hintId}>
+        <Button type="text" className="px-studybar-action" icon={<SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden />} aria-describedby={hintId}>
           <span className="px-reader-level">
             <span className="ink-muted">{t("lesson.level")}</span>
             {t(`lesson.wording.${wording}`)}

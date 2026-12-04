@@ -656,6 +656,59 @@ test("a click on the title while an answer is saved keeps the focus there", asyn
   }
 });
 
+test("Scegli altro: Escape right after Enter leaves the focus on the button, and a click away after scrolling lands where it was aimed", async () => {
+  test.setTimeout(120_000);
+  const { page, close } = await start(
+    [{ markdown: partText("Intorni") }, { markdown: partText("Frontiera") }],
+    [{ id: "t-funzioni", title: "Funzioni di più variabili", passages }],
+  );
+  try {
+    await page.evaluate(() => (location.hash = "/plans/p-an2"));
+    await expect(page.getByRole("heading", { level: 1, name: "Analisi Matematica 2" })).toBeVisible();
+    await page.locator(".px-xpath-list").getByRole("button", { name: /^Funzioni di più variabili/ }).click();
+    await page.getByRole("list", { name: "Passi di Funzioni di più variabili" }).getByRole("button", { name: /^Lezione/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: /Intorni e distanza/ })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("Fine della parte 1")).toBeVisible();
+    const other = page.getByRole("button", { name: "Scegli altro" });
+    const menu = page.getByRole("menu");
+    const frames = () =>
+      page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))));
+
+    // Escape pressed before the opening menu has taken the focus: the menu closes and the focus stays on the button, also
+    // after the frames in which the menu would have taken it. With motion, the closing menu is still on screen then.
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await other.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await frames();
+    await expect(menu).toBeHidden();
+    await expect(other).toBeFocused();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+
+    // Opened at the foot, then the page scrolled up to the check: a click on an option closes the menu without taking the
+    // page back to the button, so the press and the release land on the option and answer it. The window is low enough
+    // that the check and the button do not fit in it together.
+    await page.setViewportSize({ width: 1280, height: 380 });
+    await other.scrollIntoViewIfNeeded();
+    await other.click();
+    await expect(menu).toBeVisible();
+    const right = (await letterOf(page, "La cosa giusta")).charCodeAt(0) - 97;
+    const option = page.getByRole("region", { name: "Verifica" }).locator(".px-opt").nth(right);
+    await option.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await expect(other).not.toBeInViewport();
+    const box = (await option.boundingBox())!;
+    const scrolled = await page.evaluate(() => window.scrollY);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    expect(await page.evaluate(() => window.scrollY), "the press scrolled the page back to Scegli altro").toBe(scrolled);
+    await page.mouse.up();
+    await expect(page.getByText("Giusto.", { exact: true })).toBeVisible();
+    await expect(menu).toBeHidden();
+  } finally {
+    await close();
+  }
+});
+
 test("a click on the title before the page's own focus on it has run keeps the focus there when the answer is saved", async () => {
   test.setTimeout(120_000);
   const { page, close } = await start(

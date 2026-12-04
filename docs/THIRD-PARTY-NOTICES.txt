@@ -26010,7 +26010,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-@rc-component/dropdown 2.0.2
+@rc-component/dropdown 2.0.1
 License metadata: MIT
 
 --- LICENSE ---
