@@ -169,6 +169,17 @@ function expandRight(text: string, startPos: number): number {
       pos = direct;
       continue;
     }
+    // A factor after a space, as a student writes `v t`: one letter standing alone, but not a one-letter word of the
+    // prose around it (Italian `e`, `a`, `o`, `i`, English `I`) or an elided one (`d'altra`).
+    let gap = pos;
+    while (text[gap] === " ") gap += 1;
+    if (gap > pos && /[A-Za-z]/.test(text[gap] ?? "") && !"aeioI".includes(text[gap]!) && !/[A-Za-zÀ-ÿ0-9'’]/.test(text[gap + 1] ?? "")) {
+      const factor = readTermForward(text, gap);
+      if (factor > gap) {
+        pos = factor;
+        continue;
+      }
+    }
     // Optional spaces + binary operator + optional spaces + unary sign? + math term.
     let scan = pos;
     while (text[scan] === " ") scan += 1;
@@ -285,7 +296,8 @@ function expandLeft(text: string, startPos: number, floor: number): number {
 
 /** Finds unambiguous bare LaTeX spans in a plain text segment. */
 function splitBareLatex(text: string): MathSegment[] {
-  const urls = [...text.matchAll(/https?:\/\/\S+/g)].map((m) => [m.index, m.index + m[0].length] as const);
+  // URLs and Windows paths are never read as math: `C:\Users\max` holds a folder named like a command.
+  const urls = [...text.matchAll(/https?:\/\/\S+|(?<![A-Za-z])[A-Za-z]:\\\S*/g)].map((m) => [m.index, m.index + m[0].length] as const);
   const inUrl = (at: number) => urls.some(([from, to]) => at >= from && at < to);
 
   const ranges: Array<[number, number]> = [];

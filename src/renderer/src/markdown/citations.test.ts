@@ -46,10 +46,40 @@ describe("linkCitations", () => {
     expect(linkCitations("> $$x$$ [P1]", () => true)).toBe("> $$x$$\n\n> [](cite:p1)");
   });
 
+  it("leaves no paragraph of punctuation after a formula whose marks name no passage the page knows", () => {
+    const known = (id: number) => id === 1;
+    expect(linkCitations("$$x$$ [P9].", known)).toBe("$$x$$");
+    expect(linkCitations("$$\nx\n$$ [P8], [P9].", known)).toBe("$$\nx\n$$");
+    // A run with one known mark still goes to its own paragraph, where the punctuation is hidden with the anchor.
+    expect(linkCitations("$$x$$ [P1], [P9].", known)).toBe("$$x$$\n\n[](cite:p1).");
+  });
+
   it("leaves indented code and blockquoted fenced code untouched when separating display math", () => {
     expect(linkCitations("    $$x$$ [P1]", () => true)).toBe("    $$x$$ [P1]");
     expect(linkCitations("> ```\n> $$x$$ [P1]\n> ```", () => true)).toBe("> ```\n> $$x$$ [P1]\n> ```");
     expect(linkCitations("$$x$$ [P1] `c`", () => true)).toBe("$$x$$[](cite:p1) `c`");
+  });
+});
+
+describe("a long run of marks after a display formula", () => {
+  const marks = (count: number, separator = " ") => Array.from({ length: count }, (_, i) => `[P${i + 1}]`).join(separator);
+  const timed = (markdown: string) => {
+    const start = performance.now();
+    const out = linkCitations(markdown, () => true);
+    return { out, ms: performance.now() - start };
+  };
+
+  it("is read in time that grows with its length, when the line goes on with words after the marks", () => {
+    // Each space between two marks could go to either side of the optional comma, so a line whose end did not match
+    // made the search try every split: 24 marks took seconds.
+    for (const line of [`$$x$$ ${marks(26)} spiegazione`, `$$\nx\n$$ ${marks(26)} spiegazione`, `$$x$$ ${marks(26, " , ")} e poi`])
+      expect(timed(line).ms).toBeLessThan(200);
+    expect(timed(`Prima.\n$$\nx^2\n$$ ${marks(600)} spiegazione`).ms).toBeLessThan(200);
+    const long = timed(`$$x$$ ${marks(600, "; ")}.`);
+    expect(long.ms).toBeLessThan(200);
+    // A run that ends the line still leaves the formula for its own paragraph.
+    expect(long.out).toMatch(/^\$\$x\$\$\n\n\[\]\(cite:p1\)\[\]\(cite:p2\)/);
+    expect(long.out.endsWith("[](cite:p600).")).toBe(true);
   });
 });
 

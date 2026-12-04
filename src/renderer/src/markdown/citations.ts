@@ -12,8 +12,12 @@ export type KnownPassage = (passageId: number) => boolean;
  * [Pn] as written. Whitespace
  * is touched only next to a run of marks (`replaceMarkRuns`), so the Markdown keeps its blocks.
  */
-const TRAILING_MARKS = new RegExp(`^([ \\t>]*)(\\$\\$)[ \\t]*(${PASSAGE_MARK}(?:[ \\t]*[,;]?[ \\t]*${PASSAGE_MARK})*[ \\t.,;:!?]*)$`, "i");
-const SINGLE_LINE_DISPLAY = new RegExp(`^([ \\t>]*)(\\$\\$(?:(?!\\$\\$)[^\\n])+\\$\\$)[ \\t]*(${PASSAGE_MARK}(?:[ \\t]*[,;]?[ \\t]*${PASSAGE_MARK})*[ \\t.,;:!?]*)$`, "i");
+// The separator between two marks matches in one way only: spaces, or spaces, a comma or semicolon and spaces. With
+// `[ \t]*[,;]?[ \t]*` each space could go to either star, so a line whose end did not match tried every split, and a
+// run of two dozen marks before more words froze the page for seconds.
+const BETWEEN_MARKS = String.raw`(?:[ \t]*[,;])?[ \t]*`;
+const TRAILING_MARKS = new RegExp(`^([ \\t>]*)(\\$\\$)[ \\t]*(${PASSAGE_MARK}(?:${BETWEEN_MARKS}${PASSAGE_MARK})*[ \\t.,;:!?]*)$`, "i");
+const SINGLE_LINE_DISPLAY = new RegExp(`^([ \\t>]*)(\\$\\$(?:(?!\\$\\$)[^\\n])+\\$\\$)[ \\t]*(${PASSAGE_MARK}(?:${BETWEEN_MARKS}${PASSAGE_MARK})*[ \\t.,;:!?]*)$`, "i");
 
 /**
  * Moves a run of citation marks placed on the same line after a display formula's closing `$$` ("$$x$$ [P1]" or
@@ -22,7 +26,11 @@ const SINGLE_LINE_DISPLAY = new RegExp(`^([ \\t>]*)(\\$\\$(?:(?!\\$\\$)[^\\n])+\
  * remark-math drops a single-line `$$x$$` to inline math or leaves a multi-line `$$` block unclosed; with it, the formula
  * stays centered, `rehypeMarks` hides the anchor paragraph, and `citedRanges` still tints the formula.
  */
-function separateFromDisplayMath(markdown: string): string {
+function separateFromDisplayMath(markdown: string, known: KnownPassage): string {
+  // A run that names no passage the page knows is dropped with its punctuation, which would otherwise be a paragraph of
+  // its own: a run with a known mark hides that punctuation with its anchor (`rehypeMarks`).
+  const after = (prefix: string, formula: string, run: string) =>
+    runIds(run).some(known) ? `${prefix}${formula}\n\n${prefix}${run}` : `${prefix}${formula}`;
   return mapOutsideCode(markdown, (chunk, start, end) => {
     // A chunk edge next to a code span is the middle of a line, which no rewrite below may split.
     const startsLine = start === 0 || markdown[start - 1] === "\n";
@@ -40,21 +48,23 @@ function separateFromDisplayMath(markdown: string): string {
           const closing = TRAILING_MARKS.exec(line);
           if (closing) {
             inMath = false;
-            return `${closing[1]}${closing[2]}\n\n${closing[1]}${closing[3]}`;
+            return after(closing[1]!, closing[2]!, closing[3]!);
           }
           return line;
         }
         const single = SINGLE_LINE_DISPLAY.exec(line);
-        return single ? `${single[1]}${single[2]}\n\n${single[1]}${single[3]}` : line;
+        return single ? after(single[1]!, single[2]!, single[3]!) : line;
       })
       .join("\n");
   });
 }
 
+/** The passage numbers a run of marks names, in order. */
+const runIds = (run: string) => [...splitCitationGroups(run).matchAll(/\[P(\d+)\]/g)].map(([, raw]) => Number(raw));
+
 export function linkCitations(markdown: string, known: KnownPassage): string {
-  return replaceMarkRuns(separateFromDisplayMath(markdown), PASSAGE_MARK, (run) =>
-    [...splitCitationGroups(run).matchAll(/\[P(\d+)\]/g)]
-      .map(([, raw]) => Number(raw))
+  return replaceMarkRuns(separateFromDisplayMath(markdown, known), PASSAGE_MARK, (run) =>
+    runIds(run)
       .map((id) => (known(id) ? `[](cite:p${id})` : ""))
       .join(""),
   );

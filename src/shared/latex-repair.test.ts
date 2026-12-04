@@ -107,6 +107,18 @@ describe("a line break before e, u or i that the formula around it shows is real
     expect(repairLatexEscapes("$$\\ne^{-st} e^{2t} = e^{(2-s)t}.$$")).toBe("$$\ne^{-st} e^{2t} = e^{(2-s)t}.$$");
   });
 
+  it("reads \\ne after a written line break that opens a display formula as a line break and e", () => {
+    // A structured answer that escaped its line breaks twice: `$$`, a written line break, then `\ne^{x}`.
+    expect(repairLatexEscapes(String.raw`$$\n\ne^{x}\n$$`)).toBe("$$\n\ne^{x}\n$$");
+    expect(repairLatexEscapes(String.raw`$$\n\ni_{k} = 1\n$$`)).toBe("$$\n\ni_{k} = 1\n$$");
+    // With something on its left, or nothing after it, it stays the relation.
+    for (const text of [String.raw`$$a \ne^{x}$$`, String.raw`$$\n a \ne^{*} b\n$$`])
+      expect(repairLatexEscapes(text), text).toContain(String.raw`\ne^`);
+    expect(repairLatexEscapes(String.raw`$$\n\ne 0\n$$`)).toBe("$$\n\\ne 0\n$$");
+    // A thin space written with two backslashes is still one.
+    expect(repairLatexEscapes(String.raw`$$\n x\\,dx\n$$`)).toBe("$$\n x\\,dx\n$$");
+  });
+
   it("leaves a formula inside Markdown code as written", () => {
     // A LaTeX listing in a fenced block, with a display formula that opens with a line break before e and a `\nu`.
     const listing = "Scrivi così:\n\n```latex\n$$\ne^{x} \\nu\n$$\n```\n";

@@ -54,7 +54,10 @@ const ROW_START = /(?:\$\$|\\\[|(?<!\\)\\\\|\\begin\{[^{}]*\}(?:\{[^{}]*\})*)$/;
  */
 function lineBreakInFormula(text: string, at: number, end: number, name: string, written: boolean): boolean {
   if (!ONE_LETTER.has(name)) return false;
-  if (name !== "nu" && /[\^_]/.test(text[end] ?? "") && ROW_START.test(text.slice(0, at).trimEnd())) return true;
+  // The row may also start after line breaks written out as `\n` that the text has not decoded yet: one followed by a
+  // backslash or a space is no command, so it is a line break.
+  const rowStart = () => ROW_START.test(text.slice(0, at).replace(/(?:\s|(?<!\\)\\n(?![A-Za-z]))+$/, ""));
+  if (name !== "nu" && /[\^_]/.test(text[end] ?? "") && rowStart()) return true;
   if (written) return false;
   const line = text.slice(text.lastIndexOf("\n", at - 1) + 1, at);
   if (/(?<!\\)\\\\$|\\begin\{[^{}]*\}(?:\{[^{}]*\})*$/.test(line)) return true;
