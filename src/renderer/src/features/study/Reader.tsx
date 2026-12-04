@@ -399,7 +399,9 @@ export function ReaderEnd({
       </p>
       <div className="px-reader-end-actions">
         {done && !hasNext ? (
-          <Button type="primary" shape="round" onClick={onExam}>
+          // The completion action shows the page done before it opens what follows, the exam included: until it has, a
+          // second way there waits.
+          <Button type="primary" shape="round" disabled={busy} onClick={onExam}>
             {t("places.backToExam")}
           </Button>
         ) : (

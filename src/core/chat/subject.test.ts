@@ -106,6 +106,14 @@ describe("the subject a chat tool files in when the chat has none", () => {
       subject: "Analisi matematica II",
       by: "asked",
     });
+    // The shorter name said on its own as well names that subject too.
+    const pair = ["Analisi matematica", "Analisi matematica II", "Fisica 1"];
+    expect(guessSubject(pair, [], ["Fammi flashcard sia per Analisi matematica sia per Analisi matematica II"])).toEqual({
+      subject: null,
+      candidates: ["Analisi matematica", "Analisi matematica II"],
+    });
+    expect(askedSubject(pair, "Analisi matematica II, e poi ancora Analisi matematica II")).toBe("Analisi matematica II");
+    expect(askedSubject(pair, "una mappa di Analisi matematica I e II")).toBe("Analisi matematica II");
   });
 
   it("asks when the question or the tool's words name both subjects of a numbered pair, whatever the passages lean to", () => {

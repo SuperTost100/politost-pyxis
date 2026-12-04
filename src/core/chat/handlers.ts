@@ -133,7 +133,21 @@ function recordedChat(text: string, delayMs: number, figureFixes?: string) {
   // A line `@@engine <provider> <model>` names the model the reply says it came from, for the tag under it.
   const engine = /^@@engine (\S+) (\S+)\n?/m.exec(recorded);
   const tutor = engine ? recorded.replace(engine[0], "") : recorded;
-  const replied = recordedReply(tutor, delayMs);
+  // A reply that is only `@@fail` fails after the delay, with no text, as an engine that gives up before answering.
+  const replied: ReturnType<typeof recordedReply> =
+    tutor.trim() === "@@fail"
+      ? async (input) => {
+          await new Promise<void>((resolve, reject) => {
+            if (input.signal?.aborted) return reject(new DOMException("aborted", "AbortError"));
+            const timer = setTimeout(resolve, delayMs);
+            input.signal?.addEventListener("abort", () => {
+              clearTimeout(timer);
+              reject(new DOMException("aborted", "AbortError"));
+            }, { once: true });
+          });
+          throw new Error("recorded-failure");
+        }
+      : recordedReply(tutor, delayMs);
   const reply = (engine
     ? async (input: Parameters<typeof replied>[0]) => ({ ...(await replied(input)), provider: engine[1]!, model: engine[2]! })
     : replied) as typeof replied;

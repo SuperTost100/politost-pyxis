@@ -324,6 +324,95 @@ test("stopping or failing a new chat's first turn restores the question and leav
   }
 });
 
+test("a first turn that fails after the new chat opened brings back the question, what was typed meanwhile, the subject and the error", async () => {
+  test.setTimeout(120_000);
+  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY: "@@fail", PYXIS_E2E_REPLY_DELAY: "4000" });
+  try {
+    seedSubjects(userData, ["Fisica", "Analisi"]);
+    await go(page, "/ask");
+    await page.reload();
+    const chip = page.locator(".ask-bar button.ask-subject-chip");
+    await chip.click();
+    await clickSettled(page, page.getByRole("menuitemradio", { name: "Fisica" }));
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Domanda che fallisce");
+    await box.press("Enter");
+    await expect(page).toHaveURL(/#\/ask\/.+/);
+    // The next question is typed while the first is answered.
+    await box.fill("E poi la seconda");
+    await expect(page).toHaveURL(/#\/ask$/, { timeout: 20_000 });
+    await expect(box).toHaveText("Domanda che fallisce\n\nE poi la seconda");
+    await expect(chip).toContainText("Fisica");
+    await expect(page.locator(".px-notice")).toBeVisible();
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("a first turn that fails while another page loads still shows its error on the new chat's page", async () => {
+  test.setTimeout(120_000);
+  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY: "@@fail", PYXIS_E2E_REPLY_DELAY: "1500" });
+  try {
+    await go(page, "/ask");
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Domanda che fallisce");
+    // Mappe's page is held while it loads, so the question event finds a navigation under way and the page stays.
+    await app.evaluate(({ session }) => {
+      const hold = process as unknown as { releaseMaps?: () => void };
+      const waiting: Array<() => void> = [];
+      hold.releaseMaps = () => {
+        for (const go of waiting.splice(0)) go();
+      };
+      session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+        if (/\/assets\/MapsHome-[^/]+\.js$/.test(details.url)) waiting.push(() => callback({}));
+        else callback({});
+      });
+    });
+    await go(page, "/maps");
+    await box.press("Enter");
+    // Core stores the question, then the turn fails and core deletes the chat it made.
+    const chats = () => page.evaluate(async () => ((await window.pyxis.invoke("chats.list", {})) as unknown[]).length);
+    await expect.poll(chats, { timeout: 20_000 }).toBe(1);
+    await expect.poll(chats, { timeout: 20_000 }).toBe(0);
+    await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0);
+    // The student comes back from the page that never finished loading: Chiedi is still the new chat's page.
+    await go(page, "/ask");
+    await expect(page).toHaveURL(/#\/ask$/);
+    await expect(box).toHaveText("Domanda che fallisce");
+    await expect(page.locator(".px-notice")).toBeVisible();
+    await app.evaluate(() => (process as unknown as { releaseMaps?: () => void }).releaseMaps?.());
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("a first turn that fails as the new chat's page is drawn ends on the new chat's page with the error, on a slow computer", async () => {
+  test.setTimeout(180_000);
+  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY: "@@fail", PYXIS_E2E_REPLY_DELAY: "0" });
+  try {
+    await go(page, "/ask");
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    const cdp = await page.context().newCDPSession(page);
+    for (let round = 0; round < 3; round += 1) {
+      await box.fill(`Domanda che fallisce ${round + 1}`);
+      // The window draws slowly, so the failure can arrive while the move to the new chat is still being drawn.
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 12 });
+      await box.press("Enter");
+      await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0, { timeout: 60_000 });
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+      await expect(page).toHaveURL(/#\/ask$/);
+      await expect(box).toHaveText(`Domanda che fallisce ${round + 1}`);
+      await expect(page.locator(".px-notice")).toBeVisible();
+      await page.locator(".px-notice").getByRole("button", { name: /Chiudi/ }).first().click().catch(() => undefined);
+    }
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
 test("a page the student opened before the first question is stored wins over the new chat's address", async () => {
   test.setTimeout(120_000);
   const { app, page, userData } = await launch();

@@ -158,13 +158,39 @@ function contains(outer: readonly string[], inner: readonly string[]): boolean {
 }
 
 /**
- * The subjects the texts name exactly. A name that a fuller named one contains goes ("Analisi matematica" when
- * "Analisi matematica II" is named); two unrelated names both stay, so the question names both.
+ * Whether the words of `short` at `at` are part of a naming of `long`, which contains them: its whole name in a row
+ * around them, or `short` as its name without the numeral followed by that numeral ("Analisi matematica I e II").
+ */
+function partOf(tokens: Token[], at: number, short: readonly string[], long: readonly string[]): boolean {
+  for (let offset = 0; offset + short.length <= long.length; offset += 1) {
+    if (!short.every((word, i) => long[offset + i] === word)) continue;
+    if (at >= offset && long.every((word, i) => tokens[at - offset + i]?.word === word)) return true;
+  }
+  const number = long.length > 1 ? numeral(long.at(-1)!) : null;
+  return (
+    number !== null &&
+    short.length === long.length - 1 &&
+    short.every((word, i) => long[i] === word) &&
+    numeralsAfter(tokens, at + short.length).includes(number)
+  );
+}
+
+/**
+ * The subjects the texts name exactly. A name that a fuller named one contains goes when every place the texts name it is
+ * part of the fuller one ("Analisi matematica" in "flashcard di Analisi matematica II"), and stays when it is also said on
+ * its own; two unrelated names both stay, so the question names both.
  */
 function exactlyNamed(subjects: readonly string[], texts: readonly string[]): string[] {
   const textTokens = texts.map(tokensOf);
   const exact = subjects.filter((name) => namesExactly(name, textTokens));
-  return exact.filter((name) => !exact.some((other) => contains(wordsOf(other), wordsOf(name))));
+  const alone = (name: string, other: string) => {
+    const short = wordsOf(name);
+    const long = wordsOf(other);
+    return textTokens.some((tokens) =>
+      tokens.some((_, at) => short.every((word, i) => tokens[at + i]?.word === word) && !partOf(tokens, at, short, long)),
+    );
+  };
+  return exact.filter((name) => !exact.some((other) => contains(wordsOf(other), wordsOf(name)) && !alone(name, other)));
 }
 
 /** The one subject the student's question names in full, numeral included, or null when it names none or several. */

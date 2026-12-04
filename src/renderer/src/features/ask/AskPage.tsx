@@ -367,6 +367,8 @@ export function AskPage() {
   // before the router commits the new chatId so the conversation never flashes or remounts.
   const turnChat = useSyncExternalStore((turn?.chat ?? noChat).subscribe, (turn?.chat ?? noChat).get);
   const arrived = useRef<string | null>(null);
+  /** The new chat core deleted when its first turn failed or stopped, while the page goes back to /ask (`leaveDeleted`). */
+  const leaving = useRef<string | null>(null);
   const streamHere = turn !== null && (turnChat === (chatId ?? "") || (!chatId && arrived.current === turnChat));
   // The question just sent, shown at once: the stored message only arrives with the reply.
   const pendingQuestion = turn?.question ?? null;
@@ -445,6 +447,9 @@ export function AskPage() {
 
   // Notices belong to the chat they were raised in; a new chat moving in place (or returning on failure) keeps its own.
   useEffect(() => {
+    // On the way back from a new chat core deleted, the page can be drawn at that chat first: the error stays.
+    if (leaving.current !== null && leaving.current === (chatId ?? "") && chatId) return;
+    leaving.current = null;
     if (arrived.current !== null && arrived.current === (chatId ?? "")) {
       arrived.current = null;
       return;
@@ -727,6 +732,12 @@ export function AskPage() {
     const dropCreated = (err?: unknown) => {
       if (!movedToChat) return;
       const droppedId = movedToChat;
+      // What the student typed in the new chat while its first turn ran goes back with the question, after it.
+      const typed = sessionStorage.getItem(draftKey(droppedId))?.trim();
+      if (typed) {
+        const restored = sessionStorage.getItem(draftKey())?.trim();
+        sessionStorage.setItem(draftKey(), restored ? `${restored}\n\n${typed}` : typed);
+      }
       sessionStorage.removeItem(draftKey(droppedId));
       // Files picked for the chat while its first turn ran go back to the new chat's draft, after the question's own, as
       // core moves them when it deletes the chat.
@@ -735,8 +746,11 @@ export function AskPage() {
       if (picked.length > 0) drafts.files.set("", (current) => mergeFiles(current, picked));
       void client.invalidateQueries({ queryKey: ["chats"] });
       const onChat = showing(turn);
+      const page = screen?.current;
       if (onChat && onChat.chat() === droppedId) onChat.leaveDeleted(err);
-      else if (err) onChat?.fail(err);
+      // A page that did not move to the new chat, because another navigation was under way, is still the new chat's
+      // page the question was sent from: the error is shown there.
+      else if (err) (onChat ?? (page && page.chat() === "" ? page : null))?.fail(err);
       window.setTimeout(() => client.removeQueries({ queryKey: ["chat", droppedId], exact: true }), 0);
     };
     try {
@@ -820,10 +834,14 @@ export function AskPage() {
       navigate(`/ask/${to}`, { replace: true, state: { via: "sidebar" } });
     },
     leaveDeleted(err) {
-      if (err) {
-        arrived.current = "";
-        fail(err);
-      }
+      // The page may still be drawn at the deleted chat on the way back, or never be, when this navigation replaces the
+      // one to it: either way the composer is the new chat's page's again, with the question and what was typed since.
+      leaving.current = shownChat();
+      composerFor.current = undefined;
+      setDraft(sessionStorage.getItem(draftKey()) ?? "");
+      setNewSubject(readPendingSubject(sessionStorage));
+      arrived.current = err ? "" : null;
+      if (err) fail(err);
       navigate("/ask", { replace: true, state: { via: "sidebar" } });
     },
     replied(to, notCovered, skippedImages, reply, left = []) {

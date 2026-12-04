@@ -160,6 +160,19 @@ describe("a backslash written twice", () => {
     }
   });
 
+  it("keeps a row break before punctuation inside an environment made of rows, and repairs the thin space outside one", () => {
+    for (const text of [
+      "$$\\begin{aligned}a&=1\\\\,b&=2\\end{aligned}$$",
+      "$$\\begin{cases} x & x>0\\\\;y & x\\le 0\\end{cases}$$",
+      "$$\\begin{array}{cc} 1 & 2\\\\!3 & 4 \\end{array}$$",
+      "$$\\begin{pmatrix} a \\\\, b \\end{pmatrix}$$",
+    ])
+      expect(repairLatexEscapes(text), text).toBe(text);
+    // After the environment ends, and in a formula with none, the thin space is repaired as before.
+    expect(repairLatexEscapes("$$\\begin{aligned}a&=1\\end{aligned}\\\\,dx$$")).toBe("$$\\begin{aligned}a&=1\\end{aligned}\\,dx$$");
+    expect(repairLatexEscapes("$$\\int f(x)\\\\,dx$$")).toBe("$$\\int f(x)\\,dx$$");
+  });
+
   it("leaves two backslashes in prose alone", () => {
     expect(repairLatexEscapes("C:\\\\cdot\\\\file")).toBe("C:\\\\cdot\\\\file");
   });
