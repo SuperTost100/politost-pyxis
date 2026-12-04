@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, mkdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -168,6 +168,30 @@ describe("job log", () => {
     await capDetailLogs(1000);
     expect(existsSync(old)).toBe(false);
     expect(existsSync(join(root, "chats", `${chat}.jsonl`))).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")("keeps counting a log it could not delete, and deletes newer ones until the rest fit", async () => {
+    mkdirSync(join(root, "jobs"), { recursive: true });
+    mkdirSync(join(root, "chats"), { recursive: true });
+    const stuck = join(root, "jobs", "stuck.jsonl");
+    writeFileSync(stuck, "x".repeat(600));
+    utimesSync(stuck, new Date(2026, 0, 1), new Date(2026, 0, 1));
+    const first = join(root, "chats", "first.jsonl");
+    const second = join(root, "chats", "second.jsonl");
+    writeFileSync(first, "y".repeat(600));
+    utimesSync(first, new Date(2026, 0, 2), new Date(2026, 0, 2));
+    writeFileSync(second, "z".repeat(600));
+    utimesSync(second, new Date(2026, 0, 3), new Date(2026, 0, 3));
+    // A folder the app may not change: the oldest file in it cannot be deleted.
+    chmodSync(join(root, "jobs"), 0o500);
+    try {
+      await capDetailLogs(700);
+    } finally {
+      chmodSync(join(root, "jobs"), 0o700);
+    }
+    expect(existsSync(stuck)).toBe(true);
+    expect(existsSync(first)).toBe(false);
+    expect(existsSync(second)).toBe(false);
   });
 
   it("deletes a chat's log with the chat, and every chat log when debug mode goes off", async () => {

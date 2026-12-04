@@ -233,7 +233,13 @@ export async function buildLogExport(input: ExportInput): Promise<{ filename: st
       }
       const text = await readFile(file.path, "utf8").catch(() => null);
       if (text === null) continue;
-      used += file.size;
+      // A running job or chat can add to its file after it was listed: what was read is what counts.
+      const read = Buffer.byteLength(text);
+      if (used + read > EXPORT_DETAIL_BUDGET) {
+        leftOut += 1;
+        continue;
+      }
+      used += read;
       included += 1;
       files[`detailed/${file.kind}/${file.name}`] = strToU8(maskJsonLines(text));
     }

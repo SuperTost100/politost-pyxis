@@ -79,8 +79,16 @@ test("Export logs in AI tools, Advanced, and in the Help menu: the app log, a su
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("export-logs")?.click());
     await expect(ask).toBeVisible();
     await ask.getByRole("button", { name: "Esporta senza" }).click();
-    await expect.poll(() => existsSync(saved)).toBe(true);
-    expect(Object.keys(zipAt(saved)).sort()).toEqual(["app.log", "summary.json"]);
+    // The file exists as soon as main starts writing it, and the toast can still be on screen from the first export: the
+    // archive is read until it is whole.
+    const names = () => {
+      try {
+        return existsSync(saved) ? Object.keys(zipAt(saved)).sort() : null;
+      } catch {
+        return null;
+      }
+    };
+    await expect.poll(names).toEqual(["app.log", "summary.json"]);
     await expect(page.getByText("Log salvati.")).toBeVisible();
   } finally {
     await app.close();

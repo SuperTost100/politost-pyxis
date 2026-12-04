@@ -131,13 +131,20 @@ export function LogsExportRow() {
 export function ReportProblemDialog({ open, onClose, onExport }: { open: boolean; onClose: () => void; onExport: () => void }) {
   const { t } = useTranslation();
   const [opening, setOpening] = useState(false);
+  const [failed, setFailed] = useState(false);
   async function openForm() {
     setOpening(true);
+    setFailed(false);
     const status = await invoke("logs.status", {}).catch(() => null);
     const body = t("logs.issueBody", { version: status?.version ?? "?", system: status?.system ?? window.pyxis.platform });
-    await window.pyxis.openExternal(reportProblemLink(body)).catch(() => undefined);
+    const opened = await window.pyxis.openExternal(reportProblemLink(body)).then(
+      () => true,
+      () => false,
+    );
     setOpening(false);
-    onClose();
+    // A browser that did not open leaves the dialog, which says so, for another try.
+    if (opened) onClose();
+    else setFailed(true);
   }
   return (
     <Dialog
@@ -145,7 +152,10 @@ export function ReportProblemDialog({ open, onClose, onExport }: { open: boolean
       title={t("logs.reportTitle")}
       description={t("logs.reportBody")}
       busy={opening}
-      onClose={onClose}
+      onClose={() => {
+        setFailed(false);
+        onClose();
+      }}
       actions={[
         {
           label: t("logs.exportFirst"),
@@ -153,12 +163,19 @@ export function ReportProblemDialog({ open, onClose, onExport }: { open: boolean
           side: "start",
           disabled: opening,
           onClick: () => {
+            setFailed(false);
             onClose();
             onExport();
           },
         },
         { label: t("logs.openForm"), working: opening, onClick: () => void openForm() },
       ]}
-    />
+    >
+      {failed ? (
+        <p className="small engines-warning" role="alert">
+          {t("logs.openFormFailed")}
+        </p>
+      ) : null}
+    </Dialog>
   );
 }

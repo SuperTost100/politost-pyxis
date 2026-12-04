@@ -11,6 +11,7 @@ import {
   APP_LOG_NAMES,
   appEvent,
   argsShape,
+  errorCode,
   flushAppLog,
   logChatTurn,
   logRequestError,
@@ -167,11 +168,35 @@ describe("app log", () => {
   it("logs a tool call by name and the shape of its arguments, never their values", async () => {
     const dir = tempDir("pyxis-applog-");
     setAppLogRoot(dir);
-    expect(argsShape({ topic: "Derivate parziali", cards: [1, 2, 3], strict: true, n: 4, at: null })).toBe("topic:s17,cards:a3,strict:b,n:n,at:null");
-    logToolEnd("c-1", { tool: "make_cards", args: { topic: "Derivate parziali" }, started: Date.now(), outcome: "declined", reason: "call-cap", text: "Nothing was done" });
+    const keys = new Set(["topic", "cards", "strict", "n", "at"]);
+    expect(argsShape({ topic: "Derivate parziali", cards: [1, 2, 3], strict: true, n: 4, at: null }, keys)).toBe("topic:s17,cards:a3,strict:b,n:n,at:null");
+    logToolEnd("c-1", { tool: "make_cards", args: { topic: "Derivate parziali" }, keys, started: Date.now(), outcome: "declined", reason: "call-cap", text: "Nothing was done" });
     await flushAppLog();
     expect(readFileSync(join(dir, "app.log"), "utf8")).not.toContain("Derivate");
     expect(lines(dir)).toMatchObject([{ event: "chat.tool", chat: "c-1", tool: "make_cards", args: "topic:s17", outcome: "declined", reason: "call-cap" }]);
+  });
+
+  it("names only the argument keys the tool declares, and counts the others, so a word of the student's text never shows", async () => {
+    const dir = tempDir("pyxis-applog-");
+    setAppLogRoot(dir);
+    const declared = new Set(["topic", "cards"]);
+    expect(argsShape({ topic: "x", Rolle: 1, teorema_di_Lagrange: "y" }, declared)).toBe("topic:s1,?:2");
+    // A refused call of a tool Pyxis does not know names no key at all.
+    logToolEnd("c-1", { tool: "make_cards", args: { Rolle: "Teorema di Rolle", cards: [1] }, keys: declared, started: Date.now(), outcome: "declined", reason: "invalid-arguments", text: "x" });
+    logToolEnd("c-1", { tool: "nonexistent", args: { Rolle: 1 }, started: Date.now(), outcome: "declined", reason: "not-offered", text: "x" });
+    await flushAppLog();
+    expect(readFileSync(join(dir, "app.log"), "utf8")).not.toContain("Rolle");
+    expect(lines(dir)).toMatchObject([{ args: "cards:a1,?:1" }, { args: "?:1" }]);
+  });
+
+  it("keeps a job error's first word only when it is one of the app's codes, and the length otherwise", () => {
+    expect(errorCode("not-logged-in [codex]: 401 Unauthorized")).toBe("not-logged-in");
+    expect(errorCode("reextract-no-text")).toBe("reextract-no-text");
+    expect(errorCode("ocr-data-offline")).toBe("ocr-data-offline");
+    expect(errorCode("lesson-part-invalid")).toBe("lesson-part-invalid");
+    // The first word of a message that is not a code can be the student's text.
+    for (const message of ["Rolle: document unavailable", "teorema-di-rolle: non trovato", "quota of Rolle"]) expect(errorCode(message), message).toBe("error");
+    expect(errorCode(null)).toBeUndefined();
   });
 
   it("names the provider and model a tool's own call ran on, as ids only", async () => {

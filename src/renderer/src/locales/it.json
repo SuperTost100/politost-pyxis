@@ -4574,6 +4574,7 @@
     "reportTitle": "Segnala un problema",
     "reportBody": "Si apre il modulo su GitHub con la versione di Pyxis e il tuo sistema già scritti. Se esporti i log e alleghi il file alla segnalazione, è più facile capire cosa è successo.",
     "openForm": "Apri il modulo",
+    "openFormFailed": "Il browser non si è aperto. Riprova.",
     "exportFirst": "Esporta i log",
     "issueBody": "**Cosa è successo**\n\n\n**Cosa ti aspettavi**\n\n\n**Come farlo succedere di nuovo**\n\n\n---\nPyxis {{version}}\nSistema: {{system}}\n"
   }

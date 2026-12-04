@@ -953,6 +953,20 @@ describe("proposals and the rest of the chat", () => {
     expect(toolView(db, "chat", deletion.shown!.resultId)).toMatchObject({ state: "pending" });
   });
 
+  it("keeps a declined proposal closed after the later one that replaced it goes with its reply, answered again", async () => {
+    const { db, planId } = fixture();
+    const declined = (await proposePathTool(db).run(turn({ planId, subject: "Fisica" }), pathInput.parse({ weekly_hours: 9 }))).shown!.resultId;
+    save(db, "chat", declined);
+    decideProposal(db, "chat", declined, "decline", undefined);
+    const deletion = (await proposeDeleteTool(db).run(turn({ planId, subject: "Fisica" }), deleteInput.parse({ kind: "flashcards", topic: "Cinematica" }))).shown!.resultId;
+    save(db, "chat", deletion);
+    // The reply with the deletion is answered again with text only: its message and the deletion go.
+    const replyId = db.prepare("SELECT message_id FROM chat_tool_results WHERE id = ?").pluck().get(deletion) as string;
+    db.prepare("DELETE FROM messages WHERE id = ?").run(replyId);
+    dropStrayToolResults(db, "chat");
+    expect(decideProposal(db, "chat", declined, "reopen", undefined).state).toBe("expired");
+  });
+
   it("reopens a declined proposal next to another one of the same reply", async () => {
     const { db, planId } = fixture();
     const hours = (await proposePathTool(db).run(turn({ planId, subject: "Fisica" }), pathInput.parse({ weekly_hours: 9 }))).shown!.resultId;

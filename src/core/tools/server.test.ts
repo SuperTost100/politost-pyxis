@@ -2,6 +2,10 @@ import { request } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { connect, type Socket } from "node:net";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { flushAppLog, setAppLogRoot } from "../debug/events";
+import { tempDir } from "../test-temp";
 import {
   armChatTools,
   chatTools,
@@ -175,6 +179,34 @@ describe("tool server", () => {
     disarmB();
     expect(await call(b.token, 3)).toEqual(refused);
     expect(calls).toHaveLength(1);
+  });
+
+  it("logs only the argument names the tool declares, so a word of the student's text sent as a name stays out", async () => {
+    const dir = tempDir("pyxis-tool-applog-");
+    setAppLogRoot(dir);
+    try {
+      const { url, token } = await chatTools("chat-a");
+      const call = (args: unknown, name = "count") =>
+        send(url, { headers: auth(token), body: rpc("tools/call", { name, arguments: args }) }).then((r) => r.json().result);
+      // Refused while no turn runs, refused as invalid, made, and refused as a tool that does not exist.
+      await call({ n: 1, Rolle: "Teorema di Rolle" });
+      const disarm = armChatTools(turnFor("chat-a"));
+      await call({ n: 1, Rolle: "Teorema di Rolle" });
+      await call({ n: 2 });
+      await call({ Rolle: 1 }, "teorema_di_Rolle");
+      disarm();
+      await flushAppLog();
+      const log = readFileSync(join(dir, "app.log"), "utf8");
+      expect(log).not.toContain("Rolle");
+      expect(log.split("\n").filter(Boolean).map((line) => JSON.parse(line) as { tool: string; args: string })).toMatchObject([
+        { tool: "count", args: "n:n,?:1" },
+        { tool: "count", args: "n:n,?:1" },
+        { tool: "count", args: "n:n" },
+        { tool: "unknown", args: "?:1" },
+      ]);
+    } finally {
+      setAppLogRoot("");
+    }
   });
 
   it("validates arguments and caps the calls of one turn", async () => {

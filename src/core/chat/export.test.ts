@@ -356,6 +356,41 @@ describe("exportChat", () => {
     db.close();
   });
 
+  it("says how many flashcards an undo brought back when it could not bring back all of them", () => {
+    const db = openDatabase(":memory:");
+    const editId = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a71";
+    const deleteId = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72";
+    const blocks = [editId, deleteId].map((id) => "```pyxis-tool\n" + id + "\n```").join("\n\n");
+    const card = (id: string) => ({ id, place: "Fisica", handMade: false, before: { front: "a", back: "b" }, after: { front: "c", back: "d" } });
+    const edit = {
+      proposal: { kind: "card-edit", cards: [card("a"), card("b")] },
+      basis: "b",
+      decision: { state: "applied", at: 3, outcome: {}, restoredAt: 4, restored: { back: 1 } },
+    };
+    const remove = {
+      proposal: { kind: "flashcards", planId: "mech", topicId: "t", name: "Cinematica", place: "Meccanica", cardIds: ["a", "b", "c"], handMade: 0, others: 0, chatId: "c" },
+      basis: "b",
+      decision: { state: "applied", at: 3, outcome: { cards: ["a", "b", "c"] }, restoredAt: 4, restored: { back: 2 } },
+    };
+    db.exec(`
+      INSERT INTO plans (id, title, status, created_at, updated_at) VALUES ('mech', 'Meccanica', 'ready', 1, 1);
+      INSERT INTO chats (id, title, created_at, updated_at) VALUES ('c', 'Flashcard', 1, 1);
+      INSERT INTO messages (id, chat_id, role, body, created_at) VALUES ('u', 'c', 'user', 'Sistemale.', 1);
+      INSERT INTO messages (id, chat_id, role, body, created_at) VALUES ('r', 'c', 'assistant', '${blocks.replace(/\n/g, "' || char(10) || '")}', 2);
+      INSERT INTO chat_tool_results (id, chat_id, message_id, tool, data_json, created_at) VALUES
+        ('${editId}', 'c', 'r', 'propose_card_edit', '${JSON.stringify(edit)}', 2),
+        ('${deleteId}', 'c', 'r', 'propose_delete', '${JSON.stringify(remove)}', 2);
+    `);
+    const reply = (language: "en" | "it") => exportChat(db, "c", language).markdown.split("## Pyxis\n\n")[1]!.trim();
+    expect(reply("it")).toBe(
+      "*Pyxis ha proposto di modificare 2 flashcard: hai applicato la modifica, poi l'hai annullata per 1 flashcard su 2: le altre hanno tenuto il testo che hai dato dopo.*\n\n*Pyxis ha proposto di eliminare 3 flashcard di Cinematica: hai confermato, poi hai annullato, ma sono tornate solo 2 flashcard su 3: le altre erano già state ripristinate o eliminate di nuovo.*",
+    );
+    expect(reply("en")).toBe(
+      "*Pyxis proposed new text for 2 flashcards: you applied it, then undid it for 1 of the 2 flashcards: the others kept the newer text you gave them.*\n\n*Pyxis proposed deleting 3 flashcards of Cinematica: you confirmed, then undid it, but only 2 of the 3 flashcards came back: the others had been restored or deleted again.*",
+    );
+    db.close();
+  });
+
   it("leaves a fence in the tool's language as it is in the student's own message", () => {
     const db = openDatabase(":memory:");
     db.exec(`

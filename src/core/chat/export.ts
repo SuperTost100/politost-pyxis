@@ -82,6 +82,8 @@ function proposalLine(view: ProposalView, it: boolean): string {
     new Intl.DateTimeFormat(it ? "it-IT" : "en-GB", { day: "numeric", month: "long", year: "numeric" }).format(at);
   let what: string;
   let done: string;
+  /** For an undo that brought back fewer flashcards than the proposal changed: what it says instead. */
+  let partly: string | null = null;
   if (view.tool === "propose_path_change") {
     what = it ? `di cambiare il percorso di ${view.exam}` : `a change to the path of ${view.exam}`;
     const parts = [
@@ -97,6 +99,10 @@ function proposalLine(view: ProposalView, it: boolean): string {
     const count = view.cards.length;
     what = it ? `di modificare ${count} flashcard` : `new text for ${count} flashcard${count === 1 ? "" : "s"}`;
     done = it ? "hai applicato la modifica" : "you applied it";
+    if (view.back !== null && view.back < count)
+      partly = it
+        ? `${done}, poi l'hai annullata per ${view.back} flashcard su ${count}: le altre hanno tenuto il testo che hai dato dopo`
+        : `${done}, then undid it for ${view.back} of the ${count} flashcards: the others kept the newer text you gave them`;
   } else {
     const which =
       view.set === "ids"
@@ -122,6 +128,10 @@ function proposalLine(view: ProposalView, it: boolean): string {
             : `the unfinished quiz${view.name ? ` on ${view.name}` : ""}`;
     what = it ? `di eliminare ${thing}` : `deleting ${thing}`;
     done = it ? "hai confermato" : "you confirmed";
+    if (view.kind === "flashcards" && view.back !== null && view.back < view.count)
+      partly = it
+        ? `${done}, poi hai annullato, ma sono tornate solo ${view.back} flashcard su ${view.count}: le altre erano già state ripristinate o eliminate di nuovo`
+        : `${done}, then undid it, but only ${view.back} of the ${view.count} flashcards came back: the others had been restored or deleted again`;
   }
   const after: Record<ProposalView["state"], string> = it
     ? {
@@ -140,7 +150,8 @@ function proposalLine(view: ProposalView, it: boolean): string {
         stale: "the data changed before you decided, so nothing changed",
         expired: "a later proposal replaced it",
       };
-  return it ? `Pyxis ha proposto ${what}: ${after[view.state]}.` : `Pyxis proposed ${what}: ${after[view.state]}.`;
+  const outcome = view.state === "restored" && partly ? partly : after[view.state];
+  return it ? `Pyxis ha proposto ${what}: ${outcome}.` : `Pyxis proposed ${what}: ${outcome}.`;
 }
 
 export type ChatExport = {

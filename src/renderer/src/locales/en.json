@@ -4574,6 +4574,7 @@
     "reportTitle": "Report a problem",
     "reportBody": "The form on GitHub opens with the Pyxis version and your system filled in. If you export the logs and attach the file to the report, it's easier to find out what happened.",
     "openForm": "Open the form",
+    "openFormFailed": "The browser didn't open. Try again.",
     "exportFirst": "Export logs",
     "issueBody": "**What happened**\n\n\n**What you expected**\n\n\n**How to make it happen again**\n\n\n---\nPyxis {{version}}\nSystem: {{system}}\n"
   }
