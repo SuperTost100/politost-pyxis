@@ -159,6 +159,11 @@ test("a part's level, its rewrites and a section rewritten, with the earlier tex
     await expect(page.getByRole("menuitem", { name: "Bilanciato" })).toHaveClass(/ant-dropdown-menu-item-selected/);
     await animationsSettled(page);
     await expectNoAxeViolations(page);
+    // Escape closes the menu, which took the focus when it opened, and the focus goes back to the button.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menuitem", { name: "Semplice" })).toBeHidden();
+    await expect(levelButton(page)).toBeFocused();
+    await levelButton(page).click();
     await page.getByRole("menuitem", { name: "Semplice" }).click();
     // The part is written again in place, over the text it has now, which stays readable; the page moves up to it from
     // the foot, where the answer left the student, and the button names the level being written.
