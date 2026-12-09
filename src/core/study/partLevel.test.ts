@@ -117,7 +117,7 @@ function setUp() {
   seed(db);
   const recorded = engine();
   const runner = createRunner(db, () => {}, undefined, false);
-  registerPartJobs(db, runner, recorded.run, { python: null });
+  registerPartJobs(db, runner, recorded.run, { python: null, review: false });
   return { db, runner, engine: recorded };
 }
 
@@ -319,7 +319,7 @@ describe("Riscrivi questa parte", () => {
     const { db, runner, engine } = setUp();
     await readToPartTwo(db, runner);
     const minutes = part(db, 2).minutes;
-    engine.reply(partText("lunga", 600));
+    engine.reply(partText("lunga", 450));
     read(db, runner, 2, { regenerate: true });
     await settle(db);
     expect(part(db, 2).minutes).toBeGreaterThan(minutes);

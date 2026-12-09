@@ -11,6 +11,7 @@ import {
   type EngineResult,
   type TurnInput,
 } from "../engine/funnel";
+import { isFigureFixCall } from "../engine/recorded-plan";
 import { selectionFor } from "../engine/selection";
 import type { FigureRunner } from "../math/figures";
 import { createPlan } from "../plans/create";
@@ -18,6 +19,7 @@ import { readingOrder } from "../sources/smartbook";
 import { sourceImports } from "../sources/test-import";
 import { tempDir } from "../test-temp";
 import { wordings } from "./openLesson";
+import type { PartReview } from "./partReview";
 import { liveOutline, partWords, planParts, writePart, partsMarkdown } from "./parts";
 
 /**
@@ -34,7 +36,8 @@ import { liveOutline, partWords, planParts, writePart, partsMarkdown } from "./p
  *
  * Figures are offered for every kind, as in an app with its drawing packs downloaded, but nothing draws them: a stub
  * returns a blank image, so a figure whose code would fail stays in the lesson. A usage or quota limit stops the run
- * with no retry and is recorded in stats.json.
+ * with no retry and is recorded in stats.json. Each part's review and repair pass, as `writePart` reports it, is
+ * recorded with the part: the defects listed, whether the repair was kept, and the seconds each call took.
  */
 const live = process.env["PYXIS_LIVE_LESSON_EVAL"] === "1";
 
@@ -44,6 +47,8 @@ type Meta = { id: string; title: string; subject: string; language: "it" | "en" 
 
 type CallRecord = {
   stage: string;
+  /** What the call was for within its stage. */
+  call: "write" | "review" | "repair" | "figure";
   ms: number;
   firstDeltaMs: number | null;
   inputTokens: number | null;
@@ -100,6 +105,13 @@ function askedProblems(input: TurnInput): string[] {
   return [];
 }
 
+/** The review's request holds the part in <part>; the repair's lists the defects to fix. */
+function callKind(input: TurnInput): CallRecord["call"] {
+  if (input.responseSchema && input.prompt.includes("\n<part>\n")) return "review";
+  if (`${input.conversation?.followUp ?? ""}\n${input.prompt}`.includes("\nDefects:\n1. ")) return "repair";
+  return isFigureFixCall(input.system) ? "figure" : "write";
+}
+
 /** Wraps the engine call so every request, reply, time and token count is recorded under the current stage. */
 function recorder() {
   const calls: CallRecord[] = [];
@@ -122,6 +134,7 @@ function recorder() {
     let firstDeltaMs: number | null = null;
     const record = (result: EngineResult | null, error: string | null): CallRecord => ({
       stage: state.stage,
+      call: state.stage === "outline" ? "write" : callKind(input),
       ms: Date.now() - started,
       firstDeltaMs,
       inputTokens: result?.inputTokens ?? null,
@@ -161,6 +174,22 @@ const PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 /** Draws nothing and reports a blank image, so every figure block the model writes stays in the text. */
 const stubFigures: FigureRunner = async () => ({ stdout: "", stderr: "", images: [PNG], timedOut: false, truncated: false });
+
+const seconds = (ms: number | null) => (ms === null ? null : Math.round(ms / 100) / 10);
+
+/** A part's review and repair pass as stats.json records it. */
+function reviewRecord(report: PartReview | undefined) {
+  if (!report) return null;
+  return {
+    ran: report.ran,
+    defects: report.listed.map((defect) => ({ kind: defect.kind, quote: defect.quote.slice(0, 300), fix: defect.fix.slice(0, 300), found: defect.found })),
+    reviewError: report.reviewError,
+    repair: report.repair,
+    repairProblems: report.repairProblems,
+    reviewS: seconds(report.ran ? report.reviewMs : null),
+    repairS: seconds(report.repair === "none" ? null : report.repairMs),
+  };
+}
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -223,6 +252,7 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
     const topicId = db.prepare("SELECT id FROM topics WHERE plan_id = ?").pluck().get(planId) as string;
 
     const rec = recorder();
+    const reviews = new Map<number, PartReview>();
     const selection = selectionFor(db, "lesson");
     const started = Date.now();
     const stages: Array<{ stage: string; ms: number; error: string | null }> = [];
@@ -256,6 +286,7 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
               selection,
               run: rec.run,
               python: stubFigures,
+              onReview: (report) => reviews.set(part.position, report),
               ...(wording ? { wording } : {}),
             }),
           );
@@ -276,6 +307,7 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
           minutes: part.minutes,
           words: markdown ? partWords(markdown) : 0,
           figures: markdown ? (markdown.match(/^\s*`{3,}pyxis-figure/gm) ?? []).length : 0,
+          review: reviewRecord(reviews.get(part.position)),
           markdown,
         };
       });
@@ -328,6 +360,13 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
           cacheReadTokens: sum("cacheReadTokens"),
           cacheWriteTokens: sum("cacheWriteTokens"),
         },
+        review: {
+          parts: parts.filter((part) => part.review?.ran).length,
+          defects: parts.reduce((total, part) => total + (part.review?.defects.length ?? 0), 0),
+          repairsKept: parts.filter((part) => part.review?.repair === "kept").length,
+          repairsRefused: parts.filter((part) => part.review && ["rejected", "failed"].includes(part.review.repair)).length,
+        },
+        parts: parts.map(({ markdown: _markdown, ...part }) => ({ position: part.position, words: part.words, review: part.review })),
         firstPartMs: (stages.find((s) => s.stage === "outline")?.ms ?? 0) + (stages.find((s) => s.stage === "part 1")?.ms ?? 0),
         stages,
         calls: rec.calls,
