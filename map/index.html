@@ -173,7 +173,7 @@ const MAP = {
 
     // core
     { id: "ipc", x: 225, y: 560, w: 200, h: 110, t: "Request handlers", s: "checks every request with Zod",
-      what: "Core's side of the MessagePort. Each request in src/shared/ipc.ts is parsed with Zod before it is dispatched, and errors come back as { code, messageKey, params, detail }. Requests still open when core restarts fail with core-restarted.", doc: "src/core/ipc/server.ts" },
+      what: "Core's side of the MessagePort. Each request in src/shared/ipc.ts is parsed with Zod before it is dispatched, and errors come back as { code, messageKey, params, detail }. When core restarts, preload sends the reads still open again through the new port and fails the writes with core-restarted, so a write never runs twice.", doc: "src/core/ipc/server.ts" },
     { id: "jobs", x: 225, y: 740, w: 200, h: 110, t: "Job runner", s: "durable steps, resumes after a restart",
       what: "Stores jobs and their named steps in pyxis.db, saving each step's output before the next one. Local steps resume on their own after a restart; a step that calls a model waits for Resume. Limits: two CLI model jobs, four API jobs and one fewer local job than the computer has cores.", doc: "src/core/jobs/runner.ts" },
     { id: "features", ghost: 1, x: 485, y: 520, w: 230, h: 292 },
