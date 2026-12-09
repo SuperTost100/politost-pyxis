@@ -2,6 +2,8 @@
 
 Electron desktop study app. Use Node.js 26 and npm. Core owns persistence and jobs; renderer calls the validated contract in `src/shared`. Follow `CONTRIBUTING.md` and `docs/architecture.md`.
 
+`map/index.html` draws the app's internals as cards, lines and replays. When a change adds, removes or rewires a process, worker, store, AI tool or outside service it shows, update its `MAP` block and its `asOf` date in the same pull request. Leave the engine outside that block alone.
+
 ## Checks
 
 - `npm ci` installs Electron and builds native dependencies for its ABI.

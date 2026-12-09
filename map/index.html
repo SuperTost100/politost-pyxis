@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>System map</title>
+<style>
+:root {
+  --bg: #07090f; --panel: #0d111a; --card: #111725; --ink: #e8ecf5; --muted: #8791a7; --line: #212a3d;
+  --you: #fbbf24; --app: #38bdf8; --agent: #a78bfa; --service: #34d399; --trigger: #fb7185; --off: #64708a;
+  --hot: #ffffff;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.45 ui-sans-serif, -apple-system, "Segoe UI", system-ui, sans-serif;
+  display: flex; flex-direction: column;
+}
+.node span, .zsub, .elabel, #strip .kicker { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; }
+header { padding: 14px 20px 10px; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+h1 { font-size: 16px; font-weight: 650; margin: 0; letter-spacing: 0.01em; }
+h1 small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+button {
+  font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 999px; padding: 6px 14px; cursor: pointer; min-height: 34px;
+  transition: border-color .15s ease-out, background .15s ease-out;
+}
+button:hover { border-color: #3b4864; }
+button:active { transform: translateY(1px); }
+button:focus-visible { outline: 2px solid var(--app); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+button:disabled { opacity: .35; cursor: default; }
+.zoom { margin-left: auto; display: flex; gap: 6px; }
+.zoom button { min-width: 34px; padding: 6px 10px; }
+
+#strip {
+  margin: 0 20px 10px; padding: 12px 16px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 14px; display: flex; gap: 14px; align-items: flex-start; min-height: 78px;
+}
+#strip .text { flex: 1; min-width: 0; }
+#strip .kicker { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+#strip .cap { margin: 3px 0 0; max-width: 100ch; font-size: 16px; }
+#strip .meta { margin: 5px 0 0; font-size: 13px; color: var(--muted); }
+#strip code { font: 12.5px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+#strip .nav { display: flex; gap: 6px; flex: none; }
+.dots { display: flex; gap: 4px; margin-top: 9px; }
+.dots i { width: 20px; height: 3px; border-radius: 2px; background: var(--line); }
+.dots i.done { background: var(--muted); }
+.dots i.now { background: var(--ink); }
+
+#wrap {
+  flex: 1; overflow: auto; margin: 0 20px 10px; border: 1px solid var(--line); border-radius: 14px;
+  background: radial-gradient(circle at 1px 1px, #1a2233 1px, transparent 1.5px) 0 0 / 22px 22px, var(--bg);
+}
+#sizer { position: relative; margin: 0 auto; }
+#stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#stage svg { position: absolute; inset: 0; }
+#over { z-index: 2; pointer-events: none; }
+.zone { fill: rgba(17, 23, 37, .55); stroke: var(--line); }
+.zone.sub { fill: rgba(167, 139, 250, .05); stroke: rgba(167, 139, 250, .35); stroke-dasharray: 5 5; }
+.zlabel { font-size: 13px; font-weight: 650; fill: var(--muted); letter-spacing: .12em; text-transform: uppercase; }
+.zsub { font-size: 12px; fill: var(--muted); letter-spacing: 0; text-transform: none; font-weight: 400; }
+
+/* lines: a faint track with dashes that drift along it, so the direction shows without arrowheads */
+.edge { fill: none; stroke: #3d4b69; stroke-width: 1.5; stroke-dasharray: 3 7; stroke-linecap: round; animation: drift 1.6s linear infinite; transition: opacity .2s ease-out; }
+@keyframes drift { to { stroke-dashoffset: -20; } }
+.edge.on { stroke: var(--hot); stroke-width: 2; stroke-dasharray: none; animation: none; filter: drop-shadow(0 0 5px rgba(255, 255, 255, .55)); }
+.focus .edge:not(.on) { opacity: .25; }
+.elabel { font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 6px; stroke-linejoin: round; text-anchor: middle; }
+.dot { fill: var(--hot); filter: drop-shadow(0 0 6px #fff); }
+
+.node {
+  --c: var(--app);
+  position: absolute; border-radius: 12px; padding: 9px 11px; cursor: pointer; text-align: left; color: var(--ink);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 13%, var(--card)), color-mix(in srgb, var(--c) 5%, var(--card)));
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+  display: flex; flex-direction: column; justify-content: center; min-height: 0;
+  transition: opacity .2s ease-out, box-shadow .2s ease-out, border-color .2s ease-out;
+}
+.node:hover { border-color: var(--c); }
+.node:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+.node b { font-size: 16px; font-weight: 620; line-height: 1.2; display: flex; align-items: center; gap: 8px; }
+.node b::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); flex: none; }
+.node span { font-size: 12px; color: var(--muted); line-height: 1.4; margin-top: 5px; }
+.node span.when { color: color-mix(in srgb, var(--c) 75%, var(--ink)); margin-top: 2px; }
+.node .plan { position: absolute; right: 8px; top: 7px; font-size: 10.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin: 0; }
+.node.slim { padding: 6px 9px; border-radius: 10px; }
+.node.slim b { font-size: 14.5px; }
+.node.slim span { font-size: 11.5px; margin-top: 3px; }
+.node.slim span.when { margin-top: 1px; }
+.node.you { --c: var(--you); }
+.node.agent { --c: var(--agent); }
+.node.service { --c: var(--service); }
+.node.trigger { --c: var(--trigger); }
+.node.off { --c: var(--off); border-style: dashed; }
+.node.on { border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 0 22px color-mix(in srgb, var(--c) 45%, transparent); }
+.node.sel { background: color-mix(in srgb, var(--c) 22%, var(--card)); }
+.focus .node:not(.on) { opacity: .28; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--muted); margin: 0 22px 12px; }
+.legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+
+@media (max-width: 760px) {
+  header { padding: 10px 12px 8px; }
+  #strip { margin: 0 12px 8px; flex-direction: column; }
+  #wrap { margin: 0 12px 8px; }
+  .legend { margin: 0 14px 10px; }
+  .zoom { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edge { animation: none; }
+  .edge, .node { transition: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="title">System map</span> <small id="asof"></small></h1>
+  <div class="chips" id="chips" role="group" aria-label="What to show"></div>
+  <div class="zoom" role="group" aria-label="Zoom">
+    <button id="zout" aria-label="Zoom out">−</button>
+    <button id="zfit">Fit</button>
+    <button id="zin" aria-label="Zoom in">+</button>
+  </div>
+</header>
+<section id="strip" aria-live="polite"></section>
+<div id="wrap"><div id="sizer"><div id="stage"><svg id="svg" aria-hidden="true">
+  <g id="zones"></g><g id="edges"></g>
+</svg><svg id="over" aria-hidden="true"><g id="dots"></g><g id="labels"></g></svg></div></div></div>
+<div class="legend" id="legend" aria-label="Legend"></div>
+
+<script>
+// The whole map is this data block. To change the map, edit MAP and reload:
+// zones are the framed areas, nodes the cards, edges the lines, flows the step-by-step replays.
+// Set asOf to the day you last checked the setup against the real machines.
+// Every field is described in skills/system-map/SKILL.md in SuperTost100/fleet.
+const MAP = {
+  title: "Pyxis internals",
+  intro: "The window and the main process on top, core below, and what the app reaches outside itself on the right. Each lane reads left to right. Pick a replay above, or select any card to see what it does.",
+  asOf: "2026-12-08",
+  w: 1800, h: 1095,
+  zones: [
+    { x: 200, y: 20, w: 1150, h: 450, label: "Window and main process", sub: "Electron's privileged side" },
+    { x: 520, y: 335, w: 620, h: 125, label: "Helpers main runs", inner: true },
+    { x: 200, y: 485, w: 1150, h: 590, label: "Core", sub: "a Node utility process that owns the data and the jobs" },
+    { x: 485, y: 520, w: 230, h: 292, label: "Features", inner: true },
+    { x: 485, y: 840, w: 230, h: 220, label: "Workers", inner: true },
+    { x: 780, y: 905, w: 500, h: 155, label: "Workspace folder", inner: true },
+    { x: 1370, y: 20, w: 410, h: 1055, label: "Outside the app" },
+    { x: 1385, y: 455, w: 380, h: 300, label: "AI tools", sub: "the student's own", inner: true },
+    { x: 1385, y: 785, w: 380, h: 285, label: "Downloads", sub: "pinned and checked", inner: true },
+  ],
+  nodes: [
+    { id: "student", k: "you", x: 20, y: 190, w: 160, h: 110, t: "Student", s: "studies, asks, imports, presses Resume",
+      what: "The person using Pyxis. They see the window and the notifications, and their files, plans and chats live in the workspace folder on their computer." },
+
+    // window and main
+    { id: "timers", k: "trigger", x: 485, y: 60, w: 210, h: 96, t: "Timers in main", s: "reminder, backup, update check", when: "every minute, at most once a day",
+      what: "Main checks every minute whether the study reminder is due (18:00 by default, off until the student turns it on) and whether a daily automatic backup is due. The update check is cached for 24 hours.", doc: "docs/data-model.md" },
+    { id: "window", x: 225, y: 190, w: 200, h: 110, t: "Window", s: "React renderer, pages load on first visit",
+      what: "The React app the student sees, served from pyxis-app:// with the CSP from src/main/csp.ts. It talks to core over a MessagePort that main hands it, with React Query for request state, and to main only through the preload bridge. It never passes a file path to core.", doc: "docs/architecture.md" },
+    { id: "main", x: 485, y: 190, w: 210, h: 110, t: "Main process", s: "window, keys, menus, backups, updates",
+      what: "Electron's main process. It owns the BrowserWindow, safeStorage for API keys, native dialogs, the menu in Italian and English, workspace moves, backup and restore, and the pyxis-blob: and runtime protocols. It starts core, hands it the keys and the window's port, and restarts it with a new port if it exits.", doc: "src/main/index.ts" },
+    { id: "helpers", ghost: 1, x: 520, y: 335, w: 620, h: 125 },
+    { id: "python", slim: 1, x: 535, y: 375, w: 190, h: 72, t: "Python sandbox", s: "Pyodide and SymPy, fresh per run",
+      what: "A hidden, sandboxed window that runs Pyodide with SymPy in a fresh worker for each run. It draws matplotlib figures for lessons and answers and checks math for grading. Core reaches it through main, and it cannot read the workspace.", doc: "src/sandbox" },
+    { id: "archive", slim: 1, x: 740, y: 375, w: 190, h: 72, t: "Archive worker", s: "backups, restore, moves",
+      what: "A worker thread that writes backup ZIPs with VACUUM INTO while core keeps running, validates a restore and commits or rolls back the swap of the workspace folder.", doc: "src/main/archive-worker.ts" },
+    { id: "print", slim: 1, x: 945, y: 375, w: 180, h: 72, t: "Print window", s: "A4 PDF export",
+      what: "A separate sandboxed window that renders sanitized Markdown and KaTeX, then asks Chromium for an A4 PDF at the path the student chose." },
+
+    // core
+    { id: "ipc", x: 225, y: 560, w: 200, h: 110, t: "Request handlers", s: "checks every request with Zod",
+      what: "Core's side of the MessagePort. Each request in src/shared/ipc.ts is parsed with Zod before it is dispatched, and errors come back as { code, messageKey, params, detail }. Requests still open when core restarts fail with core-restarted.", doc: "src/core/ipc/server.ts" },
+    { id: "jobs", x: 225, y: 740, w: 200, h: 110, t: "Job runner", s: "durable steps, resumes after a restart",
+      what: "Stores jobs and their named steps in pyxis.db, saving each step's output before the next one. Local steps resume on their own after a restart; a step that calls a model waits for Resume. Limits: two CLI model jobs, four API jobs and one fewer local job than the computer has cores.", doc: "src/core/jobs/runner.ts" },
+    { id: "features", ghost: 1, x: 485, y: 520, w: 230, h: 292 },
+    { id: "chat", slim: 1, x: 500, y: 565, w: 200, h: 72, t: "Chat turn", s: "Ask: search, session, tools",
+      what: "Runs one turn of an Ask chat: picks the subject, searches the Library's passages, continues the chat's session with the AI tool and stores the reply with its sources and tool blocks.", doc: "src/core/chat/turn.ts" },
+    { id: "sources", slim: 1, x: 500, y: 647, w: 200, h: 72, t: "Sources", s: "import, OCR, index",
+      what: "Imports PDFs, Office files, photos, links and smartbooks as jobs: extract, store the passages, then index them for search. A scanned PDF goes to the source-ocr job.", doc: "src/core/sources" },
+    { id: "study", slim: 1, x: 500, y: 729, w: 200, h: 72, t: "Study", s: "plans, lessons, quizzes, maps, cards",
+      what: "Builds exam plans and paths, writes lessons, quizzes and simulations, grades them, plans the day in Oggi and schedules flashcards.", doc: "docs/mastery.md" },
+    { id: "generate", x: 790, y: 640, w: 200, h: 100, t: "generate()", s: "prompt, schema, up to two repairs",
+      what: "Every model call goes through generate(). It converts a Zod schema to JSON Schema, parses the answer again and asks for at most two repairs. A call outside a conversation asks the tool not to save it.", doc: "docs/engines.md" },
+    { id: "tools", slim: 1, x: 1060, y: 525, w: 210, h: 72, t: "Tool server", s: "MCP on 127.0.0.1, one token per chat",
+      what: "A small MCP server over HTTP, the only port core opens. It accepts calls only with the chat's bearer token, only during a turn of that chat, and offers ten tools such as create_flashcards, create_quiz, propose_path_change and ask_stronger_model.", doc: "src/core/tools/server.ts" },
+    { id: "funnel", slim: 1, x: 1060, y: 654, w: 210, h: 72, t: "cli-funnel", s: "the one adapter to the AI tools",
+      what: "cli-funnel 1.0.0 runs each provider with access none in a scratch folder. src/core/engine/funnel.ts is the only file that imports it. It keeps a CLI process between chat turns and caches the model lists for a minute." },
+    { id: "choice", x: 1060, y: 790, w: 210, h: 104, t: "Engine choice", s: "picks tool, model and effort", when: "at start and on every change",
+      what: "planAuto() picks a tool, model and effort for each feature from the ready tools and the model file, without calling a model. CLIs come first, then a checked local model, then API keys. The student's order in Settings overrides the sharing out.", doc: "src/core/engine/auto.ts" },
+    { id: "workers", ghost: 1, x: 485, y: 840, w: 230, h: 220 },
+    { id: "extract", slim: 1, x: 500, y: 885, w: 200, h: 72, t: "Extract worker", s: "pdf.js, Office, Tesseract OCR",
+      what: "Reads files off core's thread, two at a time across all jobs, with a 2 GiB heap. OCR draws 8 pages at a time and reads them with Tesseract from the checked local language data.", doc: "src/core/sources/extract-worker.ts" },
+    { id: "embed", slim: 1, x: 500, y: 969, w: 200, h: 72, t: "Embedding worker", s: "multilingual-e5-small vectors",
+      what: "Loads the search model once and serves calls in order, with searches ahead of indexing. It releases the model after a minute without work and stays up for core's life, because ONNX Runtime can abort when its thread is replaced.", doc: "src/core/sources/embed-worker.ts" },
+    { id: "store", ghost: 1, x: 780, y: 905, w: 500, h: 155 },
+    { id: "db", x: 795, y: 950, w: 230, h: 95, t: "pyxis.db", s: "SQLite in WAL, FTS and sqlite-vec",
+      what: "One SQLite database with numbered migrations: sources and passages with a full-text index and vectors, plans, chats, jobs, cards and settings. Core checkpoints the WAL and closes it before it exits.", doc: "docs/data-model.md" },
+    { id: "blobs", x: 1035, y: 950, w: 230, h: 95, t: "Blob store", s: "files by SHA-256, plus runtime caches",
+      what: "Source files and figures stored once under their hash and deleted only when no row uses them. The workspace folder also keeps the downloaded runtimes and models." },
+
+    // outside
+    { id: "releases", k: "service", x: 1400, y: 75, w: 350, h: 100, t: "GitHub Releases", s: "update notice and in-app install",
+      what: "Main asks GitHub for the latest stable release, at most once a day unless the student checks by hand. Nothing downloads until the student presses Download and install, and every file is checked against SHA256SUMS.", doc: "docs/releasing.md" },
+    { id: "crash", k: "service", x: 1400, y: 195, w: 350, h: 100, t: "Crash Worker", s: "Cloudflare Worker, reports in R2",
+      what: "Receives JavaScript errors and minidumps after the student agreed, at pyxis-crash.tost100bar.workers.dev. It keeps no IP address or headers. Development builds send nothing.", doc: "docs/crash-reports.md" },
+    { id: "ai", ghost: 1, x: 1385, y: 455, w: 380, h: 300 },
+    { id: "claude", k: "agent", slim: 1, x: 1400, y: 500, w: 170, h: 72, t: "Claude Code", s: "Claude models",
+      what: "The Claude Code CLI on the student's computer, signed in to their subscription. Pyxis runs only Claude models on it." },
+    { id: "codex", k: "agent", slim: 1, x: 1580, y: 500, w: 170, h: 72, t: "Codex", s: "GPT models",
+      what: "The Codex CLI on the student's computer, signed in to their ChatGPT subscription. Pyxis runs only GPT models on it." },
+    { id: "agy", k: "agent", slim: 1, x: 1400, y: 584, w: 170, h: 72, t: "Antigravity", s: "Gemini, over ACP",
+      what: "Google's agy program, version 1.5 or newer, run over ACP. It reads no pictures, and it saves every call as a conversation because it has no option to skip that." },
+    { id: "ollama", k: "agent", slim: 1, x: 1580, y: 584, w: 170, h: 72, t: "Ollama", s: "a local model, optional",
+      what: "A model on the student's own computer, offered only after a hardware check and a speed and format test. It never builds plans or grades unless it passed the structured-output check." },
+    { id: "api", k: "agent", slim: 1, x: 1400, y: 668, w: 350, h: 72, t: "API keys", s: "Anthropic and OpenAI, used last because they bill per token",
+      what: "Keys the student stored, encrypted by main with safeStorage and handed to core at start. API providers are used only when no CLI or local model is ready." },
+    { id: "dl", ghost: 1, x: 1385, y: 785, w: 380, h: 285 },
+    { id: "modelfile", k: "service", slim: 1, x: 1400, y: 828, w: 170, h: 72, t: "Model file", s: "raw GitHub, daily", when: "once a day",
+      what: "resources/model-roles.json fetched from the repository (next for dev builds, main for releases), so a new model reaches students between releases. The request carries nothing about the student.", doc: "src/core/engine/model-roles-sync.ts" },
+    { id: "searchmodel", k: "service", slim: 1, x: 1580, y: 828, w: 170, h: 72, t: "Search model", s: "Hugging Face",
+      what: "multilingual-e5-small, quantized ONNX, at a pinned revision. Downloaded as a job after the student agrees." },
+    { id: "ocrdata", k: "service", slim: 1, x: 1400, y: 910, w: 170, h: 72, t: "OCR data", s: "tessdata_fast, it and en",
+      what: "English and Italian Tesseract files pinned to one commit, downloaded after consent. Every OCR run checks their size and SHA-256 first.", doc: "src/core/sources/ocr-data.ts" },
+    { id: "runtime", k: "service", slim: 1, x: 1580, y: 910, w: 170, h: 72, t: "Python runtime", s: "jsDelivr and PyPI",
+      what: "Pyodide, SymPy and the drawing packs, listed with their hashes in resources/pyodide-manifest.json and drawing-manifest.json. Main downloads and checks them." },
+    { id: "books", k: "service", slim: 1, x: 1400, y: 992, w: 350, h: 72, t: "Smartbooks", s: "books.politost.it: a catalog and one package per book",
+      what: "The free PoliTost smartbooks, a static site that Sources reads when the student imports a book or updates one.", doc: "src/core/sources/books.ts" },
+  ],
+  edges: [
+    { id: "s-win", a: "student", b: "window", l: "uses" },
+    { id: "t-main", a: "timers", b: "main", l: "wake" },
+    { id: "win-main", a: "window", b: "main", l: "preload bridge" },
+    { id: "main-help", a: "main", b: "helpers", l: "runs" },
+    { id: "main-rel", a: "main", b: "releases", l: "checks for updates" },
+    { id: "main-crash", a: "main", b: "crash", l: "sends crash reports" },
+    { id: "main-ipc", a: "main", b: "ipc", l: "starts core" },
+    { id: "win-ipc", a: "window", b: "ipc", l: "requests over a MessagePort" },
+    { id: "ipc-jobs", a: "ipc", b: "jobs", l: "queues long work" },
+    { id: "ipc-feat", a: "ipc", b: "features", l: "dispatches" },
+    { id: "jobs-feat", a: "jobs", b: "features", l: "runs steps" },
+    { id: "feat-gen", a: "features", b: "generate", l: "model calls" },
+    { id: "feat-work", a: "features", b: "workers", l: "heavy reading" },
+    { id: "feat-store", a: "features", b: "store", l: "saves" },
+    { id: "choice-gen", a: "choice", b: "generate", l: "picks model" },
+    { id: "gen-funnel", a: "generate", b: "funnel", l: "runs" },
+    { id: "funnel-choice", a: "funnel", b: "choice", l: "ready tools" },
+    { id: "funnel-ai", a: "funnel", b: "ai", l: "one turn" },
+    { id: "ai-tools", a: "ai", b: "tools", l: "calls a tool" },
+    { id: "tools-chat", a: "tools", b: "chat", l: "acts in the chat" },
+    { id: "dl-store", a: "dl", b: "store", l: "on consent" },
+  ],
+  flows: [
+    { name: "A question in Ask", steps: [
+      { n: ["student", "window"], e: ["s-win"], c: "The student types a question in Ask, and the window keeps a draft per chat until it is sent." },
+      { n: ["window", "ipc", "chat"], e: ["win-ipc", "ipc-feat"], c: "The window sends the question to core over its MessagePort. The request handlers check it with Zod and hand it to the chat turn." },
+      { n: ["chat", "embed", "db"], e: ["feat-work", "feat-store"], c: "The chat turn picks the subject and searches the Library: full-text search in pyxis.db plus vectors from the embedding worker, which serves a search before any waiting indexing." },
+      { n: ["choice", "generate", "chat"], e: ["feat-gen", "choice-gen"], c: "The engine choice names the tool and model for chat, and generate() prepares the call. A chat turn continues the chat's saved session, so it sends only what is new." },
+      { n: ["generate", "funnel", "claude", "tools"], e: ["gen-funnel", "funnel-ai"], c: "cli-funnel runs the turn on the student's AI tool, here Claude Code, with access none and Pyxis's tool server as its only tools." },
+      { n: ["claude", "tools", "chat", "db"], e: ["ai-tools", "tools-chat"], c: "If the model calls create_flashcards, the tool server checks the chat's token and makes the cards in that chat's subject. The reply gets a pyxis-tool block with Annulla." },
+      { n: ["claude", "funnel", "generate", "chat"], e: ["funnel-ai", "gen-funnel", "feat-gen"], rev: true, c: "The reply streams back through cli-funnel, and the chat turn stores it with its sources row and the token usage." },
+      { n: ["chat", "ipc", "window", "student"], e: ["ipc-feat", "win-ipc", "s-win"], rev: true, c: "Core streams the text to the window as it arrives, and the student reads the answer with its sources underneath." },
+    ]},
+    { name: "Importing a scanned PDF", steps: [
+      { n: ["student", "window", "ipc"], e: ["s-win", "win-ipc"], c: "The student drops a PDF on the Library. Preload resolves the real file and gives core a bounded grant to read it, so the window never sends a path." },
+      { n: ["ipc", "jobs", "sources"], e: ["ipc-jobs", "jobs-feat"], c: "Core queues a source-import job. Each step saves its output before the next, so a crash or a quit loses at most the step in progress." },
+      { n: ["sources", "extract", "blobs"], e: ["feat-work", "feat-store"], c: "The extract worker reads the file with pdf.js, two files at a time across all jobs, and the bytes go to the blob store under their hash." },
+      { n: ["sources", "ocrdata", "blobs"], e: ["dl-store"], c: "The PDF has no text layer, so the scan needs OCR. If the student agrees, the Italian and English Tesseract data download as their own job and are checked by SHA-256." },
+      { n: ["jobs", "sources", "extract"], e: ["jobs-feat", "feat-work"], c: "The source-ocr job draws 8 pages at a time and reads them with Tesseract. Core stores each page as it comes back, and a restart resumes from the first page without text." },
+      { n: ["sources", "embed", "searchmodel", "db"], e: ["feat-work", "feat-store", "dl-store"], c: "The index step stores the passages with a full-text index and asks the embedding worker for vectors in sqlite-vec, once the search model is on the computer." },
+      { n: ["jobs", "ipc", "window"], e: ["ipc-jobs", "win-ipc"], rev: true, c: "Job updates reach the window as events, and the Library refreshes only the sources list, at most every 250 ms." },
+    ]},
+    { name: "Opening Pyxis", steps: [
+      { n: ["student", "main"], e: [], c: "The student opens Pyxis. Main reads userData/config.json to find the workspace folder, and stops at a dialog if that file exists but cannot be read." },
+      { n: ["main", "ipc", "db"], e: ["main-ipc"], c: "Main starts core as a utility process. Core runs the database migrations and marks unfinished jobs as interrupted, then posts core-ready." },
+      { n: ["main", "window", "ipc"], e: ["win-main", "win-ipc"], c: "Main opens the window and hands it a fresh MessagePort to core. From here the window talks to core directly." },
+      { n: ["main", "ipc", "funnel", "choice"], e: ["main-ipc", "funnel-choice"], c: "Main sends the stored API keys, which starts the one provider scan of the launch. Core reads the login shell's PATH in the background so cli-funnel finds the CLIs." },
+      { n: ["choice", "modelfile", "claude", "codex", "agy"], e: [], c: "The engine choice gives each feature a tool, model and effort from the ready tools and the model file, which is refreshed from GitHub once a day." },
+      { n: ["jobs", "sources", "extract"], e: ["jobs-feat", "feat-work"], c: "The job runner resumes interrupted local steps on its own, such as an import or an OCR run. A step that calls a model waits for the student's Resume." },
+      { n: ["main", "releases"], e: ["main-rel"], c: "Main checks GitHub for a newer stable release, using the answer it cached if that is less than a day old." },
+    ]},
+    { name: "A chat makes a quiz", steps: [
+      { n: ["student", "window", "chat"], e: ["s-win", "win-ipc", "ipc-feat"], c: "The student asks in a chat for a quiz on the topic they are studying." },
+      { n: ["chat", "generate", "funnel", "codex"], e: ["feat-gen", "gen-funnel", "funnel-ai"], c: "The chat turn runs on the tool chosen for chat, here Codex, with the tool server attached." },
+      { n: ["codex", "tools"], e: ["ai-tools"], c: "The model calls create_quiz. A quiz takes minutes, longer than a CLI holds a tool call, so the tool server only starts the job and answers at once." },
+      { n: ["tools", "jobs", "study"], e: ["tools-chat", "jobs-feat"], c: "The quiz-build job writes the questions four per call and saves each batch, so the count of ready questions moves while the student answers." },
+      { n: ["study", "generate", "choice"], e: ["feat-gen", "choice-gen"], c: "Each batch is a structured call through generate(), on the model the engine choice gives quizzes." },
+      { n: ["study", "db", "chat", "window"], e: ["feat-store", "win-ipc"], rev: true, c: "The card in the reply reads the job's state, so it stays at work after the reply ends and after a restart. Annulla moves the quiz out of every list and Ripristina brings it back." },
+    ]},
+    { name: "Every day in the background", steps: [
+      { n: ["timers", "main"], e: ["t-main"], c: "Main's timer runs every minute. The study reminder fires once a day from the set time until an hour later, so a computer that slept still sends it." },
+      { n: ["main", "ipc", "db", "student"], e: ["main-ipc"], c: "Main asks core for the cards due now and shows a notification. Clicking it opens the review in the window." },
+      { n: ["timers", "main", "archive", "db", "blobs"], e: ["t-main", "main-help"], c: "Once a day, if the workspace has anything in it, the archive worker copies pyxis.db with VACUUM INTO while core keeps writing, adds the blobs and keeps three recent files plus a weekly and a monthly one." },
+      { n: ["choice", "modelfile"], e: [], c: "Core fetches the model file once a day, so a newly released model reaches the engine choice between Pyxis releases." },
+      { n: ["main", "releases", "student"], e: ["main-rel"], c: "The update check finds a newer release and the notice offers Download and install. Nothing downloads until the student presses it." },
+      { n: ["main", "crash"], e: ["main-crash"], c: "An error the student agreed to report goes to the crash Worker. A report that cannot be sent waits and goes at the next start, at most 10 different errors a day." },
+    ]},
+  ],
+};
+
+const NS = "http://www.w3.org/2000/svg";
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs = {}, text) => {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text != null) n.textContent = text;
+  return n;
+};
+const stage = $("stage"), wrap = $("wrap"), strip = $("strip");
+stage.style.width = MAP.w + "px"; stage.style.height = MAP.h + "px";
+for (const id of ["svg", "over"]) { $(id).setAttribute("width", MAP.w); $(id).setAttribute("height", MAP.h); }
+document.title = $("title").textContent = MAP.title || "System map";
+$("asof").textContent = MAP.asOf ? "checked " + MAP.asOf : "";
+const nodeById = Object.fromEntries(MAP.nodes.map((n) => [n.id, n]));
+// a ghost is an invisible rectangle, usually the size of a group, that gives lines a place to end
+const ghosts = MAP.nodes.filter((n) => n.ghost);
+const inside = (m, g) => !m.ghost && m.x >= g.x && m.x < g.x + g.w && m.y >= g.y && m.y < g.y + g.h;
+const edgeById = Object.fromEntries(MAP.edges.map((e) => [e.id, e]));
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// --- zones
+for (const z of MAP.zones) {
+  $("zones").append(el("rect", { x: z.x, y: z.y, width: z.w, height: z.h, rx: 16, class: "zone" + (z.inner ? " sub" : "") }));
+  const t = el("text", { x: z.x + 16, y: z.y + 27, class: "zlabel" }, z.label);
+  if (z.sub) t.append(el("tspan", { class: "zsub", dx: 10 }, z.sub));
+  $("zones").append(t);
+}
+
+// --- cards are HTML so their text wraps
+for (const n of MAP.nodes) {
+  if (n.ghost) continue; // a ghost only gives lines a place to end, such as the edge of a group
+  const b = document.createElement("button");
+  b.className = "node " + (n.k || "app") + (n.slim ? " slim" : "");
+  b.id = "n-" + n.id;
+  b.style.cssText = `left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px`;
+  const add = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; x.textContent = text; b.append(x); };
+  add("b", "", n.t); add("span", "", n.s);
+  if (n.when) add("span", "when", n.when);
+  if (n.plan && !n.slim && MAP.plans?.[n.plan]) add("span", "plan", MAP.plans[n.plan]);
+  b.addEventListener("click", () => selectNode(n.id));
+  stage.insertBefore(b, $("over"));
+}
+
+// --- legend: MAP.legend if it has one, otherwise a default entry for each kind of card the map uses
+const KINDS = { you: "A person and what is theirs", app: "App or machine", agent: "Agent or bot",
+  trigger: "What starts the work", service: "Cloud service", off: "Idle or switched off" };
+const usedKinds = new Set(MAP.nodes.filter((n) => !n.ghost).map((n) => n.k || "app"));
+for (const { k, label } of MAP.legend || Object.keys(KINDS).filter((k) => usedKinds.has(k)).map((k) => ({ k, label: KINDS[k] }))) {
+  const item = document.createElement("span"), dot = document.createElement("i");
+  dot.style.background = `var(--${k})`;
+  item.append(dot, label);
+  $("legend").append(item);
+}
+
+// --- line geometry: leave from the side that faces the other card, curve in between
+function anchor(n, side) {
+  if (side === "l") return [n.x, n.y + n.h / 2, -1, 0];
+  if (side === "r") return [n.x + n.w, n.y + n.h / 2, 1, 0];
+  if (side === "t") return [n.x + n.w / 2, n.y, 0, -1];
+  return [n.x + n.w / 2, n.y + n.h, 0, 1];
+}
+function edgePath(e) {
+  const a = nodeById[e.a], b = nodeById[e.b];
+  let sa, sb;
+  const gapX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
+  if (gapX > 0) { sa = a.x < b.x ? "r" : "l"; sb = a.x < b.x ? "l" : "r"; }
+  else { sa = a.y < b.y ? "b" : "t"; sb = a.y < b.y ? "t" : "b"; }
+  const [x1, y1, ux, uy] = anchor(a, sa), [x2, y2, vx, vy] = anchor(b, sb);
+  const k = Math.max(18, Math.min(160, Math.hypot(x2 - x1, y2 - y1) * 0.42));
+  return `M${x1} ${y1} C${x1 + ux * k} ${y1 + uy * k} ${x2 + vx * k} ${y2 + vy * k} ${x2} ${y2}`;
+}
+for (const e of MAP.edges) {
+  e.d = edgePath(e);
+  e.el = el("path", { d: e.d, class: "edge" });
+  $("edges").append(e.el);
+}
+
+// --- state: nothing, a flow step, or a selected card
+let flow = -1, step = 0, timer = null, playing = false;
+
+function light(nodes, edges, rev, selected) {
+  document.querySelectorAll(".node.on, .node.sel").forEach((n) => n.classList.remove("on", "sel"));
+  $("dots").replaceChildren(); $("labels").replaceChildren();
+  for (const e of MAP.edges) e.el.classList.remove("on");
+  stage.classList.toggle("focus", nodes.length > 0);
+  nodes.forEach((id) => $("n-" + id)?.classList.add("on"));
+  if (selected) $("n-" + selected).classList.add("sel");
+  const said = new Set();
+  edges.forEach((id, i) => {
+    const e = edgeById[id];
+    e.el.classList.add("on");
+    const mid = e.el.getPointAtLength(e.el.getTotalLength() / 2);
+    // one label per wording, so four "brief" lines get one label
+    if (!said.has(e.l)) { said.add(e.l); $("labels").append(el("text", { x: mid.x, y: mid.y - 9, class: "elabel" }, e.l)); }
+    if (!reduced) {
+      const c = el("circle", { r: 4.5, class: "dot" });
+      const m = el("animateMotion", { dur: "1.5s", repeatCount: "indefinite", path: e.d, begin: `${(i % 4) * 0.2}s`, calcMode: "linear" });
+      if (rev) { m.setAttribute("keyPoints", "1;0"); m.setAttribute("keyTimes", "0;1"); }
+      c.append(m); $("dots").append(c);
+    }
+  });
+  // wait a frame: the caption panel is rewritten after this call and changes how much of the map is visible
+  if (nodes.length) requestAnimationFrame(() => reveal(nodes));
+}
+
+// scroll the map so the lit cards are in view (matters on a phone, where the map is wider than the screen)
+function reveal(ids) {
+  const xs = ids.map((id) => nodeById[id]);
+  const x1 = Math.min(...xs.map((n) => n.x)), x2 = Math.max(...xs.map((n) => n.x + n.w));
+  const y1 = Math.min(...xs.map((n) => n.y)), y2 = Math.max(...xs.map((n) => n.y + n.h));
+  const fits = (x2 - x1) * scale <= wrap.clientWidth && (y2 - y1) * scale <= wrap.clientHeight;
+  const inView = x1 * scale >= wrap.scrollLeft && x2 * scale <= wrap.scrollLeft + wrap.clientWidth &&
+                 y1 * scale >= wrap.scrollTop && y2 * scale <= wrap.scrollTop + wrap.clientHeight;
+  if (inView) return;
+  wrap.scrollTo({
+    left: fits ? ((x1 + x2) / 2) * scale - wrap.clientWidth / 2 : x1 * scale - 16,
+    top: fits ? ((y1 + y2) / 2) * scale - wrap.clientHeight / 2 : y1 * scale - 16,
+    behavior: reduced ? "auto" : "smooth",
+  });
+}
+
+function renderChips() {
+  const chips = $("chips"); chips.replaceChildren();
+  const add = (label, i) => {
+    const b = document.createElement("button");
+    b.textContent = label; b.setAttribute("aria-pressed", String(flow === i));
+    b.addEventListener("click", () => (i < 0 ? showAll() : startFlow(i)));
+    chips.append(b);
+  };
+  add("Whole map", -1);
+  MAP.flows.forEach((f, i) => add(f.name, i));
+}
+
+function stop() { clearInterval(timer); timer = null; playing = false; }
+
+function showAll() {
+  stop(); flow = -1; renderChips(); light([], []);
+  strip.innerHTML = `<div class="text"><div class="kicker">Whole map</div>
+    <p class="cap"></p></div>`;
+  strip.querySelector(".cap").textContent = MAP.intro || "Pick a replay above, or select any card to see what it is.";
+}
+
+function startFlow(i) {
+  stop(); flow = i; step = 0; renderChips();
+  if (reduced) renderStep(); else play();
+}
+function play() {
+  stop(); playing = true;
+  timer = setInterval(() => {
+    if (step < MAP.flows[flow].steps.length - 1) step++; else stop();
+    renderStep();
+  }, 5200);
+  renderStep();
+}
+
+function renderStep() {
+  const f = MAP.flows[flow], s = f.steps[step];
+  light(s.n, s.e, s.rev);
+  const focused = document.activeElement?.id; // the buttons are rebuilt below, so hand the focus back afterwards
+  strip.innerHTML = `<div class="text"><div class="kicker"></div><p class="cap"></p><div class="dots"></div></div>
+    <div class="nav"><button id="prev">Back</button><button id="pp"></button><button id="next">Next</button></div>`;
+  strip.querySelector(".kicker").textContent = `${f.name} · step ${step + 1} of ${f.steps.length}`;
+  strip.querySelector(".cap").textContent = s.c;
+  strip.querySelector(".dots").innerHTML = f.steps.map((_, j) => `<i class="${j < step ? "done" : j === step ? "now" : ""}"></i>`).join("");
+  const last = step === f.steps.length - 1;
+  $("prev").disabled = step === 0; $("next").disabled = last;
+  $("pp").textContent = playing ? "Pause" : last ? "Replay" : "Play";
+  $("prev").onclick = () => go(-1); $("next").onclick = () => go(1);
+  if (["prev", "pp", "next"].includes(focused)) ($(focused).disabled ? $("pp") : $(focused)).focus();
+  $("pp").onclick = () => { if (playing) { stop(); renderStep(); } else { if (last) step = 0; play(); } };
+}
+function go(d) {
+  if (flow < 0) return;
+  const n = step + d; if (n < 0 || n >= MAP.flows[flow].steps.length) return;
+  stop(); step = n; renderStep();
+}
+
+function selectNode(id) {
+  stop(); flow = -1; renderChips();
+  const n = nodeById[id];
+  // a card inside a group also shows the lines that end at the group's ghost
+  const ends = new Set([id]);
+  ghosts.forEach((g) => { if (inside(n, g)) ends.add(g.id); });
+  const edges = MAP.edges.filter((e) => ends.has(e.a) || ends.has(e.b));
+  const near = new Set([id]);
+  edges.forEach((e) => { near.add(e.a); near.add(e.b); });
+  // a card that connects to a group lights every card in it
+  ghosts.forEach((g) => { if (near.has(g.id) && !ends.has(g.id)) MAP.nodes.filter((m) => inside(m, g)).forEach((m) => near.add(m.id)); });
+  const plan = MAP.planNode?.[id] || null;
+  if (plan) { MAP.nodes.filter((m) => m.plan === plan).forEach((m) => near.add(m.id)); (MAP.planExtra?.[plan] || []).forEach((x) => near.add(x)); }
+  light([...near], edges.map((e) => e.id), false, id);
+  strip.innerHTML = `<div class="text"><div class="kicker"></div><p class="cap"></p><p class="meta"></p></div>
+    <div class="nav"><button id="close">Whole map</button></div>`;
+  strip.querySelector(".kicker").textContent = n.t + (n.when ? " · " + n.when : "");
+  strip.querySelector(".cap").textContent = n.what || n.s;
+  if (n.doc) { const meta = strip.querySelector(".meta"); meta.textContent = "Documented in "; const c = document.createElement("code"); c.textContent = n.doc; meta.append(c); }
+  $("close").onclick = showAll;
+}
+
+// --- zoom: the stage is drawn at MAP.w px and scaled to fit the window. On a narrow screen it stays readable and scrolls.
+let scale = 1, userZoomed = false;
+function fitScale() {
+  const byW = (wrap.clientWidth - 2) / MAP.w, byH = (wrap.clientHeight - 2) / MAP.h;
+  return Math.max(0.5, Math.min(1.25, wrap.clientWidth < 900 ? byW : Math.min(byW, byH)));
+}
+function setScale(s) {
+  scale = Math.max(0.35, Math.min(1.6, s));
+  stage.style.transform = `scale(${scale})`;
+  $("sizer").style.width = MAP.w * scale + "px"; $("sizer").style.height = MAP.h * scale + "px";
+}
+$("zin").onclick = () => { userZoomed = true; setScale(scale + 0.12); };
+$("zout").onclick = () => { userZoomed = true; setScale(scale - 0.12); };
+$("zfit").onclick = () => { userZoomed = false; setScale(fitScale()); };
+addEventListener("resize", () => { if (!userZoomed) setScale(fitScale()); });
+addEventListener("keydown", (ev) => {
+  if (ev.key === "ArrowRight") go(1);
+  if (ev.key === "ArrowLeft") go(-1);
+  if (ev.key === "Escape") showAll();
+});
+
+setScale(fitScale());
+showAll();
+</script>
+</body>
+</html>
