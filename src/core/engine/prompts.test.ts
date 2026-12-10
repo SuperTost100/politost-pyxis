@@ -130,7 +130,7 @@ describe("prompt templates", () => {
     // with its problems in that request.
     const outline = loadTemplate("lesson.outline");
     // outline-2: a part gathers the passages on its subject wherever they are, as a book chapter and the slides on it.
-    // outline-3: each part is one thing the student can then do, and the load counts terms, mechanisms and proofs.
+    // outline-3: each part is one decision the student can then make, and the load counts terms, mechanisms and proofs.
     expect([outline.version, outline.schema, outline.feature]).toEqual(["outline-3", "lesson-outline", "lesson"]);
     for (const phrase of [
       "parts.min and parts.max",
@@ -145,8 +145,8 @@ describe("prompt templates", () => {
       expect(outline.body, phrase).toContain(phrase);
     // One part of a lesson in parts: its shape, which code checks, and a recap part with its own shape.
     const part = loadTemplate("lesson.part");
-    // part-2: the merged writer of the 2026-12-09 study. Cases first, every step of a worked example, proofs or their
-    // idea, terms explained where they appear, checks that test transfer, and no word about the material.
+    // part-2: the shorter writer of the 2026-12-09 study, with every step of a worked example, a proof or its idea,
+    // terms and named results explained where they appear, checks that change from part to part, no word about the material.
     expect([part.version, part.schema, part.feature]).toEqual(["part-2", "smart-text", "lesson"]);
     for (const phrase of [
       "two or three sections, each under a ## heading",
