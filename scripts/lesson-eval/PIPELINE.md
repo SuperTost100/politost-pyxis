@@ -20,15 +20,15 @@ A model is written `provider:model[@effort]`: `codex:gpt-6.2-sol@high`, `claude:
 
 ## Steps
 
-| Step | Command | Output |
-| --- | --- | --- |
-| Human arm | `$E arms` | `$S/arms/human/<id>/reader.md` |
-| Exam | `$E exam <material\|all> [--seed 1]` | `$S/eval/exams/<id>.json` |
-| Pretest | `$E pretest <material\|all> [local\|students]` | `$S/eval/learn/<id>/<student>/pretest.s<seed>.json` |
-| Posttest | `$E posttest <material\|all> <local\|students> <arm,...> [--conditions full,budget,notes]` (default `full,budget`) | `$S/eval/learn/<id>/<student>/posttest.<arm>.<condition>.s<seed>.json` |
-| Judge | `$E judge <material\|all> <armA> <armB> [--judges spec,...] [--once]` | `$S/eval/judge/<id>/<armA>__<armB>.json` (arm names sorted) |
-| Audit | `$E audit <material\|all> <arm,...> [--kinds lost,errors,coverage]` | `$S/eval/audit/<id>/<arm>.json` |
-| Report | `$E report` | `$S/eval/report.md`, `$S/eval/report.json` |
+| Step      | Command                                                                                                            | Output                                                                 |
+| --------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Human arm | `$E arms`                                                                                                          | `$S/arms/human/<id>/reader.md`                                         |
+| Exam      | `$E exam <material\|all> [--seed 1]`                                                                               | `$S/eval/exams/<id>.json`                                              |
+| Pretest   | `$E pretest <material\|all> [local\|students]`                                                                     | `$S/eval/learn/<id>/<student>/pretest.s<seed>.json`                    |
+| Posttest  | `$E posttest <material\|all> <local\|students> <arm,...> [--conditions full,budget,notes]` (default `full,budget`) | `$S/eval/learn/<id>/<student>/posttest.<arm>.<condition>.s<seed>.json` |
+| Judge     | `$E judge <material\|all> <armA> <armB> [--judges spec,...] [--once]`                                              | `$S/eval/judge/<id>/<armA>__<armB>.json` (arm names sorted)            |
+| Audit     | `$E audit <material\|all> <arm,...> [--kinds lost,errors,coverage]`                                                | `$S/eval/audit/<id>/<arm>.json`                                        |
+| Report    | `$E report`                                                                                                        | `$S/eval/report.md`, `$S/eval/report.json`                             |
 
 A full run on the arms `human`, `today`, `new` and `chatbot` (use whatever folder names exist under `$S/arms`) looks like this:
 

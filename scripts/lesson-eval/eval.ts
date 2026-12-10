@@ -1,5 +1,5 @@
 /**
- * The lesson evaluation's steps. Run with `npx tsx scripts/lesson-eval/eval.ts <step> ...`; EVAL.md lists the commands
+ * The lesson evaluation's steps. Run with `npx tsx scripts/lesson-eval/eval.ts <step> ...`; PIPELINE.md lists the commands
  * and what each output file holds. Every step is resumable: model calls are cached (`call.ts`), and a step that finds its
  * output file complete prints it and moves on.
  */

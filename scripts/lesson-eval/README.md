@@ -25,13 +25,13 @@ The chapter is imported as a Markdown file and the whole of it becomes one topic
 
 The output folder gets:
 
-| File | What it holds |
-|---|---|
-| `lesson.md` | The parts joined as the app exports them, each followed by its takeaway as a `pyxis-takeaway` block (the app stores the takeaway as the part's summary and shows it at the end of the part) |
-| `parts/NN.md` | Each part as it is saved |
-| `outline.json` | The outline's origin (`model`, `fallback` or `single`) and each part's title, plan, passages, takeaway, minutes, words and figures |
-| `prompts.json` | Every request in full: system text, the whole prompt, the follow-up a continued session gets instead, which of the two was sent, and the reply |
-| `stats.json` | Per call: stage, time, time to the first streamed text, tokens, model returned, whether it continued the session, and whether it was the second ask after the shape check with that check's problems. Then totals and the time to the first part |
+| File           | What it holds                                                                                                                                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `lesson.md`    | The parts joined as the app exports them, each followed by its takeaway as a `pyxis-takeaway` block (the app stores the takeaway as the part's summary and shows it at the end of the part)                                                      |
+| `parts/NN.md`  | Each part as it is saved                                                                                                                                                                                                                         |
+| `outline.json` | The outline's origin (`model`, `fallback` or `single`) and each part's title, plan, passages, takeaway, minutes, words and figures                                                                                                               |
+| `prompts.json` | Every request in full: system text, the whole prompt, the follow-up a continued session gets instead, which of the two was sent, and the reply                                                                                                   |
+| `stats.json`   | Per call: stage, time, time to the first streamed text, tokens, model returned, whether it continued the session, and whether it was the second ask after the shape check with that check's problems. Then totals and the time to the first part |
 
 A usage or quota limit stops the run with no retry and is recorded under `stopped` in `stats.json`.
 
