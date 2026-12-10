@@ -4,6 +4,7 @@ import {
   consistentWinner,
   countWords,
   cutAtBudget,
+  cutNotes,
   gainOnFailed,
   pairedDiff,
   quotesOverlap,
@@ -42,6 +43,45 @@ describe("cutting a text at the reading budget", () => {
     const cut = cutAtBudget(words(3000), 2400);
     expect(cut.words).toBe(2400);
     expect(countWords(cut.text)).toBe(2400);
+  });
+});
+
+describe("cutting a student's notes at 200 words", () => {
+  const sentence = (n: number) => `${words(n)}.`;
+
+  it("leaves notes within the limit as written", () => {
+    expect(cutNotes(`  - ${sentence(200)}\n`, 200)).toEqual({
+      text: `- ${sentence(200)}`,
+      words: 200,
+      writtenWords: 200,
+      cut: false,
+    });
+  });
+
+  it("cuts after the last sentence that ends within the limit", () => {
+    const out = cutNotes([90, 90, 90].map(sentence).join(" "), 200);
+    expect(out.text).toBe(`${sentence(90)} ${sentence(90)}`);
+    expect(out).toMatchObject({ words: 180, writtenWords: 270, cut: true });
+  });
+
+  it("cuts bulleted notes without periods at a line end", () => {
+    const line = `- ${words(30)}`;
+    const out = cutNotes(
+      Array.from({ length: 10 }, () => line).join("\n"),
+      200,
+    );
+    expect(out.text).toBe(Array.from({ length: 6 }, () => line).join("\n"));
+    expect(out.words).toBe(180);
+  });
+
+  it("does not take a list marker's period for a sentence end", () => {
+    const out = cutNotes(`${sentence(150)}\n2. ${words(100)}`, 200);
+    expect(out.text).toBe(sentence(150));
+  });
+
+  it("cuts at the limit when the only sentence end would lose half the notes", () => {
+    const out = cutNotes(`${sentence(10)} ${words(400)}`, 200);
+    expect(out).toMatchObject({ words: 200, writtenWords: 410, cut: true });
   });
 });
 

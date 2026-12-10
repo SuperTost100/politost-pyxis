@@ -30,6 +30,7 @@ import {
   consistentWinner,
   countWords,
   cutAtBudget,
+  cutNotes,
   gainOnFailed,
   pairedDiff,
   quotesOverlap,
@@ -41,6 +42,7 @@ import {
   type Interval,
   type Judgment,
   type Marks,
+  type Notes,
 } from "./lib";
 
 const PROMPTS = join(import.meta.dirname, "prompts");
@@ -66,6 +68,7 @@ export const LOCAL_STUDENTS = [
 ];
 
 const BUDGET_WORDS = 2400;
+const NOTES_WORDS = 200;
 const BATCH = 7;
 const KEEP_AT_LEAST = 22;
 const COUNTS = {
@@ -76,7 +79,7 @@ const COUNTS = {
 } as const;
 type QType = keyof typeof COUNTS;
 const TYPES = Object.keys(COUNTS) as QType[];
-const CONDITIONS = ["full", "budget"] as const;
+const CONDITIONS = ["full", "budget", "notes"] as const;
 type Condition = (typeof CONDITIONS)[number];
 const BOOTSTRAP_DRAWS = 2000;
 const BOOTSTRAP_SEED = 1;
@@ -488,6 +491,8 @@ export type Run = {
   wordsFull: number | null;
   wordsGiven: number | null;
   numCtx: number | null;
+  /** `notes` condition only: what the student wrote after reading, cut at the limit. It is all the exam batches saw. */
+  notes?: Notes;
   answers: Answer[];
   missing: string[];
   score: number;
@@ -517,18 +522,43 @@ type Sitting = {
   wordsFull: number | null;
 };
 
+/**
+ * The first call of the `notes` condition: the student reads the whole text and writes what it will take into the exam,
+ * without seeing the questions. Null when it wrote nothing in two tries.
+ */
+async function writeNotes(input: CallInput): Promise<Notes | null> {
+  for (const attempt of [0, 1]) {
+    try {
+      const notes = cutNotes(
+        (await call({ ...input, attempt })).text,
+        NOTES_WORDS,
+      );
+      if (notes.words > 0) return notes;
+      console.warn(`  ${input.label} attempt ${attempt}: empty notes`);
+    } catch (err) {
+      if (err instanceof QuotaStop) throw err;
+      console.warn(
+        `  ${input.label} attempt ${attempt}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  return null;
+}
+
 async function sit(id: string, student: string, sittings: Sitting[]) {
   const ex = readJson<Exam>(examPath(id));
   const groups = batches(ex.questions, BATCH);
   const system = template("student.system");
-  const promptOf = (s: Sitting, group: Question[]) =>
-    s.text === null
-      ? template("student.pretest", { questions: renderQuestions(group) })
-      : template("student.posttest", {
-          text: s.text,
-          questions: renderQuestions(group),
-        });
-  const todo = sittings.flatMap((s) =>
+  type Job = { s: Sitting; seed: number; notes?: Notes; numCtx?: number };
+  const promptOf = ({ s, notes }: Job, group: Question[]) => {
+    const questions = renderQuestions(group);
+    if (notes)
+      return template("student.notes.exam", { notes: notes.text, questions });
+    return s.text === null
+      ? template("student.pretest", { questions })
+      : template("student.posttest", { text: s.text, questions });
+  };
+  const todo: Job[] = sittings.flatMap((s) =>
     seedsFor(student)
       .filter(
         (seed) =>
@@ -537,29 +567,62 @@ async function sit(id: string, student: string, sittings: Sitting[]) {
       .map((seed) => ({ s, seed })),
   );
   if (!todo.length) return;
-  // One window for every prompt of this student and material, measured on the server, so the model loads once.
-  let numCtx: number | undefined;
   const tokens = new Map<string, number>();
-  if (isLocal(student)) {
-    const prompts = [...new Set(todo.map((t) => t.s))].flatMap((s) =>
-      groups.map((g) => ({
-        system,
-        prompt: promptOf(s, g),
-        schema: ANSWER_SCHEMA,
-      })),
+  const measure = async (prompts: string[]) => {
+    const window = await windowFor(
+      student,
+      prompts.map((prompt) => ({ system, prompt, schema: ANSWER_SCHEMA })),
     );
-    const window = await windowFor(student, prompts);
-    numCtx = window.numCtx;
-    prompts.forEach((p, i) => tokens.set(p.prompt, window.counts[i]!));
+    prompts.forEach((p, i) => tokens.set(p, window.counts[i]!));
     console.log(
-      `  ${id} ${student}: window ${numCtx} tokens (longest prompt ${Math.max(...window.counts)})`,
+      `  ${id} ${student}: window ${window.numCtx} tokens (longest prompt ${Math.max(...window.counts)})`,
     );
+    return window.numCtx;
+  };
+  // One window for every prompt of this student and material that carries the text or nothing, measured on the server,
+  // so the model loads once.
+  const direct = todo.filter((t) => t.s.condition !== "notes");
+  if (isLocal(student) && direct.length) {
+    const numCtx = await measure([
+      ...new Set(direct.flatMap((t) => groups.map((g) => promptOf(t, g)))),
+    ]);
+    for (const job of direct) job.numCtx = numCtx;
   }
-  for (const { s, seed } of todo) {
+  // The notes come first. Their window is set by the call that holds the arm's whole text, so it does not change with
+  // what is left to run, and a rerun finds the same notes in the cache.
+  for (const job of todo.filter((t) => t.s.condition === "notes")) {
+    const prompt = template("student.notes", {
+      language: languageName(ex.language),
+      text: job.s.text!,
+    });
+    let local: Partial<CallInput> = {};
+    if (isLocal(student)) {
+      const window = await windowFor(student, [{ system: "", prompt }]);
+      job.numCtx = window.numCtx;
+      local = { numCtx: window.numCtx, expectTokens: window.counts[0]! };
+    }
+    const notes = await writeNotes({
+      spec: student,
+      system: "",
+      prompt,
+      seed: job.seed,
+      label: `notes:${id}:${job.s.arm}:s${job.seed}`,
+      ...local,
+    });
+    if (notes) job.notes = notes;
+  }
+  // Their exam prompts can only be counted once the notes exist. They are far shorter than the call above.
+  const noted = todo.filter((t) => t.notes);
+  if (isLocal(student) && noted.length)
+    await measure(noted.flatMap((t) => groups.map((g) => promptOf(t, g))));
+  for (const job of todo) {
+    const { s, seed, notes, numCtx } = job;
+    // Without notes there is nothing to sit the exam with: the run stays a missing cell.
+    if (s.condition === "notes" && !notes) continue;
     const answers: Answer[] = [];
     const missing: string[] = [];
     for (const [b, group] of groups.entries()) {
-      const prompt = promptOf(s, group);
+      const prompt = promptOf(job, group);
       const base: CallInput = {
         spec: student,
         system,
@@ -617,8 +680,9 @@ async function sit(id: string, student: string, sittings: Sitting[]) {
       condition: s.condition,
       seed,
       wordsFull: s.wordsFull,
-      wordsGiven: s.text === null ? null : countWords(s.text),
+      wordsGiven: notes?.words ?? (s.text === null ? null : countWords(s.text)),
       numCtx: numCtx ?? null,
+      ...(notes ? { notes } : {}),
       answers,
       missing,
       score:
@@ -665,7 +729,8 @@ async function posttest(
     kind: "posttest",
     arm,
     condition,
-    text: condition === "full" ? full : cutAtBudget(full, BUDGET_WORDS).text,
+    // `notes` also starts from the whole text: the student writes its notes from it (see `sit`).
+    text: condition === "budget" ? cutAtBudget(full, BUDGET_WORDS).text : full,
     wordsFull,
   }));
   await sit(id, student, sittings);
@@ -1139,7 +1204,7 @@ function report() {
       };
       for (const arm of arms)
         for (const cond of CONDITIONS) {
-          if (arm === RETEST && cond === "budget") continue;
+          if (arm === RETEST && cond !== "full") continue;
           const post = sr.filter(
             (r) =>
               r.material === id &&
@@ -1207,6 +1272,8 @@ function report() {
       "",
     );
     for (const cond of CONDITIONS) {
+      const given =
+        cond === "notes" ? "own notes only (closed book)" : `${cond} text`;
       const ids = [...exams.keys()];
       const head = ["material", ...arms];
       const postRows = ids.map((id) => [
@@ -1267,15 +1334,15 @@ function report() {
         }),
       ]);
       md.push(
-        `Posttest score, ${cond} text:`,
+        `Posttest score, ${given}:`,
         "",
         table(head, postRows),
         "",
-        `Gain on pretest-failed questions, ${cond} text:`,
+        `Gain on pretest-failed questions, ${given}:`,
         "",
         table(head, gainRows),
         "",
-        `Gain by question type, ${cond} text, pooled over materials (resampling the pooled questions, since a material has few of each type):`,
+        `Gain by question type, ${given}, pooled over materials (resampling the pooled questions, since a material has few of each type):`,
         "",
         table(["type", ...arms], typeRows),
         "",
@@ -1303,7 +1370,7 @@ function report() {
         }
       if (diffRows.length)
         md.push(
-          `Paired difference in gain (points), ${cond} text, pooled:`,
+          `Paired difference in gain (points), ${given}, pooled:`,
           "",
           table(["arms", "difference"], diffRows),
           "",
@@ -1538,7 +1605,7 @@ const USAGE = `usage: tsx scripts/lesson-eval/eval.ts <step> ...
   arms                                         create arms/human/<id>/reader.md for every material
   exam <material|all> [--seed 1]
   pretest <material|all> [students|local]
-  posttest <material|all> [students|local] <arm,...> [--conditions full,budget]
+  posttest <material|all> [students|local] <arm,...> [--conditions full,budget,notes]  (default full,budget)
   judge <material|all> <armA> <armB> [--judges spec,...] [--once]
   audit <material|all> <arm,...> [--kinds lost,errors,coverage]
   report
@@ -1566,7 +1633,8 @@ async function main() {
         const conditions = (flag(args, "conditions") ?? "full,budget").split(
           ",",
         ) as Condition[];
-        if (!args[2]) throw new Error(USAGE);
+        if (!args[2] || conditions.some((c) => !CONDITIONS.includes(c)))
+          throw new Error(USAGE);
         for (const id of listArg(args[0], withExam))
           for (const st of studentsArg(args[1]))
             for (const arm of args[2].split(","))

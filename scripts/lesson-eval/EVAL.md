@@ -25,7 +25,7 @@ A model is written `provider:model[@effort]`: `codex:gpt-6.2-sol@high`, `claude:
 | Human arm | `$E arms` | `$S/arms/human/<id>/reader.md` |
 | Exam | `$E exam <material\|all> [--seed 1]` | `$S/eval/exams/<id>.json` |
 | Pretest | `$E pretest <material\|all> [local\|students]` | `$S/eval/learn/<id>/<student>/pretest.s<seed>.json` |
-| Posttest | `$E posttest <material\|all> <local\|students> <arm,...> [--conditions full,budget]` | `$S/eval/learn/<id>/<student>/posttest.<arm>.<condition>.s<seed>.json` |
+| Posttest | `$E posttest <material\|all> <local\|students> <arm,...> [--conditions full,budget,notes]` (default `full,budget`) | `$S/eval/learn/<id>/<student>/posttest.<arm>.<condition>.s<seed>.json` |
 | Judge | `$E judge <material\|all> <armA> <armB> [--judges spec,...] [--once]` | `$S/eval/judge/<id>/<armA>__<armB>.json` (arm names sorted) |
 | Audit | `$E audit <material\|all> <arm,...> [--kinds lost,errors,coverage]` | `$S/eval/audit/<id>/<arm>.json` |
 | Report | `$E report` | `$S/eval/report.md`, `$S/eval/report.json` |
@@ -64,9 +64,15 @@ Students get the kept questions in batches of 7 with options lettered A to D, an
 
 For a local student the step first counts every prompt's tokens on the Ollama server, then sets one `num_ctx` for the student and material: the longest prompt plus 1,792 tokens for the answer, rounded up to 2,048. Each call then checks that the server's `prompt_eval_count` equals the measured count and that the window was not filled. Ollama 0.40 refuses a prompt longer than the window instead of cutting it, and counts the whole prompt even when part of it came from its cache, so the check is exact. A batch whose answers miss a question or fail to parse is asked once more with a changed sampling seed. A question still unanswered is listed under `missing` and left out of the scores, never counted as wrong.
 
-The arm name `retest` is a control with no text and no folder: the same questions asked again at fresh sampling seeds (seed + 100, filed under the pretest seed it pairs with), `full` condition only. Its gain is what a second try alone brings, because at temperature 0.7 a question a seed got wrong by chance is often right on the next try. On the human arm, llama3.1:8b went from 51% to 53% overall yet showed a 45% "gain" on its failed questions, so an arm's gain means something only next to the retest gain. The paired differences between arms do not need it, since they compare the same failed questions.
+A third condition, `notes`, is closed book, and runs only when `--conditions` names it. With the whole text in front of them the students gain about the same from every text, so `full` cannot tell a text that teaches well from a plain one. The student first gets the arm's whole text with `prompts/student.notes.md`: study it for an exam, you will not see it again, write at most 200 words of notes in the text's language. No question is shown. The code cuts the notes at 200 words (tokens with a letter or a digit), after a sentence or a line where that keeps at least 100. The exam batches then follow with only those notes under "Your notes" (`prompts/student.notes.exam.md`). The notes are written once per student, material, arm and seed, with the same seed as the exam batches, and each run file keeps them under `notes`: `text`, `words`, `writtenWords` (before the cut) and `cut`. For a local student `num_ctx` is set by the call that holds the text, so it does not depend on what is left to run.
+
+The arm name `retest` is a control with no text and no folder: the same questions asked again at fresh sampling seeds (seed + 100, filed under the pretest seed it pairs with), filed under `full` only. It has no text, so its gain is also the control to read the `notes` gains against. Its gain is what a second try alone brings, because at temperature 0.7 a question a seed got wrong by chance is often right on the next try. On the human arm, llama3.1:8b went from 51% to 53% overall yet showed a 45% "gain" on its failed questions, so an arm's gain means something only next to the retest gain. The paired differences between arms do not need it, since they compare the same failed questions.
 
 Each run file holds `material`, `student`, `kind`, `arm`, `condition`, `seed`, `wordsFull` (the arm's whole text), `wordsGiven` (what the student got), `numCtx`, `answers` (`id`, `type`, `choice`, `index`, `correct`, `reason`), `missing` and `score` (the share right among the answered questions).
+
+### Plain chatbot arm
+
+`npx tsx scripts/lesson-eval/chatbot.ts <arm> <spec> <material>...` writes `$S/arms/<arm>/<id>/reader.md` as the answer a student gets by pasting the chapter into a general assistant and asking to be taught it: one call, no system prompt, no tools, the chapter in the prompt without its passage labels. A material that already has a `reader.md` is skipped. A `codex` model runs from a temporary `CODEX_HOME` that holds only a link to the signed-in account, because Codex otherwise adds the user's own `~/.codex/AGENTS.md` to the session. The other steps do not do this: their `codex` calls see that file.
 
 ### Judge
 
@@ -83,7 +89,7 @@ Three judges (`claude:claude-opus-5-5@medium`, `codex:gpt-6.2-sol@high`, `antigr
 `report` reads every file above and writes:
 
 - the exams' kept, dropped and malformed counts, and the words of every text;
-- for each student: the pretest score per material, the posttest score per arm and condition, and the gain on pretest-failed questions, overall and by question type, per material and pooled;
+- for each student: the pretest score per material, the posttest score per arm and condition (`full`, `budget`, `notes`), and the gain on pretest-failed questions, overall and by question type, per material and pooled;
 - the paired difference in gain between every two arms, by condition;
 - per judged pair and judge: wins counting each judgment, wins counting only the pairs where a judge chose the same text in both orders (the others are ties), and mean scores per criterion;
 - the audits as tables with arms as columns;
@@ -94,6 +100,7 @@ Gain for one question is the share of the seeds that got it wrong at pretest whi
 ## Code
 
 - `call.ts`: the call module, its cache, the two back ends, the stop on quota and Ollama's token counting.
-- `lib.ts`: the pure parts (seeded generator, option shuffle, budget cut, gain filter, bootstrap, order rule, quote matching), tested in `src/core/study/lessonEvalPipeline.test.ts` (`npm test -- src/core/study/lessonEvalPipeline.test.ts`).
+- `chatbot.ts`: writes the plain chatbot arm.
+- `lib.ts`: the pure parts (seeded generator, option shuffle, budget cut, notes cut, gain filter, bootstrap, order rule, quote matching), tested in `src/core/study/lessonEvalPipeline.test.ts` (`npm test -- src/core/study/lessonEvalPipeline.test.ts`).
 - `eval.ts`: the steps and the command line.
 - `prompts/`: every prompt the steps send, as files you can read and change. Changing a prompt changes the cache key, so the next run calls the model again.

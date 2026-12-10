@@ -107,6 +107,56 @@ export function cutAtBudget(
   return { text: kept.join("\n\n"), words, cut: false };
 }
 
+/** A sentence's last mark, with any closing quote, bracket or Markdown emphasis after it. */
+const SENTENCE_END = /[.!?…]["'”’»)\]*_]*(?=\s|$)/g;
+/** A line that so far holds only a list marker, as in "2." or "b.": its period ends no sentence. */
+const LIST_MARKER = /(?:^|\n)[ \t]*(?:\d+|\p{L})\.$/u;
+/** Words of a student's notes: tokens with a letter or a digit, so bullets and arrows do not use up the limit. */
+const noteWordsIn = (text: string) => [
+  ...text.matchAll(/\S*[\p{L}\p{N}]\S*/gu),
+];
+
+export type Notes = {
+  text: string;
+  words: number;
+  /** Words the student wrote, before the cut. */
+  writtenWords: number;
+  cut: boolean;
+};
+
+/**
+ * A student's exam notes held to `limit` words. A longer text is cut after the last sentence or line (bulleted notes often
+ * have no periods) that ends within the limit. When that would leave less than half the limit, the cut falls on the
+ * limit-th word instead.
+ */
+export function cutNotes(written: string, limit: number): Notes {
+  const text = written.trim();
+  const found = noteWordsIn(text);
+  const whole = {
+    text,
+    words: found.length,
+    writtenWords: found.length,
+    cut: false,
+  };
+  if (found.length <= limit) return whole;
+  const last = found[limit - 1]!;
+  const hard = last.index + last[0].length;
+  const head = text.slice(0, hard);
+  const ends = [...head.matchAll(SENTENCE_END)]
+    .map((m) => m.index + m[0].length)
+    .filter((end) => !LIST_MARKER.test(head.slice(0, end)));
+  for (const m of text.slice(0, hard + 1).matchAll(/\n/g)) ends.push(m.index);
+  const end = Math.max(0, ...ends);
+  const atEnd = text.slice(0, end).trimEnd();
+  const kept = noteWordsIn(atEnd).length >= limit / 2 ? atEnd : head;
+  return {
+    text: kept,
+    words: noteWordsIn(kept).length,
+    writtenWords: found.length,
+    cut: true,
+  };
+}
+
 /** Right or wrong per question id, for one seed. */
 export type Marks = Map<string, boolean>;
 
