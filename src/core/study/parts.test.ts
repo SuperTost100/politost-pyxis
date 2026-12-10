@@ -95,11 +95,11 @@ describe("partBounds", () => {
     expect(partBounds(7_001, 2)).toEqual({ target: 2, min: 2, max: 2 });
   });
 
-  it("aims at one part per 9,000 characters, between 2 and 8, and lets the reply move it by one", () => {
+  it("aims at one part per 7,000 characters, between 2 and 8, and lets the reply move it by one", () => {
     expect(partBounds(7_001, 20)).toEqual({ target: 2, min: 2, max: 3 });
-    expect(partBounds(27_000, 20)).toEqual({ target: 3, min: 2, max: 4 });
-    expect(partBounds(36_000, 20)).toEqual({ target: 4, min: 3, max: 5 });
-    expect(partBounds(72_000, 20)).toEqual({ target: 8, min: 7, max: 8 });
+    expect(partBounds(21_000, 20)).toEqual({ target: 3, min: 2, max: 4 });
+    expect(partBounds(28_000, 20)).toEqual({ target: 4, min: 3, max: 5 });
+    expect(partBounds(56_000, 20)).toEqual({ target: 8, min: 7, max: 8 });
     expect(partBounds(200_000, 300)).toEqual({ target: 8, min: 7, max: 8 });
   });
 
@@ -484,8 +484,8 @@ describe("planParts", () => {
   });
 
   it("plans the parts with the model, adds the recap and estimates the minutes", async () => {
-    // 36,000 characters in six passages: a target of 4 parts, 3 to 5 allowed.
-    const db = workspace(Array(6).fill(6_000), ["2.1 Intorni", null, "2.2 Aperti", null, "2.3 Compatti", null]);
+    // 28,200 characters in six passages: a target of 4 parts, 3 to 5 allowed.
+    const db = workspace(Array(6).fill(4_700), ["2.1 Intorni", null, "2.2 Aperti", null, "2.3 Compatti", null]);
     const engine = recorded(
       reply(["Intorni e distanza", ["P1", "P2"]], ["Insiemi aperti", ["P3"]], ["Insiemi chiusi", ["P4"]], ["Compatti", ["P5", "P6"]]),
     );
@@ -499,8 +499,8 @@ describe("planParts", () => {
     expect(outline.origin).toBe("model");
     expect(outline.parts.map((part) => [part.position, part.kind, part.title, part.passageIds, part.minutes])).toEqual([
       [1, "part", "Intorni e distanza", ["ps001", "ps002"], 8],
-      [2, "part", "Insiemi aperti", ["ps003"], 7],
-      [3, "part", "Insiemi chiusi", ["ps004"], 7],
+      [2, "part", "Insiemi aperti", ["ps003"], 6],
+      [3, "part", "Insiemi chiusi", ["ps004"], 6],
       [4, "part", "Compatti", ["ps005", "ps006"], 8],
       [5, "recap", "Ripasso del capitolo", [], 4],
     ]);
@@ -512,7 +512,7 @@ describe("planParts", () => {
       model_id: "test-model",
       model_source: "reported",
       prompt_template: "lesson.outline",
-      prompt_version: "outline-5",
+      prompt_version: "outline-6",
       grounding: "sources",
     });
     // Planning again returns the saved outline without a call.
@@ -545,7 +545,7 @@ describe("planParts", () => {
   });
 
   it("asks once more with the problems, and keeps the second reply when it is sound", async () => {
-    const db = workspace(Array(6).fill(6_000));
+    const db = workspace(Array(6).fill(4_700));
     const engine = recorded(
       reply(["Tutto", ["P1", "P2", "P3", "P4", "P5", "P6"]]),
       reply(["Uno", ["P1", "P2"]], ["Due", ["P3", "P4"]], ["Tre", ["P5", "P6"]]),
@@ -591,7 +591,7 @@ describe("planParts", () => {
   });
 
   it("cuts the topic in code after a second rejected reply", async () => {
-    const db = workspace(Array(6).fill(6_000), ["2.1 Intorni", null, null, "2.2 Aperti", null, null]);
+    const db = workspace(Array(6).fill(4_700), ["2.1 Intorni", null, null, "2.2 Aperti", null, null]);
     const twice = reply(["Uguale", ["P1", "P2", "P3"]], ["uguale", ["P4", "P5"]], ["Altro", ["P6"]]);
     const engine = recorded(twice, twice);
     const outline = await planParts(db, { planId: "p", topicId: "t", run: engine.run });
@@ -811,12 +811,12 @@ describe("partShape", () => {
       [section("A"), section("B"), checkBlock("a"), "E adesso un'ultima cosa.", takeawayBlock("Fatto.")],
       /does not end with one pyxis-check/,
     ],
-    ["too few words", [section("A", 60), section("B", 60), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 150/],
-    ["too many words", [section("A", 450), section("B", 450), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 150/],
+    ["too few words", [section("A", 80), section("B", 80), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 200/],
+    ["too many words", [section("A", 550), section("B", 550), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 200/],
     [
-      "two reveals",
-      [section("A"), reveals(1), section("B"), reveals(1), checkBlock("a"), takeawayBlock("Fatto.")],
-      /has 2 pyxis-reveal blocks\. Use at most 1\./,
+      "three reveals",
+      [section("A"), reveals(1), section("B"), reveals(2), checkBlock("a"), takeawayBlock("Fatto.")],
+      /has 3 pyxis-reveal blocks\. Use at most 2\./,
     ],
     ["no takeaway", [section("A"), section("B"), checkBlock("a")], /pyxis-takeaway block is missing/],
   ])("rejects a part with %s, naming that rule alone", (_, blocks, problem) => {
@@ -875,11 +875,11 @@ describe("partShape", () => {
     });
   });
 
-  it("lets a teaching part hide a long proof in a reveal, whose answer is not counted as words", () => {
-    const shape = partShape([section("A"), reveals(1), section("B"), checkBlock("a"), takeawayBlock("Fatto.")].join("\n\n"), first);
+  it("lets a teaching part hide a long proof and an aside in two reveals, whose answers are not counted as words", () => {
+    const shape = partShape([section("A"), reveals(2), section("B"), checkBlock("a"), takeawayBlock("Fatto.")].join("\n\n"), first);
     expect(shape).toMatchObject({ ok: true });
-    // The front adds 2 words; the back, 200 words, stays closed until the student opens it.
-    expect(shape.ok && shape.words).toBe(300 + 2 + 2 + 3 + 2);
+    // The two fronts add 4 words; the backs, 200 words each, stay closed until the student opens them.
+    expect(shape.ok && shape.words).toBe(300 + 2 + 2 + 3 + 4);
   });
 
   it("lets the recap give two exam-style problems before its questions, and refuses a third", () => {
@@ -983,7 +983,7 @@ describe("writePart", () => {
     expect([item.kind, item.prompt_template, item.prompt_version, item.engine_provider]).toEqual([
       "lesson",
       "lesson.part",
-      "part-4",
+      "part-5",
       "claude",
     ]);
     const body = JSON.parse(item.body_json) as { cacheKey: string; markdown: string };
@@ -1690,14 +1690,14 @@ describe("the review pass", () => {
     db.close();
   });
 
-  it("writes the first part and every review at the lowest effort, and later parts at the lesson's", async () => {
+  it("writes every part and every review at the lowest effort", async () => {
     rememberModels("claude", [{ id: "test-model", efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }] }]);
     const db = workspace(Array(6).fill(4_000));
     const engine = recorded(outlineOf, partText("1"), partText("2"), { defects: [] });
     const selection = { provider: "claude", model: "test-model", effort: "medium" } as const;
     await planParts(db, { planId: "p", topicId: "t", selection, run: engine.run });
     for (const position of [1, 2]) await writePart(db, { planId: "p", topicId: "t", position, selection, run: engine.run, python: null, review: true });
-    expect(engine.calls.map((call) => call.selection.effort)).toEqual(["low", "low", "medium", "low"]);
+    expect(engine.calls.map((call) => call.selection.effort)).toEqual(["low", "low", "low", "low"]);
     forgetModels();
     db.close();
   });

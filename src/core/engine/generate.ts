@@ -69,7 +69,7 @@ export type GenerateInput = {
   /** What the call's tokens are counted for, on top of the scope it runs in (a job step sets its job). */
   usage?: UsageScope;
   /**
-   * The name of a call that runs at low effort where the model file says so (`outline`, `first-part`, `review`, `quiz`).
+   * The name of a call that runs at low effort where the model file says so (`outline`, `part`, `review`, `quiz`).
    * Each attempt, on the engine that answers instead included, runs it at the lowest effort the model file gives that
    * tool for it (`atLowEffort()`).
    */

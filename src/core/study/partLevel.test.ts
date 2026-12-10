@@ -319,7 +319,7 @@ describe("Riscrivi questa parte", () => {
     const { db, runner, engine } = setUp();
     await readToPartTwo(db, runner);
     const minutes = part(db, 2).minutes;
-    engine.reply(partText("lunga", 350));
+    engine.reply(partText("lunga", 450));
     read(db, runner, 2, { regenerate: true });
     await settle(db);
     expect(part(db, 2).minutes).toBeGreaterThan(minutes);

@@ -44,7 +44,7 @@ import {
 /** A topic weighing at most this many characters (`passageLoad`) is one part, made with no planning call. */
 export const ONE_PART_CHARS = 7_000;
 /** The material one teaching part aims at: the target number of parts is the topic's characters over this, rounded. */
-export const PART_CHARS = 9_000;
+export const PART_CHARS = 7_500;
 /** Fewest and most teaching parts of a planned topic. The cap keeps a long topic from becoming 20 parts. */
 export const MIN_PARTS = 2;
 export const MAX_PARTS = 8;
@@ -89,7 +89,7 @@ export function partBounds(chars: number, passages: number): PartBounds | null {
   return {
     target,
     min: Math.max(MIN_PARTS, target - PART_SLACK),
-    max: Math.min(most, target + PART_SLACK),
+    max: target,
   };
 }
 
@@ -714,8 +714,8 @@ export const PART_SECTIONS = { min: 2, max: 3 } as const;
  * Words of a teaching part, as `partWords` counts them, so a reveal's hidden answer is not counted. The prompt asks for
  * at most `PART_WORDS_ASKED`; the check leaves some room above that.
  */
-export const PART_WORDS = { min: 150, max: 800 } as const;
-export const PART_WORDS_ASKED = 600;
+export const PART_WORDS = { min: 200, max: 1000 } as const;
+export const PART_WORDS_ASKED = 800;
 /** What a second reply may still be: sections and words a page can show, though off the shape asked for. */
 export const LENIENT_SECTIONS = { min: 1, max: 4 } as const;
 export const LENIENT_WORDS = 2_000;
@@ -729,7 +729,7 @@ export const SUMMARY_CHARS = 400;
 /** Questions of the recap part's closing pyxis-recap. */
 export const RECAP_QUESTIONS = 3;
 /** Most pyxis-reveal blocks in a teaching part, where a long proof or an aside waits until the student opens it. */
-export const PART_REVEALS = 1;
+export const PART_REVEALS = 2;
 /** Most pyxis-try blocks in the recap: mixed exam-style problems before its pyxis-recap. */
 export const RECAP_TRIES = 2;
 /** A written part's minutes: its words at this pace, plus one for the question, kept in bounds. */
@@ -1233,8 +1233,8 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
       throw new Error("lesson-part-too-long");
     const result = await session.generate({
       selection,
-      // The student waits for the first part, which has no review after it: it is written as fast as the outline.
-      ...(part.position === 1 && !input.rewrite ? { lowEffort: "first-part" } : {}),
+      // Writing at low effort is where the time goes down; the review after every later part is the careful second look.
+      ...(input.rewrite ? {} : { lowEffort: "part" }),
       run: input.run,
       signal: input.signal,
       system,
@@ -1264,7 +1264,7 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
   const review = notReviewed();
   /** The part saved differs from the session's last reply: a correction was applied. */
   let unsaved = false;
-  if ((input.review ?? PART_REVIEW) && part.position > 1 && !(input.rewrite && !input.ahead)) {
+  if ((input.review ?? PART_REVIEW) && part.position > 1 && part.kind === "part" && !(input.rewrite && !input.ahead)) {
     review.ran = true;
     const reviewed = Date.now();
     try {

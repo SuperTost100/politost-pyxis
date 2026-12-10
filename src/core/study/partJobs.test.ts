@@ -502,8 +502,8 @@ describe("opening a part", () => {
 
   it("estimates a topic not planned yet from the planning rules", () => {
     const { db } = setUp(6);
-    // 42,000 characters in six passages: five parts of 8,400 characters (8 minutes each) and the recap.
-    expect(topicParts(db, { planId: "p", topicId: "t" })).toEqual({ outline: null, estimate: { parts: 5, minutes: 44 } });
+    // 42,000 characters in six passages: six parts of 7,000 characters (8 minutes each) and the recap.
+    expect(topicParts(db, { planId: "p", topicId: "t" })).toEqual({ outline: null, estimate: { parts: 6, minutes: 52 } });
     const small = setUp(1, 3_000);
     expect(topicParts(small.db, { planId: "p", topicId: "t" }).estimate).toEqual({ parts: 1, minutes: 5 });
   });

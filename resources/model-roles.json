@@ -48,7 +48,7 @@
     },
     "antigravity": {
       "own": "^gemini-\\d",
-      "lowEffort": ["outline", "first-part", "quiz", "review"],
+      "lowEffort": ["outline", "part", "quiz", "review"],
       "roles": {
         "fast": {
           "effort": "low",
