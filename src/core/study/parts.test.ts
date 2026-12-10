@@ -167,19 +167,20 @@ describe("checkOutline", () => {
     expect(checked.ok && checked.parts.map((part) => part.passageIds)).toEqual([["a", "b", "c"], ["d", "e", "f"]]);
   });
 
-  it("sorts a part's passages into reading order and the parts by their first passage", () => {
+  it("sorts a part's passages into reading order and keeps the parts in the reply's order", () => {
+    // The reply puts a part after the parts whose results it uses, even where the material treats it first.
     const checked = checkOutline(reply(["Chiusi", ["P6", "P5"]], ["Intorni", ["P2", "P1"]], ["Aperti", ["P4", "P3"]]), ids, bounds);
     expect(checked.ok && checked.parts.map((part) => [part.title, part.passageIds])).toEqual([
+      ["Chiusi", ["e", "f"]],
       ["Intorni", ["a", "b"]],
       ["Aperti", ["c", "d"]],
-      ["Chiusi", ["e", "f"]],
     ]);
   });
 
   it("lets a part gather passages on its subject that are apart, as a book chapter and the slides on it", () => {
     // P1 and P3 are the book's and the slides' pages on neighbourhoods, P2 and P4 on open sets.
     const four = ["book-intorni", "book-aperti", "slides-intorni", "slides-aperti"];
-    const checked = checkOutline(reply(["Aperti", ["P4", "P2"]], ["Intorni", ["P3", "P1"]]), four, { min: 2, max: 3 });
+    const checked = checkOutline(reply(["Intorni", ["P3", "P1"]], ["Aperti", ["P4", "P2"]]), four, { min: 2, max: 3 });
     expect(checked).toEqual({
       ok: true,
       parts: [
@@ -231,7 +232,7 @@ describe("checkOutline", () => {
     expect(!checked.ok && checked.problems).toHaveLength(3);
   });
 
-  it("never accepts a reply that leaves a passage out, uses one twice or breaks the order", () => {
+  it("never accepts a reply that leaves a passage out, uses one twice or breaks a part's order", () => {
     // Replies made at random from a fixed seed: whatever is accepted gives every passage to one part, in order.
     let seed = 7;
     const random = () => ((seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648);
@@ -260,8 +261,6 @@ describe("checkOutline", () => {
       expect(checked.parts.length).toBeGreaterThanOrEqual(3);
       expect(checked.parts.length).toBeLessThanOrEqual(5);
       expect(checked.parts.flatMap((part) => part.passageIds).sort()).toEqual([...twelve].sort());
-      const firsts = checked.parts.map((part) => twelve.indexOf(part.passageIds[0]!));
-      expect(firsts).toEqual([...firsts].sort((a, b) => a - b));
       for (const part of checked.parts) {
         const order = part.passageIds.map((id) => twelve.indexOf(id));
         expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -512,7 +511,7 @@ describe("planParts", () => {
       model_id: "test-model",
       model_source: "reported",
       prompt_template: "lesson.outline",
-      prompt_version: "outline-3",
+      prompt_version: "outline-4",
       grounding: "sources",
     });
     // Planning again returns the saved outline without a call.
@@ -524,6 +523,16 @@ describe("planParts", () => {
     const db = workspace([4_000, 4_000]);
     const outline = await planParts(db, { planId: "p", topicId: "t", run: recorded(reply(["Uno", ["P1"]], ["Due", ["P2"]])).run });
     expect(outline.parts.map((part) => part.kind)).toEqual(["part", "part"]);
+  });
+
+  it("keeps the case the plan names for the parts to return to, and plans without one", async () => {
+    const db = workspace([4_000, 4_000]);
+    const thread = "Una lastra di metallo scaldata al centro, la cui temperatura dipende da due coordinate.";
+    const outline = await planParts(db, { planId: "p", topicId: "t", run: recorded({ ...reply(["Uno", ["P1"]], ["Due", ["P2"]]), thread }).run });
+    expect(outline.thread).toBe(thread);
+    expect(outlineReply.safeParse(reply(["Uno", ["P1"]])).success).toBe(true);
+    const bare = workspace([4_000, 4_000]);
+    expect((await planParts(bare, { planId: "p", topicId: "t", run: recorded(reply(["Uno", ["P1"]], ["Due", ["P2"]])).run })).thread).toBeNull();
   });
 
   it("reads a reply with prose and a fence around the JSON", async () => {
@@ -728,6 +737,20 @@ const recapText = (count = 3) =>
 
 const first = { kind: "part", headings: [], last: false } as const;
 
+/** `count` reveals, each a two-word question over a 200-word answer. */
+const reveals = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, i) => `\`\`\`pyxis-reveal\n${JSON.stringify({ style: "why", front: `Perché ${i}?`, back: words(`r${i}`, 200) })}\n\`\`\``,
+  ).join("\n\n");
+/** `count` exam-style problems with hint, steps and answer. */
+const tries = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, i) =>
+      `\`\`\`pyxis-try\n${JSON.stringify({ prompt: `Problema ${i}.`, hint: "Parti dal primo passo.", steps: ["Primo.", "Secondo."], answer: "42" })}\n\`\`\``,
+  ).join("\n\n");
+
 describe("partShape", () => {
   it("accepts a sound part and keeps its takeaway as the summary", () => {
     const shape = partShape(partText("1"), first);
@@ -787,8 +810,13 @@ describe("partShape", () => {
       [section("A"), section("B"), checkBlock("a"), "E adesso un'ultima cosa.", takeawayBlock("Fatto.")],
       /does not end with one pyxis-check/,
     ],
-    ["too few words", [section("A", 100), section("B", 100), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 250/],
-    ["too many words", [section("A", 750), section("B", 750), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 250/],
+    ["too few words", [section("A", 80), section("B", 80), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 200/],
+    ["too many words", [section("A", 750), section("B", 750), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 200/],
+    [
+      "three reveals",
+      [section("A"), reveals(1), section("B"), reveals(2), checkBlock("a"), takeawayBlock("Fatto.")],
+      /has 3 pyxis-reveal blocks\. Use at most 2\./,
+    ],
     ["no takeaway", [section("A"), section("B"), checkBlock("a")], /pyxis-takeaway block is missing/],
   ])("rejects a part with %s, naming that rule alone", (_, blocks, problem) => {
     const shape = partShape(blocks.join("\n\n"), first);
@@ -844,6 +872,20 @@ describe("partShape", () => {
         'The section "Insièmi APERTI!" has the heading of a section of another part. Teach this part\'s own step, under a heading of its own.',
       ],
     });
+  });
+
+  it("lets a teaching part hide a long proof and an aside in two reveals, whose answers are not counted as words", () => {
+    const shape = partShape([section("A"), reveals(2), section("B"), checkBlock("a"), takeawayBlock("Fatto.")].join("\n\n"), first);
+    expect(shape).toMatchObject({ ok: true });
+    // The two fronts add 4 words; the backs, 200 words each, stay closed until the student opens them.
+    expect(shape.ok && shape.words).toBe(300 + 2 + 2 + 3 + 4);
+  });
+
+  it("lets the recap give two exam-style problems before its questions, and refuses a third", () => {
+    const recap = { kind: "recap", headings: [], last: false } as const;
+    const withTries = (count: number) => recapText().replace("\n\n```pyxis-recap", `\n\n${tries(count)}\n\n\`\`\`pyxis-recap`);
+    expect(partShape(withTries(2), recap)).toMatchObject({ ok: true, question: true });
+    expect(partShape(withTries(3), recap)).toEqual({ ok: false, problems: ["The part has 3 pyxis-try blocks. Use at most 2."] });
   });
 
   it("wants one section and a recap of 3 questions in the recap part, and removes its checks", () => {
@@ -920,6 +962,8 @@ describe("writePart", () => {
     expect(prompt).toContain(
       'Part 1, Uno (before this part). Sections: "Passo 1 primo", "Passo 1 secondo".\nWhat it taught: Hai imparato il passo 1.',
     );
+    // The plan names no case to return to, so the request names none.
+    expect(prompt).not.toContain("The case the lesson returns to");
     expect(prompt.match(/MARK-\w+/g)).toEqual(["MARK-ps003", "MARK-ps004"]);
     expect(prompt).toContain("[P1] ");
     expect(prompt).toContain("[P2] ");
@@ -938,7 +982,7 @@ describe("writePart", () => {
     expect([item.kind, item.prompt_template, item.prompt_version, item.engine_provider]).toEqual([
       "lesson",
       "lesson.part",
-      "part-2",
+      "part-3",
       "claude",
     ]);
     const body = JSON.parse(item.body_json) as { cacheKey: string; markdown: string };
@@ -954,6 +998,17 @@ describe("writePart", () => {
     const again = write(db, 2, "no call");
     await again.done;
     expect(again.engine.calls).toHaveLength(0);
+  });
+
+  it("names the case the plan chose in every part's request, the recap's too", async () => {
+    const db = await planned();
+    db.prepare("UPDATE lesson_outlines SET thread = ?").run("Un'onda quadra di periodo $2\\pi$.");
+    const { engine, done } = write(db, 1, partText("1"));
+    await done;
+    expect(engine.calls[0]!.prompt).toContain("The case the lesson returns to: Un'onda quadra di periodo $2\\pi$.");
+    const recap = write(db, 5, recapText());
+    await recap.done;
+    expect(recap.engine.calls[0]!.prompt).toContain("The case the lesson returns to:");
   });
 
   it("asks once more with the problems, and keeps the second reply", async () => {
