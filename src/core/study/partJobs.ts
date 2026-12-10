@@ -126,7 +126,7 @@ export function registerPartJobs(
   db: Database.Database,
   runner: Runner,
   run?: GenerateInput["run"],
-  /** `review` turns the review and repair pass off, for tests whose recorded engine answers only the writing calls. */
+  /** `review` turns the review off, for tests whose recorded engine answers only the writing calls. */
   options: { python?: FigureRunner | null; review?: boolean } = {},
 ): void {
   runner.register(PART_JOB, {

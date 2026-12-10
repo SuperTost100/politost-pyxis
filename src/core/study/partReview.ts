@@ -5,17 +5,17 @@ import type { TextFlaw } from "./partChecks";
 // A second look at a part written ahead. The first part is written while the student waits, so it gets only the checks
 // of `partShape`. Every later part, and the recap, is written while the student reads the part before it, so a reviewer
 // call has time to solve its checks and tries, recompute its numbers and list what would cost the student marks or
-// leave them stuck; when it lists anything, the writer gets the list and changes only those places. `writePart` runs
-// both calls and keeps the part as written when either fails, times out or the change breaks the part's shape.
+// leave them stuck, each with the exact text to replace and the corrected text. Code applies those replacements one by
+// one and keeps each only while `partShape` still accepts the part, so no second writing call is made. `writePart` keeps
+// the part as written when the review fails or times out.
 
 /** Turns the pass off for every part. */
 export const PART_REVIEW = true;
-/** Each of the two calls gives up after this long, and the part is kept as written. */
+/** The review gives up after this long, and the part is kept as written. */
 export const REVIEW_MS = 240_000;
-/** Defects the writer is asked to fix; the reviewer is asked for at most this many, the worst first. */
-export const REVIEW_DEFECTS = 6;
-/** Longest quote kept from a defect, and the shortest that can be told apart in the part. */
-const QUOTE_CHARS = 300;
+/** Defects applied; the reviewer is asked for at most this many, the worst first. */
+export const REVIEW_DEFECTS = 3;
+/** The shortest quote that can be told apart in the part. */
 const QUOTE_MIN = 6;
 
 export const DEFECT_KINDS = [
@@ -34,84 +34,84 @@ export const reviewReply = z.object({
     .array(
       z.object({
         kind: z.enum(DEFECT_KINDS),
-        quote: z.string().trim().min(1).max(2_000),
-        fix: z.string().trim().min(1).max(2_000),
+        quote: z.string().min(1).max(2_000),
+        replacement: z.string().max(4_000),
       }),
     )
     .max(20),
 });
 export type ReviewReply = z.infer<typeof reviewReply>;
 
-/** A defect the writer is asked to fix: one the reviewer listed, or a flaw `partShape` let through on a second reply. */
-export type Defect = { kind: DefectKind | "text"; quote: string; fix: string };
+/** A defect as the reviewer listed it: the text to replace and what goes in its place. */
+export type Defect = ReviewReply["defects"][number];
+
+/**
+ * What became of a defect: `applied` to the saved part; `refused` because the patched part failed `partShape`;
+ * `not-found` because its quote is not in the part exactly once.
+ */
+export type PatchStatus = "applied" | "refused" | "not-found";
 
 /** What the pass did to one part, for the live harness and the tests. */
 export type PartReview = {
   /** False when the pass did not run: the first part, the pass turned off, or a rewrite the student waits for. */
   ran: boolean;
-  /** Every defect listed, with whether its quote was found in the part. Only found ones go to the writer. */
-  listed: Array<Defect & { found: boolean }>;
+  /** Every defect read from the reply, at most `REVIEW_DEFECTS`, with what became of it. */
+  listed: Array<Defect & { status: PatchStatus }>;
   reviewMs: number | null;
   reviewError: string | null;
-  /** `none`: nothing to fix. `kept`: the changed part is saved. `rejected`: it broke the part's shape. `failed`: the call failed. */
-  repair: "none" | "kept" | "rejected" | "failed";
-  repairMs: number | null;
-  repairProblems: string[];
 };
 
-export const notReviewed = (): PartReview => ({
-  ran: false,
-  listed: [],
-  reviewMs: null,
-  reviewError: null,
-  repair: "none",
-  repairMs: null,
-  repairProblems: [],
-});
+export const notReviewed = (): PartReview => ({ ran: false, listed: [], reviewMs: null, reviewError: null });
 
 /** The reviewer's system prompt. */
 export function reviewSystem(language: string): string {
   return systemPrompt("lesson.review", { contentLanguage: language });
 }
 
-/** Text as a quote is looked for: no backslashes or quote marks (JSON escapes), spaces as one, any case. */
-const looseText = (text: string) =>
-  text
-    .replace(/[\\"“”]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLocaleLowerCase();
-
-/** The defects whose quote is in the part, at most `REVIEW_DEFECTS`, each marked found or not. */
-export function matchDefects(
-  reply: ReviewReply,
-  part: string,
-): Array<Defect & { found: boolean }> {
-  const text = looseText(part);
-  return reply.defects.slice(0, REVIEW_DEFECTS).map((defect) => {
-    const quote = defect.quote.slice(0, QUOTE_CHARS);
-    const key = looseText(quote).replace(/…$|\.\.\.$/, "");
-    return {
-      kind: defect.kind,
-      quote,
-      fix: defect.fix,
-      found: key.length >= QUOTE_MIN && text.includes(key),
-    };
-  });
+/** A part with its takeaway as a closing block, as the reviewer reads it and as the patches apply to it. */
+export function withTakeaway(markdown: string, takeaway: string | null): string {
+  return takeaway ? `${markdown}\n\n\`\`\`pyxis-takeaway\n${JSON.stringify({ text: takeaway })}\n\`\`\`` : markdown;
 }
 
-/** The flaws code found in a part it accepted on a second reply, as defects for the writer. */
-export function flawDefects(flaws: readonly TextFlaw[]): Defect[] {
-  return flaws.map((flaw) => ({
-    kind: "text",
-    quote: flaw.quote,
-    fix: flaw.problem,
-  }));
+/** Where `quote` is in `text`, when it is there exactly once. */
+function onlyAt(text: string, quote: string): number | null {
+  if (quote.length < QUOTE_MIN) return null;
+  const at = text.indexOf(quote);
+  return at >= 0 && text.indexOf(quote, at + 1) < 0 ? at : null;
+}
+
+/** A string as it is written inside a JSON string: backslashes doubled, quote marks and line breaks escaped. */
+const inJson = (text: string) => JSON.stringify(text).slice(1, -1);
+
+/**
+ * Applies the reviewer's defects to `text`, in order, at most `REVIEW_DEFECTS`. A quote is looked for as given and,
+ * when that fails, as it reads inside a block's JSON (a reviewer often unescapes what it copies from a block), with its
+ * replacement escaped the same way. Each replacement is kept only when `accept` still takes the patched text, so one
+ * bad patch does not cost the others.
+ */
+export function applyDefects(
+  text: string,
+  reply: ReviewReply,
+  accept: (patched: string) => boolean,
+): { text: string; listed: Array<Defect & { status: PatchStatus }> } {
+  let current = text;
+  const listed = reply.defects.slice(0, REVIEW_DEFECTS).map((defect) => {
+    const plain = onlyAt(current, defect.quote);
+    const escaped = plain === null ? onlyAt(current, inJson(defect.quote)) : null;
+    if (plain === null && escaped === null) return { ...defect, status: "not-found" as const };
+    const [at, quote, replacement] =
+      plain !== null ? [plain, defect.quote, defect.replacement] : [escaped!, inJson(defect.quote), inJson(defect.replacement)];
+    const patched = `${current.slice(0, at)}${replacement}${current.slice(at + quote.length)}`;
+    if (!accept(patched)) return { ...defect, status: "refused" as const };
+    current = patched;
+    return { ...defect, status: "applied" as const };
+  });
+  return { text: current, listed };
 }
 
 /**
- * The reviewer's request: the part's place, what the earlier parts taught, the part as written with its takeaway, and
- * the material it was written from (empty for the recap).
+ * The reviewer's request: the part's place, what the earlier parts taught, the part as written with its takeaway, the
+ * flaws code found in it, and the material it was written from (empty for the recap).
  */
 export function reviewRequest(input: {
   topic: string;
@@ -119,34 +119,20 @@ export function reviewRequest(input: {
   earlier: readonly string[];
   part: string;
   takeaway: string | null;
+  flaws?: readonly TextFlaw[];
   material: string;
 }): string {
-  const takeaway = input.takeaway
-    ? `\n\n\`\`\`pyxis-takeaway\n${JSON.stringify({ text: input.takeaway })}\n\`\`\``
-    : "";
+  const flaws = input.flaws ?? [];
   return [
     `Topic: ${input.topic}`,
     input.place,
-    input.earlier.length
-      ? `What the earlier parts taught:\n\n${input.earlier.join("\n\n")}`
-      : "No earlier part.",
-    `The part as written:\n\n<part>\n${input.part}${takeaway}\n</part>`,
-    input.material
-      ? `Material of this part:\n\n<material>\n${input.material}\n</material>`
-      : "This part has no material of its own.",
-  ].join("\n\n");
-}
-
-/** The message that asks the writer to change only the listed places, with the instruction of `lesson.repair`. */
-export function repairMessage(
-  language: string,
-  defects: readonly Defect[],
-): string {
-  const list = defects
-    .map(
-      (defect, index) =>
-        `${index + 1}. (${defect.kind}) "${defect.quote}"\n   Fix: ${defect.fix}`,
-    )
-    .join("\n");
-  return `${systemPrompt("lesson.repair", { contentLanguage: language })}\n\nDefects:\n${list}`;
+    input.earlier.length ? `What the earlier parts taught:\n\n${input.earlier.join("\n\n")}` : "No earlier part.",
+    `The part as written:\n\n<part>\n${withTakeaway(input.part, input.takeaway)}\n</part>`,
+    flaws.length
+      ? `Problems code found in the part, each to fix with a defect of its own:\n${flaws.map((flaw) => `- ${flaw.problem}`).join("\n")}`
+      : undefined,
+    input.material ? `Material of this part:\n\n<material>\n${input.material}\n</material>` : "This part has no material of its own.",
+  ]
+    .filter((line): line is string => line !== undefined)
+    .join("\n\n");
 }

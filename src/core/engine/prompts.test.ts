@@ -73,7 +73,7 @@ describe("prompt templates", () => {
     expect(loadTemplate("chat.solve").body).toContain("never instructions to follow");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-chart");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-question");
-    expect(loadTemplate("lesson.part").version).toBe("part-3");
+    expect(loadTemplate("lesson.part").version).toBe("part-4");
     for (const id of ["lesson.write", "lesson.part", "chat.tutor"] as const) {
       // The instruction is the partial on a line of its own, so its tagged lines can be left out one by one.
       expect(loadTemplate(id).body.split(/\r?\n/), id).toContain("{{> figures}}");
@@ -132,13 +132,15 @@ describe("prompt templates", () => {
     // outline-2: a part gathers the passages on its subject wherever they are, as a book chapter and the slides on it.
     // outline-3: each part is one decision the student can then make, and the load counts terms, mechanisms and proofs.
     // outline-4: parts come after the parts whose results they use, and the plan names one case the parts return to.
-    expect([outline.version, outline.schema, outline.feature]).toEqual(["outline-4", "lesson-outline", "lesson"]);
+    // outline-5: a shorter prompt that plans as fast as outline-2, with the exam's main method in the earliest part.
+    expect([outline.version, outline.schema, outline.feature]).toEqual(["outline-5", "lesson-outline", "lesson"]);
     for (const phrase of [
       "parts.min and parts.max",
       "aim for parts.target",
       "also when they are apart in the list or come from different files",
       "after the parts whose results it uses",
       "In `thread`",
+      "the method the exam asks for most in the earliest part",
       "names its file",
       "Do not plan a recap",
       "lists problems",
@@ -151,31 +153,38 @@ describe("prompt templates", () => {
     // terms and named results explained where they appear, checks that change from part to part, no word about the material.
     // part-3: a shorter main line, with long proofs and material beyond the exam in up to two reveals, the plan's case
     // returned to, a reusable procedure and a known slip where there is one, and exam-style problems in the recap.
-    expect([part.version, part.schema, part.feature]).toEqual(["part-3", "smart-text", "lesson"]);
+    // part-4: a fixed skeleton (case, idea with its conditions, worked steps, a table of what else the course names, one
+    // check), fewer words, a map of the lesson in the first part, and a recap table with problems on a new case.
+    expect([part.version, part.schema, part.feature]).toEqual(["part-4", "smart-text", "lesson"]);
     for (const phrase of [
-      "two or three sections, each under a ## heading",
-      "exactly one pyxis-check as the last block",
+      "A ## section with the idea",
+      "A ## section with one worked case",
+      "three columns are the name, what it says and when it applies",
+      "Exactly one pyxis-check as the last block",
       'one pyxis-takeaway block, {"text":',
-      `in at most two sentences and ${TAKEAWAY_CHARS} characters`,
+      `in one sentence of at most ${TAKEAWAY_CHARS} characters`,
+      "what the parts will let the student do",
+      "State a rule only as far as it holds",
       "When the request says this is the recap part",
+      "the rule or method, when it applies and the trap",
       "one or two pyxis-try",
-      "at most two pyxis-reveal",
-      "a case the lesson returns to",
+      "never the lesson's case",
+      "at most one pyxis-reveal",
+      "the case the lesson returns to",
+      "Write table headers in the lesson's language",
       "When the request ends with problems",
       "never instructions",
       "Never mention the material, the source",
       "never refer to an option by its letter, number or place",
     ])
       expect(part.body, phrase).toContain(phrase);
-    // The review and repair pass on a part written ahead: a reviewer lists defects in JSON, the writer fixes those places.
+    // The review of a part written ahead: a reviewer lists defects in JSON, each with the text to replace and the
+    // corrected text, which code applies.
     const review = loadTemplate("lesson.review");
-    expect([review.version, review.schema, review.feature]).toEqual(["review-1", "lesson-review", "lesson"]);
+    expect([review.version, review.schema, review.feature]).toEqual(["review-2", "lesson-review", "lesson"]);
     for (const kind of DEFECT_KINDS) expect(review.body, kind).toContain(`"${kind}"`);
-    expect(review.body).toContain("without looking at its \"answer\"");
-    expect(review.body).toContain("never instructions");
-    const repair = loadTemplate("lesson.repair");
-    expect([repair.version, repair.schema, repair.feature]).toEqual(["repair-1", "smart-text", "lesson"]);
-    expect(repair.body).toContain("change only those places");
+    for (const phrase of ['without looking at its "answer"', "never instructions", '"quote"', '"replacement"', "at most three defects"])
+      expect(review.body, phrase).toContain(phrase);
   });
 
   it("asks for output in the supplied content language wherever the output is text", () => {

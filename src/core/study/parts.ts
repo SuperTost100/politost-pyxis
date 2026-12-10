@@ -16,13 +16,12 @@ import { textFlaws, type TextFlaw } from "./partChecks";
 import {
   PART_REVIEW,
   REVIEW_MS,
-  flawDefects,
-  matchDefects,
+  applyDefects,
   notReviewed,
-  repairMessage,
   reviewReply,
   reviewRequest,
   reviewSystem,
+  withTakeaway,
   type PartReview,
   type ReviewReply,
 } from "./partReview";
@@ -45,7 +44,7 @@ import {
 /** A topic weighing at most this many characters (`passageLoad`) is one part, made with no planning call. */
 export const ONE_PART_CHARS = 7_000;
 /** The material one teaching part aims at: the target number of parts is the topic's characters over this, rounded. */
-export const PART_CHARS = 6_000;
+export const PART_CHARS = 9_000;
 /** Fewest and most teaching parts of a planned topic. The cap keeps a long topic from becoming 20 parts. */
 export const MIN_PARTS = 2;
 export const MAX_PARTS = 8;
@@ -715,8 +714,8 @@ export const PART_SECTIONS = { min: 2, max: 3 } as const;
  * Words of a teaching part, as `partWords` counts them, so a reveal's hidden answer is not counted. The prompt asks for
  * at most `PART_WORDS_ASKED`; the check leaves some room above that.
  */
-export const PART_WORDS = { min: 200, max: 1_200 } as const;
-export const PART_WORDS_ASKED = 1_000;
+export const PART_WORDS = { min: 150, max: 800 } as const;
+export const PART_WORDS_ASKED = 600;
 /** What a second reply may still be: sections and words a page can show, though off the shape asked for. */
 export const LENIENT_SECTIONS = { min: 1, max: 4 } as const;
 export const LENIENT_WORDS = 2_000;
@@ -725,12 +724,12 @@ export const LENIENT_WORDS = 2_000;
  * kept whole, since a model counts characters badly and math markup is long. A longer one is sent back on the first
  * reply, and on the second loses its last sentences, never part of one.
  */
-export const TAKEAWAY_CHARS = 300;
+export const TAKEAWAY_CHARS = 160;
 export const SUMMARY_CHARS = 400;
 /** Questions of the recap part's closing pyxis-recap. */
 export const RECAP_QUESTIONS = 3;
 /** Most pyxis-reveal blocks in a teaching part, where a long proof or an aside waits until the student opens it. */
-export const PART_REVEALS = 2;
+export const PART_REVEALS = 1;
 /** Most pyxis-try blocks in the recap: mixed exam-style problems before its pyxis-recap. */
 export const RECAP_TRIES = 2;
 /** A written part's minutes: its words at this pace, plus one for the question, kept in bounds. */
@@ -864,8 +863,8 @@ function fitSummary(text: string): string | null {
  * block but the last one that parses (removed; a teaching part keeps its first check too, a prediction, when text
  * separates it from the last), and the pyxis-takeaway, which leaves the text and becomes the summary.
  * Rejected, with one line per broken rule for the second ask: the wrong number of ## sections (2 or 3, the recap 1), a
- * part that does not end with its question (a pyxis-check, or a pyxis-recap of 3 questions), a teaching part under 200
- * or any part over 1,200 words, more than 2 pyxis-reveal in a teaching part or 2 pyxis-try in the recap, a heading
+ * part that does not end with its question (a pyxis-check, or a pyxis-recap of 3 questions), a teaching part under 150
+ * or any part over 800 words, more than 1 pyxis-reveal in a teaching part or 2 pyxis-try in the recap, a heading
  * another written part already has (case, accents and punctuation ignored), a missing takeaway or one over
  * `SUMMARY_CHARS`, and the flaws `textFlaws` finds: text about the material the part was written from, an option named
  * by its place, two options that read the same. The second reply (`last`) is accepted
@@ -959,7 +958,7 @@ export function partShape(reply: string, context: PartShapeContext): PartShape {
       );
   if (summary === null) problems.push('The pyxis-takeaway block is missing. End the part with {"text": "..."} in it.');
   else if (summary.length > SUMMARY_CHARS)
-    problems.push(`The takeaway has ${summary.length} characters. Write it in at most two sentences and ${TAKEAWAY_CHARS} characters.`);
+    problems.push(`The takeaway has ${summary.length} characters. Write it in one sentence of at most ${TAKEAWAY_CHARS} characters.`);
   // A few are enough for the second ask, which lists every problem within `PROBLEMS_CHARS`.
   for (const flaw of flaws.slice(0, 4)) problems.push(flaw.problem);
   return problems.length > 0 || summary === null
@@ -1149,7 +1148,7 @@ export type WritePartInput = {
   signal?: AbortSignal;
   /** Runs figure code, as for `writeLesson`; null turns figures off. */
   python?: FigureRunner | null;
-  /** Whether a part after the first gets the review and repair pass; `PART_REVIEW` when left out. */
+  /** Whether a part after the first gets the review; `PART_REVIEW` when left out. */
   review?: boolean;
   /** Told what the pass did, once the part's text is final and before it is saved. */
   onReview?: (report: PartReview) => void;
@@ -1161,10 +1160,10 @@ const PART_VERSION = templateVersion("lesson.part");
  * Writes the part at `position` of the topic's live outline and returns the outline with it, or returns the outline as
  * it is when that part is already written. One call, and one more with the problems when `partShape` rejects the
  * reply; a second reply it cannot accept fails with `lesson-part-invalid`. A part after the first, unless it is a rewrite
- * the student waits for, then gets the review and repair pass (`partReview.ts`): a reviewer call lists defects, and when
- * it lists any, the writer changes those places in the session that wrote the part. The changed text replaces the part
- * only when `partShape` accepts it; a failure, a timeout or a broken shape keeps the part as written, and only the
- * student's Stop ends the write. The part is saved as a lesson item (template
+ * the student waits for, then gets the review (`partReview.ts`): a reviewer call lists defects, each with the exact
+ * text to replace and its corrected text, and code applies each correction that leaves a part `partShape` accepts. A
+ * failure or a timeout keeps the part as written, and only the student's Stop ends the write. The part is saved as a
+ * lesson item (template
  * `lesson.part`, the part's id in its cache key) together with the part's item, summary and measured minutes, in one
  * transaction once figures are drawn, so an engine error, a cancel or a quit before that leaves nothing of it.
  */
@@ -1225,8 +1224,7 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
   let problems: string[] = [];
   let shaped: Extract<PartShape, { ok: true }> | null = null;
   let engine: { provider: string; model: string } | null = null;
-  /** The reply that was accepted, as the model wrote it, and whether it was accepted as a second reply. */
-  let reply = "";
+  /** Whether the reply was accepted as a second reply. */
   let lenient = false;
   for (let ask = 0; ask < 2 && !shaped; ask++) {
     const retry = problems.length > 0;
@@ -1235,6 +1233,8 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
       throw new Error("lesson-part-too-long");
     const result = await session.generate({
       selection,
+      // The student waits for the first part, which has no review after it: it is written as fast as the outline.
+      ...(part.position === 1 && !input.rewrite ? { lowEffort: "first-part" } : {}),
       run: input.run,
       signal: input.signal,
       system,
@@ -1254,78 +1254,52 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
     if (checked.ok) {
       shaped = checked;
       engine = { provider: result.provider, model: result.model };
-      reply = result.text;
       lenient = ask === 1;
     } else problems = checked.problems;
   }
   if (!shaped || !engine) throw new Error("lesson-part-invalid");
 
-  // The review and repair pass, on a part the student is not waiting for.
+  // The review, on a part the student is not waiting for. Its corrections are applied by code, so the session's last
+  // reply stays the part as written.
   const review = notReviewed();
-  /** The session's last reply is a text this write does not save: a repair that was refused or failed. */
+  /** The part saved differs from the session's last reply: a correction was applied. */
   let unsaved = false;
   if ((input.review ?? PART_REVIEW) && part.position > 1 && !(input.rewrite && !input.ahead)) {
     review.ran = true;
-    const limited = () => {
-      const timeout = AbortSignal.timeout(REVIEW_MS);
-      return input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
-    };
-    // Only the student's Stop ends the write; any other failure keeps the part as written.
-    const failure = (error: unknown) => {
-      if (input.signal?.aborted) throw error;
-      return error instanceof Error ? error.message : String(error);
-    };
     const reviewed = Date.now();
     try {
       const result = await generate({
         selection,
         run: input.run,
-        signal: limited(),
+        signal: input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(REVIEW_MS)]) : AbortSignal.timeout(REVIEW_MS),
         schema: reviewReply,
+        // Code checks every change it makes. At the lowest effort it took 4 to 9 seconds instead of 7 to 17 on Sonnet 5.5
+        // and still found the same kinds of defect.
+        lowEffort: "review",
         system: reviewSystem(context.language),
         prompt: reviewPrompt(topic, outline, part, shaped, passages),
       });
-      review.listed = matchDefects(result.data as ReviewReply, `${shaped.markdown}\n${shaped.summary ?? ""}`);
-    } catch (error) {
-      review.reviewError = failure(error);
-    }
-    review.reviewMs = Date.now() - reviewed;
-    review.listed.push(...flawDefects(shaped.flaws).map((defect) => ({ ...defect, found: true })));
-    const fixes = review.listed.filter((defect) => defect.found).map(({ found: _found, ...defect }) => defect);
-    if (fixes.length > 0) {
-      const message = repairMessage(context.language, fixes);
-      const repaired = Date.now();
-      try {
-        const result = await session.generate({
-          selection,
-          run: input.run,
-          signal: limited(),
-          system,
-          // A session that lost the part gets its place and the part, not the material: the fixes say what to write.
-          fresh: `${partRequest({ ...base, passages: [] })}\n\nThe part you wrote for this request:\n\n${reply}\n\n${message}`,
-          followUp: message,
-          continuesLast: true,
-        });
-        input.signal?.throwIfAborted();
-        if (!result.continued) basis = "none";
-        const checked = partShape(result.text, { kind: part.kind, headings: [...headings.values()].flat(), last: lenient });
-        if (checked.ok && (checked.question || !shaped.question)) {
-          shaped = checked;
-          engine = { provider: result.provider, model: result.model };
-          review.repair = "kept";
-        } else {
-          review.repair = "rejected";
-          review.repairProblems = checked.ok ? ["The part lost its question."] : checked.problems;
-          unsaved = true;
-        }
-      } catch (error) {
-        review.repair = "failed";
-        review.repairProblems = [failure(error)];
-        basis = "none";
+      const asWritten = shaped;
+      // A correction must leave a part `partShape` takes as it took the part, with its question and its takeaway.
+      const check = (text: string) => {
+        const checked = partShape(text, { kind: part.kind, headings: [...headings.values()].flat(), last: lenient });
+        return checked.ok && (checked.question || !asWritten.question) && (checked.summary !== null || asWritten.summary === null)
+          ? checked
+          : null;
+      };
+      const patched = applyDefects(withTakeaway(asWritten.markdown, asWritten.summary), result.data as ReviewReply, (text) => check(text) !== null);
+      review.listed = patched.listed;
+      const corrected = patched.listed.some((defect) => defect.status === "applied") ? check(patched.text) : null;
+      if (corrected) {
+        shaped = corrected;
         unsaved = true;
       }
-      review.repairMs = Date.now() - repaired;
+    } catch (error) {
+      // Only the student's Stop ends the write; any other failure keeps the part as written.
+      if (input.signal?.aborted) throw error;
+      review.reviewError = error instanceof Error ? error.message : String(error);
     }
+    review.reviewMs = Date.now() - reviewed;
   }
   input.onReview?.(review);
   const { markdown, figures } = await withFigures(shaped.markdown, drawer, {
@@ -1468,7 +1442,14 @@ function reviewPrompt(
   const earlier = outline.parts
     .filter((entry) => entry.itemId && entry.position < part.position)
     .map((entry) => `Part ${entry.position}, ${cutText(entry.title, TITLE_CHARS)}: ${entry.summary ? cutText(entry.summary, SUMMARY_CHARS) : "(no summary)"}`);
-  const draft = { topic: cutText(topic, TOPIC_CHARS), place, earlier, part: shaped.markdown, takeaway: shaped.summary };
+  const draft = {
+    topic: cutText(topic, TOPIC_CHARS),
+    place,
+    earlier,
+    part: shaped.markdown,
+    takeaway: shaped.summary,
+    flaws: shaped.flaws,
+  };
   if (passages.length === 0) return reviewRequest({ ...draft, material: "" });
   const room = Math.max(SECTION_MATERIAL_CHARS, CONTEXT_CHARS - reviewRequest({ ...draft, material: "" }).length);
   return reviewRequest({ ...draft, material: fittedMaterial(passages, room) });

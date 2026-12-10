@@ -19,7 +19,7 @@ import { readingOrder } from "../sources/smartbook";
 import { sourceImports } from "../sources/test-import";
 import { tempDir } from "../test-temp";
 import { wordings } from "./openLesson";
-import type { PartReview } from "./partReview";
+import type { PartReview, PatchStatus } from "./partReview";
 import { liveOutline, partWords, planParts, writePart, partsMarkdown } from "./parts";
 
 /**
@@ -36,8 +36,9 @@ import { liveOutline, partWords, planParts, writePart, partsMarkdown } from "./p
  *
  * Figures are offered for every kind, as in an app with its drawing packs downloaded, but nothing draws them: a stub
  * returns a blank image, so a figure whose code would fail stays in the lesson. A usage or quota limit stops the run
- * with no retry and is recorded in stats.json. Each part's review and repair pass, as `writePart` reports it, is
- * recorded with the part: the defects listed, whether the repair was kept, and the seconds each call took.
+ * with no retry and is recorded in stats.json. Each part's review, as `writePart` reports it, is recorded with the
+ * part: the defects listed, whether each correction was applied, refused by the shape check or not found, and the
+ * seconds the review took. PYXIS_EVAL_REVIEW=0 turns the review off for the run, to compare a lesson without it.
  */
 const live = process.env["PYXIS_LIVE_LESSON_EVAL"] === "1";
 
@@ -48,7 +49,7 @@ type Meta = { id: string; title: string; subject: string; language: "it" | "en" 
 type CallRecord = {
   stage: string;
   /** What the call was for within its stage. */
-  call: "write" | "review" | "repair" | "figure";
+  call: "write" | "review" | "figure";
   ms: number;
   firstDeltaMs: number | null;
   inputTokens: number | null;
@@ -105,10 +106,9 @@ function askedProblems(input: TurnInput): string[] {
   return [];
 }
 
-/** The review's request holds the part in <part>; the repair's lists the defects to fix. */
+/** The review's request holds the part in <part>. */
 function callKind(input: TurnInput): CallRecord["call"] {
   if (input.responseSchema && input.prompt.includes("\n<part>\n")) return "review";
-  if (`${input.conversation?.followUp ?? ""}\n${input.prompt}`.includes("\nDefects:\n1. ")) return "repair";
   return isFigureFixCall(input.system) ? "figure" : "write";
 }
 
@@ -177,17 +177,19 @@ const stubFigures: FigureRunner = async () => ({ stdout: "", stderr: "", images:
 
 const seconds = (ms: number | null) => (ms === null ? null : Math.round(ms / 100) / 10);
 
-/** A part's review and repair pass as stats.json records it. */
+/** A part's review as stats.json records it. */
 function reviewRecord(report: PartReview | undefined) {
   if (!report) return null;
   return {
     ran: report.ran,
-    defects: report.listed.map((defect) => ({ kind: defect.kind, quote: defect.quote.slice(0, 300), fix: defect.fix.slice(0, 300), found: defect.found })),
+    defects: report.listed.map((defect) => ({
+      kind: defect.kind,
+      quote: defect.quote.slice(0, 600),
+      replacement: defect.replacement.slice(0, 600),
+      status: defect.status,
+    })),
     reviewError: report.reviewError,
-    repair: report.repair,
-    repairProblems: report.repairProblems,
     reviewS: seconds(report.ran ? report.reviewMs : null),
-    repairS: seconds(report.repair === "none" ? null : report.repairMs),
   };
 }
 
@@ -220,6 +222,7 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
     const level = process.env["PYXIS_EVAL_LEVEL"] || undefined;
     if (level && !(wordings as readonly string[]).includes(level)) throw new Error(`PYXIS_EVAL_LEVEL is one of ${wordings.join(", ")}`);
     const wording = level as (typeof wordings)[number] | undefined;
+    const review = process.env["PYXIS_EVAL_REVIEW"] === "0" ? false : undefined;
     const meta = JSON.parse(readFileSync(join(material, "meta.json"), "utf8")) as Meta;
     const source = readFileSync(join(material, "source.md"), "utf8");
     mkdirSync(join(out, "parts"), { recursive: true });
@@ -292,6 +295,7 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
               python: stubFigures,
               onReview: (report) => reviews.set(part.position, report),
               ...(wording ? { wording } : {}),
+              ...(review === undefined ? {} : { review }),
             }),
           );
           if (stopped) break;
@@ -342,12 +346,15 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
           2,
         ),
       );
+      const patches = (status: PatchStatus) =>
+        parts.reduce((total, part) => total + (part.review?.defects.filter((defect) => defect.status === status).length ?? 0), 0);
       const sum = (key: "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens") =>
         rec.calls.reduce((total, call) => total + (call[key] ?? 0), 0);
       const stats = {
         material: meta.id,
         engine: { provider, model, effort: effort ?? null },
         level: wording ?? "default",
+        reviewOn: review !== false,
         modelsReturned: [...new Set(rec.calls.map((call) => call.model).filter(Boolean))],
         outlineOrigin: written?.origin ?? null,
         totals: {
@@ -366,9 +373,11 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
         },
         review: {
           parts: parts.filter((part) => part.review?.ran).length,
+          errors: parts.filter((part) => part.review?.reviewError).length,
           defects: parts.reduce((total, part) => total + (part.review?.defects.length ?? 0), 0),
-          repairsKept: parts.filter((part) => part.review?.repair === "kept").length,
-          repairsRefused: parts.filter((part) => part.review && ["rejected", "failed"].includes(part.review.repair)).length,
+          patchesApplied: patches("applied"),
+          patchesRefused: patches("refused"),
+          patchesNotFound: patches("not-found"),
         },
         parts: parts.map(({ markdown: _markdown, ...part }) => ({ position: part.position, words: part.words, review: part.review })),
         firstPartMs: (stages.find((s) => s.stage === "outline")?.ms ?? 0) + (stages.find((s) => s.stage === "part 1")?.ms ?? 0),
