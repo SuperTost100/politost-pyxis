@@ -50,6 +50,8 @@ $E report
 
 The writer (`codex:gpt-6.2-sol@high`) reads only `source.md` and writes 10 to 14 objectives and 28 questions: 8 recall, 10 application, 5 transfer and 5 misconception. It puts the right option first, and the code then shuffles the options with a generator seeded by the exam seed and the question id, so the key follows its option. The verifier (`claude:claude-opus-5-5@medium`) answers every question with the chapter in front of it and no key, and rates each one `ok`, `ambiguous`, `several`, `none` or `outside`. A question is kept when the verifier's choice equals the key and the rating is `ok`. When fewer than 22 survive, the writer is asked once for replacements of the dropped types, and those are verified the same way.
 
+An exam is written once per chapter. If you write one again, delete `eval/learn/<id>/` first: the saved pretest and posttest runs refer to questions by id, and a new exam reuses the ids for other questions.
+
 `exams/<id>.json` holds:
 
 - `objectives`: `{id, text}` for each objective.

@@ -257,6 +257,9 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
     const started = Date.now();
     const stages: Array<{ stage: string; ms: number; error: string | null }> = [];
     let stopped: { stage: string; limit: unknown; text: string } | null = null;
+    // Stages that ended in an error that was not a quota stop, and whether every planned part was written.
+    const failed: string[] = [];
+    let complete = false;
     const step = async (stage: string, work: () => Promise<unknown>) => {
       rec.state.stage = stage;
       const t0 = Date.now();
@@ -270,6 +273,7 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
       const callErrors = rec.calls.filter((call) => call.stage === stage && call.error).map((call) => call.error);
       if (error && isLimit(`${error} ${callErrors.join(" ")}`, rec.state.limit))
         stopped = { stage, limit: rec.state.limit ?? null, text: `${error} ${callErrors.join(" ")}`.slice(0, 1500) };
+      else if (error) failed.push(`${stage}: ${error}`);
       return error;
     };
 
@@ -374,6 +378,7 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
         at: new Date().toISOString(),
       };
       writeFileSync(join(out, "stats.json"), JSON.stringify(stats, null, 2));
+      complete = stats.totals.parts > 0 && stats.totals.partsWritten === stats.totals.parts;
       console.log(JSON.stringify({ material: meta.id, engine, ...stats.totals, stopped: Boolean(stopped) }));
     } finally {
       writeFileSync(join(out, "prompts.json"), JSON.stringify(rec.prompts, null, 2));
@@ -382,7 +387,9 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
     }
     expect(stages.length).toBeGreaterThan(0);
     // The files above are written first, so a failed run can still be read. A quota stop is recorded in stats.json and
-    // leaves the test green, because the lesson's writer did not fail.
-    if (!stopped) expect(stages.filter((stage) => stage.error)).toEqual([]);
+    // leaves the test green, because the lesson's writer did not fail; any other error fails it, and so does a lesson
+    // with a part missing when no quota stopped it.
+    expect(failed).toEqual([]);
+    if (!stopped) expect(complete).toBe(true);
   });
 });
