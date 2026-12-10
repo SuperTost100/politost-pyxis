@@ -42,7 +42,9 @@ const SOURCE_TALK: RegExp[] = [
 
 /** An option named by its place, which the app's shuffle makes wrong. */
 const POSITION: RegExp[] = [
-  /\b(?:first|second|third|fourth|last|final|previous|next|top|bottom|middle) (?:option|answer|choice|alternative)s?\b/iu,
+  /\b(?:first|second|third|fourth|last|final|previous|next|top|bottom|middle) (?:option|choice|alternative)s?\b/iu,
+  // "The final answer is 38 ATP" names a result, so with "answer" only a counted place is a position.
+  /\b(?:first|second|third|fourth|last) answers?\b/iu,
   /\b(?:(?:[Oo]ption|[Cc]hoice|[Aa]lternative)s? \(?[A-D1-4]|[Aa]nswers? \(?[A-D])\)?(?=[\s.,;:)]|$)/u,
   /\b(?:all|none|both) of the above\b/iu,
   /(?<![\p{L}])(?:prima|seconda|terza|quarta|ultima|penultima|precedente|successiva) (?:opzione|risposta|alternativa|scelta)(?![\p{L}])/iu,

@@ -381,5 +381,8 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
       db.close();
     }
     expect(stages.length).toBeGreaterThan(0);
+    // The files above are written first, so a failed run can still be read. A quota stop is recorded in stats.json and
+    // leaves the test green, because the lesson's writer did not fail.
+    if (!stopped) expect(stages.filter((stage) => stage.error)).toEqual([]);
   });
 });

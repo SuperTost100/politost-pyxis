@@ -51,6 +51,15 @@ describe("textFlaws", () => {
     expect(flawsOf(prose)).toEqual([]);
   });
 
+  it("leaves a result called the final answer alone", () => {
+    expect(
+      flawsOf(
+        "Text.",
+        check({ explanation: "The final answer is 38 ATP." }),
+      ),
+    ).toEqual([]);
+  });
+
   it("finds an option named by its place, in English and Italian, but not a step named by its number", () => {
     for (const explanation of [
       "The last option forgets the sign.",
