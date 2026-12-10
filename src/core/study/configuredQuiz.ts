@@ -367,6 +367,26 @@ export async function generateQuiz(
               message: "Options must be distinct",
               path: ["questions", i],
             });
+          // Options are shuffled before the student sees them, so an option or explanation that points at another by
+          // place would point at the wrong one.
+          if (question.kind === "mcq" && question.options.some((option) => OPTION_BY_PLACE.test(option)))
+            ctx.addIssue({
+              code: "custom",
+              message: "Options are shuffled: no option may refer to the others (all or none of the above, both)",
+              path: ["questions", i, "options"],
+            });
+          if (question.kind === "mcq" && EXPLANATION_BY_PLACE.test(question.explanation))
+            ctx.addIssue({
+              code: "custom",
+              message: "Options are shuffled: name options by their content in the explanation, never by letter or position",
+              path: ["questions", i, "explanation"],
+            });
+          if (question.kind === "completion" && question.accepted.some((answer) => givesAway(question.stem, answer)))
+            ctx.addIssue({
+              code: "custom",
+              message: "The stem contains its own answer",
+              path: ["questions", i, "stem"],
+            });
           if (
             question.kind === "matching" &&
             new Set(question.pairs.map((pair) => pair[0]!.trim().toLowerCase()))
@@ -417,10 +437,12 @@ export async function generateQuiz(
         count: batchCount,
         types: config.types,
         questionKinds,
-        passages: passages.map((row) => ({
-          id: row.id,
-          text: row.text.slice(0, 1000),
-        })),
+        passages: batchPassages(passages, questions.length, batchCount, config.count, Boolean(snapshot.focus)).map(
+          (row) => ({
+            id: row.id,
+            text: row.text.slice(0, 1000),
+          }),
+        ),
         previousQuestions: questions.map((question) => question.stem),
         ...(snapshot.rejected?.length
           ? { rejectedQuestions: snapshot.rejected }
@@ -491,6 +513,49 @@ export async function generateQuiz(
     if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
     onBatch?.();
   }
+}
+
+/** An option that only makes sense in its place among the others: "all of the above", "both A and B", in either language. */
+const OPTION_BY_PLACE =
+  /\b(?:all|none|both|neither) of (?:the )?(?:above|previous)\b|\b(?:tutte|nessuna|entrambe|ambedue) (?:le |delle )?(?:precedenti|altre|risposte precedenti|opzioni precedenti)\b/i;
+
+/** An explanation that names an option by its capital letter ("option B", "la risposta C") or place ("the first option"). */
+const EXPLANATION_BY_PLACE =
+  /\b(?:[Oo]ption|[Aa]nswer|[Cc]hoice|[Oo]pzione|[Rr]isposta|[Aa]lternativa|[Ss]celta)\s*\(?[A-D]\)?(?![\w$])|\b(?:[Ff]irst|[Ss]econd|[Tt]hird|[Ff]ourth|[Pp]rima|[Ss]econda|[Tt]erza|[Qq]uarta) (?:option|choice|opzione|alternativa)\b/;
+
+/**
+ * Whether an accepted completion answer that is a term of four letters or more stands in the stem as a whole word. A
+ * formula or a value can be in the stem for other reasons ("$2\\pi$-periodica" beside the answer $2\\pi$), so only words
+ * count.
+ */
+function givesAway(stem: string, answer: string): boolean {
+  const word = foldText(answer).trim();
+  if (word.length < 4 || !/^[\p{L}' -]+$/u.test(word)) return false;
+  const text = foldText(stem.replace(/\{\{\d+\}\}/g, " "));
+  const at = text.indexOf(word);
+  if (at < 0) return false;
+  const edge = (char: string | undefined) => !char || !/[\p{L}\p{N}]/u.test(char);
+  return edge(text[at - 1]) && edge(text[at + word.length]);
+}
+
+/**
+ * The passages one batch is written from: its share of the list in reading order, by where its questions fall in the
+ * quiz, so the batches together cover the whole list and each one reads a third or less of it. Measured on a 38-passage
+ * chapter, every batch reading all passages made the input tokens three times what the questions needed. A quiz on one
+ * subject matter, or with few passages, reads them all.
+ */
+export function batchPassages<T>(passages: T[], asked: number, size: number, count: number, focused: boolean): T[] {
+  const least = 6;
+  if (focused || passages.length <= least || count <= size) return passages;
+  const at = (n: number) => Math.round((Math.min(n, count) * passages.length) / count);
+  let start = at(asked);
+  let end = Math.max(at(asked + size), start + 1);
+  // A short share grows around itself to `least` passages, so one question never stands on a fragment.
+  while (end - start < least) {
+    if (start > 0) start -= 1;
+    if (end - start < least && end < passages.length) end += 1;
+  }
+  return passages.slice(start, end);
 }
 
 /** A copy in random order, so an option's position says nothing about the answer. */

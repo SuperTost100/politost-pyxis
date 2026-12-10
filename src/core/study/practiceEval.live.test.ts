@@ -64,7 +64,7 @@ function recorder() {
       stage: state.stage,
       effort: input.selection.effort ?? null,
       // A repair round after the shape check refused the reply says so in its request.
-      retry: /failed validation/.test(`${input.prompt.slice(-4000)} ${input.conversation?.followUp ?? ""}`),
+      retry: /failed validation/.test(`${input.prompt} ${input.conversation?.followUp ?? ""}`),
     };
     try {
       const result = await runTurn({

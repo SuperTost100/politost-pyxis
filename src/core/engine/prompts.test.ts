@@ -39,7 +39,10 @@ describe("prompt templates", () => {
       expect(loadTemplate(id).body, id).toContain(
         "The student reads the explanation after a wrong pick too, so never call any option but the answer correct",
       );
-    expect(loadTemplate("quiz.batch").version).toBe("quiz-6");
+    // quiz-7 asks for questions that apply the material, options that each come from one student mistake, and feedback
+    // that names the tempting wrong answer.
+    expect(loadTemplate("quiz.batch").version).toBe("quiz-7");
+    expect(loadTemplate("quiz.batch").body).toContain("never write \"all of the above\"");
     // The chat has one template, chat.tutor, the same for the whole chat: it explains, solves, guides and checks as the
     // message asks, with the maths checks and the figure instruction in every answer. The language and the kinds that can
     // be drawn come in the context block of each message. The lesson templates take the figure instruction from the
@@ -104,26 +107,31 @@ describe("prompt templates", () => {
     expect(mapPrompt).toMatch(/must not pad it/);
     expect(mapPrompt).toContain('{"kind": "nothing"}');
     expect(loadTemplate("map.generate").body).not.toContain("title that distinguishes");
-    // Version 3 reads the SymPy mathCheck.
-    expect(loadTemplate("simulation.grade").version).toBe("4");
+    // Version 3 reads the SymPy mathCheck. Version 5 grades point by point on a fixed scale, as quiz.open-grade 6 does.
+    expect(loadTemplate("simulation.grade").version).toBe("5");
     expect(loadTemplate("plan.topics").version).toBe("3");
     // Diagnostic passages now name their topic, so citations can match the question's topic. Version 5 asks the
     // model to vary the correct option's position and not to refer to options by letter.
     expect(loadTemplate("plan.diagnostic").version).toBe("6");
     // Version 2 reads the SymPy mathCheck; solve checks now require every real root. Version 4 names the `score` and
     // `explanation` keys: asked for "feedback", a model on Antigravity answered with that key and its reply was shown raw.
-    // Version 5 reads the steps a student wrote under the answer, and says where they first go wrong.
-    expect(loadTemplate("quiz.open-grade").version).toBe("5");
+    // Version 5 reads the steps a student wrote under the answer, and says where they first go wrong. Version 6 grades
+    // each essential point on a fixed scale and gives fluent answers without content no credit.
+    expect(loadTemplate("quiz.open-grade").version).toBe("6");
+    for (const id of ["quiz.open-grade", "simulation.grade"] as const)
+      expect(loadTemplate(id).body, id).toContain("0.5 when the core is right but an essential point is missing");
     expect(loadTemplate("quiz.open-grade").body).toContain("say in your feedback which step first goes wrong");
     // Questions, options and feedback write math as LaTeX in `$`, with backslashes doubled inside JSON (diagnostic 6,
     // quiz-5, simulation questions 3, open-answer and simulation grading 3 and 4), so no formula reaches the student as plain text.
-    expect(loadTemplate("simulation.questions").version).toBe("3");
+    // Version 4 asks for exam-length questions spread over the passages, with references a grader can mark against.
+    expect(loadTemplate("simulation.questions").version).toBe("4");
     for (const id of ["plan.diagnostic", "quiz.batch", "simulation.questions", "quiz.open-grade", "simulation.grade"] as const) {
       expect(loadTemplate(id).body, id).toContain("as LaTeX between $...$");
       expect(loadTemplate(id).body, id).toContain("write every LaTeX backslash twice");
     }
     expect(loadTemplate("chat.checks").version).toBe("2");
-    expect(loadTemplate("exercise.generate").version).toBe("exercise-2");
+    // exercise-3 asks for steps that give their reason and name the tempting mistake.
+    expect(loadTemplate("exercise.generate").version).toBe("exercise-3");
     // A topic's parts are planned from a JSON request whose part counts come from code; a rejected reply is asked again
     // with its problems in that request.
     const outline = loadTemplate("lesson.outline");

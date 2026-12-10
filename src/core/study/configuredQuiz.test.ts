@@ -11,7 +11,7 @@ import {
   registerQuizJobs,
   saveQuizDraft,
 } from "./quizJobs";
-import { generateQuiz, prepareQuiz, saveQuizSnapshot, startConfiguredQuiz } from "./configuredQuiz";
+import { batchPassages, generateQuiz, prepareQuiz, saveQuizSnapshot, startConfiguredQuiz } from "./configuredQuiz";
 import { gradeConfiguredAttempt, gradeQuizQuestion, readQuizGrading, registerQuizGradingJobs, submitQuiz } from "./quizGrading";
 import { submitAttempt } from "./attempt";
 import { flagTarget } from "./flags";
@@ -536,6 +536,87 @@ describe("configured quizzes", () => {
     });
     db.close();
   });
+});
+
+it("gives each batch its share of the passages, in order, and a quiz on one subject matter all of them", () => {
+  const passages = Array.from({ length: 40 }, (_, i) => i);
+  // Ten questions in batches of two, four and four: the batches read 8, 16 and 16 passages and together all 40.
+  const shares = [
+    batchPassages(passages, 0, 2, 10, false),
+    batchPassages(passages, 2, 4, 10, false),
+    batchPassages(passages, 6, 4, 10, false),
+  ];
+  expect(shares.map((share) => [share[0], share.length])).toEqual([
+    [0, 8],
+    [8, 16],
+    [24, 16],
+  ]);
+  expect(shares.flat()).toEqual(passages);
+  // A share shorter than six passages grows to six, and a short list or a focused quiz is read whole.
+  expect(batchPassages(passages.slice(0, 12), 9, 1, 10, false)).toEqual([6, 7, 8, 9, 10, 11]);
+  expect(batchPassages(passages.slice(0, 5), 0, 2, 10, false)).toHaveLength(5);
+  expect(batchPassages(passages, 0, 2, 10, true)).toHaveLength(40);
+  expect(batchPassages(passages, 0, 10, 10, false)).toHaveLength(40);
+});
+
+it("asks again when an option or the feedback points at another option by place, or a blank's answer is in its stem", async () => {
+  const mcq = (options: string[], explanation: string) => ({
+    kind: "mcq",
+    stem: "Which quantity is a vector?",
+    options,
+    correct: 0,
+    explanation,
+    passageIds: ["p"],
+  });
+  for (const question of [
+    mcq(["Velocity", "Speed", "Mass", "All of the above"], "Velocity has a direction."),
+    mcq(["Velocità", "Rapidità", "Massa", "Nessuna delle precedenti"], "La velocità ha una direzione."),
+    mcq(["Velocity", "Speed", "Mass", "Time"], "Option B is tempting because speed sounds similar."),
+    mcq(["Velocità", "Rapidità", "Massa", "Tempo"], "La risposta C confonde massa e peso."),
+    {
+      kind: "completion",
+      stem: "Velocity, the displacement per time, is called {{1}}.",
+      accepted: ["velocity"],
+      explanation: "It is velocity.",
+      passageIds: ["p"],
+    },
+  ]) {
+    const db = fixture();
+    const replies = [question, mcq(["Velocity", "Speed", "Mass", "Time"], "Speed has no direction, which is the usual mix-up.")];
+    let calls = 0;
+    const kind = question.kind as "mcq" | "completion";
+    const started = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: [kind] }, async () =>
+      reply({ questions: [replies[Math.min(calls++, 1)]] }),
+    ).catch(() => undefined);
+    // The first reply fails the check, so the engine is asked again.
+    expect(calls, question.explanation).toBeGreaterThan(1);
+    if (kind === "mcq") expect(started?.questions[0]?.stem).toBe("Which quantity is a vector?");
+    db.close();
+  }
+  // The answer to a question in the feedback is not an option, and a formula in the stem is not a given-away answer.
+  const db = fixture();
+  let calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["mcq"] }, async () => {
+    calls++;
+    return reply({ questions: [mcq(["Velocity", "Speed", "Mass", "Time"], "The answer is about direction: a vector has one.")] });
+  });
+  expect(calls).toBe(1);
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["completion"] }, async () => {
+    calls++;
+    return reply({
+      questions: [
+        {
+          kind: "completion",
+          stem: "For a $2\\pi$-periodic $f$ with $\\int f^2=20\\pi$ and $a_0=4$, the least squared error is {{1}}.",
+          accepted: ["$2\\pi$", "2 pi"],
+          explanation: "Subtract the energy of the first terms.",
+          passageIds: ["p"],
+        },
+      ],
+    });
+  });
+  expect(calls).toBe(2);
+  db.close();
 });
 
 it("marks a quiz written without the plan's sources as general knowledge", async () => {
