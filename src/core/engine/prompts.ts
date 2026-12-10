@@ -14,6 +14,8 @@ import lessonWrite from "../../../resources/prompts/lesson.write.md?raw";
 import lessonAgent from "../../../resources/prompts/lesson.agent.md?raw";
 import lessonOutline from "../../../resources/prompts/lesson.outline.md?raw";
 import lessonPart from "../../../resources/prompts/lesson.part.md?raw";
+import lessonReview from "../../../resources/prompts/lesson.review.md?raw";
+import lessonRepair from "../../../resources/prompts/lesson.repair.md?raw";
 import mapEdit from "../../../resources/prompts/map.edit.md?raw";
 import mapGenerate from "../../../resources/prompts/map.generate.md?raw";
 import paperRead from "../../../resources/prompts/paper.read.md?raw";
@@ -59,6 +61,8 @@ export const TEMPLATE_SOURCES = {
   "lesson.agent": lessonAgent,
   "lesson.outline": lessonOutline,
   "lesson.part": lessonPart,
+  "lesson.review": lessonReview,
+  "lesson.repair": lessonRepair,
   "map.edit": mapEdit,
   "map.generate": mapGenerate,
   "paper.read": paperRead,

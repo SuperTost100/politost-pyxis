@@ -126,7 +126,8 @@ export function registerPartJobs(
   db: Database.Database,
   runner: Runner,
   run?: GenerateInput["run"],
-  options: { python?: FigureRunner | null } = {},
+  /** `review` turns the review and repair pass off, for tests whose recorded engine answers only the writing calls. */
+  options: { python?: FigureRunner | null; review?: boolean } = {},
 ): void {
   runner.register(PART_JOB, {
     jobClass: "model-cli",
@@ -174,6 +175,7 @@ export function registerPartJobs(
             run,
             signal: ctx.signal,
             ...(options.python === undefined ? {} : { python: options.python }),
+            ...(options.review === undefined ? {} : { review: options.review }),
           });
           return true;
         },

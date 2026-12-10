@@ -146,7 +146,7 @@ function setUp() {
   seed(db);
   const recorded = engine();
   const runner = createRunner(db, () => {});
-  registerPartJobs(db, runner, recorded.run, { python: null });
+  registerPartJobs(db, runner, recorded.run, { python: null, review: false });
   return { db, runner, engine: recorded };
 }
 
