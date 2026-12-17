@@ -157,6 +157,34 @@ describe("OCR language data", () => {
     ).rejects.toThrow("ocr-data-offline");
   });
 
+  it("waits as long as data keeps arriving, and gives up when it stops", async () => {
+    // A weak hotspot: a byte every 30 ms takes ten times the idle limit in all, and is still kept.
+    const trickle = (stall: boolean) =>
+      (async (_url: string, init: RequestInit) =>
+        new Response(
+          new ReadableStream({
+            start(stream) {
+              init.signal?.addEventListener("abort", () => stream.error(init.signal?.reason));
+              let sent = 0;
+              const next = () => {
+                if (stall && sent === 3) return;
+                if (sent === fake.eng.length) return stream.close();
+                stream.enqueue(fake.eng.subarray(sent, ++sent));
+                setTimeout(next, 30);
+              };
+              next();
+            },
+          }),
+        )) as unknown as typeof fetch;
+    const tess = scratch();
+    await downloadOcrLanguage(tess, "eng", signal(), { fetchImpl: trickle(false), files, idleMs: 100 });
+    expect(await readVerifiedOcrData(tess, ["eng"], files)).toHaveLength(1);
+    const stalled = scratch();
+    await expect(
+      downloadOcrLanguage(stalled, "eng", signal(), { fetchImpl: trickle(true), files, idleMs: 100 }),
+    ).rejects.toThrow("ocr-data-offline");
+  }, 5_000);
+
   it("stops on cancel without calling it offline and without keeping a file", async () => {
     const tess = scratch();
     const controller = new AbortController();

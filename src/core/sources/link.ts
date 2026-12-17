@@ -89,7 +89,10 @@ export async function fetchSnapshot(
   requestSignal.throwIfAborted();
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-      const addresses = await publicAddresses(current, resolve);
+      // A host that cannot be looked up (offline, or mistyped) is a link that failed; a refused address keeps its reason.
+      const addresses = await publicAddresses(current, resolve).catch((err: unknown) => {
+        throw err instanceof Error && err.message.startsWith("link-") ? err : new Error("link-failed", { cause: err });
+      });
       const init: RequestInit = {
         redirect: "manual",
         signal: requestSignal,
