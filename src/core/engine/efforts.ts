@@ -46,6 +46,12 @@ export function wasReported(provider: string, model: string): boolean {
   return reported.get(provider)?.has(model) ?? false;
 }
 
+/** Whether the student's models the tool last listed include this one, or null before any listing was read. */
+export function listsModel(provider: string, model: string): boolean | null {
+  const listed = seen.get(provider);
+  return listed && listed.size > 0 ? listed.has(model) : null;
+}
+
 /** Whether the tool's last listing was read and left this id out, so the account no longer offers that model. */
 export function leftOut(provider: string, model: string): boolean {
   const ids = reported.get(provider);
