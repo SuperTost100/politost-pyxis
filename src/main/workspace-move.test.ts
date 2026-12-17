@@ -357,6 +357,16 @@ describe("switching to the moved workspace", () => {
     expect(steps.resume).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps both copies while config.json can't be read", async () => {
+    const move = moved();
+    const steps = { ...stepsFor(move, ["ok", "fail-before"], coreFails), configured: () => null };
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow("core-start-failed");
+    // It may still name the new folder, so that one is not deleted; core runs on the old one, which checked out.
+    expect(move.rollback).not.toHaveBeenCalled();
+    expect(steps.use).toHaveBeenLastCalledWith("/old");
+    expect(steps.resume).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps core stopped and says so when neither copy of the workspace checks out", async () => {
     const move = moved();
     move.recoveryPath = async () => {

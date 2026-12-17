@@ -337,17 +337,20 @@ export async function switchWorkspace(original: string, steps: WorkspaceSwitchSt
       // A save can fail before or after it replaced config.json, so the file is read back instead of guessed. It is
       // written only when it names another folder: after a full disk stopped the first save it still names the old
       // one, and writing it again would fail the same way.
-      if (steps.configured() !== recovery) {
+      let named = steps.configured();
+      if (named !== recovery) {
         try {
           steps.save(recovery);
         } catch (saveError) {
           console.error("pyxis: config.json could not name the recovered workspace", (saveError as Error).message);
         }
+        named = steps.configured();
         // The folder the next launch opens is kept and used, never deleted.
-        if (move && steps.configured() === move.path) recovery = move.path;
+        if (move && named === move.path) recovery = move.path;
       }
       steps.use(recovery);
-      if (move && recovery !== move.path) {
+      // A config.json that can't be read may still name the new folder, so both copies stay.
+      if (move && recovery !== move.path && named !== null) {
         // Refusal to delete a replaced destination must not select it.
         // recoveryPath has already checked the original copy is healthy.
         await move.rollback().catch(() => undefined);
