@@ -83,6 +83,18 @@ describe("normalizeMathDelimiters", () => {
   });
 });
 
+describe("an unclosed bracket before a web address", () => {
+  it("reads the text instead of failing on the pieces the address is split into", () => {
+    for (const text of ["[x https://e.org/c t", "[x\\]https://e.org/c and $x$"]) {
+      expect(() => normalizeMathDelimiters(text), text).not.toThrow();
+      expect(() => hasFormula(text), text).not.toThrow();
+      expect(() => displayMathLines(text), text).not.toThrow();
+      expect(() => holdOpenMath(text), text).not.toThrow();
+    }
+    expect(normalizeMathDelimiters("[x https://e.org/c t")).toBe("[x https://e.org/c t");
+  });
+});
+
 describe("displayMathLines", () => {
   it("moves a lone $$ … $$ line onto lines of its own", () => {
     expect(displayMathLines("Testo\n\n$$ F = ma $$\n\nAltro")).toBe("Testo\n\n$$\nF = ma\n$$\n\nAltro");

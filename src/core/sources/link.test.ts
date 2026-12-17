@@ -110,6 +110,20 @@ describe("link import", () => {
     expect(page.markdown).toContain("[real link](https://example.com/n)");
   });
 
+  it("keeps links whole when their text has brackets, and never makes one from brackets split across tags", async () => {
+    const page = await articleFromHtml(
+      "<html><body><article><p>A footnote<sup><a href=\"https://example.com/w#n1\">[1]</a></sup> and " +
+        "<a href=\"https://example.org/a\">next ] section</a> and <a href=\"https://example.org/b\">array[i</a>, " +
+        "then [x]<span>(https://example.org/c)</span> as plain text, long enough to keep.</p></article></body></html>",
+      "https://example.com/w",
+    );
+    expect(page.markdown).toContain("[[1]](https://example.com/w#n1)");
+    expect(page.markdown).toContain("[next &#93; section](https://example.org/a)");
+    expect(page.markdown).toContain("[array&#91;i](https://example.org/b)");
+    expect(page.markdown).toContain("[x\\](https://example.org/c)");
+    expect(page.markdown).not.toContain("\\[");
+  });
+
   it("follows a few redirects to the page it saves", async () => {
     let calls = 0;
     const fetchImpl = (async (url: string) => {
