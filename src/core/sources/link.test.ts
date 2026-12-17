@@ -112,6 +112,27 @@ describe("link import", () => {
     expect(page.markdown).toContain("derivata");
   });
 
+  it("calls a host it cannot look up a link that failed, and looks up an IPv6 address without its brackets", async () => {
+    // Offline, or a mistyped host: the student reads why the link failed, not a generic import error.
+    const offline = Object.assign(new Error("getaddrinfo ENOTFOUND example.invalid"), { code: "ENOTFOUND" });
+    await expect(
+      fetchSnapshot("https://example.invalid/notes", fetch, async () => {
+        throw offline;
+      }),
+    ).rejects.toThrow(/^link-failed$/);
+    const looked: string[] = [];
+    const page = await fetchSnapshot(
+      "https://[2606:4700::1111]/notes",
+      (async () => asResponse(article, 200, { "content-type": "text/html" })) as typeof fetch,
+      async (hostname) => {
+        looked.push(hostname);
+        return ["2606:4700::1111"];
+      },
+    );
+    expect(looked).toEqual(["2606:4700::1111"]);
+    expect(page.markdown).toContain("velocità");
+  });
+
   it("refuses a page that is almost empty", async () => {
     await expect(
       fetchSnapshot(

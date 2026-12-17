@@ -68,7 +68,8 @@ export async function publicAddresses(
 ): Promise<string[]> {
   allowed(url);
   if (blockedAddress(url.hostname)) throw new Error("link-scheme");
-  const addresses = await resolve(url.hostname);
+  // An IPv6 address is written in brackets in a URL (`https://[2606:4700::1111]/`), and looked up without them.
+  const addresses = await resolve(url.hostname.replace(/^\[(.*)\]$/, "$1"));
   const safe = addresses.filter((address) => !blockedAddress(address));
   if (addresses.length === 0 || safe.length !== addresses.length)
     throw new Error("link-scheme");
