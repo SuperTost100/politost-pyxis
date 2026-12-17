@@ -358,16 +358,18 @@ export function checkBackupDestination(
   places: { workspace: string; userData?: string },
 ): void {
   if (!isAbsolute(file)) throw new Error("backup-folder-missing");
-  let real = file;
+  // The entry is judged both where it lives and where it leads: a backup replaces the entry itself, and an export writes
+  // through a link to pyxis.db.
+  const reals: string[] = [];
   try {
-    // A file that exists is judged by where it leads: one that links to pyxis.db would be written through to it.
-    real = realpathSync.native(file);
+    reals.push(join(realpathSync.native(dirname(file)), basename(file)));
   } catch {
-    try {
-      real = join(realpathSync.native(dirname(file)), basename(file));
-    } catch {
-      // A folder that does not exist is compared by its path; the backup then fails to write there.
-    }
+    // A folder that does not exist is compared by its path; the backup then fails to write there.
+  }
+  try {
+    reals.push(realpathSync.native(file));
+  } catch {
+    // A file that does not exist yet leads nowhere else.
   }
   for (const place of [places.workspace, places.userData ?? places.workspace]) {
     let protectedPath = place;
@@ -376,7 +378,7 @@ export function checkBackupDestination(
     } catch {
       // A place that does not exist yet is compared by the path it will have.
     }
-    if (inside(protectedPath, real) || inside(place, file))
+    if (reals.some((real) => inside(protectedPath, real)) || inside(place, file))
       throw new Error("backup-destination-inside-data");
   }
 }

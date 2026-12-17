@@ -472,6 +472,12 @@ describe("checkBackupDestination", () => {
     expect(() => checkBackupDestination(join(root, "cards.csv"), places)).toThrow(
       "backup-destination-inside-data",
     );
+    // And an entry inside the workspace, reached through a link, that itself links out: a backup would replace it.
+    writeFileSync(join(root, "outside.zip"), "");
+    symlinkSync(join(root, "outside.zip"), join(workspace, "old-backup.zip"));
+    expect(() => checkBackupDestination(join(root, "link", "old-backup.zip"), places)).toThrow(
+      "backup-destination-inside-data",
+    );
     expect(readFileSync(join(workspace, "pyxis.db"), "utf8")).toBe(
       "live database",
     );

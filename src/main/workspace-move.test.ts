@@ -318,15 +318,16 @@ describe("switching to the moved workspace", () => {
     expect(move.rollback).toHaveBeenCalledTimes(1);
   });
 
-  it("writes the old folder back when core failed on the new one, and resumes core even when that write fails", async () => {
+  it("writes the old folder back when core failed on the new one, and keeps core stopped when that write fails", async () => {
     const move = moved();
     const steps = stepsFor(move, ["ok", "fail-before"], coreFails);
     await expect(switchWorkspace("/old", steps)).rejects.toThrow("core-start-failed");
     expect(steps.save.mock.calls).toEqual([[NEW], ["/old"]]);
-    expect(steps.resume).toHaveBeenCalledTimes(1);
-    // config.json still names the new folder, so it is kept and used rather than deleted.
+    // config.json still names the new folder, where core just failed: it is kept, not deleted, and core stays stopped
+    // rather than running on the old folder while the next launch opens the new one.
     expect(move.rollback).not.toHaveBeenCalled();
-    expect(steps.use).toHaveBeenLastCalledWith(NEW);
+    expect(steps.resume).not.toHaveBeenCalled();
+    expect(steps.halt).toHaveBeenCalledTimes(1);
   });
 
   it("never deletes the folder config.json names after a save that failed once it had replaced the file", async () => {
@@ -342,9 +343,9 @@ describe("switching to the moved workspace", () => {
     const stuck = stepsFor(kept, ["fail-after", "fail-before"]);
     await expect(switchWorkspace("/old", stuck)).rejects.toThrow("ENOSPC");
     expect(stuck.config()).toBe(NEW);
-    expect(stuck.use).toHaveBeenLastCalledWith(NEW);
     expect(kept.rollback).not.toHaveBeenCalled();
-    expect(stuck.resume).toHaveBeenCalledTimes(1);
+    expect(stuck.resume).not.toHaveBeenCalled();
+    expect(stuck.halt).toHaveBeenCalledTimes(1);
   });
 
   it("names the copy in config.json when the old folder is gone and the copy is the one used", async () => {

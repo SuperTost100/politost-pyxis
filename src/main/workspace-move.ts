@@ -312,7 +312,7 @@ export type WorkspaceSwitchSteps = {
 /**
  * Switches Pyxis to a staged copy of the workspace, with core already paused. On any failure the original folder, or the
  * verified copy `recoveryPath` picks, is used again, core is resumed, so Retry works, and the first error is thrown.
- * When neither copy checks out, core stays stopped and that error is thrown.
+ * When neither copy checks out, or config.json keeps naming the new folder after core failed there, core stays stopped.
  */
 export async function switchWorkspace(original: string, steps: WorkspaceSwitchSteps): Promise<WorkspaceMove> {
   let move: WorkspaceMove | undefined;
@@ -326,6 +326,7 @@ export async function switchWorkspace(original: string, steps: WorkspaceSwitchSt
     // A core that would not stop still has the workspace open: a second one beside it must not start.
     await steps.pause();
     let recovery: string;
+    let halted = false;
     try {
       recovery = move ? await move.recoveryPath() : original;
     } catch (recoveryError) {
@@ -345,8 +346,13 @@ export async function switchWorkspace(original: string, steps: WorkspaceSwitchSt
           console.error("pyxis: config.json could not name the recovered workspace", (saveError as Error).message);
         }
         named = steps.configured();
-        // The folder the next launch opens is kept and used, never deleted.
-        if (move && named === move.path) recovery = move.path;
+      }
+      if (move && named === move.path && recovery !== move.path) {
+        // The next launch opens the new folder, which was not checked again after the failure. Both copies are kept,
+        // and core stays stopped rather than running on a folder the next launch won't open, or on an unchecked one.
+        halted = true;
+        steps.halt();
+        throw error;
       }
       steps.use(recovery);
       // A config.json that can't be read may still name the new folder, so both copies stay.
@@ -356,7 +362,7 @@ export async function switchWorkspace(original: string, steps: WorkspaceSwitchSt
         await move.rollback().catch(() => undefined);
       }
     } finally {
-      await steps.resume();
+      if (!halted) await steps.resume();
     }
     throw error;
   }
