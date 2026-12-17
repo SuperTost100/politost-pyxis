@@ -1685,7 +1685,9 @@ function importPortablePlan(
           cardIds[i],
           c.schedule.rating,
           JSON.stringify(c.schedule.state),
-          c.schedule.at,
+          // A review dated after the import, from a clock that runs ahead or a crafted file, would stay the card's latest
+          // through every later rating, so it is filed at the time of the import.
+          Math.min(c.schedule.at, now),
         );
     });
     maps.forEach((m, i) =>
@@ -1714,7 +1716,8 @@ function importPortablePlan(
           event.topicId,
           event.itemId,
           JSON.stringify(event.payload),
-          event.at,
+          // Undoing a rating finds its event by the review's time, which a future review takes from the import.
+          event.kind === "card_rated" ? Math.min(event.at, now) : event.at,
         ),
     );
     return planId;
