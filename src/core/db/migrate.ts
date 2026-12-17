@@ -617,6 +617,9 @@ CREATE TRIGGER cards_removed_by_clear AFTER UPDATE OF removed ON cards
   UPDATE cards SET removed_by = NULL WHERE id = new.id;
 END;`,
   },
+  // The concrete case a lesson's parts return to, as its outline named it. NULL for every outline planned before it, and
+  // for one cut by code or a reply that named none: its parts are written without one.
+  { version: 42, sql: `ALTER TABLE lesson_outlines ADD COLUMN thread TEXT;` },
 ] satisfies Array<{
   version: number;
   sql: string;

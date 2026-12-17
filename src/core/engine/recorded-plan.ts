@@ -41,6 +41,14 @@ export function recordedPlanRun(
   // call instead of a fixed time, so a slow start cannot let it pass before the test uses it.
   const limited = (replies.limited ?? {}) as Record<string, { resetAt?: string; resetInMs?: number; until?: string }>;
   const answer: NonNullable<GenerateInput["run"]> = async (input) => {
+    // A lesson part's review (its reply starts with `defects`) finds nothing, at once, unless the recording has
+    // `lessonReview`. A recording made of the writing calls then plays the same with the review pass on: no wait is
+    // added to a part written ahead, and the review takes no turn from the other structured replies.
+    const first = Object.keys((input.responseSchema?.schema as { properties?: object } | undefined)?.properties ?? {})[0];
+    if (first === "defects" && replies.lessonReview === undefined) {
+      const none = { defects: [] };
+      return { text: JSON.stringify(none), structured: none, model: "recorded-plan", provider: "fixture", inputTokens: 0 };
+    }
     await delay(Math.min(Math.max(delayMs, 0), 10000), undefined, {
       signal: input.signal,
     });

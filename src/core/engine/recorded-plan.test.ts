@@ -187,3 +187,14 @@ describe("a recorded tool that is out of requests", () => {
     }
   });
 });
+
+describe("a recorded lesson part's review", () => {
+  const review = { system: "review", prompt: "Topic: x", responseSchema: { name: "lesson-review", schema: { properties: { defects: {} } } } };
+
+  it("finds nothing at once, and takes no turn from the other structured replies", async () => {
+    const run = recordedPlanRun(JSON.stringify({ quizQuestions: { questions: [{ stem: "A" }, { stem: "B" }] } }), 5_000);
+    const started = Date.now();
+    expect((await run(review as never)).structured).toEqual({ defects: [] });
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+});

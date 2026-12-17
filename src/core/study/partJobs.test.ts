@@ -145,7 +145,7 @@ function setUp(passages: number, size?: number, path = ":memory:", paused = fals
   if (path === ":memory:" || !db.prepare("SELECT 1 FROM plans").get()) seed(db, passages, size);
   const recorded = engine(passages);
   const runner = createRunner(db, () => {}, undefined, paused);
-  registerPartJobs(db, runner, recorded.run, { python: null });
+  registerPartJobs(db, runner, recorded.run, { python: null, review: false });
   return { db, runner, engine: recorded };
 }
 
