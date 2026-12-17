@@ -23,7 +23,7 @@ import {
   type Card,
 } from "ts-fsrs";
 import { forgettingCurve } from "ts-fsrs/models/fsrs-6";
-import { daysBetween } from "../../shared/local-day";
+import { addDays, daysBetween } from "../../shared/local-day";
 
 /** A card counts as mastered once its FSRS stability reaches this many days. */
 const masteredAfterDays = 21;
@@ -139,7 +139,9 @@ export function review(
   const maxDays = examMaxInterval(examAt, now);
   if (maxDays != null && saved.scheduled_days > maxDays) {
     saved.scheduled_days = maxDays;
-    saved.due = new Date(now + maxDays * MS_PER_DAY).toISOString();
+    // Local midnight at the start of that day, so the review is due on the morning of the exam whatever the time of
+    // the rating, and across a change to or from daylight saving time.
+    saved.due = new Date(addDays(now, maxDays)).toISOString();
   }
   return {
     intervalDays: Math.max(0, saved.scheduled_days),

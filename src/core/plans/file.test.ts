@@ -434,6 +434,36 @@ describe("plan file", () => {
     ]);
   });
 
+  it("files a card review dated in the future at the time of the import", () => {
+    // A sender's clock that runs ahead, or a crafted file, would keep that review the latest one for good.
+    const db = openDatabase(":memory:");
+    importPlan(
+      db,
+      {
+        version: 1,
+        title: "Futuro",
+        topics: [{ title: "Moti", position: 0, grounding: "general" }],
+        nodes: [],
+        cards: [
+          {
+            front: "F",
+            back: "B",
+            topic: 0,
+            schedule: { rating: "good", state: { intervalDays: 1, ease: 2.5, dueAt: 5 }, at: 4_102_444_800_000 },
+          },
+        ],
+      },
+      1_000_000,
+    );
+    expect(db.prepare(`SELECT reviewed_at FROM card_reviews`).get()).toEqual({ reviewed_at: 1_000_000 });
+    const card = db.prepare(`SELECT id FROM cards`).get() as { id: string };
+    const rated = rateCard(db, card.id, "easy", 2_000_000);
+    const latest = db
+      .prepare(`SELECT id FROM card_reviews WHERE card_id = ? ORDER BY reviewed_at DESC, rowid DESC LIMIT 1`)
+      .get(card.id) as { id: string };
+    expect(latest.id).toBe(rated.reviewId);
+  });
+
   it("refuses a node that points past the topic list", () => {
     const db = openDatabase(":memory:");
     expect(() =>

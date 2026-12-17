@@ -1685,7 +1685,9 @@ function importPortablePlan(
           cardIds[i],
           c.schedule.rating,
           JSON.stringify(c.schedule.state),
-          c.schedule.at,
+          // A review dated after the import, from a clock that runs ahead or a crafted file, would stay the card's latest
+          // through every later rating, so it is filed at the time of the import.
+          Math.min(c.schedule.at, now),
         );
     });
     maps.forEach((m, i) =>
