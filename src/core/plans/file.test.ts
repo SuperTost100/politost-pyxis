@@ -20,7 +20,7 @@ import { importSmartbook, smartbookChapters } from "../sources/smartbook";
 import { loadLesson } from "../study/lesson";
 import { readQuiz } from "../study/quizJobs";
 import { topicExercises } from "../study/exercises";
-import { deleteCard, rateCard } from "../study/cards";
+import { deleteCard, rateCard, undoRating } from "../study/cards";
 import { currentSelfRatings, rateExercise } from "../study/selfRating";
 import { planHandlers } from "./handlers";
 import { saveProfile } from "../profile/profile";
@@ -1092,6 +1092,25 @@ describe("progress that names removed cards", () => {
     expect(planMastery(fresh, copy, now).map((t) => t.mastery)).toEqual(
       planMastery(db, planId, now).map((t) => t.mastery),
     );
+  });
+
+  it("moves a future rating's event with its review, so undoing the rating removes both", () => {
+    const db = openDatabase(":memory:");
+    const { planId, topicId } = bookPlan(db);
+    db.prepare(
+      `INSERT INTO cards (id, plan_id, topic_id, front, back, grounding, created_at)
+       VALUES ('c', ?, ?, 'f', 'b', 'sources', 1)`,
+    ).run(planId, topicId);
+    rateCard(db, "c", "good", 4_102_444_800_000);
+    const file = exportPlan(db, planId, { progress: true });
+
+    const fresh = openDatabase(":memory:");
+    const copy = importPlan(fresh, planFileSchema.parse(file), 1_000_000);
+    const review = fresh.prepare("SELECT id FROM card_reviews").get() as { id: string };
+    undoRating(fresh, review.id);
+    expect(
+      fresh.prepare("SELECT count(*) AS n FROM learning_events WHERE plan_id=? AND kind='card_rated'").get(copy),
+    ).toEqual({ n: 0 });
   });
 
   it("still rejects a file whose progress names a card it does not contain", () => {

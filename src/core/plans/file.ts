@@ -1716,7 +1716,8 @@ function importPortablePlan(
           event.topicId,
           event.itemId,
           JSON.stringify(event.payload),
-          event.at,
+          // Undoing a rating finds its event by the review's time, which a future review takes from the import.
+          event.kind === "card_rated" ? Math.min(event.at, now) : event.at,
         ),
     );
     return planId;
