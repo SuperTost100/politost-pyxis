@@ -305,11 +305,14 @@ export type WorkspaceSwitchSteps = {
   pause: () => Promise<void>;
   /** Starts core again after a failure, and lets the student's Retry work again. */
   resume: () => Promise<void>;
+  /** Keeps core stopped and tells the window, when neither copy of the workspace checks out. */
+  halt: () => void;
 };
 
 /**
  * Switches Pyxis to a staged copy of the workspace, with core already paused. On any failure the original folder, or the
  * verified copy `recoveryPath` picks, is used again, core is resumed, so Retry works, and the first error is thrown.
+ * When neither copy checks out, core stays stopped and that error is thrown.
  */
 export async function switchWorkspace(original: string, steps: WorkspaceSwitchSteps): Promise<WorkspaceMove> {
   let move: WorkspaceMove | undefined;
@@ -322,8 +325,15 @@ export async function switchWorkspace(original: string, steps: WorkspaceSwitchSt
   } catch (error) {
     // A core that would not stop still has the workspace open: a second one beside it must not start.
     await steps.pause();
+    let recovery: string;
     try {
-      let recovery = move ? await move.recoveryPath() : original;
+      recovery = move ? await move.recoveryPath() : original;
+    } catch (recoveryError) {
+      // Starting core again would open a folder that failed its check.
+      steps.halt();
+      throw recoveryError;
+    }
+    try {
       // A save can fail before or after it replaced config.json, so the file is read back instead of guessed. It is
       // written only when it names another folder: after a full disk stopped the first save it still names the old
       // one, and writing it again would fail the same way.

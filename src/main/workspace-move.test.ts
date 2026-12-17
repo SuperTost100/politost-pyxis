@@ -298,6 +298,7 @@ describe("switching to the moved workspace", () => {
       start: vi.fn(start),
       pause: vi.fn(async () => undefined),
       resume: vi.fn(async () => undefined),
+      halt: vi.fn(),
       config: () => config,
     };
   };
@@ -354,6 +355,18 @@ describe("switching to the moved workspace", () => {
     expect(steps.use).toHaveBeenLastCalledWith(NEW);
     expect(move.rollback).not.toHaveBeenCalled();
     expect(steps.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps core stopped and says so when neither copy of the workspace checks out", async () => {
+    const move = moved();
+    move.recoveryPath = async () => {
+      throw new Error("workspace-move-recovery-unavailable");
+    };
+    const steps = stepsFor(move, ["ok"], coreFails);
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow("workspace-move-recovery-unavailable");
+    expect(steps.resume).not.toHaveBeenCalled();
+    expect(steps.halt).toHaveBeenCalledTimes(1);
+    expect(move.rollback).not.toHaveBeenCalled();
   });
 
   it("starts no second core while the one that failed has not stopped", async () => {

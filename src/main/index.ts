@@ -1758,6 +1758,7 @@ function registerIpc(): void {
           resumeCore().catch(() => {
             mainWindow?.webContents.send(mainChannels.coreUnavailable, true);
           }),
+        halt: () => mainWindow?.webContents.send(mainChannels.coreUnavailable, true),
       });
       const cleaned = await move.commit().catch(() => false);
       return { status: "moved", path: workspacePath, cleanupPending: !cleaned };
