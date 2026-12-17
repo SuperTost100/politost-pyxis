@@ -104,7 +104,9 @@ type Prose = { from: number; to: number; leaf: MdNode | null; container: MdNode 
 function proseOf(node: MdNode): Prose[] {
   const found: Prose[] = [];
   const visit = (child: MdNode, leaf: MdNode | null, container: MdNode | null) => {
-    if (child.type === "text") found.push({ from: start(child), to: end(child), leaf, container });
+    // A bare web address after an unclosed `[` is split out of its text after parsing, and those pieces have no place in
+    // the source: they are left as they are, as code is.
+    if (child.type === "text" && child.position) found.push({ from: start(child), to: end(child), leaf, container });
     const isLeaf = ["paragraph", "heading", "tableCell"].includes(child.type);
     for (const grandchild of child.children ?? []) visit(grandchild, isLeaf ? child : leaf, isLeaf ? container : child);
   };
@@ -177,8 +179,9 @@ const MATH_SYNTAX = /[=+*/^_\\{}<>-]/;
  * its closing dollar sign.
  */
 function pairsAPrice(text: string, node: MdNode): boolean {
+  if (node.type !== "inlineMath") return false;
   const from = start(node);
-  if (node.type !== "inlineMath" || text[from + 1] === "$") return false;
+  if (text[from + 1] === "$") return false;
   const value = node.value ?? "";
   const startsWithNumber = /^\s*\d/.test(value);
   const words = /\p{L}{2,}/u.test(value) && !MATH_SYNTAX.test(value);
