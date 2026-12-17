@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   freeDiskBytes,
@@ -15,6 +15,13 @@ import {
 } from "./hardware";
 
 const GIB = 1024 ** 3;
+const windowsPowerShell = win32.join(
+  process.env.SystemRoot ?? "C:\\Windows",
+  "System32",
+  "WindowsPowerShell",
+  "v1.0",
+  "powershell.exe",
+);
 
 // Captured from real machines; names and sizes kept, serial-like fields dropped.
 const nvidiaSmi =
@@ -257,7 +264,7 @@ describe("GPU probe", () => {
     const result = await probeGpus({
       platform: "win32",
       ramBytes: 16 * GIB,
-      exec: fakeExec({ "powershell.exe": timeout }),
+      exec: fakeExec({ [windowsPowerShell]: timeout }),
     });
     expect(result).toEqual({
       platform: "win32",
@@ -279,9 +286,10 @@ describe("GPU probe", () => {
       ramBytes: 32 * GIB,
       exec,
     });
+    // PowerShell by full path, so a powershell.exe in the folder Pyxis was started from is never run.
     expect(seen).toEqual([
       ["nvidia-smi", 5000],
-      ["powershell.exe", 10000],
+      [windowsPowerShell, 10000],
     ]);
     expect(result.gpus).toHaveLength(3);
   });

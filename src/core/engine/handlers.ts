@@ -57,6 +57,7 @@ import { displayModelName } from "../../shared/model-names";
 import { TOOL_NAMES } from "../../shared/tool-names";
 import {
   effortsOf,
+  listsModel,
   modelNames,
   rememberModels,
   resolveEffort,
@@ -161,6 +162,16 @@ const TEST_SYSTEM = "Answer with one word.";
 const TEST_PROMPT = "Reply with the word ok";
 
 const invalidSelection = () => new IpcError("invalid-selection", "engines.errors.invalid-selection");
+
+/**
+ * Whether a model and effort sent by the screen may reach a tool's command line, where they follow `--model` and
+ * `--effort`: a plain id, never one that starts with a dash, which the tool could read as a flag of its own (a model
+ * named `--dangerously-skip-permissions`). Once the tool's models were listed, the model must be one of them.
+ */
+function acceptedIds(provider: string, model: string, effort: string | undefined): boolean {
+  const plain = (id: string) => /^[^\s-]\S{0,199}$/u.test(id);
+  return plain(model) && (effort === undefined || plain(effort)) && listsModel(provider, model) !== false;
+}
 
 /** CLIs with no sign-out command: CLI Funnel throws "unsupported" for them, so the student signs out in the program itself. */
 const NO_SIGN_OUT = new Set(["antigravity"]);
@@ -923,6 +934,7 @@ export function engineHandlers(
       if (disabled(input.provider)) {
         throw new IpcError("unsupported", "engines.disabled");
       }
+      if (input.model !== undefined && !acceptedIds(input.provider, input.model, input.effort)) throw invalidSelection();
       const started = Date.now();
       // Where this test began among refusals: one that lands while it runs is newer, and its answer must not undo it.
       const startedAt = engineClock();
@@ -1038,6 +1050,7 @@ export function engineHandlers(
         throw invalidSelection();
       // A tool runs its maker's models only.
       if (offLimits(input.provider, input.model)) throw invalidSelection();
+      if (!local && !acceptedIds(input.provider, input.model, input.effort)) throw invalidSelection();
       if (!isProviderAcknowledged(input.provider))
         throw new IpcError(
           "disclosure-required",
