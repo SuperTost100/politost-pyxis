@@ -351,11 +351,11 @@ export function checkBackupFolder(
 /**
  * Checks the file a manual backup is saved as. Inside the workspace it could replace `pyxis.db` with the archive (a GTK
  * save dialog doesn't add `.zip`), and a copy kept inside the workspace or the app's data is lost with it, so both are
- * refused, as for the automatic folder.
+ * refused, as for the automatic folder. Exports pass the workspace alone (`artifacts.ts`).
  */
 export function checkBackupDestination(
   file: string,
-  places: { workspace: string; userData: string },
+  places: { workspace: string; userData?: string },
 ): void {
   if (!isAbsolute(file)) throw new Error("backup-folder-missing");
   let real = file;
@@ -364,7 +364,7 @@ export function checkBackupDestination(
   } catch {
     // A folder that does not exist is compared by its path; the backup then fails to write there.
   }
-  for (const place of [places.workspace, places.userData]) {
+  for (const place of [places.workspace, places.userData ?? places.workspace]) {
     let protectedPath = place;
     try {
       protectedPath = realpathSync.native(place);

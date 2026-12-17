@@ -290,3 +290,52 @@ export async function stageWorkspaceMove(
     },
   };
 }
+
+export type WorkspaceSwitchSteps = {
+  /** Copies the workspace to its new folder. */
+  stage: () => Promise<WorkspaceMove>;
+  /** Writes the folder Pyxis opens at the next launch (config.json). */
+  save: (path: string) => void;
+  /** Makes the folder the one this launch uses. */
+  use: (path: string) => void;
+  /** Starts core on the folder in use. */
+  start: () => Promise<void>;
+  pause: () => Promise<void>;
+  /** Starts core again after a failure, and lets the student's Retry work again. */
+  resume: () => Promise<void>;
+};
+
+/**
+ * Switches Pyxis to a staged copy of the workspace, with core already paused. On any failure the original folder, or the
+ * verified copy `recoveryPath` picks, is used again, core is always resumed, so Retry works, and the error is thrown.
+ */
+export async function switchWorkspace(original: string, steps: WorkspaceSwitchSteps): Promise<WorkspaceMove> {
+  let move: WorkspaceMove | undefined;
+  let saved = false;
+  try {
+    move = await steps.stage();
+    steps.save(move.path);
+    saved = true;
+    steps.use(move.path);
+    await steps.start();
+    return move;
+  } catch (error) {
+    try {
+      await steps.pause();
+      const recovery = move ? await move.recoveryPath() : original;
+      // config.json names the new folder only when the first save went through. Otherwise it still names the old one,
+      // and writing it again would fail the same way (a full disk) and leave core stopped. When writing the old folder
+      // back fails, config.json names the new one, so that one is kept and used, not deleted.
+      if (saved) steps.save(recovery);
+      steps.use(recovery);
+      if (move && recovery !== move.path) {
+        // Refusal to delete a replaced destination must not select it.
+        // recoveryPath has already checked the original copy is healthy.
+        await move.rollback().catch(() => undefined);
+      }
+    } finally {
+      await steps.resume();
+    }
+    throw error;
+  }
+}

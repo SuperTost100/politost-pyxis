@@ -5,6 +5,7 @@ import { z } from "zod";
 import { mainChannels } from "../shared/bridge";
 import { MAX_ARTIFACT_BASE64 } from "../shared/plan-file";
 import { APP_PAGE } from "./app-protocol";
+import { checkBackupDestination } from "./auto-backup";
 import { captureRect } from "./capture-rect";
 
 const fileName = z
@@ -49,6 +50,8 @@ type PrintJob = { markdown: string; svg?: string; ready: () => void };
 export function registerArtifactHandlers(
   mainWindow: () => BrowserWindow | null,
   e2eSeam: () => boolean,
+  /** The workspace in use: its database and files are open in core, and no export may be written over them. */
+  workspace: () => string,
 ): void {
   let printing = false;
   const printJobs = new Map<number, PrintJob>();
@@ -71,6 +74,9 @@ export function registerArtifactHandlers(
           filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
         });
     if (result.canceled || !result.filePath) return "cancelled";
+    // A save dialog can point at pyxis.db in a workspace the student moved where they can see it, and confirming the
+    // overwrite would replace the database core has open. Backups are checked the same way.
+    checkBackupDestination(result.filePath, { workspace: workspace() });
     await writeFile(result.filePath, bytes);
     return "saved";
   }

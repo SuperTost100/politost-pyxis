@@ -13,7 +13,7 @@ import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../core/db/connection";
-import { stageWorkspaceMove } from "./workspace-move";
+import { stageWorkspaceMove, switchWorkspace, type WorkspaceMove } from "./workspace-move";
 
 const hooks = vi.hoisted(() => ({
   beforeRename: undefined as
@@ -268,5 +268,59 @@ describe("workspace move", () => {
     expect(await readFile(join(target, "pyxis.db"), "utf8")).toBe(
       "also corrupt",
     );
+  });
+});
+
+describe("switching to the moved workspace", () => {
+  const moved = (): WorkspaceMove => ({
+    path: "/new/Pyxis workspace",
+    commit: async () => true,
+    rollback: vi.fn(async () => undefined),
+    recoveryPath: async () => "/old",
+  });
+
+  it("starts core again on the old folder when a full disk stopped the first save, without saving again", async () => {
+    const move = moved();
+    const steps = {
+      stage: async () => move,
+      save: vi.fn((_path: string) => {
+        throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+      }),
+      use: vi.fn(),
+      start: vi.fn(async () => undefined),
+      pause: vi.fn(async () => undefined),
+      resume: vi.fn(async () => undefined),
+    };
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow("ENOSPC");
+    // config.json was never changed, so it is not written again; core runs again on the old folder, and Retry works.
+    expect(steps.save.mock.calls).toEqual([["/new/Pyxis workspace"]]);
+    expect(steps.use).toHaveBeenLastCalledWith("/old");
+    expect(steps.start).not.toHaveBeenCalled();
+    expect(steps.resume).toHaveBeenCalledTimes(1);
+    expect(move.rollback).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes the old folder back when core failed on the new one, and resumes core even when that write fails", async () => {
+    const move = moved();
+    const saved: string[] = [];
+    const steps = {
+      stage: async () => move,
+      save: vi.fn((path: string) => {
+        if (saved.length) throw new Error("EPERM");
+        saved.push(path);
+      }),
+      use: vi.fn(),
+      start: vi.fn(async () => {
+        throw new Error("core-start-failed");
+      }),
+      pause: vi.fn(async () => undefined),
+      resume: vi.fn(async () => undefined),
+    };
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow();
+    expect(steps.save.mock.calls).toEqual([["/new/Pyxis workspace"], ["/old"]]);
+    expect(steps.resume).toHaveBeenCalledTimes(1);
+    // config.json still names the new folder, so it is kept and used rather than deleted.
+    expect(move.rollback).not.toHaveBeenCalled();
+    expect(steps.use).toHaveBeenLastCalledWith("/new/Pyxis workspace");
   });
 });
