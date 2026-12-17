@@ -100,6 +100,7 @@ import {
 import {
   ensureWorkspace,
   ensureWorkspaceDirs,
+  configuredWorkspacePath,
   saveWorkspacePath,
 } from "./workspace";
 import {
@@ -1743,6 +1744,7 @@ function registerIpc(): void {
       const move = await switchWorkspace(original, {
         stage: () => stageWorkspaceMove(original, target),
         save: saveWorkspacePath,
+        configured: configuredWorkspacePath,
         use: (path) => {
           workspacePath = path;
         },

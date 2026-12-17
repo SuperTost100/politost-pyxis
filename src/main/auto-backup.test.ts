@@ -467,6 +467,11 @@ describe("checkBackupDestination", () => {
     expect(() =>
       checkBackupDestination(join(root, "link", "pyxis.db"), places),
     ).toThrow("backup-destination-inside-data");
+    // So is a file that is itself a link to pyxis.db: writing it would write the database.
+    symlinkSync(join(workspace, "pyxis.db"), join(root, "cards.csv"));
+    expect(() => checkBackupDestination(join(root, "cards.csv"), places)).toThrow(
+      "backup-destination-inside-data",
+    );
     expect(readFileSync(join(workspace, "pyxis.db"), "utf8")).toBe(
       "live database",
     );

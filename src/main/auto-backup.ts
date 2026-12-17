@@ -360,9 +360,14 @@ export function checkBackupDestination(
   if (!isAbsolute(file)) throw new Error("backup-folder-missing");
   let real = file;
   try {
-    real = join(realpathSync.native(dirname(file)), basename(file));
+    // A file that exists is judged by where it leads: one that links to pyxis.db would be written through to it.
+    real = realpathSync.native(file);
   } catch {
-    // A folder that does not exist is compared by its path; the backup then fails to write there.
+    try {
+      real = join(realpathSync.native(dirname(file)), basename(file));
+    } catch {
+      // A folder that does not exist is compared by its path; the backup then fails to write there.
+    }
   }
   for (const place of [places.workspace, places.userData ?? places.workspace]) {
     let protectedPath = place;

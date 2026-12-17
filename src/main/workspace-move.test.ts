@@ -272,28 +272,45 @@ describe("workspace move", () => {
 });
 
 describe("switching to the moved workspace", () => {
-  const moved = (): WorkspaceMove => ({
-    path: "/new/Pyxis workspace",
+  const NEW = "/new/Pyxis workspace";
+  const moved = (recovery = "/old"): WorkspaceMove => ({
+    path: NEW,
     commit: async () => true,
     rollback: vi.fn(async () => undefined),
-    recoveryPath: async () => "/old",
+    recoveryPath: async () => recovery,
   });
+  /** Steps over a config.json that starts on /old; `save` answers each write with the outcome it is given. */
+  const stepsFor = (
+    move: WorkspaceMove,
+    writes: ("ok" | "fail-before" | "fail-after")[],
+    start: () => Promise<void> = async () => undefined,
+  ) => {
+    let config = "/old";
+    return {
+      stage: async () => move,
+      save: vi.fn((path: string) => {
+        const outcome = writes.shift() ?? "ok";
+        if (outcome !== "fail-before") config = path;
+        if (outcome !== "ok") throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+      }),
+      configured: () => config,
+      use: vi.fn(),
+      start: vi.fn(start),
+      pause: vi.fn(async () => undefined),
+      resume: vi.fn(async () => undefined),
+      config: () => config,
+    };
+  };
+  const coreFails = async () => {
+    throw new Error("core-start-failed");
+  };
 
   it("starts core again on the old folder when a full disk stopped the first save, without saving again", async () => {
     const move = moved();
-    const steps = {
-      stage: async () => move,
-      save: vi.fn((_path: string) => {
-        throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
-      }),
-      use: vi.fn(),
-      start: vi.fn(async () => undefined),
-      pause: vi.fn(async () => undefined),
-      resume: vi.fn(async () => undefined),
-    };
+    const steps = stepsFor(move, ["fail-before"]);
     await expect(switchWorkspace("/old", steps)).rejects.toThrow("ENOSPC");
     // config.json was never changed, so it is not written again; core runs again on the old folder, and Retry works.
-    expect(steps.save.mock.calls).toEqual([["/new/Pyxis workspace"]]);
+    expect(steps.save.mock.calls).toEqual([[NEW]]);
     expect(steps.use).toHaveBeenLastCalledWith("/old");
     expect(steps.start).not.toHaveBeenCalled();
     expect(steps.resume).toHaveBeenCalledTimes(1);
@@ -302,25 +319,49 @@ describe("switching to the moved workspace", () => {
 
   it("writes the old folder back when core failed on the new one, and resumes core even when that write fails", async () => {
     const move = moved();
-    const saved: string[] = [];
-    const steps = {
-      stage: async () => move,
-      save: vi.fn((path: string) => {
-        if (saved.length) throw new Error("EPERM");
-        saved.push(path);
-      }),
-      use: vi.fn(),
-      start: vi.fn(async () => {
-        throw new Error("core-start-failed");
-      }),
-      pause: vi.fn(async () => undefined),
-      resume: vi.fn(async () => undefined),
-    };
-    await expect(switchWorkspace("/old", steps)).rejects.toThrow();
-    expect(steps.save.mock.calls).toEqual([["/new/Pyxis workspace"], ["/old"]]);
+    const steps = stepsFor(move, ["ok", "fail-before"], coreFails);
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow("core-start-failed");
+    expect(steps.save.mock.calls).toEqual([[NEW], ["/old"]]);
     expect(steps.resume).toHaveBeenCalledTimes(1);
     // config.json still names the new folder, so it is kept and used rather than deleted.
     expect(move.rollback).not.toHaveBeenCalled();
-    expect(steps.use).toHaveBeenLastCalledWith("/new/Pyxis workspace");
+    expect(steps.use).toHaveBeenLastCalledWith(NEW);
+  });
+
+  it("never deletes the folder config.json names after a save that failed once it had replaced the file", async () => {
+    const restored = moved();
+    const both = stepsFor(restored, ["fail-after"]);
+    await expect(switchWorkspace("/old", both)).rejects.toThrow("ENOSPC");
+    // The old folder is written back, so the new one can go.
+    expect(both.config()).toBe("/old");
+    expect(both.use).toHaveBeenLastCalledWith("/old");
+    expect(restored.rollback).toHaveBeenCalledTimes(1);
+
+    const kept = moved();
+    const stuck = stepsFor(kept, ["fail-after", "fail-before"]);
+    await expect(switchWorkspace("/old", stuck)).rejects.toThrow("ENOSPC");
+    expect(stuck.config()).toBe(NEW);
+    expect(stuck.use).toHaveBeenLastCalledWith(NEW);
+    expect(kept.rollback).not.toHaveBeenCalled();
+    expect(stuck.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the copy in config.json when the old folder is gone and the copy is the one used", async () => {
+    const move = moved(NEW);
+    const steps = stepsFor(move, ["fail-before", "ok"]);
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow("ENOSPC");
+    expect(steps.config()).toBe(NEW);
+    expect(steps.use).toHaveBeenLastCalledWith(NEW);
+    expect(move.rollback).not.toHaveBeenCalled();
+    expect(steps.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts no second core while the one that failed has not stopped", async () => {
+    const move = moved();
+    const steps = stepsFor(move, ["ok"], coreFails);
+    steps.pause.mockRejectedValue(new Error("core-busy"));
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow("core-busy");
+    expect(steps.resume).not.toHaveBeenCalled();
+    expect(move.rollback).not.toHaveBeenCalled();
   });
 });

@@ -296,6 +296,8 @@ export type WorkspaceSwitchSteps = {
   stage: () => Promise<WorkspaceMove>;
   /** Writes the folder Pyxis opens at the next launch (config.json). */
   save: (path: string) => void;
+  /** The folder config.json names now, or null when it can't be read. */
+  configured: () => string | null;
   /** Makes the folder the one this launch uses. */
   use: (path: string) => void;
   /** Starts core on the folder in use. */
@@ -307,26 +309,33 @@ export type WorkspaceSwitchSteps = {
 
 /**
  * Switches Pyxis to a staged copy of the workspace, with core already paused. On any failure the original folder, or the
- * verified copy `recoveryPath` picks, is used again, core is always resumed, so Retry works, and the error is thrown.
+ * verified copy `recoveryPath` picks, is used again, core is resumed, so Retry works, and the first error is thrown.
  */
 export async function switchWorkspace(original: string, steps: WorkspaceSwitchSteps): Promise<WorkspaceMove> {
   let move: WorkspaceMove | undefined;
-  let saved = false;
   try {
     move = await steps.stage();
     steps.save(move.path);
-    saved = true;
     steps.use(move.path);
     await steps.start();
     return move;
   } catch (error) {
+    // A core that would not stop still has the workspace open: a second one beside it must not start.
+    await steps.pause();
     try {
-      await steps.pause();
-      const recovery = move ? await move.recoveryPath() : original;
-      // config.json names the new folder only when the first save went through. Otherwise it still names the old one,
-      // and writing it again would fail the same way (a full disk) and leave core stopped. When writing the old folder
-      // back fails, config.json names the new one, so that one is kept and used, not deleted.
-      if (saved) steps.save(recovery);
+      let recovery = move ? await move.recoveryPath() : original;
+      // A save can fail before or after it replaced config.json, so the file is read back instead of guessed. It is
+      // written only when it names another folder: after a full disk stopped the first save it still names the old
+      // one, and writing it again would fail the same way.
+      if (steps.configured() !== recovery) {
+        try {
+          steps.save(recovery);
+        } catch (saveError) {
+          console.error("pyxis: config.json could not name the recovered workspace", (saveError as Error).message);
+        }
+        // The folder the next launch opens is kept and used, never deleted.
+        if (move && steps.configured() === move.path) recovery = move.path;
+      }
       steps.use(recovery);
       if (move && recovery !== move.path) {
         // Refusal to delete a replaced destination must not select it.

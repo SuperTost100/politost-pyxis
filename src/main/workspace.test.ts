@@ -42,7 +42,7 @@ vi.mock("node:fs", async (original) => {
   };
 });
 
-const { ensureWorkspace, saveWorkspacePath } = await import("./workspace");
+const { configuredWorkspacePath, ensureWorkspace, saveWorkspacePath } = await import("./workspace");
 
 beforeEach(() => {
   fake.userData = mkdtempSync(join(tmpdir(), "pyxis-config-"));
@@ -102,6 +102,16 @@ describe("ensureWorkspace", () => {
     mkdirSync(config());
     expect(() => ensureWorkspace()).toThrow("workspace-missing");
     expect(existsSync(defaultWorkspace())).toBe(false);
+  });
+});
+
+describe("configuredWorkspacePath", () => {
+  it("names the folder the next launch opens, the default one before any config.json, and null when it can't tell", () => {
+    expect(configuredWorkspacePath()).toBe(defaultWorkspace());
+    saveWorkspacePath("/Volumes/USB/Pyxis workspace");
+    expect(configuredWorkspacePath()).toBe("/Volumes/USB/Pyxis workspace");
+    writeFileSync(config(), '{"workspacePath": "/Vol');
+    expect(configuredWorkspacePath()).toBeNull();
   });
 });
 
