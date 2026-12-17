@@ -273,7 +273,11 @@ export async function downloadOcrLanguage(
       signal.throwIfAborted();
       throw new Error("ocr-data-offline", { cause: error });
     }
-    if (!response.ok || !response.body) throw new Error("ocr-data-download");
+    if (!response.ok || !response.body) {
+      // Nothing aborts an error page's body once the idle timer is cleared, so it is let go here.
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error("ocr-data-download");
+    }
     try {
       bytes = await readCapped(response.body, pinned.size, () => new Error("ocr-data-too-big"), {
         onPart: idle.touch,

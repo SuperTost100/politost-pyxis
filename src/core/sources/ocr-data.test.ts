@@ -142,6 +142,14 @@ describe("OCR language data", () => {
         files,
       }),
     ).rejects.toThrow("ocr-data-download");
+    // The error page's body is let go, so the connection does not stay held.
+    let cancelled = false;
+    const errorPage = (async () =>
+      new Response(new ReadableStream({ cancel: () => void (cancelled = true) }), { status: 503 })) as unknown as typeof fetch;
+    await expect(
+      downloadOcrLanguage(tess, "eng", signal(), { fetchImpl: errorPage, files }),
+    ).rejects.toThrow("ocr-data-download");
+    expect(cancelled).toBe(true);
     // A connection lost while the body streams is the same offline error.
     const broken = (async () =>
       new Response(
