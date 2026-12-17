@@ -164,6 +164,29 @@ export async function fetchSnapshot(
   }
 }
 
+/** A text node's square brackets while a page is written, before `placeBrackets` decides how each is kept. */
+const OPEN = "\uE000";
+const CLOSE = "\uE001";
+
+/**
+ * The text's marked brackets, plain where they make no link: a `]` before `(`, `[` or `:` keeps its escape, and the text
+ * of a link keeps them as `&#91;` and `&#93;` unless they pair up. Never as `\[`, which would pair with a `\]` as math.
+ */
+function placeBrackets(text: string, linkText: boolean): string {
+  if (linkText) {
+    let depth = 0;
+    for (const char of text) {
+      if (char === OPEN) depth++;
+      else if (char === CLOSE && --depth < 0) break;
+    }
+    if (depth !== 0) return text.replaceAll(OPEN, "&#91;").replaceAll(CLOSE, "&#93;");
+  }
+  return text
+    .replace(new RegExp(`${CLOSE}(?=[(\\[:${OPEN}])`, "g"), linkText ? "&#93;" : "\\]")
+    .replaceAll(OPEN, "[")
+    .replaceAll(CLOSE, "]");
+}
+
 /** The parsers load on the first page a student imports, not when the app starts. */
 export async function articleFromHtml(
   html: string,
@@ -184,9 +207,21 @@ export async function articleFromHtml(
     document.querySelector("title")?.textContent?.trim() ||
     pageUrl;
   const content = article?.content ?? document.body?.innerHTML ?? "";
-  const markdown = new TurndownService({ headingStyle: "atx" })
-    .turndown(content)
-    .trim();
+  const service = new TurndownService({ headingStyle: "atx" });
+  // Turndown escapes every square bracket, and `\[ … \]` is display math to the viewer, so a footnote such as `[1]` was
+  // drawn as a formula. A text node's brackets are marked here and placed once the whole page is written (`placeBrackets`),
+  // because whether a `]` could make a link depends on what follows it, which may be the next node.
+  const escape = service.escape.bind(service);
+  service.escape = (text) =>
+    escape(text.replace(/[\uE000\uE001]/g, ""))
+      .replace(/\\\[/g, OPEN)
+      .replace(/\\\]/g, CLOSE);
+  const link = service.rules.forNode(parseHTML('<a href="x">x</a>').document.querySelector("a")!);
+  service.addRule("linkWithBrackets", {
+    filter: (node, options) => typeof link.filter === "function" && link.filter(node, options),
+    replacement: (text, node, options) => link.replacement!(placeBrackets(text, true), node, options),
+  });
+  const markdown = placeBrackets(service.turndown(content), false).trim();
   if (markdown.replace(/\s/g, "").length < 40) throw new Error("page-empty");
   return { title, markdown };
 }

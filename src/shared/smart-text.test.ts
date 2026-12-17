@@ -177,6 +177,30 @@ describe("smart text", () => {
     expect(() => replaceSection(lesson, 5, "x")).toThrow("section-missing");
   });
 
+  it("reads a heading or a fence line of 50,000 spaces at once", () => {
+    // A crafted plan file or a degenerate answer once took minutes here, with core answering nothing meanwhile.
+    const spaces = " ".repeat(50_000);
+    const started = performance.now();
+    expect(smartSections(`## A${spaces}B`)).toEqual([{ title: `A${spaces}B`, start: 0, end: 1 }]);
+    expect(parseSmartText(`\`\`\`${spaces}a b`)).toEqual([{ type: "markdown", text: `\`\`\`${spaces}a b` }]);
+    expect(mapFigureBlocks(`- x\n\n  \`\`\`${spaces}a b`, () => "")).toBe(`- x\n\n  \`\`\`${spaces}a b`);
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+
+  it("reads a ## heading as it always did", () => {
+    // Every line of a few characters that matter: the title is the old pattern's, or there is none.
+    const old = (line: string) => /^##\s+(.+?)\s*#*\s*$/.exec(line)?.[1];
+    const parts = ["#", "##", " ", "\t", "a", "\r", " ", " "];
+    const lines = [""];
+    for (let length = 0; length < 5; length++)
+      for (const line of lines.splice(0)) for (const part of parts) lines.push(line + part);
+    for (const line of lines) {
+      const text = `## ${line}`;
+      expect(smartSections(text)[0]?.title, JSON.stringify(text)).toBe(old(text));
+      expect(smartSections(`##${line}`)[0]?.title, JSON.stringify(`##${line}`)).toBe(old(`##${line}`));
+    }
+  });
+
   it("reads a lesson still being written one finished section at a time", () => {
     // Nothing is readable before the first heading, and the first section is not done until the second begins.
     expect(writtenSections("")).toEqual({ done: "", writing: null });
