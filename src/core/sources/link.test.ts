@@ -98,6 +98,18 @@ describe("link import", () => {
     expect(page.markdown).not.toContain("SECRET_TOKEN");
   });
 
+  it("keeps a page's square brackets plain, so a footnote is not read as a formula", async () => {
+    const page = await articleFromHtml(
+      "<html><body><article><p>Water[1] is wet [edit] and costs $5 to $10. a[i] and \\[x\\] stay as written.</p>" +
+        "<p>[2](not a link) and</p><p>[3]: not a definition, with a <a href=\"https://example.com/n\">real link</a>.</p></article></body></html>",
+      "https://example.com/w",
+    );
+    expect(page.markdown).toContain("Water[1] is wet [edit] and costs $5 to $10. a[i] and \\\\[x\\\\] stay");
+    expect(page.markdown).toContain("[2\\](not a link)");
+    expect(page.markdown).toContain("[3\\]: not a definition");
+    expect(page.markdown).toContain("[real link](https://example.com/n)");
+  });
+
   it("follows a few redirects to the page it saves", async () => {
     let calls = 0;
     const fetchImpl = (async (url: string) => {

@@ -370,7 +370,9 @@ export function figureImages(value: unknown): Record<string, string> {
 }
 
 /** A fence of any indentation: a list item's blocks are indented by its marker's width, or by a tab. */
-const INDENTED_OPEN = /^([ \t]*)(`{3,}|~{3,})\s*([^\s`]*)\s*$/;
+// The info word is optional as a whole, so the spaces around it are never split two ways: `\s*([^\s`]*)\s*` took
+// quadratic time on a fence line of many spaces.
+const INDENTED_OPEN = /^([ \t]*)(`{3,}|~{3,})(?:\s*([^\s`]+))?\s*$/;
 
 /** `line` without up to `columns` columns of its leading spaces and tabs, a tab reaching the next multiple of four. */
 function outdent(line: string, columns: number): string {
@@ -429,7 +431,7 @@ export function mapFencedBlocks(
     let above = i - 1;
     while (above >= 0 && !lines[above]!.trim()) above--;
     const listed = width > 0 && above >= 0 && inListItem(text, lines.slice(0, above).join("\n").length + (above > 0 ? 1 : 0));
-    const language = open[3]!.toLowerCase();
+    const language = (open[3] ?? "").toLowerCase();
     const figure = close < lines.length && languages.includes(language) && (width < 4 || listed);
     const next = figure
       ? replace(language, block.slice(1, -1).map((line) => outdent(line, width)).join("\n"))
@@ -515,7 +517,8 @@ function repairBlock(
   return parsed.success ? { kind, ...parsed.data } : null;
 }
 
-const OPEN = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)\s*$/;
+/** As `INDENTED_OPEN`, at most three spaces in. */
+const OPEN = /^ {0,3}(`{3,}|~{3,})(?:\s*([^\s`]+))?\s*$/;
 
 /**
  * Splits smart text into prose and blocks. `streaming` turns an unfinished last block into a placeholder.
@@ -542,7 +545,7 @@ export function parseSmartText(
       continue;
     }
     const fence = open[1]!;
-    const info = open[2]!.toLowerCase();
+    const info = (open[2] ?? "").toLowerCase();
     let close = i + 1;
     while (close < lines.length) {
       const line = lines[close]!.trim();
@@ -708,6 +711,27 @@ export function stripPassageRefsOutsideCode(markdown: string): string {
 
 export type SmartSection = { title: string; start: number; end: number };
 
+/**
+ * The title of a `## ` heading line, or null: what `/^##\s+(.+?)\s*#*\s*$/` reads, without its backtracking, which took
+ * cubic time on a heading of many spaces. The title is the shortest text after the leading spaces that leaves only
+ * spaces and closing `#`s behind it, at least one character long, and without a line break.
+ */
+function headingTitle(line: string): string | null {
+  const lead = /^##(\s+)/.exec(line);
+  if (!lead) return null;
+  const rest = line.slice(lead[0].length);
+  let end = rest.trimEnd().length;
+  while (end > 0 && rest[end - 1] === "#") end--;
+  const stripped = rest.slice(0, end).trimEnd();
+  const breaks = /[\n\r\u2028\u2029]/;
+  if (stripped) return breaks.test(stripped) ? null : stripped;
+  // Only closing `#`s and spaces after the leading ones: the title is the first `#`.
+  if (rest) return rest[0]!;
+  // A line of spaces only: the title is the last of them, after the first, that is not a line break.
+  const spaces = [...lead[1]!.slice(1)].filter((space) => !breaks.test(space));
+  return spaces.at(-1) ?? null;
+}
+
 /** The lesson's ## sections, by line range, outside code. Text before the first ## heading belongs to no section. */
 export function smartSections(markdown: string): SmartSection[] {
   const lines = markdown.split("\n");
@@ -722,11 +746,11 @@ export function smartSections(markdown: string): SmartSection[] {
       return;
     }
     if (fence) return;
-    const heading = /^##\s+(.+?)\s*#*\s*$/.exec(line);
-    if (!heading) return;
+    const title = headingTitle(line);
+    if (title === null) return;
     const last = sections.at(-1);
     if (last) last.end = index;
-    sections.push({ title: heading[1]!, start: index, end: lines.length });
+    sections.push({ title, start: index, end: lines.length });
   });
   return sections;
 }

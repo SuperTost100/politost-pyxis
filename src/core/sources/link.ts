@@ -181,9 +181,15 @@ export async function articleFromHtml(
     document.querySelector("title")?.textContent?.trim() ||
     pageUrl;
   const content = article?.content ?? document.body?.innerHTML ?? "";
-  const markdown = new TurndownService({ headingStyle: "atx" })
-    .turndown(content)
-    .trim();
+  const service = new TurndownService({ headingStyle: "atx" });
+  // Turndown escapes every square bracket, and `\[ … \]` is display math to the viewer, so a footnote such as `[1]` was
+  // drawn as a formula. Brackets stay plain; a `]` keeps its escape only where it could start a link or a definition.
+  const escape = service.escape.bind(service);
+  service.escape = (text) =>
+    escape(text)
+      .replace(/(?<!\\)((?:\\\\)*)\\\[/g, "$1[")
+      .replace(/(?<!\\)((?:\\\\)*)\\\](?![([:])/g, "$1]");
+  const markdown = service.turndown(content).trim();
   if (markdown.replace(/\s/g, "").length < 40) throw new Error("page-empty");
   return { title, markdown };
 }
