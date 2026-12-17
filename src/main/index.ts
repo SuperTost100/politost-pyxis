@@ -14,7 +14,7 @@ import { fetchPlanText } from "./plan-fetch";
 import { endsWithMainWindow, firstWindowHold, needsMainWindow, windowAction } from "./main-window";
 import { isPlanFileName, planFileFromArgv, readOpenedPlan } from "./plan-open";
 import { openTerminal } from "./terminal";
-import { stageWorkspaceMove } from "./workspace-move";
+import { stageWorkspaceMove, switchWorkspace } from "./workspace-move";
 import {
   AutoBackups,
   checkBackupDestination,
@@ -100,6 +100,7 @@ import {
 import {
   ensureWorkspace,
   ensureWorkspaceDirs,
+  configuredWorkspacePath,
   saveWorkspacePath,
 } from "./workspace";
 import {
@@ -1523,7 +1524,7 @@ function registerIpc(): void {
       confirmed: input.confirmed,
     });
   });
-  registerArtifactHandlers(() => mainWindow, e2eSeam);
+  registerArtifactHandlers(() => mainWindow, e2eSeam, () => workspacePath);
   function keyProvider(provider: unknown): "anthropic" | "openai" {
     if (provider !== "anthropic" && provider !== "openai")
       throw new Error("unknown-provider");
@@ -1740,26 +1741,25 @@ function registerIpc(): void {
         if (!coreChild || coreExited(coreChild)) await resumeCore();
         throw error;
       }
-      let move: Awaited<ReturnType<typeof stageWorkspaceMove>> | undefined;
-      try {
-        move = await stageWorkspaceMove(original, target);
-        saveWorkspacePath(move.path);
-        workspacePath = move.path;
-        await startCore(true);
-        holdCore = false;
-      } catch (error) {
-        await pauseCore();
-        const recovery = move ? await move.recoveryPath() : original;
-        saveWorkspacePath(recovery);
-        workspacePath = recovery;
-        if (move && recovery !== move.path) {
-          // Refusal to delete a replaced destination must not select it.
-          // recoveryPath has already checked the original copy is healthy.
-          await move.rollback().catch(() => undefined);
-        }
-        await resumeCore();
-        throw error;
-      }
+      const move = await switchWorkspace(original, {
+        stage: () => stageWorkspaceMove(original, target),
+        save: saveWorkspacePath,
+        configured: configuredWorkspacePath,
+        use: (path) => {
+          workspacePath = path;
+        },
+        start: async () => {
+          await startCore(true);
+          holdCore = false;
+        },
+        pause: pauseCore,
+        // A core that cannot start says so, as after a restore, instead of leaving the window waiting.
+        resume: () =>
+          resumeCore().catch(() => {
+            mainWindow?.webContents.send(mainChannels.coreUnavailable, true);
+          }),
+        halt: () => mainWindow?.webContents.send(mainChannels.coreUnavailable, true),
+      });
       const cleaned = await move.commit().catch(() => false);
       return { status: "moved", path: workspacePath, cleanupPending: !cleaned };
     } finally {

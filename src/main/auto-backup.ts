@@ -351,27 +351,34 @@ export function checkBackupFolder(
 /**
  * Checks the file a manual backup is saved as. Inside the workspace it could replace `pyxis.db` with the archive (a GTK
  * save dialog doesn't add `.zip`), and a copy kept inside the workspace or the app's data is lost with it, so both are
- * refused, as for the automatic folder.
+ * refused, as for the automatic folder. Exports pass the workspace alone (`artifacts.ts`).
  */
 export function checkBackupDestination(
   file: string,
-  places: { workspace: string; userData: string },
+  places: { workspace: string; userData?: string },
 ): void {
   if (!isAbsolute(file)) throw new Error("backup-folder-missing");
-  let real = file;
+  // The entry is judged both where it lives and where it leads: a backup replaces the entry itself, and an export writes
+  // through a link to pyxis.db.
+  const reals: string[] = [];
   try {
-    real = join(realpathSync.native(dirname(file)), basename(file));
+    reals.push(join(realpathSync.native(dirname(file)), basename(file)));
   } catch {
     // A folder that does not exist is compared by its path; the backup then fails to write there.
   }
-  for (const place of [places.workspace, places.userData]) {
+  try {
+    reals.push(realpathSync.native(file));
+  } catch {
+    // A file that does not exist yet leads nowhere else.
+  }
+  for (const place of [places.workspace, places.userData ?? places.workspace]) {
     let protectedPath = place;
     try {
       protectedPath = realpathSync.native(place);
     } catch {
       // A place that does not exist yet is compared by the path it will have.
     }
-    if (inside(protectedPath, real) || inside(place, file))
+    if (reals.some((real) => inside(protectedPath, real)) || inside(place, file))
       throw new Error("backup-destination-inside-data");
   }
 }

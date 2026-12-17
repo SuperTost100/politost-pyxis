@@ -13,7 +13,7 @@ import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../core/db/connection";
-import { stageWorkspaceMove } from "./workspace-move";
+import { stageWorkspaceMove, switchWorkspace, type WorkspaceMove } from "./workspace-move";
 
 const hooks = vi.hoisted(() => ({
   beforeRename: undefined as
@@ -268,5 +268,124 @@ describe("workspace move", () => {
     expect(await readFile(join(target, "pyxis.db"), "utf8")).toBe(
       "also corrupt",
     );
+  });
+});
+
+describe("switching to the moved workspace", () => {
+  const NEW = "/new/Pyxis workspace";
+  const moved = (recovery = "/old"): WorkspaceMove => ({
+    path: NEW,
+    commit: async () => true,
+    rollback: vi.fn(async () => undefined),
+    recoveryPath: async () => recovery,
+  });
+  /** Steps over a config.json that starts on /old; `save` answers each write with the outcome it is given. */
+  const stepsFor = (
+    move: WorkspaceMove,
+    writes: ("ok" | "fail-before" | "fail-after")[],
+    start: () => Promise<void> = async () => undefined,
+  ) => {
+    let config = "/old";
+    return {
+      stage: async () => move,
+      save: vi.fn((path: string) => {
+        const outcome = writes.shift() ?? "ok";
+        if (outcome !== "fail-before") config = path;
+        if (outcome !== "ok") throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+      }),
+      configured: () => config,
+      use: vi.fn(),
+      start: vi.fn(start),
+      pause: vi.fn(async () => undefined),
+      resume: vi.fn(async () => undefined),
+      halt: vi.fn(),
+      config: () => config,
+    };
+  };
+  const coreFails = async () => {
+    throw new Error("core-start-failed");
+  };
+
+  it("starts core again on the old folder when a full disk stopped the first save, without saving again", async () => {
+    const move = moved();
+    const steps = stepsFor(move, ["fail-before"]);
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow("ENOSPC");
+    // config.json was never changed, so it is not written again; core runs again on the old folder, and Retry works.
+    expect(steps.save.mock.calls).toEqual([[NEW]]);
+    expect(steps.use).toHaveBeenLastCalledWith("/old");
+    expect(steps.start).not.toHaveBeenCalled();
+    expect(steps.resume).toHaveBeenCalledTimes(1);
+    expect(move.rollback).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes the old folder back when core failed on the new one, and keeps core stopped when that write fails", async () => {
+    const move = moved();
+    const steps = stepsFor(move, ["ok", "fail-before"], coreFails);
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow("core-start-failed");
+    expect(steps.save.mock.calls).toEqual([[NEW], ["/old"]]);
+    // config.json still names the new folder, where core just failed: it is kept, not deleted, and core stays stopped
+    // rather than running on the old folder while the next launch opens the new one.
+    expect(move.rollback).not.toHaveBeenCalled();
+    expect(steps.resume).not.toHaveBeenCalled();
+    expect(steps.halt).toHaveBeenCalledTimes(1);
+  });
+
+  it("never deletes the folder config.json names after a save that failed once it had replaced the file", async () => {
+    const restored = moved();
+    const both = stepsFor(restored, ["fail-after"]);
+    await expect(switchWorkspace("/old", both)).rejects.toThrow("ENOSPC");
+    // The old folder is written back, so the new one can go.
+    expect(both.config()).toBe("/old");
+    expect(both.use).toHaveBeenLastCalledWith("/old");
+    expect(restored.rollback).toHaveBeenCalledTimes(1);
+
+    const kept = moved();
+    const stuck = stepsFor(kept, ["fail-after", "fail-before"]);
+    await expect(switchWorkspace("/old", stuck)).rejects.toThrow("ENOSPC");
+    expect(stuck.config()).toBe(NEW);
+    expect(kept.rollback).not.toHaveBeenCalled();
+    expect(stuck.resume).not.toHaveBeenCalled();
+    expect(stuck.halt).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the copy in config.json when the old folder is gone and the copy is the one used", async () => {
+    const move = moved(NEW);
+    const steps = stepsFor(move, ["fail-before", "ok"]);
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow("ENOSPC");
+    expect(steps.config()).toBe(NEW);
+    expect(steps.use).toHaveBeenLastCalledWith(NEW);
+    expect(move.rollback).not.toHaveBeenCalled();
+    expect(steps.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps both copies while config.json can't be read", async () => {
+    const move = moved();
+    const steps = { ...stepsFor(move, ["ok", "fail-before"], coreFails), configured: () => null };
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow("core-start-failed");
+    // It may still name the new folder, so that one is not deleted; core runs on the old one, which checked out.
+    expect(move.rollback).not.toHaveBeenCalled();
+    expect(steps.use).toHaveBeenLastCalledWith("/old");
+    expect(steps.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps core stopped and says so when neither copy of the workspace checks out", async () => {
+    const move = moved();
+    move.recoveryPath = async () => {
+      throw new Error("workspace-move-recovery-unavailable");
+    };
+    const steps = stepsFor(move, ["ok"], coreFails);
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow("workspace-move-recovery-unavailable");
+    expect(steps.resume).not.toHaveBeenCalled();
+    expect(steps.halt).toHaveBeenCalledTimes(1);
+    expect(move.rollback).not.toHaveBeenCalled();
+  });
+
+  it("starts no second core while the one that failed has not stopped", async () => {
+    const move = moved();
+    const steps = stepsFor(move, ["ok"], coreFails);
+    steps.pause.mockRejectedValue(new Error("core-busy"));
+    await expect(switchWorkspace("/old", steps)).rejects.toThrow("core-busy");
+    expect(steps.resume).not.toHaveBeenCalled();
+    expect(move.rollback).not.toHaveBeenCalled();
   });
 });
