@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -55,6 +55,36 @@ describe("login shell PATH", () => {
       // Once per launch: a second call reuses the first.
       expect(loadShellPath(env, "linux")).toBe(loading);
     },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "does not wait for a background job of the shell that keeps its output open",
+    async () => {
+      // A .zshrc that starts a job without redirecting its output: the shell exits, the job holds the pipe for 30 s.
+      const dir = mkdtempSync(join(tmpdir(), "pyxis-shell-"));
+      dirs.push(dir);
+      const shell = join(dir, "job-sh");
+      const pids = join(dir, "pids");
+      writeFileSync(shell, `#!/bin/sh\nsleep 30 &\necho $! >> "${pids}"\nexport PATH="/opt/job/bin:/bin"\nexec /bin/sh -c "$2"\n`);
+      chmodSync(shell, 0o755);
+      const env: NodeJS.ProcessEnv = { PATH: "/bin", SHELL: shell };
+      const started = Date.now();
+      await loadShellPath(env, "linux", 5000);
+      expect(Date.now() - started).toBeLessThan(3000);
+      expect(env.PATH).toBe("/bin:/opt/job/bin");
+      // A shell that never finishes, with a job holding the pipe after the shell is killed, is given up at the timeout.
+      resetShellPath();
+      const stuck = join(dir, "stuck-sh");
+      writeFileSync(stuck, `#!/bin/sh\nsleep 30 &\necho $! >> "${pids}"\nexec sleep 30\n`);
+      chmodSync(stuck, 0o755);
+      const waiting: NodeJS.ProcessEnv = { PATH: "/bin", SHELL: stuck };
+      const begun = Date.now();
+      await loadShellPath(waiting, "linux", 200);
+      expect(Date.now() - begun).toBeLessThan(3000);
+      expect(waiting.PATH).toBe("/bin");
+      for (const pid of readFileSync(pids, "utf8").split("\n").filter(Boolean)) process.kill(Number(pid));
+    },
+    10_000,
   );
 
   it("keeps the PATH it has on Windows, after an opt-out, and when the shell fails", async () => {

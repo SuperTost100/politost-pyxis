@@ -20,7 +20,7 @@ import { importSmartbook, smartbookChapters } from "../sources/smartbook";
 import { loadLesson } from "../study/lesson";
 import { readQuiz } from "../study/quizJobs";
 import { topicExercises } from "../study/exercises";
-import { deleteCard, rateCard } from "../study/cards";
+import { deleteCard, rateCard, undoRating } from "../study/cards";
 import { currentSelfRatings, rateExercise } from "../study/selfRating";
 import { planHandlers } from "./handlers";
 import { saveProfile } from "../profile/profile";
@@ -432,6 +432,36 @@ describe("plan file", () => {
       ["answer_given", { score: 1 }],
       ["lesson_completed", { nodeId: node.id }],
     ]);
+  });
+
+  it("files a card review dated in the future at the time of the import", () => {
+    // A sender's clock that runs ahead, or a crafted file, would keep that review the latest one for good.
+    const db = openDatabase(":memory:");
+    importPlan(
+      db,
+      {
+        version: 1,
+        title: "Futuro",
+        topics: [{ title: "Moti", position: 0, grounding: "general" }],
+        nodes: [],
+        cards: [
+          {
+            front: "F",
+            back: "B",
+            topic: 0,
+            schedule: { rating: "good", state: { intervalDays: 1, ease: 2.5, dueAt: 5 }, at: 4_102_444_800_000 },
+          },
+        ],
+      },
+      1_000_000,
+    );
+    expect(db.prepare(`SELECT reviewed_at FROM card_reviews`).get()).toEqual({ reviewed_at: 1_000_000 });
+    const card = db.prepare(`SELECT id FROM cards`).get() as { id: string };
+    const rated = rateCard(db, card.id, "easy", 2_000_000);
+    const latest = db
+      .prepare(`SELECT id FROM card_reviews WHERE card_id = ? ORDER BY reviewed_at DESC, rowid DESC LIMIT 1`)
+      .get(card.id) as { id: string };
+    expect(latest.id).toBe(rated.reviewId);
   });
 
   it("refuses a node that points past the topic list", () => {
@@ -1062,6 +1092,25 @@ describe("progress that names removed cards", () => {
     expect(planMastery(fresh, copy, now).map((t) => t.mastery)).toEqual(
       planMastery(db, planId, now).map((t) => t.mastery),
     );
+  });
+
+  it("moves a future rating's event with its review, so undoing the rating removes both", () => {
+    const db = openDatabase(":memory:");
+    const { planId, topicId } = bookPlan(db);
+    db.prepare(
+      `INSERT INTO cards (id, plan_id, topic_id, front, back, grounding, created_at)
+       VALUES ('c', ?, ?, 'f', 'b', 'sources', 1)`,
+    ).run(planId, topicId);
+    rateCard(db, "c", "good", 4_102_444_800_000);
+    const file = exportPlan(db, planId, { progress: true });
+
+    const fresh = openDatabase(":memory:");
+    const copy = importPlan(fresh, planFileSchema.parse(file), 1_000_000);
+    const review = fresh.prepare("SELECT id FROM card_reviews").get() as { id: string };
+    undoRating(fresh, review.id);
+    expect(
+      fresh.prepare("SELECT count(*) AS n FROM learning_events WHERE plan_id=? AND kind='card_rated'").get(copy),
+    ).toEqual({ n: 0 });
   });
 
   it("still rejects a file whose progress names a card it does not contain", () => {

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { readdir, readFile, statfs } from "node:fs/promises";
 import { homedir, totalmem } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 
 export type GpuVendor = "apple" | "nvidia" | "amd" | "intel" | "other";
 export type Gpu = {
@@ -178,12 +178,22 @@ export type Exec = (
   timeoutMs: number,
 ) => Promise<string>;
 
+/** The Windows folder, which only an administrator can write to. */
+const systemRoot = () => process.env.SystemRoot ?? "C:\\Windows";
+
 const run: Exec = (file, args, timeoutMs) =>
   new Promise((resolve, reject) => {
     execFile(
       file,
       args,
-      { timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 },
+      {
+        timeout: timeoutMs,
+        windowsHide: true,
+        maxBuffer: 1024 * 1024,
+        // Windows looks for a command in the working folder before PATH, and core runs in the folder Pyxis was started
+        // from (Downloads, when a .pyxis file there opened it), so a planted nvidia-smi.exe could run.
+        ...(process.platform === "win32" ? { cwd: systemRoot() } : {}),
+      },
       (error, stdout) => (error ? reject(error) : resolve(String(stdout))),
     );
   });
@@ -242,7 +252,8 @@ export async function probeGpus(
     } else if (platform === "win32") {
       others = parseWindowsVideo(
         await exec(
-          "powershell.exe",
+          // By full path, as in install.ts, so a powershell.exe in the working folder is never picked up.
+          win32.join(systemRoot(), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
           ["-NoProfile", "-NonInteractive", "-Command", windowsScript],
           10000,
         ),
