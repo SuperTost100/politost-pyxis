@@ -49,6 +49,26 @@ describe("importSmartbook", () => {
     expect(retrieve(db, "vettore").hits).toHaveLength(1);
   });
 
+  it("imports a chapter full of image blocks that never close without freezing", () => {
+    // content-core 0.4.0 scanned to the end of the text once per opening: this chapter took about 7 s there.
+    const db = openDatabase(":memory:");
+    const started = performance.now();
+    const imported = importSmartbook(
+      db,
+      pack({
+        "smartbook.json": JSON.stringify({
+          id: "open-images",
+          title: "Open images",
+          access: "public",
+          chapters: [{ id: "c1", number: 1, title: "Moti", file: "01.md" }],
+        }),
+        "chapters/01.md": "## p1 | Energia\n" + ':::image{src="a\n'.repeat(16_000),
+      }),
+    );
+    expect(imported.passages).toBeGreaterThan(0);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it("replaces a {{formula:N}} mention with the formula, in any chapter and in exercises, and keeps one the book lacks", () => {
     const db = openDatabase(":memory:");
     importSmartbook(

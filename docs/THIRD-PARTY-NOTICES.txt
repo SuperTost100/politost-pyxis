@@ -25506,7 +25506,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 
-@politost/content-core 0.4.0
+@politost/content-core 0.8.0
 License metadata: MIT
 
 --- LICENSE ---
