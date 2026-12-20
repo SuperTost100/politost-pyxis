@@ -223,7 +223,7 @@ SOFTWARE.
 
 ========================================================================
 
-@babel/runtime 7.29.17
+@babel/runtime 7.29.20
 License metadata: MIT
 
 --- LICENSE ---
@@ -253,7 +253,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-@babel/runtime 8.1.5
+@babel/runtime 8.1.8
 License metadata: MIT
 
 --- LICENSE ---
@@ -932,10 +932,12 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ========================================================================
 
-@mixmark-io/domino 2.2.0
-License metadata: BSD-2-Clause
+@mixmark-io/domino 2.3.0
+License metadata: (BSD-2-Clause AND MIT)
 
 --- LICENSE ---
+The BSD-2-Clause License
+
 Copyright (c) 2011 The Mozilla Foundation.
 All rights reserved.
 
@@ -961,6 +963,30 @@ PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
 LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--- 
+
+The MIT License
+
+Copyright (c) 2010-2026 Google LLC. https://angular.dev/license
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 
 ========================================================================
@@ -26189,7 +26215,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ========================================================================
 
-@rc-component/listy 1.4.0
+@rc-component/listy 1.5.0
 License metadata: MIT
 
 --- LICENSE ---
@@ -27275,7 +27301,7 @@ SOFTWARE.
 
 ========================================================================
 
-@tanstack/query-core 5.108.4
+@tanstack/query-core 5.108.9
 License metadata: MIT
 
 --- LICENSE ---
@@ -27304,7 +27330,7 @@ SOFTWARE.
 
 ========================================================================
 
-@tanstack/react-query 5.108.4
+@tanstack/react-query 5.108.9
 License metadata: MIT
 
 --- LICENSE ---
@@ -27420,7 +27446,7 @@ License metadata: MIT
 
 ========================================================================
 
-@types/d3-selection 3.0.13
+@types/d3-selection 3.0.14
 License metadata: MIT
 
 --- LICENSE ---
@@ -27710,7 +27736,7 @@ License metadata: MIT
 
 ========================================================================
 
-@types/node 26.6.11
+@types/node 26.6.12
 License metadata: MIT
 
 --- LICENSE ---
@@ -27739,7 +27765,7 @@ License metadata: MIT
 
 ========================================================================
 
-@types/react 19.3.3
+@types/react 19.3.4
 License metadata: MIT
 
 --- LICENSE ---
@@ -27884,7 +27910,7 @@ License metadata: MIT
 
 ========================================================================
 
-@typescript/typescript-linux-x64 7.0.2
+@typescript/typescript-linux-x64 7.1.2
 License metadata: Apache-2.0
 
 --- LICENSE ---
@@ -28169,37 +28195,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ---------------------------------------------------------
 
-github.com/go-json-experiment/json v0.0.0-20260623181947-01eb4420fa68 - BSD-3-Clause
-
-
-Copyright 2010 The Go Authors
-Copyright 2011 The Go Authors
-Copyright 2016 The Go Authors
-Copyright 2018 The Go Authors
-Copyright 2020 The Go Authors
-Copyright 2021 The Go Authors
-Copyright 2022 The Go Authors
-Copyright 2023 The Go Authors
-Copyright 2024 The Go Authors
-Copyright (c) 2020 The Go Authors
-
-Copyright (c) <year> <owner> . All rights reserved.
-
-Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
-
-   1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
-
-   2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
-
-   3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
----------------------------------------------------------
-
----------------------------------------------------------
-
-golang.org/x/sync v0.21.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
+golang.org/x/sync v0.23.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 
 Copyright 2009 The Go Authors
@@ -28214,7 +28210,7 @@ BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 ---------------------------------------------------------
 
-golang.org/x/sys v0.46.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
+golang.org/x/sys v0.48.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 
 Copyright 2009 The Go Authors
@@ -28242,7 +28238,7 @@ BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 ---------------------------------------------------------
 
-golang.org/x/term v0.44.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
+golang.org/x/term v0.46.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 
 Copyright 2009 The Go Authors
@@ -28257,7 +28253,7 @@ BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 ---------------------------------------------------------
 
-golang.org/x/text v0.38.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
+golang.org/x/text v0.42.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 
 (c) AeHa (c)
@@ -28329,7 +28325,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---------------------------------------------------------
 
-github.com/mackerelio/go-osstat v0.2.7 - Apache-2.0
+github.com/mackerelio/go-osstat v0.2.8 - Apache-2.0
 
 
 Copyright 2017-2019 Hatena Co., Ltd.
@@ -28383,7 +28379,6 @@ SOFTWARE.
 ---------------------------------------------------------
 
 
-
 ========================================================================
 
 @ungap/structured-clone 1.4.0
@@ -28425,7 +28420,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ========================================================================
 
-@xyflow/react 13.0.3
+@xyflow/react 13.1.0
 License metadata: MIT
 
 --- LICENSE ---
@@ -28454,7 +28449,7 @@ SOFTWARE.
 
 ========================================================================
 
-@xyflow/system 1.0.1
+@xyflow/system 1.0.2
 License metadata: MIT
 
 --- LICENSE ---
@@ -28483,7 +28478,7 @@ SOFTWARE.
 
 ========================================================================
 
-antd 6.7.2
+antd 6.7.4
 License metadata: MIT
 
 --- LICENSE ---
@@ -28513,36 +28508,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-argparse 1.0.10
-License metadata: MIT
-
---- LICENSE ---
-(The MIT License)
-
-Copyright (C) 2012 by Vitaly Puzrin
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-
-========================================================================
-
-argparse 3.0.4
+argparse 3.0.5
 License metadata: PSF-2.0
 
 --- LICENSE ---
@@ -30303,7 +30269,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 
-dompurify 3.5.1
+dompurify 3.5.2
 License metadata: (MPL-2.0 OR Apache-2.0)
 
 --- LICENSE ---
@@ -30908,7 +30874,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 
-domutils 4.1.1
+domutils 4.1.2
 License metadata: BSD-2-Clause
 
 --- LICENSE ---
@@ -31252,7 +31218,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-fflate 0.8.3
+fflate 0.8.4
 License metadata: MIT
 
 --- LICENSE ---
@@ -31591,7 +31557,7 @@ License metadata: Apache-2.0
 
 ========================================================================
 
-global-agent 4.1.8
+global-agent 4.1.11
 License metadata: BSD-3-Clause
 
 --- LICENSE ---
@@ -32419,7 +32385,7 @@ IN THE SOFTWARE.
 
 ========================================================================
 
-i18next 27.2.10
+i18next 27.2.15
 License metadata: MIT
 
 --- LICENSE ---
@@ -33653,7 +33619,7 @@ SOFTWARE.
 
 ========================================================================
 
-libheif-js 1.23.5
+libheif-js 1.23.7
 License metadata: LGPL-3.0
 
 --- LICENSE ---
@@ -33825,7 +33791,7 @@ Library.
 
 
 --- COPYING ---
-Source: https://raw.githubusercontent.com/strukturag/libheif/413e2a87e6a70b3eccc3a3adc5801179dd2d9e00/COPYING
+Source: https://raw.githubusercontent.com/strukturag/libheif/12a259a5882dd99d45ec5fc77e296a3b620d1e2e/COPYING
 SHA-256: fa81ce652315b013359d6e8e4744335f31a50c7c192907176d3632f78a3b4596
 
 * The library `libheif` is distributed under the terms of the GNU Lesser General Public License.
@@ -35579,7 +35545,7 @@ SOFTWARE.
 
 
 --- libheif build-emscripten.sh ---
-Source: https://raw.githubusercontent.com/strukturag/libheif/413e2a87e6a70b3eccc3a3adc5801179dd2d9e00/build-emscripten.sh
+Source: https://raw.githubusercontent.com/strukturag/libheif/12a259a5882dd99d45ec5fc77e296a3b620d1e2e/build-emscripten.sh
 SHA-256: 30bb603cea13ecb9fe05883f16b85a3d22e9b418fe6b961e89042ef80a536087
 
 #!/bin/bash
@@ -35788,8 +35754,8 @@ emcc -Wl,--whole-archive "$LIBHEIFA" -Wl,--no-whole-archive \
 
 
 --- libheif-js build scripts/install.js ---
-Source: https://raw.githubusercontent.com/catdad-experiments/libheif-js/d8ec4bc3bc5bf8055975577bccbbc7e1d7313c2d/scripts/install.js
-SHA-256: 544a3fe9fc953294f3db075f6258dc57e2bc4ed6a513e7c3ecd15ef66ce5d37d
+Source: https://raw.githubusercontent.com/catdad-experiments/libheif-js/58e826020e6d52021d9351427a4c037cbc554212/scripts/install.js
+SHA-256: 7da0a0c8e5352e2deec0cfbaec0af894846beaa11a36d7730e18b4a91922f367
 
 /* eslint-disable no-console */
 const path = require('path');
@@ -35802,7 +35768,7 @@ const gunzip = require('gunzip-maybe');
 const esbuild = require('esbuild');
 const { nodeModulesPolyfillPlugin } = require('esbuild-plugins-node-modules-polyfill');
 
-const version = 'v1.23.5';
+const version = 'v1.23.7';
 
 const tarball = `https://github.com/catdad-experiments/libheif-emscripten/releases/download/${version}/libheif.tar.gz`;
 const file = process.argv[2];
@@ -35970,7 +35936,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ========================================================================
 
-linkify-it 6.1.0
+linkify-it 6.1.2
 License metadata: MIT
 
 --- LICENSE ---
@@ -36270,7 +36236,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 
-lucide-react 1.87.0
+lucide-react 1.94.0
 License metadata: ISC
 
 --- LICENSE ---
@@ -36321,7 +36287,7 @@ SOFTWARE.
 
 ========================================================================
 
-mammoth 1.13.0
+mammoth 1.13.1
 License metadata: BSD-2-Clause
 
 --- LICENSE ---
@@ -36351,7 +36317,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 
-markdown-it 15.0.3
+markdown-it 15.1.1
 License metadata: MIT
 
 --- LICENSE ---
@@ -36876,7 +36842,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-mdast-util-to-markdown 2.2.5
+mdast-util-to-markdown 2.2.6
 License metadata: MIT
 
 --- license ---
@@ -86424,7 +86390,7 @@ SOFTWARE.
 
 ========================================================================
 
-react-i18next 18.0.3
+react-i18next 18.0.4
 License metadata: MIT
 
 --- LICENSE ---
@@ -86512,7 +86478,7 @@ SOFTWARE.
 
 ========================================================================
 
-react-router 8.5.3
+react-router 8.5.5
 License metadata: MIT
 
 --- LICENSE.md ---
@@ -87120,38 +87086,6 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-
-========================================================================
-
-sprintf-js 1.0.3
-License metadata: BSD-3-Clause
-
---- LICENSE ---
-Copyright (c) 2007-2014, Alexandru Marasteanu <hello [at) alexei (dot] ro>
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-* Redistributions of source code must retain the above copyright
-  notice, this list of conditions and the following disclaimer.
-* Redistributions in binary form must reproduce the above copyright
-  notice, this list of conditions and the following disclaimer in the
-  documentation and/or other materials provided with the distribution.
-* Neither the name of this software nor the names of its contributors may be
-  used to endorse or promote products derived from this software without
-  specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
-ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
-ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
-LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
-ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ========================================================================
@@ -88301,7 +88235,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ========================================================================
 
-typescript 7.0.2
+typescript 7.1.2
 License metadata: Apache-2.0
 
 --- LICENSE ---
@@ -88586,37 +88520,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ---------------------------------------------------------
 
-github.com/go-json-experiment/json v0.0.0-20260623181947-01eb4420fa68 - BSD-3-Clause
-
-
-Copyright 2010 The Go Authors
-Copyright 2011 The Go Authors
-Copyright 2016 The Go Authors
-Copyright 2018 The Go Authors
-Copyright 2020 The Go Authors
-Copyright 2021 The Go Authors
-Copyright 2022 The Go Authors
-Copyright 2023 The Go Authors
-Copyright 2024 The Go Authors
-Copyright (c) 2020 The Go Authors
-
-Copyright (c) <year> <owner> . All rights reserved.
-
-Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
-
-   1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
-
-   2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
-
-   3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
----------------------------------------------------------
-
----------------------------------------------------------
-
-golang.org/x/sync v0.21.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
+golang.org/x/sync v0.23.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 
 Copyright 2009 The Go Authors
@@ -88631,7 +88535,7 @@ BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 ---------------------------------------------------------
 
-golang.org/x/sys v0.46.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
+golang.org/x/sys v0.48.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 
 Copyright 2009 The Go Authors
@@ -88659,7 +88563,7 @@ BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 ---------------------------------------------------------
 
-golang.org/x/term v0.44.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
+golang.org/x/term v0.46.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 
 Copyright 2009 The Go Authors
@@ -88674,7 +88578,7 @@ BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 ---------------------------------------------------------
 
-golang.org/x/text v0.38.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
+golang.org/x/text v0.42.0 - BSD-3-Clause AND LicenseRef-scancode-google-patent-license-golang
 
 
 (c) AeHa (c)
@@ -88746,7 +88650,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---------------------------------------------------------
 
-github.com/mackerelio/go-osstat v0.2.7 - Apache-2.0
+github.com/mackerelio/go-osstat v0.2.8 - Apache-2.0
 
 
 Copyright 2017-2019 Hatena Co., Ltd.
@@ -88798,7 +88702,6 @@ SOFTWARE.
 
 
 ---------------------------------------------------------
-
 
 
 ========================================================================
@@ -88884,7 +88787,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-undici 8.14.0
+undici 8.14.1
 License metadata: MIT
 
 --- LICENSE ---
