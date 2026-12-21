@@ -123,6 +123,28 @@ describe("displayMathLines", () => {
   });
 });
 
+describe("punctuation after a display formula", () => {
+  it("goes inside the formula, so it never opens the next paragraph alone", () => {
+    expect(displayMathLines("La serie\n$$\n\\sum \\frac{1}{n^q}\n$$\n. Per q ≥ 1 diverge")).toBe(
+      "La serie\n$$\n\\sum \\frac{1}{n^q}\\text{.}\n$$\nPer q ≥ 1 diverge",
+    );
+    // A blank line between them, a comma, and punctuation that is all its line holds.
+    expect(displayMathLines("$$\nx^2\n$$\n\n, dove x > 0")).toBe("$$\nx^2\\text{,}\n$$\n\ndove x > 0");
+    expect(displayMathLines("$$\nx^2\n$$\n.\n\nAltro")).toBe("$$\nx^2\\text{.}\n$$\n\n\nAltro");
+    // In a list item the formula's lines keep the item's indent.
+    expect(displayMathLines("1. Passo\n   $$\n   x^2\n   $$\n   ; poi")).toBe("1. Passo\n   $$\n   x^2\\text{;}\n   $$\n   poi");
+  });
+
+  it("leaves text that only starts with a number or an ellipsis, and a formula on one line that stays inline", () => {
+    const decimal = "$$\nx^2\n$$\n.5 è il valore";
+    expect(displayMathLines(decimal)).toBe(decimal);
+    const words = "$$\nx^2\n$$\nPer q ≥ 1";
+    expect(displayMathLines(words)).toBe(words);
+    const inline = "La serie $$\\sum a_n$$. Per q ≥ 1 diverge";
+    expect(displayMathLines(inline)).toBe(inline);
+  });
+});
+
 describe("bold markers inside math", () => {
   it("turns ** inside a formula into \\mathbf instead of two asterisk glyphs", () => {
     expect(normalizeMathDelimiters("$a \\subset **b** \\subset **c**$")).toBe(
