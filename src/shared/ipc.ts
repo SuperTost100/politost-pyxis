@@ -1526,6 +1526,8 @@ export const requests = {
     output: z.object({
       // LES-03: a gap drill's short explanation, shown above its questions.
       explanation: z.string().optional(),
+      /** The name a quiz asked for in a chat has on its card, which its page shows in place of the topic's. */
+      title: z.string().optional(),
       draft: z
         .object({
           picks: z.record(z.string(), z.string()),
@@ -1808,6 +1810,7 @@ export const requests = {
         z.object({
           id: z.string(),
           topicId: z.string(),
+          topicTitle: z.string(),
           severity: z.enum(["severe", "minor"]).nullable(),
           misconception: z.string().nullable(),
           open: z.boolean(),

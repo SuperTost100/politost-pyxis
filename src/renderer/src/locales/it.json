@@ -3530,6 +3530,8 @@
       "engine-missing": "Nessuno strumento AI è collegato, e a Pyxis ne serve uno per farlo.",
       "disclosure-required": "Prima conferma cosa riceve questo strumento, nelle Impostazioni, Strumenti AI.",
       "stream-truncated": "Lo strumento si è fermato prima di finire la risposta.",
+      "network": "Non riesco a raggiungere lo strumento AI. Controlla la connessione e riprova, oppure scegli un altro strumento in Impostazioni, Strumenti AI.",
+      "networkNamed": "Non riesco a raggiungere {{name}}. Controlla la connessione e riprova, oppure scegli un altro strumento in Impostazioni, Strumenti AI.",
       "signedOutNamed": "{{name}} ha rifiutato l'accesso, che probabilmente è scaduto. Finché non accedi di nuovo, Pyxis non lo usa.",
       "modelNotIncludedNamed": "Il tuo abbonamento a {{name}} non include il modello che serviva qui. Scegli un altro modello o un altro strumento nelle Impostazioni.",
       "retiredTool": "Questa richiesta era affidata a {{name}}, che Pyxis non usa più. Riprova e la farà un altro strumento."

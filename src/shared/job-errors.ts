@@ -16,6 +16,7 @@ export const ENGINE_ERROR_CODES: ReadonlySet<string> = new Set([
   "model-not-included",
   "timeout",
   "stream-truncated",
+  "network",
 ]);
 
 /** Codes a job stops with that the window names with a message of their own. */
