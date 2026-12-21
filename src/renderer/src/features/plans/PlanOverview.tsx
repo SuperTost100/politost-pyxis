@@ -24,7 +24,7 @@ import { openSourceViewer } from "../../components/SourceViewer";
 import { Tag } from "../../components/Tag";
 import { Working } from "../../components/Working";
 import { errorDetails } from "../../lib/errorDetails";
-import { dayText } from "../../lib/dates";
+import { dayText, isTime } from "../../lib/dates";
 import { invoke } from "../../lib/ipc";
 import {
   partsQuery,
@@ -324,7 +324,13 @@ function ExamPage({ planId }: { planId: string }) {
           <span>
             {[
               data.importedFrom?.author,
-              dayText(data.importedFrom?.exportedAt ?? data.importedFrom?.importedAt ?? 0, i18n.language),
+              // An imported file can carry a creation time no Date can hold: the import's own time stands in for it.
+              dayText(
+                typeof data.importedFrom?.exportedAt === "number" && isTime(data.importedFrom.exportedAt)
+                  ? data.importedFrom.exportedAt
+                  : (data.importedFrom?.importedAt ?? 0),
+                i18n.language,
+              ),
             ]
               .filter(Boolean)
               .join(" · ")}

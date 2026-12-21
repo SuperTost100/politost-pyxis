@@ -152,6 +152,15 @@ describe("reading a free book before it is added", () => {
     ctx.db.close();
   });
 
+  it("says whether an add made the book's source, so a caller undoing its own add leaves a book that was already here", async () => {
+    const ctx = setup();
+    const first = await ctx.handlers.importBook({ id: "fisica-demo" });
+    expect(first.created).toBe(true);
+    const again = await ctx.handlers.importBook({ id: "fisica-demo" });
+    expect(again).toMatchObject({ sourceId: first.sourceId, created: false });
+    ctx.db.close();
+  });
+
   it("reads a book that was added with no network at all, after the catalog it was read from has expired", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const ctx = setup();

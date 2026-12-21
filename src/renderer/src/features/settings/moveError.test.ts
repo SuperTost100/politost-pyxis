@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import en from "../../locales/en.json";
+import it_ from "../../locales/it.json";
 import { moveErrorKey } from "./moveError";
 
 /** How a main-process error reaches the page: Electron wraps the message. */
@@ -21,5 +23,13 @@ describe("moveErrorKey", () => {
     expect(moveErrorKey(remote("workspace-move-recovery-unavailable"))).toBe("settings.moveRecovery");
     expect(moveErrorKey(remote("workspace-move-copy-mismatch"))).toBe("settings.moveFailed");
     expect(moveErrorKey("")).toBe("settings.moveFailed");
+  });
+
+  it("words the system's reasons without blaming the chosen folder, since they can come from the old workspace or the settings too", () => {
+    // EACCES can come from reading the current workspace, and ENOSPC from saving the settings on the system disk.
+    for (const key of ["moveNoPermission", "moveNoSpace", "moveBusy", "moveTooLong"] as const) {
+      expect(en.settings[key]).not.toMatch(/\bthat folder\b|\bthere\b/);
+      expect(it_.settings[key]).not.toMatch(/quella cartella/);
+    }
   });
 });

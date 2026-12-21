@@ -1,4 +1,7 @@
-/** Pyxis's own refusals, and the system errors a copy into a folder stops with, each with its message. */
+/**
+ * Pyxis's own refusals, and the system errors a move stops with, each with its message. A system error can come from
+ * the old workspace, the new folder or the settings, so its message does not say which.
+ */
 const REASONS: Array<[RegExp, string]> = [
   [/workspace-move-destination-exists/, "settings.moveExists"],
   [/workspace-move-path-overlap/, "settings.moveOverlap"],

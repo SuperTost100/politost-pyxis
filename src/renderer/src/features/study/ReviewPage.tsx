@@ -177,9 +177,12 @@ export function ReviewPage() {
         {(shown?.drills ?? []).map((drill) => {
           const recovery = DRILL_STATES[drill.state] ?? DRILL_STATES.failed!;
           // A drill that failed for want of an AI tool says so and offers to connect one, since Riprova cannot work yet.
-          const missing = drill.state === "failed" && isEngineMissing(drill.error ?? "")
+          // A drill that failed for want of a tool: with none connected now the way to Settings, and once one is the
+          // drill's own Riprova, each with the shared sentence.
+          const toolView = drill.state === "failed" && isEngineMissing(drill.error ?? "")
             ? describeEngineError("engines.errors.engine-missing")
             : undefined;
+          const missing = toolView?.missing ? toolView : undefined;
           const said = t(`cards.reviewDrill${recovery.key}`, { topic: drill.title, count: drill.want });
           return (
             <Notice
@@ -204,7 +207,7 @@ export function ReviewPage() {
                   : undefined
               }
             >
-              {missing ? `${said} ${missing.text}` : said}
+              {toolView ? `${said} ${toolView.text}` : said}
             </Notice>
           );
         })}

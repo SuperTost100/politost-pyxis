@@ -349,8 +349,9 @@ export function LibraryPanel({
           onImported?.([...new Set(outcome.ids)]);
         }
       }
-      // Nothing came in and something failed: the error shows as a notice, with its own recovery.
-      if (!outcome.ids.length && firstError) throw firstError;
+      // The only file failed and nothing was left out: the error shows as a notice, with its own recovery. With more to
+      // say, the result names each file and item on its own line.
+      if (!outcome.ids.length && firstError && outcome.failed.length === 1 && !outcome.skipped) throw firstError;
       return outcome;
     },
     onSuccess: (value) => {

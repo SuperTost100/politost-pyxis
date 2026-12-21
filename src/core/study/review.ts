@@ -501,7 +501,13 @@ export function startReview(
   const missing = Math.max(gapWant - gapRows.length, wanted.length);
   const drills: Drill[] = wanted.flatMap((bucket, index) => {
     try {
-      const { jobId } = enqueueGapDrill(db, options.runner!, { planId, topicId: bucket.topicId, gapId: bucket.gapId });
+      // With no AI tool the drill is still queued, so the review lists it and says what to connect.
+      const { jobId } = enqueueGapDrill(
+        db,
+        options.runner!,
+        { planId, topicId: bucket.topicId, gapId: bucket.gapId },
+        { withoutEngine: true },
+      );
       const want = Math.floor(missing / wanted.length) + (index < missing % wanted.length ? 1 : 0);
       return [{ topicId: bucket.topicId, gapId: bucket.gapId, jobId, want }];
     } catch {

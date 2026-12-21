@@ -39,15 +39,19 @@ export function isEngineMissing(err: unknown): boolean {
 /**
  * What a screen says for an engine error. A refused sign-in names the engine and offers its sign-in, and a model the
  * subscription leaves out names the engine and offers a choice of another model, when the error says which engine it
- * was. Every other error keeps its own message.
+ * was. Every other error keeps its own message. `connectedNow` says whether a tool is connected at this moment, which
+ * decides what an error for want of one offers.
  */
 export function engineErrorView(
   key: string,
   provider: string | undefined,
   name?: string,
+  connectedNow = false,
 ): EngineErrorView {
-  // Every screen says the same thing when no tool is connected, and offers the same way to connect one.
-  if (key === ENGINE_MISSING) return { key, params: {}, connect: true };
+  // Every screen says the same thing when no tool is connected, and offers the same way to connect one. A failure
+  // stored from before a tool was connected says it can run now, and the screen offers its own Riprova.
+  if (key === ENGINE_MISSING)
+    return connectedNow ? { key: `${ENGINE_MISSING}-since`, params: {} } : { key, params: {}, connect: true };
   // A saved error that names a tool Pyxis no longer offers is history: it says what the work was set to run on, and
   // offers no sign-in and no choice of its models, which no longer exist.
   if (

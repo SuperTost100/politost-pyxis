@@ -190,9 +190,10 @@ export function useExamDraft({
     if (!title.trim() || starting) return null;
     setStartError(null);
     setStarting(true);
-    // The book this attempt downloaded. A creation that does not go through takes it out of the Library again, so a
-    // failed exam leaves nothing behind, and the offer comes back ticked for the next try.
-    let added: { sourceId: string; title: string } | null = null;
+    // The book this attempt put in the exam. A creation that does not go through takes it out of the Library again when
+    // this attempt downloaded it (`created`), so a failed exam leaves nothing behind and a copy that was already there
+    // stays. The offer comes back ticked for the next try.
+    let added: { sourceId: string; title: string; created: boolean } | null = null;
     let made = false;
     try {
       if (offered && bookOn) {
@@ -235,7 +236,7 @@ export function useExamDraft({
       if (key !== "errors.aborted") setStartError(key || "wizard.failed");
       return null;
     } finally {
-      if (added && !made) await takeBack(added.sourceId);
+      if (added?.created && !made) await takeBack(added.sourceId);
       setStarting(false);
     }
   }

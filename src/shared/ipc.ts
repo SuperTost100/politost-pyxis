@@ -3758,6 +3758,8 @@ export const requests = {
       jobId: z.string().optional(),
       title: z.string(),
       subject: z.string(),
+      /** True when this add made the source; false when the book was already here and that copy is returned. */
+      created: z.boolean(),
     }),
   },
   /**

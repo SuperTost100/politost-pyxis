@@ -6,6 +6,15 @@ describe("engineErrorView", () => {
     const view = { key: "engines.errors.engine-missing", params: {}, connect: true };
     expect(engineErrorView("engines.errors.engine-missing", undefined)).toEqual(view);
     expect(engineErrorView("engines.errors.engine-missing", "codex")).toEqual(view);
+    expect(engineErrorView("engines.errors.engine-missing", undefined, undefined, false)).toEqual(view);
+  });
+
+  it("says a stored failure for want of a tool can run again once a tool is connected, with no way to Settings", () => {
+    // The screen then offers its own Riprova, as for any other failure.
+    expect(engineErrorView("engines.errors.engine-missing", undefined, undefined, true)).toEqual({
+      key: "engines.errors.engine-missing-since",
+      params: {},
+    });
   });
 
   it("finds the missing tool in a request error, a job's error text and a message key", () => {

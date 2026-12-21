@@ -1625,12 +1625,15 @@ export function MapPage() {
           job.state === "failed" && job.error && errorKey && errorKey !== "jobs.failedGeneral"
             ? describeEngineError(errorKey, jobErrorEngine(job.error))
             : undefined;
+        // A build that failed for want of an AI tool says so in the shared sentence alone.
+        const forTool = Boolean(failure) && isEngineMissing(job.error ?? "");
         return (
           // How the last build ended, as a notice with its way back: Riprova or Riprendi, and Chiudi, as in Attività.
-          // A build that failed for want of an AI tool offers the way to connect one instead: Riprova could not work.
+          // A build that failed for want of an AI tool offers the way to connect one instead while none is connected,
+          // since Riprova could not work, and Riprova once one is.
           <div className="px-map-notice px-map-recover">
             <Notice
-              tone={job.state === "failed" && !failure?.missing ? "danger" : job.state === "cancelled" ? "info" : "warning"}
+              tone={job.state === "failed" && !forTool ? "danger" : job.state === "cancelled" ? "info" : "warning"}
               action={
                 failure?.missing
                   ? failure.action
@@ -1648,7 +1651,7 @@ export function MapPage() {
                   ? failure
                     ? `${t("map.lastFailed")}. ${failure.text}`
                     : t("map.lastFailed")
-                  : failure?.missing
+                  : failure && forTool
                     ? failure.text
                     : failure
                       ? `${t("map.generateFailed")} ${failure.text}`

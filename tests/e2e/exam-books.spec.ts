@@ -235,6 +235,33 @@ test("After a creation that failed the book is taken back out, offered and ticke
   }
 });
 
+test("A failed creation leaves the book where it was when the add found it already here", async () => {
+  test.setTimeout(180_000);
+  const lose = join(tmpdir(), `pyxis-exam-books-lose-${process.pid}-${Date.now()}`);
+  const run = await start({ PYXIS_E2E_READ_FAIL: `plans.create=${lose}` });
+  const { page, userData } = run;
+  try {
+    // A copy of the book a chat brought in: it is not in the Library, so the form still offers the book.
+    const seed = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10_000 });
+    seed.exec(`INSERT INTO sources (id, kind, title, status, library, catalog_id, created_at, updated_at)
+      VALUES ('chat-copy', 'smartbook', 'Fisica 1', 'ready', 0, 'fisica-1', 1, 1);`);
+    seed.close();
+    await toMaterial(page, "Fisica 1");
+    await expect(row(page)).toBeVisible({ timeout: 30_000 });
+    writeFileSync(lose, "");
+    await page.getByRole("button", { name: "Crea l'esame" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Qualcosa non ha funzionato" })).toBeVisible({ timeout: 30_000 });
+    // The add took that copy instead of downloading the book, so undoing the failed creation does not remove it.
+    await expect
+      .poll(() => db<{ id: string; status: string }>(userData, "SELECT id, status FROM sources WHERE kind = 'smartbook'"), { timeout: 30_000 })
+      .toEqual([{ id: "chat-copy", status: "ready" }]);
+    expect(db(userData, "SELECT id FROM plans")).toEqual([]);
+  } finally {
+    await finish(run);
+    rmSync(lose, { force: true });
+  }
+});
+
 test("A reader stays on the book it was opened for when a failed creation takes that book back out", async () => {
   test.setTimeout(180_000);
   const lose = join(tmpdir(), `pyxis-exam-books-lose-${process.pid}-${Date.now()}`);

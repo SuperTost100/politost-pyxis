@@ -338,7 +338,7 @@ test("a workspace move into a folder Pyxis cannot write to says why, and keeps t
       location.hash = "/settings/data";
     });
     await page.getByRole("button", { name: "Sposta lo spazio di lavoro", exact: true }).click();
-    await expect(page.getByText(/^Pyxis non ha il permesso di scrivere in quella cartella/)).toBeVisible();
+    await expect(page.getByText(/^Il sistema non ha permesso a Pyxis di leggere o scrivere un file/)).toBeVisible();
     expect(await page.evaluate(() => window.pyxis.workspacePath())).toBe(original);
   } finally {
     await app.close();

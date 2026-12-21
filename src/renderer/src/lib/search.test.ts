@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { searchMatcher, snippetText } from "./search";
+import { MARKDOWN_LINK, searchMatcher, snippetText } from "./search";
 
 describe("searchMatcher", () => {
   it("finds a title whatever its accents, case and apostrophes", () => {
@@ -33,5 +33,24 @@ describe("snippetText", () => {
     );
     expect(snippetText("1. Primo punto\n2. Secondo punto")).toBe("Primo punto Secondo punto");
     expect(snippetText("parola ".repeat(40), 20)).toBe("parola parola parola");
+  });
+
+  it("leaves a formula as it is written, underscores and braces included", () => {
+    expect(snippetText("La stima $\\hat{x}_{n} + \\hat{y}_{m}$ è _corretta_.")).toBe(
+      "La stima $\\hat{x}_{n} + \\hat{y}_{m}$ è corretta.",
+    );
+    expect(snippetText("**Vale $x_1 * y_2 * z$ sempre**")).toBe("Vale $x_1 * y_2 * z$ sempre");
+    expect(snippetText("$$\n\\sum_{k} a_k \\cdot b_k\n$$")).toBe("$$ \\sum_{k} a_k \\cdot b_k $$");
+  });
+
+  it("reads a link's words without crossing another bracket, so a run of brackets is read once", () => {
+    // Each attempt stops at the next bracket or parenthesis, so a match never spans another link's opening.
+    expect("[a [b](x)".match(MARKDOWN_LINK)).toEqual(["[b](x)"]);
+    expect("[a](b [c](d)".match(MARKDOWN_LINK)).toEqual(["[c](d)"]);
+    // Long enough that a pattern rescanning to the end from every bracket would not finish inside the test's limit.
+    const brackets = "[".repeat(200_000);
+    expect(snippetText(`needle ${brackets}`)).toBe(`needle ${"[".repeat(133)}`);
+    const openings = "[](".repeat(70_000);
+    expect(snippetText(`needle ${openings}`)).toBe(`needle ${openings.slice(0, 133)}`);
   });
 });

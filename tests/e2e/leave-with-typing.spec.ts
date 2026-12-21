@@ -293,6 +293,15 @@ test("a half-filled new exam and a guided exam are asked about by every way out,
       await expect(leave).toHaveCount(0);
       await expect(page).toHaveURL(/#\/plans\/new\/guided$/);
     }
+    // With no AI tool the next step says so, and its way to Settings asks first too, as every other way out does.
+    await page.getByRole("button", { name: "Continua", exact: true }).click();
+    const connect = page.getByRole("button", { name: "Collega uno strumento" });
+    await expect(connect).toBeVisible({ timeout: 15_000 });
+    await connect.click();
+    await expect(leave).toBeVisible();
+    await expect(leave).toContainText("Le risposte che hai dato andranno perse.");
+    await leave.getByRole("button", { name: "Resta qui" }).click();
+    await expect(page).toHaveURL(/#\/plans\/new\/guided$/);
     await control("Nuovo esame").click();
     await clickSettled(page, leave.getByRole("button", { name: "Esci senza salvare" }));
     await expect(page).toHaveURL(/#\/plans\/new$/);

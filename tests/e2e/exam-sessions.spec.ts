@@ -20,6 +20,9 @@ function noonIn(days: number): Date {
 }
 const dmy = (date: Date) =>
   `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}/${date.getFullYear()}`;
+/** A date typed as an English speaker writes it, month first. */
+const mdy = (date: Date) =>
+  `${String(date.getMonth() + 1).padStart(2, "0")}/${String(date.getDate()).padStart(2, "0")}/${date.getFullYear()}`;
 const unfold = (ics: string) => ics.replace(/\r\n[ \t]/g, "").split("\r\n");
 
 test("EXAM-01 an exam holds a written and an oral session, and a finished exam can be archived and restored", async () => {
@@ -76,14 +79,14 @@ test("EXAM-01 an exam holds a written and an oral session, and a finished exam c
     const saveBar = page.getByRole("region", { name: "Changes to save" });
     // Nothing changed yet, so there is nothing to save.
     await expect(saveBar).toHaveCount(0);
-    await settingsPage.getByLabel("Exam date").fill(dmy(written));
+    await settingsPage.getByLabel("Exam date").fill(mdy(written));
     await page.keyboard.press("Enter");
     await settingsPage.getByLabel("Time (optional)").fill("09:30");
     await page.keyboard.press("Enter");
     await settingsPage.getByLabel("Name (optional)").fill("Written");
     await settingsPage.getByLabel("Place (optional)").fill("Aula 5");
     await settingsPage.getByRole("button", { name: "Add another session" }).click();
-    await settingsPage.getByLabel("Date", { exact: true }).fill(dmy(oral));
+    await settingsPage.getByLabel("Date", { exact: true }).fill(mdy(oral));
     await page.keyboard.press("Enter");
     await settingsPage.getByLabel("Time (optional)").nth(1).fill("14:00");
     await page.keyboard.press("Enter");
@@ -255,12 +258,12 @@ test("EXAM-01 an exam holds a written and an oral session, and a finished exam c
         location.hash = "/plans/new";
       });
       await page.getByLabel("Exam name").fill("Chimica");
-      await page.getByLabel("Exam date").fill(dmy(written));
+      await page.getByLabel("Exam date").fill(mdy(written));
       await page.keyboard.press("Enter");
       await page.getByLabel("Time (optional)").fill("10:00");
       await page.keyboard.press("Enter");
       await page.getByRole("button", { name: "Add another session" }).click();
-      await page.getByLabel("Date", { exact: true }).fill(dmy(oral));
+      await page.getByLabel("Date", { exact: true }).fill(mdy(oral));
       await page.keyboard.press("Enter");
       await page.getByLabel("Name (optional)").nth(1).fill("Oral");
       await expect(page.getByText("2 sessions, the first on")).toBeVisible();

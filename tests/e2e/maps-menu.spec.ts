@@ -1157,22 +1157,45 @@ test("a map page's menu stays open when a build of the map starts elsewhere, wit
   }
 });
 
-test("a map build that failed for want of an AI tool says so and leads to Settings › AI tools, with no Riprova", async () => {
+test("a map build that failed for want of an AI tool leads to Settings › AI tools while none is connected, and offers Riprova once one is", async () => {
   test.setTimeout(180_000);
   const { app, page, userData, errors } = await startApp({
     PYXIS_E2E_MAP_REPLIES: recorded([{ fail: "engine-missing" }]),
   });
   try {
     await askAndWait(page, "solo i teoremi", "failed");
+    // The recorded replies stand for a connected tool. Taking it away is what a computer with none looks like.
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    const tools = db.prepare("SELECT feature, selection_json, updated_at FROM feature_engines").all() as Array<{
+      feature: string;
+      selection_json: string;
+      updated_at: number;
+    }>;
+    db.exec("DELETE FROM feature_engines");
     await page.evaluate(() => {
       location.hash = "#/maps/an/t-real";
     });
+    await page.reload();
     const line = page.locator(".px-map-recover");
     await expect(line.locator(".px-notice")).toHaveText(/Nessuno strumento AI è collegato, e a Pyxis ne serve uno per farlo\./);
     await expect(line.locator(".px-notice")).not.toContainText("Riprova");
     await expect(line.locator(".px-notice")).toHaveClass(/\bis-warning\b/);
     await expect(line.getByRole("button")).toHaveText(["Dettagli", "Collega uno strumento", "Chiudi"]);
     await expectNoAxeViolations(page);
+    // A tool connected since: the stored failure says so and offers Riprova, which can work now.
+    const put = db.prepare("INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES (?, ?, ?)");
+    for (const tool of tools) put.run(tool.feature, tool.selection_json, tool.updated_at);
+    db.close();
+    await page.reload();
+    await expect(line.locator(".px-notice")).toHaveText(
+      /Quando Pyxis ci ha provato non c’era nessuno strumento AI collegato\. Ora ce n’è uno, quindi puoi riprovare\./,
+    );
+    await expect(line.getByRole("button")).toHaveText(["Dettagli", "Riprova", "Chiudi"]);
+    // Without a tool again, the way to Settings comes back and leads there.
+    const again = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    again.exec("DELETE FROM feature_engines");
+    again.close();
+    await page.reload();
     await line.getByRole("button", { name: "Collega uno strumento" }).click();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/settings/engines");
     expect(errors).toEqual([]);
