@@ -358,7 +358,7 @@ const ASKS_BACK_MAX = 300;
  */
 export function asksBack(body: string): boolean {
   const text = splitFollowups(splitChecks(body).body).body.trim();
-  return text.length > 0 && text.length <= ASKS_BACK_MAX && /\?["»”)]*$/.test(text) && !/\$|\\\[|```/.test(text);
+  return text.length > 0 && text.length <= ASKS_BACK_MAX && /\?["»”)]*$/.test(text) && !/\$|\\\[|```|~~~/.test(text);
 }
 
 /** `wider` is stored as `mixed`, a value the column has allowed from the start. */

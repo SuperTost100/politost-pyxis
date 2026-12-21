@@ -10,6 +10,7 @@ import { importSmartbook } from "../sources/smartbook";
 import { strToU8, zipSync } from "fflate";
 import {
   askTurn,
+  asksBack,
   regenerateTurn,
   chatContext,
   chatScope,
@@ -57,6 +58,12 @@ describe("replyGrounding", () => {
     // claim about where an answer came from.
     expect(replyGrounding({ ...turn, aside: true })).toBeNull();
     expect(replyGrounding({ ...turn, aside: true, cited: 1 })).toBe("sources");
+  });
+  it("takes a short question for a reply that only asks back, and never one that holds code or a formula", () => {
+    expect(asksBack("Su quale argomento vuoi il quiz?")).toBe(true);
+    expect(asksBack("```python\nprint(1)\n```\nVuoi provarlo?")).toBe(false);
+    expect(asksBack("~~~python\nprint(1)\n~~~\nVuoi provarlo?")).toBe(false);
+    expect(asksBack("Vale $x^2$. Vuoi un esempio?")).toBe(false);
   });
 });
 
