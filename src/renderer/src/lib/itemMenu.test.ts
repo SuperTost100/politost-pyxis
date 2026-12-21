@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { clampedBy, isMenuKey, keepsSystemMenu, menuTrigger, movedBy, pendingItem, pointBelow, type MenuMoveKey } from "./itemMenu";
+import { clampedBy, isMenuKey, keepsReadingMenu, keepsSystemMenu, menuTrigger, movedBy, pendingItem, pointBelow, type MenuMoveKey } from "./itemMenu";
 
 const plain = { closest: () => null };
 const field = { closest: (selector: string) => (selector.includes("textarea") ? {} : null) };
@@ -48,6 +48,28 @@ describe("item menu behaviour", () => {
     expect(keepsSystemMenu(field)).toBe(true);
     expect(keepsSystemMenu(plain)).toBe(false);
     expect(keepsSystemMenu(null)).toBe(false);
+  });
+
+  it("in text the student reads, leaves selected text, links and formulas to the system's menu", () => {
+    const inside = (selector: string) => ({ closest: (asked: string) => (asked.split(", ").includes(selector) ? {} : null) });
+    const message = { id: "message" };
+    const none = { isCollapsed: true, toString: () => "", containsNode: () => false };
+    const selectedHere = { isCollapsed: false, toString: () => "funzione continua", containsNode: (node: unknown) => node === message };
+    const selectedElsewhere = { isCollapsed: false, toString: () => "altro", containsNode: () => false };
+    expect(keepsReadingMenu(plain, message, none)).toBe(false);
+    expect(keepsReadingMenu(plain, message, null)).toBe(false);
+    expect(keepsReadingMenu(inside("a[href]"), message, none)).toBe(true);
+    expect(keepsReadingMenu(inside(".katex"), message, none)).toBe(true);
+    expect(keepsReadingMenu(inside(".px-item-menu"), message, none)).toBe(true);
+    expect(keepsReadingMenu(field, message, none)).toBe(true);
+    expect(keepsReadingMenu(plain, message, selectedHere)).toBe(true);
+    expect(keepsReadingMenu(plain, message, selectedElsewhere)).toBe(false);
+    // An item that reads that way hands the rule to the trigger, which then opens nothing and prevents nothing.
+    const open = vi.fn();
+    const event = click(plain, { currentTarget: message });
+    menuTrigger(open, true, () => false, (target, item) => keepsReadingMenu(target, item, selectedHere)).onContextMenu(event);
+    expect(open).not.toHaveBeenCalled();
+    expect((event as { preventDefault: () => void }).preventDefault).not.toHaveBeenCalled();
   });
 
   it("opens under the focused element for the context-menu key and Shift+F10, and for nothing else", () => {

@@ -422,16 +422,14 @@ test("an answer's, a lesson's and a map's three dots open by click, right-click 
     await page.reload();
     const answer = page.locator(".px-msg:not(.px-msg-user)").last();
     await expect(answer).toContainText("Dice che una funzione continua è limitata.");
-    // The right-click on the answer's own text is still the system's: nothing is prevented, no menu opens.
-    const onText = await answer.locator(".px-msg-text").evaluate((text) => {
-      const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
-      text.dispatchEvent(event);
-      return event.defaultPrevented;
-    });
-    expect(onText).toBe(false);
+    // A right-click on the answer's own text, with nothing selected, opens the answer's menu (answer-menu.spec.ts has
+    // the places that keep the system's menu).
+    const stronger = "Rispondi di nuovo con il modello più potente";
+    await answer.locator(".px-msg-text").click({ button: "right" });
+    expect(await itemsOf(page, "Altre azioni")).toEqual([stronger]);
+    await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
     const answerDots = answer.getByRole("button", { name: "Altre azioni" });
-    const stronger = "Rispondi di nuovo con il modello più potente";
     expect(await opensEveryWay(page, answerDots, "Altre azioni", [stronger])).toEqual([stronger]);
     await oneMenuAtATime(page, answerDots, "Altre azioni");
     await answerDots.click({ button: "right" });

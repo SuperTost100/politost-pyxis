@@ -546,7 +546,6 @@ test("new flashcard: a form grown from the bar adds to the deck, closes on Esc a
     await expect(form).toBeVisible();
     await expect(open).toHaveAttribute("aria-expanded", "true");
     // The card's menu and the bar's other actions wait, so the card editor can't open behind the form.
-    const bar = page.getByRole("banner");
     await expect(page.getByRole("button", { name: "Flashcard actions" })).toBeDisabled();
     // Nothing was rated yet, so there is no Undo to wait.
     await expect(page.getByRole("button", { name: "Undo last", exact: true })).toHaveCount(0);
