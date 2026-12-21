@@ -26,6 +26,7 @@ import { emptyDraft, sessionsFromDrafts, type SessionDraft } from "./examSession
 import { WizardSources } from "./WizardSources";
 import { availableSeed, examChosen, type ExamChoice, type WizardSeed } from "./wizardSeed";
 import "./PlanWizard.css";
+import { dateFormat } from "../../lib/dates";
 
 type Style = "read" | "practice" | "decide";
 
@@ -390,11 +391,11 @@ export function ExamStep({ draft }: { draft: ExamDraft }) {
             {examAt != null
               ? t(examDays.length > 1 ? "wizard.examSummaryMany" : "wizard.examSummary", {
                   count: examDays.length,
-                  date: new Intl.DateTimeFormat(i18n.language, {
+                  date: dateFormat(i18n.language, {
                     day: "numeric",
                     month: "long",
                     year: "numeric",
-                  }).format(examAt),
+                  })(examAt),
                 }) +
                 (daysLeft != null && daysLeft >= 0
                   ? `, ${t(daysLeft === 0 ? "wizard.daysLeftToday" : "wizard.daysLeft", { count: daysLeft })}`

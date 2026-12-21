@@ -31,6 +31,7 @@ import { JobDebug } from "./JobDebug";
 import { jobErrorEngine } from "./jobErrors";
 import type { ToolLimits } from "./outOfRequests";
 import "./JobsPanel.css";
+import { dateFormat } from "../../lib/dates";
 
 type Act = (
   request: "jobs.cancel" | "jobs.retry" | "jobs.resume" | "jobs.dismiss" | "jobs.resumeAll",
@@ -314,8 +315,8 @@ function useWhen() {
   const { t, i18n } = useTranslation();
   return (until: number) => {
     const when = limitWhen(until, Date.now());
-    const time = new Intl.DateTimeFormat(i18n.language, { hour: "2-digit", minute: "2-digit" }).format(until);
-    const day = new Intl.DateTimeFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" }).format(until);
+    const time = dateFormat(i18n.language, { hour: "2-digit", minute: "2-digit" })(until);
+    const day = dateFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" })(until);
     return {
       when,
       time,
@@ -556,7 +557,7 @@ function BatchRow({ batch, act, finished = false }: { batch: JobBatch; act: Act;
           </span>
           {latest ? (
             <time className="px-jobs-when" dateTime={latest.toISOString()}>
-              {new Intl.DateTimeFormat(i18n.language, { hour: "2-digit", minute: "2-digit" }).format(latest)}
+              {dateFormat(i18n.language, { hour: "2-digit", minute: "2-digit" })(latest)}
             </time>
           ) : null}
           <span className="px-chevron px-jobs-caret" aria-hidden />
@@ -615,10 +616,10 @@ function FinishedRow({ job, act }: { job: JobView; act: Act }) {
   });
   const where = jobWhere(job);
   const at = new Date(job.updatedAt);
-  const time = new Intl.DateTimeFormat(i18n.language, {
+  const time = dateFormat(i18n.language, {
     hour: "2-digit",
     minute: "2-digit",
-  }).format(at);
+  })(at);
   return (
     <li className="px-jobs-row">
       {/* Work another tool finished has the arrows of a change, so the line under it needs no box. */}

@@ -34,6 +34,7 @@ import { openSourceViewer } from "./SourceViewer";
 import { sizeText } from "./SourceRow";
 import "./SourceDetails.css";
 import { Logo } from "./Logo";
+import { dateFormat } from "../lib/dates";
 
 type Details = NonNullable<RequestOutput<"sources.details">>;
 type Section = Details["bySection"][number];
@@ -55,11 +56,11 @@ const messageKeyOf = (err: unknown): string =>
 
 function dayText(time: number): string {
   const sameYear = new Date(time).getFullYear() === new Date().getFullYear();
-  return new Intl.DateTimeFormat(i18n.language, {
+  return dateFormat(i18n.language, {
     day: "numeric",
     month: "long",
     ...(sameYear ? {} : { year: "numeric" }),
-  }).format(time);
+  })(time);
 }
 
 function KindIcon({ kind, scan }: { kind: string; scan: boolean }) {

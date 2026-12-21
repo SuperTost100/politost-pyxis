@@ -34,6 +34,7 @@ import { ToolList, type Tool, type ToolMenu } from "./ToolList";
 import { useEngineSetup } from "./useEngineSetup";
 import "./EnginesPanel.css";
 import { outbound } from "../../lib/queryClient";
+import { dateFormat } from "../../lib/dates";
 
 const advancedKey = "pyxis.engines.advanced";
 type Engine = RequestOutput<"engines.overview">[number];
@@ -76,10 +77,10 @@ function detailOf(err: unknown): string {
  */
 export function limitText(t: TFunction, language: string, until: number, now = Date.now()): string {
   const when = limitWhen(until, now);
-  const time = new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit" }).format(until);
+  const time = dateFormat(language, { hour: "2-digit", minute: "2-digit" })(until);
   if (when !== "later") return t(`engines.limit.${when}`, { time });
   return t("engines.limit.later", {
-    day: new Intl.DateTimeFormat(language, { weekday: "long", day: "numeric", month: "long" }).format(until),
+    day: dateFormat(language, { weekday: "long", day: "numeric", month: "long" })(until),
   });
 }
 

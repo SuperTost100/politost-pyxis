@@ -30,6 +30,7 @@ import "./SimulationPage.css";
 import { pastPapersQuery, usePlan } from "../../lib/queries";
 import { usePlace } from "../../app/usePlace";
 import { barLine } from "./barLines";
+import { dateFormat } from "../../lib/dates";
 
 /** How long typing pauses before the answers are saved. */
 const DRAFT_DELAY_MS = 500;
@@ -573,11 +574,11 @@ export function SimulationPage() {
           eyebrow={
             run.submitted && run.submittedAt
               ? t("results.resultOn", {
-                  date: `${new Date(run.submittedAt).toLocaleDateString(i18n.language, {
+                  date: `${dateFormat(i18n.language, {
                     weekday: "long",
                     day: "numeric",
                     month: "long",
-                  })} · ${t("simulation.minutes", { count: run.minutes })}`,
+                  })(run.submittedAt)} · ${t("simulation.minutes", { count: run.minutes })}`,
                 })
               : t("results.result")
           }

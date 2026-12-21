@@ -1,33 +1,72 @@
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
-import "dayjs/locale/it";
+import generateConfig from "@rc-component/picker/lib/generate/dayjs";
 import { describe, expect, it } from "vitest";
-import { dayText, isTime, momentText, pickerFormats, pickerTimeFormats } from "./dates";
+import { dateFormat, dayjsLocale, dayText, isTime, momentText, PICKER_DATE_FORMATS, PICKER_TIME_FORMATS } from "./dates";
 
 dayjs.extend(customParseFormat);
 
 const exam = new Date(2027, 0, 19, 9, 30);
 
+/** The day a typed date stands for, read with the picker's formats as antd reads it: the first format that fits. */
+function readDate(text: string, language: string): string | null {
+  for (const format of PICKER_DATE_FORMATS) {
+    const day = dayjs(text, format, dayjsLocale(language), true);
+    if (day.isValid()) return day.format("YYYY-MM-DD");
+  }
+  return null;
+}
+
 describe("dates", () => {
-  it("writes a day with its year one way per language", () => {
-    expect(dayText(exam, "en")).toBe("Jan 19, 2027");
+  it("writes a day with its year day first in both languages", () => {
+    expect(dayText(exam, "en")).toBe("19 Jan 2027");
     expect(dayText(exam, "it")).toBe("19 gen 2027");
   });
 
-  it("adds the time to a day without seconds", () => {
-    expect(momentText(exam, "en")).toBe("Jan 19, 2027, 9:30 AM");
+  it("adds the time to a day on the 24-hour clock, without seconds", () => {
+    expect(momentText(exam, "en")).toBe("19 Jan 2027, 09:30");
     expect(momentText(exam, "it")).toBe("19 gen 2027, 09:30");
+    expect(momentText(new Date(2027, 0, 19, 21, 5), "en")).toBe("19 Jan 2027, 21:05");
   });
 
-  it("shows a picked date the way the text around it writes dates, and reads a typed numeric date", () => {
+  it("writes September as the date picker does", () => {
+    const september = new Date(2027, 8, 3, 9, 30);
+    expect(dayText(september, "en")).toBe("3 Sep 2027");
+    expect(dateFormat("en", { day: "numeric", month: "short" })(september)).toBe("3 Sep");
+    expect(dayjs(september).locale(dayjsLocale("en")).format(PICKER_DATE_FORMATS[0])).toBe("3 Sep 2027");
+  });
+
+  it("writes longer dates day first, with no comma after the weekday, and times on the 24-hour clock", () => {
+    expect(dateFormat("en", { weekday: "long", day: "numeric", month: "long" })(exam)).toBe("Tuesday 19 January");
+    expect(dateFormat("en", { hour: "2-digit", minute: "2-digit" })(exam)).toBe("09:30");
+    expect(dateFormat("en", { hour: "numeric", minute: "2-digit" })(new Date(2027, 0, 19, 21, 5))).toBe("21:05");
+    expect(dateFormat("it", { weekday: "long", day: "numeric", month: "long" })(exam)).toBe("martedì 19 gennaio");
+  });
+
+  it("shows a picked date the way the text around it writes dates", () => {
+    const [shown] = PICKER_DATE_FORMATS;
     for (const language of ["en", "it"]) {
-      const [shown, ...typed] = pickerFormats(language);
-      expect(dayjs(exam).locale(language).format(shown)).toBe(dayText(exam, language));
-      expect(typed.length).toBeGreaterThan(0);
+      expect(dayjs(exam).locale(dayjsLocale(language)).format(shown)).toBe(dayText(exam, language));
       expect(momentText(exam, language)).toBe(
-        `${dayText(exam, language)}, ${dayjs(exam).locale(language).format(pickerTimeFormats(language)[0])}`,
+        `${dayText(exam, language)}, ${dayjs(exam).format(PICKER_TIME_FORMATS[0])}`,
       );
     }
+  });
+
+  it("reads a typed numeric date day first in both languages", () => {
+    for (const language of ["en", "it"]) {
+      expect(readDate("3/4/2027", language)).toBe("2027-04-03");
+      expect(readDate("03/04/2027", language)).toBe("2027-04-03");
+      expect(readDate("19/01/2027", language)).toBe("2027-01-19");
+      expect(readDate("2027-04-03", language)).toBe("2027-04-03");
+    }
+    expect(readDate("19 Jan 2027", "en")).toBe("2027-01-19");
+    expect(readDate("19 gen 2027", "it")).toBe("2027-01-19");
+  });
+
+  it("starts the calendar's week on Monday in both languages", () => {
+    expect(generateConfig.locale.getWeekFirstDay("en_GB")).toBe(1);
+    expect(generateConfig.locale.getWeekFirstDay("it_IT")).toBe(1);
   });
 
   it("writes nothing for a time outside the Date range instead of throwing", () => {
@@ -41,18 +80,16 @@ describe("dates", () => {
     expect(isTime(0)).toBe(true);
   });
 
-  it("reads a typed time as the language writes it and as 24 hours", () => {
-    const read = (text: string, language: string) => {
-      for (const format of pickerTimeFormats(language)) {
+  it("reads a typed time on the 24-hour clock", () => {
+    const read = (text: string) => {
+      for (const format of PICKER_TIME_FORMATS) {
         const time = dayjs(text, format, true);
         if (time.isValid()) return time.format("HH:mm");
       }
       return null;
     };
-    expect(read("9:30 AM", "en")).toBe("09:30");
-    expect(read("09:30", "en")).toBe("09:30");
-    expect(read("14:00", "en")).toBe("14:00");
-    expect(read("14:00", "it")).toBe("14:00");
-    expect(read("9:30", "it")).toBe("09:30");
+    expect(read("09:30")).toBe("09:30");
+    expect(read("9:30")).toBe("09:30");
+    expect(read("14:00")).toBe("14:00");
   });
 });

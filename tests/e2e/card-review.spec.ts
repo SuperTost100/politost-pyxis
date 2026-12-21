@@ -907,7 +907,7 @@ test("session end: finished with nothing left today, Undo last from this screen 
   try {
     await answerToday(page, ["4", "4", "4", "4"]);
     await expect(page.getByRole("heading", { level: 2, name: "You're done for today" })).toBeVisible();
-    await expect(page.locator(".px-end-text")).toHaveText(/^You gave 4 answers\. The next 4 come back (tomorrow|on [A-Z][a-z]+, [A-Z][a-z]+ \d+)\.$/);
+    await expect(page.locator(".px-end-text")).toHaveText(/^You gave 4 answers\. The next 4 come back (tomorrow|on [A-Z][a-z]+ \d{1,2} [A-Z][a-z]+)\.$/);
     await expect(page.getByRole("timer")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Done for today" })).toHaveCount(0);
     await expect(answers(page)).toHaveText(["Didn't know it0", "Hard0", "Knew it0", "Easy4"]);
@@ -960,7 +960,9 @@ test("session end: finished with more coming back later today, they are listed w
   });
   try {
     await answerToday(page, ["4", "4", "4", "4"]);
-    const time = new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" }).format(at);
+    // English writes times on the 24-hour clock, as Italian does.
+    const time = new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "2-digit" }).format(at);
+    expect(time).toMatch(/^\d{1,2}:\d{2}$/);
     await expect(page.getByRole("heading", { level: 2, name: "You're done for now" })).toBeVisible();
     await expect(page.locator(".px-end-text")).toHaveText(`You gave 4 answers. Another one comes back today, at ${time}.`);
     const today = page.locator(".px-end-group").first();

@@ -20,9 +20,6 @@ function noonIn(days: number): Date {
 }
 const dmy = (date: Date) =>
   `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}/${date.getFullYear()}`;
-/** A date typed as an English speaker writes it, month first. */
-const mdy = (date: Date) =>
-  `${String(date.getMonth() + 1).padStart(2, "0")}/${String(date.getDate()).padStart(2, "0")}/${date.getFullYear()}`;
 const unfold = (ics: string) => ics.replace(/\r\n[ \t]/g, "").split("\r\n");
 
 test("EXAM-01 an exam holds a written and an oral session, and a finished exam can be archived and restored", async () => {
@@ -79,14 +76,14 @@ test("EXAM-01 an exam holds a written and an oral session, and a finished exam c
     const saveBar = page.getByRole("region", { name: "Changes to save" });
     // Nothing changed yet, so there is nothing to save.
     await expect(saveBar).toHaveCount(0);
-    await settingsPage.getByLabel("Exam date").fill(mdy(written));
+    await settingsPage.getByLabel("Exam date").fill(dmy(written));
     await page.keyboard.press("Enter");
     await settingsPage.getByLabel("Time (optional)").fill("09:30");
     await page.keyboard.press("Enter");
     await settingsPage.getByLabel("Name (optional)").fill("Written");
     await settingsPage.getByLabel("Place (optional)").fill("Aula 5");
     await settingsPage.getByRole("button", { name: "Add another session" }).click();
-    await settingsPage.getByLabel("Date", { exact: true }).fill(mdy(oral));
+    await settingsPage.getByLabel("Date", { exact: true }).fill(dmy(oral));
     await page.keyboard.press("Enter");
     await settingsPage.getByLabel("Time (optional)").nth(1).fill("14:00");
     await page.keyboard.press("Enter");
@@ -258,12 +255,12 @@ test("EXAM-01 an exam holds a written and an oral session, and a finished exam c
         location.hash = "/plans/new";
       });
       await page.getByLabel("Exam name").fill("Chimica");
-      await page.getByLabel("Exam date").fill(mdy(written));
+      await page.getByLabel("Exam date").fill(dmy(written));
       await page.keyboard.press("Enter");
       await page.getByLabel("Time (optional)").fill("10:00");
       await page.keyboard.press("Enter");
       await page.getByRole("button", { name: "Add another session" }).click();
-      await page.getByLabel("Date", { exact: true }).fill(mdy(oral));
+      await page.getByLabel("Date", { exact: true }).fill(dmy(oral));
       await page.keyboard.press("Enter");
       await page.getByLabel("Name (optional)").nth(1).fill("Oral");
       await expect(page.getByText("2 sessions, the first on")).toBeVisible();
@@ -294,6 +291,44 @@ test("EXAM-01 an exam holds a written and an oral session, and a finished exam c
     await page.getByRole("button", { name: "Archiviati" }).click();
     await expect(page.getByRole("list", { name: "Esami archiviati" })).toBeVisible();
     await snap("exams-narrow", "it", "dark");
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("in English a date is written and read day first, on a calendar that starts on Monday, and a time on the 24-hour clock", async () => {
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-sessions-english-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await page.evaluate(() => localStorage.setItem("pyxis.lang", "en"));
+    await page.reload();
+    await page.evaluate(() => {
+      location.hash = "/plans/new";
+    });
+    // 3/4 is 3 April, as it is for a student in Italy, written back as the text around it writes dates.
+    const year = new Date().getFullYear() + 1;
+    const date = page.getByLabel("Exam date");
+    await date.fill(`3/4/${year}`);
+    await page.keyboard.press("Enter");
+    await expect(date).toHaveValue(`3 Apr ${year}`);
+    await expect(page.getByText(`Exam on 3 April ${year}`)).toBeVisible();
+    // The calendar's week starts on Monday.
+    await date.click();
+    await expect(page.locator(".ant-picker-dropdown .ant-picker-content thead th").first()).toHaveText("Mo");
+    await page.keyboard.press("Escape");
+    // A time typed without its leading zero is shown on the 24-hour clock.
+    const time = page.getByLabel("Time (optional)");
+    await time.fill("9:30");
+    await page.keyboard.press("Enter");
+    await expect(time).toHaveValue("09:30");
     expect(errors).toEqual([]);
   } finally {
     await app.close();

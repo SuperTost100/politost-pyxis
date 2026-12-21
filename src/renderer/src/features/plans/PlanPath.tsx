@@ -10,7 +10,7 @@ import { MathText } from "../../components/math/MathText";
 import { Logo } from "../../components/Logo";
 import { Notice } from "../../components/Notice";
 import { useGradeScale } from "../../lib/useGradeScale";
-import { dayText } from "../../lib/dates";
+import { dateFormat, dayText } from "../../lib/dates";
 import { partsQuery, plannerQuery } from "../../lib/queries";
 import {
   needsWeeklyHours,
@@ -52,11 +52,11 @@ const stepIcons: Record<StepChip["state"], IconName> = {
 /** "lun 9 nov" from a YYYY-MM-DD day, read as a local date. */
 function shortDay(day: string, language: string): string {
   const [year, month, date] = day.split("-").map(Number);
-  return new Intl.DateTimeFormat(language, {
+  return dateFormat(language, {
     weekday: "short",
     day: "numeric",
     month: "short",
-  }).format(new Date(year!, month! - 1, date!));
+  })(new Date(year!, month! - 1, date!));
 }
 
 /**
@@ -170,10 +170,10 @@ export function PlanPath({
     if (expected) return expected;
     if (row.last)
       return t("progress.lastStudied", {
-        date: new Intl.DateTimeFormat(i18n.language, {
+        date: dateFormat(i18n.language, {
           day: "numeric",
           month: "short",
-        }).format(row.last.at),
+        })(row.last.at),
       });
     return t("progress.neverStudied");
   }
@@ -575,11 +575,11 @@ export function PlanPath({
                 {exam?.label?.trim() || t("plans.path.exam")}
               </span>
               <span className="px-xpath-sub">
-                {new Intl.DateTimeFormat(i18n.language, {
+                {dateFormat(i18n.language, {
                   weekday: "long",
                   day: "numeric",
                   month: "long",
-                }).format(plan.examAt)}
+                })(plan.examAt)}
               </span>
             </div>
           </li>

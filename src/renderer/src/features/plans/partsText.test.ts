@@ -104,7 +104,7 @@ describe("the exam page's suggested part", () => {
     expect(resumeWhen(it, at(9), NOW, "it")).toBe("lunedì");
     expect(resumeWhen(en, at(9), NOW, "en")).toBe("on Monday");
     expect(resumeWhen(it, at(6), NOW, "it")).toBe("il 6 novembre");
-    expect(resumeWhen(en, at(6), NOW, "en")).toBe("on November 6");
+    expect(resumeWhen(en, at(6), NOW, "en")).toBe("on 6 November");
   });
 
   it("leaves a topic of one part to the lesson's own title, since its page has no Parte 1 di 1", async () => {

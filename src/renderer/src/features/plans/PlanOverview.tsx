@@ -24,7 +24,7 @@ import { openSourceViewer } from "../../components/SourceViewer";
 import { Tag } from "../../components/Tag";
 import { Working } from "../../components/Working";
 import { errorDetails } from "../../lib/errorDetails";
-import { dayText, isTime } from "../../lib/dates";
+import { dateFormat, dayText, isTime } from "../../lib/dates";
 import { invoke } from "../../lib/ipc";
 import {
   partsQuery,
@@ -67,11 +67,11 @@ function sessionLine(
   language: string,
   t: (key: string) => string,
 ): string {
-  const day = new Intl.DateTimeFormat(language, {
+  const day = dateFormat(language, {
     weekday: "short",
     day: "numeric",
     month: "short",
-  }).format(session.date);
+  })(session.date);
   const when = session.time ? `${day}, ${session.time}` : day;
   const over = dayjs(session.date).isBefore(dayjs().startOf("day"));
   return [
@@ -449,11 +449,11 @@ function ExamWhen({ plan }: { plan: Plan }) {
   if (plan.examAt == null) return <>{t("examPage.noDate")}</>;
   const session = plan.sessions.find((entry) => entry.date === plan.examAt);
   const label = session?.label?.trim() || t("plans.path.exam");
-  const date = new Intl.DateTimeFormat(i18n.language, {
+  const date = dateFormat(i18n.language, {
     weekday: "long",
     day: "numeric",
     month: "long",
-  }).format(plan.examAt);
+  })(plan.examAt);
   const days = dayjs(plan.examAt)
     .startOf("day")
     .diff(dayjs().startOf("day"), "day");
