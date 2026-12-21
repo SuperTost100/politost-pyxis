@@ -321,8 +321,8 @@ describe("a chat turn with tools", () => {
        VALUES ('guessed', 'Flashcard', '{"sourceIds":[],"subjectBy":"pyxis"}', 'Analisi matematica I', 1, 1)`,
     ).run();
     const answer = await cardsTurn(db, "Analisi matematica II", bothTitle, "guessed");
-    // The model is told the subject was Pyxis's choice, so it does not send the student to another chat.
-    expect(answer.prompt).toContain("Subject: Analisi matematica I. Pyxis chose it from the student's material, not the student");
+    // The turn is already in the subject the student named, and the model is told so.
+    expect(answer.prompt).toContain("Subject: Analisi matematica II. The student named it in this message");
     expect(answer.told).toMatch(/^Created 2 flashcards in the deck of Analisi matematica II\./);
     expect(chatSubject(db, "guessed")).toBe("Analisi matematica II");
     expect(chatSubjectBy(db, "guessed")).toBe("pyxis");
@@ -340,6 +340,8 @@ describe("a chat turn with tools", () => {
     ).run();
     const article = await cardsTurn(db, "Fammi flashcard di fisica: i principi della dinamica", undefined, "physics");
     expect(article.told).toMatch(/ in the deck of Fisica 2[.,]/);
+    // The model is told the subject was Pyxis's choice, so it does not send the student to another chat.
+    expect(article.prompt).toContain("Subject: Fisica 2. Pyxis chose it from the student's material, not the student");
     expect(chatSubject(db, "physics")).toBe("Fisica 2");
     const kept = await cardsTurn(db, "Analisi matematica II", undefined, "chosen");
     expect(kept.prompt).toContain("Subject: Analisi matematica I.");

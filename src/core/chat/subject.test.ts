@@ -418,6 +418,84 @@ describe("a chat's subject", () => {
     db.close();
   });
 
+  // The dev.16 walk: two Analisi in the Library, and the passages on limits and series mostly in Analisi matematica II.
+  const twoAnalyses = () =>
+    library([
+      { id: "an1", subject: "Analisi matematica I", texts: ["Il limite di una funzione in un punto si definisce con epsilon e delta."] },
+      {
+        id: "an2",
+        subject: "Analisi matematica II",
+        texts: [
+          "Il limite di una funzione di due variabili in un punto.",
+          "Il limite di una funzione lungo le rette per l'origine.",
+          "Il criterio del rapporto per le serie di funzioni.",
+        ],
+      },
+    ]);
+
+  it("is the one the student names in full, though the passages lean to another, and the turn searches it", async () => {
+    const db = twoAnalyses();
+    const named = await ask(db, "Migliora la flashcard che ho scritto io su cos'è un limite di una funzione, in Analisi matematica I");
+    expect(named.prompt).toContain("Subject: Analisi matematica I.");
+    expect(named.prompt).toContain("epsilon e delta");
+    expect(named.prompt).not.toContain("due variabili");
+    expect(chatSubject(db, named.chatId)).toBe("Analisi matematica I");
+    // Pyxis set it from the student's words, so a later name in full still moves it.
+    expect(chatSubjectBy(db, named.chatId)).toBe("pyxis");
+    // A later question that names none stays in it.
+    const later = await ask(db, "Come funziona il criterio del rapporto?", named.chatId);
+    expect(later.prompt).toContain("Subject: Analisi matematica I.");
+    expect(chatSubject(db, named.chatId)).toBe("Analisi matematica I");
+    db.close();
+  });
+
+  it("moves to the subject the student gives when the reply asked which one, and the tools of the next turn file there", async () => {
+    const db = twoAnalyses();
+    setTools(chatToolList(db, false));
+    // Pyxis had put the chat in Analisi matematica II from its passages, and the reply asked which subject.
+    db.prepare(
+      `INSERT INTO chats (id, title, scope_json, subject, created_at, updated_at)
+       VALUES ('asked', 'Quiz', '{"sourceIds":[],"subjectBy":"pyxis"}', 'Analisi matematica II', 1, 1)`,
+    ).run();
+    const answer = await ask(db, "Analisi matematica I", "asked");
+    expect(answer.prompt).toContain("Subject: Analisi matematica I.");
+    expect(chatSubject(db, "asked")).toBe("Analisi matematica I");
+    // The next turn names no subject: what its tools make goes to the one the student gave.
+    let told = "";
+    await askTurn(db, {
+      chatId: "asked",
+      text: "Sì, fammi le flashcard",
+      embed: null,
+      python: null,
+      run: async (call): Promise<EngineResult> => {
+        const response = await fetch(call.tools!.url, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${call.tools!.token}` },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: "create_flashcards", arguments: { cards: [{ front: "Che cos'è un limite?", back: "Il valore a cui tende f." }] } },
+          }),
+        });
+        told = ((await response.json()) as { result: { content: Array<{ text: string }> } }).result.content[0]!.text;
+        return { text: "Fatto.", model: "m", provider: "claude", inputTokens: 1 };
+      },
+    });
+    expect(told).toMatch(/^Created 1 flashcard in the deck of Analisi matematica I\./);
+    expect(chatSubject(db, "asked")).toBe("Analisi matematica I");
+    // A subject the student set from the chip stays, whatever the question names.
+    db.prepare(
+      `INSERT INTO chats (id, title, scope_json, subject, created_at, updated_at)
+       VALUES ('chosen', 'Scelta', '{"sourceIds":[],"subjectBy":"student"}', 'Analisi matematica II', 1, 1)`,
+    ).run();
+    const kept = await ask(db, "Il limite in Analisi matematica I", "chosen");
+    expect(kept.prompt).toContain("Subject: Analisi matematica II.");
+    expect(chatSubject(db, "chosen")).toBe("Analisi matematica II");
+    await stopToolServer();
+    db.close();
+  });
+
   it("set by the student sticks, the whole Library included, and a failed turn changes nothing", async () => {
     const db = library([
       { id: "fis", subject: "Fisica 2", texts: physics },
