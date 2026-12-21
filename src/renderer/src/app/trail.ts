@@ -98,11 +98,18 @@ function capped(visits: Visit[], current: string | null): Visit[] {
 }
 
 /**
+ * Whether a page lights the row of its own path rather than the row of the page it was opened from: a chat opened from
+ * another page lights its own row, and Settings lights none, since no study page is showing while it is open.
+ */
+const ownsRow = (otherPage: boolean, path: string): boolean =>
+  pageOf(path) === "/settings" || (otherPage && isChat(sectionOf(path)));
+
+/**
  * The row a page opened from `showing` lights. The page that opened it lights its row for it, except where the path
  * names its own: a sidebar row, a page from outside, a chat, or an opener with no row.
  */
 function pushedSection(showing: Visit | undefined, path: string, via: Navigation["via"]): Section {
-  const own = via !== undefined || !showing || (showing.page !== pageOf(path) && isChat(sectionOf(path)));
+  const own = via !== undefined || !showing || ownsRow(showing.page !== pageOf(path), path);
   return own ? sectionOf(path) : (showing.section ?? sectionOf(path));
 }
 
@@ -147,7 +154,7 @@ export function arrive(trail: Trail, nav: Navigation): Trail {
   if (nav.action === "REPLACE") {
     const samePage = showing?.page === page;
     // A sidebar row clicked while its page shows replaces it, and starts the trail over. A chat lights its own row.
-    const own = nav.via !== undefined || (!samePage && isChat(sectionOf(nav.path)));
+    const own = nav.via !== undefined || ownsRow(!samePage, nav.path);
     const visit: Visit = {
       key: nav.key,
       idx: nav.idx,

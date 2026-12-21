@@ -63,7 +63,7 @@ import {
   contextBlock,
   dataBlock,
 } from "./prompts";
-import { askedSubject, guessSubject, liveSubject, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
+import { askedSubject, guessSubject, liveSubject, liveSubjectName, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
 import {
   contextHash,
   currentSession,
@@ -1275,6 +1275,12 @@ async function answer(
       subject || null,
       chatId,
     );
+    // A question that names one subject in full (an answer to "which subject?" included) is about that subject, in a chat
+    // without an exam whose subject the student has not set: the turn searches it, its tools use it, and the chat takes it
+    // with the reply. The chip's choice and an exam's chat stay as they are.
+    const allSubjects = () => db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE").pluck().all() as string[];
+    const inQuestion = chosen === undefined && !planId && subjectBy !== "student" ? askedSubject(allSubjects(), input.text) : null;
+    const namedSubject = inQuestion && inQuestion.toLocaleLowerCase() !== subject.toLocaleLowerCase() ? inQuestion : null;
     // The text of the question is what the student typed. What OCR read from a photo is kept beside the file.
     const userBody = input.text;
     const pending = db
@@ -1336,9 +1342,19 @@ async function answer(
       ).run(uuidv7(now + 5), userMessageId, source.sha, source.mime, now, doc.name, doc.size, doc.use);
     }
     db.prepare(`UPDATE chats SET updated_at = ? WHERE id = ?`).run(now, chatId);
-    return { sourceIds, subject, subjectBy, userMessageId, attachedIds, inserted, before };
+    return {
+      sourceIds,
+      subject: namedSubject ?? subject,
+      subjectBy: namedSubject ? ("pyxis" as const) : subjectBy,
+      named: namedSubject,
+      namedNow: liveSubjectName(db, namedSubject),
+      userMessageId,
+      attachedIds,
+      inserted,
+      before,
+    };
   };
-  const { sourceIds, subject, subjectBy, userMessageId, attachedIds, inserted, before } = commitStaged(db, input.workspace ?? "", blobs, () =>
+  const { sourceIds, subject, subjectBy, named, namedNow, userMessageId, attachedIds, inserted, before } = commitStaged(db, input.workspace ?? "", blobs, () =>
     persist(reused),
   );
   // The files are tied to the question they went with, whatever the send does next.
@@ -1419,6 +1435,9 @@ async function answer(
   // Where the chat's tools put what they make when the chat has no subject yet: the one Pyxis picks, or else the one subject
   // every relevant passage of this search belongs to. A tool that makes something there gives the chat that subject.
   const settled = picked ?? (searches && !narrowed && !subjectBy ? settledSubject(votes) : null);
+  // The reply may run for minutes, and the student may rename these subjects meanwhile: the final write reads them again.
+  const pickedNow = liveSubjectName(db, picked);
+  const settledNow = liveSubjectName(db, settled);
   const found = {
     ...gathered,
     hits: [
@@ -1473,7 +1492,13 @@ async function answer(
     : "";
   // A subject Pyxis gave the chat is not the student's choice: the model must not hold the student to it.
   const subjectLine = subject
-    ? `Subject: ${oneLine(subject)}.${subjectBy === "pyxis" ? " Pyxis chose it from the student's material, not the student: when the student names another subject, your tools put what they make there." : ""}`
+    ? `Subject: ${oneLine(subject)}.${
+        named
+          ? " The student named it in this message: when they name another subject, your tools put what they make there."
+          : subjectBy === "pyxis"
+            ? " Pyxis chose it from the student's material, not the student: when the student names another subject, your tools put what they make there."
+            : ""
+      }`
     : "";
   const pinned = chatContext(db, chatId);
   const pinnedBlock = pinned
@@ -1609,7 +1634,9 @@ async function answer(
   /** The turn was about something other than the Library: an action, or a file it brought, read or not. */
   const aside = () => acted || attachedIds.length > 0 || thisTurnFile || (taken?.leftOut.length ?? 0) > 0;
   const asked = /\?["»”)]*\s*$/.test(input.text);
-  const place = () => ({ planId: planId ?? null, subject: subject || settled || null });
+  // The subject is read again at each call, so a rename during the reply files under the current name.
+  const subjectNow = liveSubjectName(db, subject || null);
+  const place = () => ({ planId: planId ?? null, subject: (subject ? subjectNow() : settledNow()) ?? null });
   const toolTurn: Parameters<typeof armChatTools>[0] = {
     chatId,
     tally,
@@ -1625,7 +1652,7 @@ async function answer(
       const subjects = db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE").pluck().all() as string[];
       if (subject) {
         const asked = askedSubject(subjects, input.text);
-        return asked && asked.toLocaleLowerCase() !== subject.toLocaleLowerCase()
+        return asked && asked.toLocaleLowerCase() !== (here.subject ?? subject).toLocaleLowerCase()
           ? { planId: null, subject: asked, guessed: "asked" }
           : here;
       }
@@ -1925,8 +1952,9 @@ async function answer(
   const made = marks.flatMap((mark) => (mark.resultId ? [mark.resultId] : []));
   const guessedIn = guessedSubjects(db, chatId, made);
   // What the tools filed outside the search's subject (the subject the student named, say) counts before the search.
-  const filedIn = guessedIn.length > 0 ? (guessedIn.length === 1 ? guessedIn[0]! : null) : settled;
-  const pyxisSubject = guessedIn.length > 0 ? filedIn : (picked ?? (filedIn && made.length > 0 ? filedIn : null));
+  const filedIn = guessedIn.length > 0 ? (guessedIn.length === 1 ? guessedIn[0]! : null) : settledNow();
+  // The subject the question named in full comes before the search's pick: it is the student's word.
+  const pyxisSubject = guessedIn.length > 0 ? filedIn : (namedNow() ?? pickedNow() ?? (filedIn && made.length > 0 ? filedIn : null));
   if (pyxisSubject) {
     const scopeNow = readScope(db, chatId);
     // A subject Pyxis chose moves with what the student asked to make in another one.

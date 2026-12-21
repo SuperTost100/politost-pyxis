@@ -9,11 +9,13 @@ import { setPlanArchived } from "../plans/settings";
 import { editPlanTopics } from "../plans/topicsEdit";
 import type { DeleteProposalView, ExamProposalView, PathProposalView } from "../../shared/ipc";
 import { setToolRunner } from "./jobs";
+import { describesChoiceAsOpen } from "./test-proposal-text";
 import { decidedSince, decideProposal } from "./proposals";
-import { CARDS_PER_DELETION, deleteInput, proposeDeleteTool } from "./proposeDelete";
-import { examInput, proposeExamTool } from "./proposeExam";
+import { CARD_EDIT_DESCRIPTION } from "./proposeCardEdit";
+import { CARDS_PER_DELETION, DELETE_DESCRIPTION, deleteInput, proposeDeleteTool } from "./proposeDelete";
+import { EXAM_DESCRIPTION, examInput, proposeExamTool } from "./proposeExam";
 import { flashcardsInput, flashcardsTool } from "./flashcards";
-import { pathInput, proposePathTool } from "./proposePath";
+import { PATH_DESCRIPTION, pathInput, proposePathTool } from "./proposePath";
 import { quizInput, quizTool } from "./quiz";
 import { chatToolList } from "./registry";
 import { dropStrayToolResults, linkToolResults, restoreToolResults, takeBackToolResults, toolNote, toolView, undoToolResult } from "./results";
@@ -116,6 +118,31 @@ function jobs(db: Db) {
   return runner;
 }
 
+describe("what the model writes beside a proposal's card", () => {
+  it("never describes the choice as open, since the reply keeps its text once the card is decided", () => {
+    for (const description of [PATH_DESCRIPTION, EXAM_DESCRIPTION, DELETE_DESCRIPTION, CARD_EDIT_DESCRIPTION]) {
+      expect(description).toMatch(/One proposal of this kind per answer|After the call/);
+      expect(describesChoiceAsOpen(description)).toBe(false);
+    }
+  });
+
+  it("is checked for an instruction to say the choice is open, and not for one that forbids it", () => {
+    for (const open of [
+      "After the call, say that the student must press Apply.",
+      "Tell them to click Applica on the card.",
+      "In one sentence say that nothing changes until they apply it.",
+      "Say what you prepared. Nothing is deleted until the student confirms.",
+    ])
+      expect(describesChoiceAsOpen(open), open).toBe(true);
+    for (const forbidden of [
+      "Never say that nothing has happened yet or what they still have to press, and never say it is done.",
+      "Do not tell them to press Apply.",
+      "It changes nothing by itself: the student sees the change as a card and applies it or not.",
+    ])
+      expect(describesChoiceAsOpen(forbidden), forbidden).toBe(false);
+  });
+});
+
 describe("propose_path_change", () => {
   it("proposes the date, the hours and the topics, and changes nothing until the student applies it", async () => {
     const { db, planId } = fixture();
@@ -133,6 +160,7 @@ describe("propose_path_change", () => {
     );
     expect(outcome.declined).toBeUndefined();
     expect(outcome.text).toMatch(/not decided yet and nothing has changed/);
+    expect(describesChoiceAsOpen(outcome.text)).toBe(false);
     const id = outcome.shown!.resultId;
     const view = toolView(db, "chat", id) as PathProposalView;
     expect(view).toMatchObject({ state: "pending", ready: false, exam: "Fisica 1", hours: { from: 6, to: 8 }, changed: 3 });
@@ -361,6 +389,7 @@ describe("propose_exam", () => {
       examInput.parse({ title: "Chimica generale", exam_date: `${NEXT_YEAR}-02-09` }),
     );
     expect(out.text).toMatch(/1 source of the student's Library on Chimica generale/);
+    expect(describesChoiceAsOpen(out.text)).toBe(false);
     const id = out.shown!.resultId;
     expect(db.prepare("SELECT count(*) FROM plans").pluck().get()).toBe(1);
     save(db, "chat", id);
@@ -402,6 +431,7 @@ describe("propose_delete", () => {
     jobs(db);
     const before = record(db);
     const out = await proposeDeleteTool(db).run(turn({ planId, subject: null }), deleteInput.parse({ kind: "flashcards", topic: "cinematica" }));
+    expect(describesChoiceAsOpen(out.text)).toBe(false);
     const id = out.shown!.resultId;
     save(db, "chat", id);
     const view = toolView(db, "chat", id) as DeleteProposalView;

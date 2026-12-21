@@ -745,13 +745,17 @@ export function CardsPage() {
               }}
             />
           )}
-          <BarTool
-            icon={<Undo2 size={16} strokeWidth={1.75} aria-hidden />}
-            label={t("cards.undoLast")}
-            disabled={!lastAction || adding || ratingPending}
-            aria-keyshortcuts="U"
-            onClick={() => void undo()}
-          />
+          {/* With a card on screen Undo sits under it, with the line about what it takes back. The end screen has no
+              such line, so there it is a tool of the bar. Before anything is rated there is nothing to take back. */}
+          {lastAction && ended ? (
+            <BarTool
+              icon={<Undo2 size={16} strokeWidth={1.75} aria-hidden />}
+              label={t("cards.undoLast")}
+              disabled={adding || ratingPending}
+              aria-keyshortcuts="U"
+              onClick={() => void undo()}
+            />
+          ) : null}
         </>
       }
       menu={
@@ -1074,12 +1078,23 @@ export function CardsPage() {
             )}
           </div>
         )}
-        {/* What the last change did; the bar's Undo last takes it back. The end of a session shows its own screen. */}
+        {/* What the last change did to the previous card, and the control that takes it back. The end of a session shows
+            its own screen. */}
         {lastAction && !ended ? (
           <div className="px-cards-undo">
             <p className="small" role="status">
               {undoText}
             </p>
+            <Button
+              type="text"
+              size="small"
+              icon={<Undo2 size={14} strokeWidth={1.75} aria-hidden />}
+              disabled={adding || ratingPending}
+              aria-keyshortcuts="U"
+              onClick={() => void undo()}
+            >
+              {t("cards.undoLast")}
+            </Button>
           </div>
         ) : null}
         {(parked.data ?? []).map((item) => (

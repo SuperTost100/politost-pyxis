@@ -89,8 +89,43 @@ function rehypeQuietFormulas() {
   return (tree: HastNode) => quiet(tree);
 }
 
+/** Punctuation that closes what a formula ends: a full stop, a comma, a closing bracket or quote, a percent sign. */
+const CLOSING = /^[.,;:!?…)\]}»”’"'%]+/;
+
+/**
+ * Wraps an inline formula and the punctuation right after it in one `.px-formula-run` (formula.css), so a line never
+ * starts with a lone full stop. Chromium may break after a formula's last part, which is an inline block whatever the
+ * text around it allows, so the run's CSS draws that part inline and keeps it on one line with the punctuation. The
+ * punctuation stays text, so copying the line and reading it aloud are as before.
+ */
+function bindPunctuation(node: HastNode): void {
+  const children = node.children;
+  if (!children) return;
+  for (let index = 0; index < children.length; index += 1) {
+    const child = children[index]!;
+    if (child.type !== "element") continue;
+    const next = children[index + 1];
+    const closing = next?.type === "text" ? CLOSING.exec(next.value ?? "")?.[0] : undefined;
+    if (classesOf(child).includes("katex") && closing) {
+      children[index] = {
+        type: "element",
+        tagName: "span",
+        properties: { className: ["px-formula-run"] },
+        children: [child, { type: "text", value: closing }],
+      };
+      const rest = next!.value!.slice(closing.length);
+      if (rest) next!.value = rest;
+      else children.splice(index + 1, 1);
+    } else if (!classesOf(child).includes("katex") && !classesOf(child).includes("katex-display")) bindPunctuation(child);
+  }
+}
+
+function rehypeFormulaPunctuation() {
+  return (tree: HastNode) => bindPunctuation(tree);
+}
+
 /** Tables, task lists and autolinks, plus `$...$` math. */
 export const remarkPlugins = [remarkGfm, remarkMath];
 /** Math only, for text that sits inside a button or label and can hold no blocks. */
 export const inlineRemarkPlugins = [remarkMath];
-export const rehypePlugins: NonNullable<Options["rehypePlugins"]> = [rehypeQuietFormulas, rehypeKatex];
+export const rehypePlugins: NonNullable<Options["rehypePlugins"]> = [rehypeQuietFormulas, rehypeKatex, rehypeFormulaPunctuation];
