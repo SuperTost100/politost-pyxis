@@ -11,6 +11,7 @@ import type { CardEditProposalView, DeleteProposalView } from "../../shared/ipc"
 import { setToolRunner } from "./jobs";
 import { decideProposal } from "./proposals";
 import { CARDS_PER_EDIT, cardEditInput, proposeCardEditTool } from "./proposeCardEdit";
+import { describesChoiceAsOpen } from "./test-proposal-text";
 import { CARDS_PER_DELETION, deleteInput, proposeDeleteTool } from "./proposeDelete";
 import { readCardsInput, readFlashcardsTool } from "./readFlashcards";
 import { chatToolList } from "./registry";
@@ -215,7 +216,7 @@ describe("propose_card_edit", () => {
     );
     expect(out.declined).toBeUndefined();
     expect(out.text).toMatch(/new text for 2 flashcards, 1 of them written by the student.*nothing has changed/);
-    expect(out.text).not.toMatch(/until they apply/);
+    expect(describesChoiceAsOpen(out.text)).toBe(false);
     const id = out.shown!.resultId;
     expect(text(db, "here").back).toBe("$v = \\frac{ds}{dt}$");
     save(db, "chat", id);
