@@ -68,9 +68,21 @@ describe("attemptOutcome", () => {
     job.run("grade", "quiz-grade", JSON.stringify({ attemptId: "a1" }), 3, 3, null);
     const outcome = attemptOutcome(db, "a1");
     expect(outcome.gaps).toEqual([
-      { id: "g1", topicId: "limits", severity: "severe", misconception: "Tratta 0·∞ come 0.", open: true },
+      { id: "g1", topicId: "limits", topicTitle: "Limiti", severity: "severe", misconception: "Tratta 0·∞ come 0.", open: true },
     ]);
     expect(outcome.fallback).toEqual({ from: "Claude Code", to: "Codex", reason: "limit" });
+  });
+
+  it("names a gap's topic when the attempt left that topic's level where it was", () => {
+    const db = fixture();
+    // Integrali has no answer of this attempt, so its level does not move and it is not among the topics that changed.
+    db.prepare(
+      "INSERT INTO gaps (id, plan_id, topic_id, opened_at, origin, severity) VALUES ('g2', 'plan', 'untouched', ?, 'answers', 'minor')",
+    ).run(SUBMITTED);
+    db.prepare("INSERT INTO gap_answers (gap_id, attempt_id, question_id) VALUES ('g2', 'a1', 'q3')").run();
+    const outcome = attemptOutcome(db, "a1");
+    expect(outcome.topics.map((topic) => topic.id)).not.toContain("untouched");
+    expect(outcome.gaps).toEqual([expect.objectContaining({ id: "g2", topicId: "untouched", topicTitle: "Integrali" })]);
   });
 
   it("changes nothing for an attempt not handed in yet", () => {

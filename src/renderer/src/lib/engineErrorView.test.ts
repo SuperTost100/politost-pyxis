@@ -32,6 +32,14 @@ describe("engineErrorView", () => {
     );
   });
 
+  it("names the engine that could not be reached", () => {
+    expect(engineErrorView("engines.errors.network", "claude", "Claude")).toEqual({
+      key: "engines.errors.networkNamed",
+      params: { name: "Claude" },
+    });
+    expect(engineErrorView("engines.errors.network", undefined)).toEqual({ key: "engines.errors.network", params: {} });
+  });
+
   it("names the engine whose subscription refused the model and offers another model", () => {
     expect(
       engineErrorView("engines.errors.model-not-included", "antigravity", "Antigravity"),

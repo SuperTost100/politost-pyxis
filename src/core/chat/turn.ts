@@ -24,6 +24,7 @@ import {
 import { isAbort, IpcError, toIpcError, type AttachmentError, type MessageFile, type ToolResultView } from "../../shared/ipc";
 import { armChatTools, chatTools, revokeChatTools } from "../tools/server";
 import { dayWithWeekday, examContext } from "../tools/proposePath";
+import { SOLVER_TOOL } from "../tools/solver";
 import {
   describeToolBlocks,
   dropStrayToolResults,
@@ -334,11 +335,30 @@ export function replyGrounding(turn: {
   attached: boolean;
   /** The passages came from outside the chat's subject, which had nothing on the question. */
   widened?: boolean;
+  /**
+   * The turn was not a question to the Library: it called a tool, brought a file, or its reply only asks something back.
+   * Citing nothing, such a reply makes no claim about where an answer came from.
+   */
+  aside?: boolean;
 }): Grounding | null {
   if (turn.cited > 0) return turn.widened ? "wider" : "sources";
   if (turn.attached) return "sources";
-  if (!turn.selected) return null;
+  if (!turn.selected || turn.aside) return null;
   return "general";
+}
+
+/** Characters a reply that only asks something back stays within: two or three short sentences. */
+const ASKS_BACK_MAX = 300;
+
+/**
+ * Whether a reply only asks the student something back, such as which topic a quiz should be on: a few short sentences
+ * that end on a question mark, with no formula or block. To a request that is not a question it answers nothing, so it
+ * says nothing about the Library. A question answered by a question (a tutor's guiding one) keeps its note.
+ * shortcut: judged by the shape of both messages; the model would have to mark its own replies to be sure.
+ */
+export function asksBack(body: string): boolean {
+  const text = splitFollowups(splitChecks(body).body).body.trim();
+  return text.length > 0 && text.length <= ASKS_BACK_MAX && /\?["»”)]*$/.test(text) && !/\$|\\\[|```|~~~/.test(text);
 }
 
 /** `wider` is stored as `mixed`, a value the column has allowed from the start. */
@@ -1584,6 +1604,11 @@ async function answer(
   const tally: Record<string, number> = startingTally(db, chatId, resume);
   /** This turn's reply holds the student's results: read_progress ran, or the reply it continues had them. */
   const readResults = () => (tally.results ?? 0) > 0 || Boolean(input.resumeFrom?.results);
+  /** A tool other than the stronger model was called, made something or not: the turn asked for an action. */
+  let acted = false;
+  /** The turn was about something other than the Library: an action, or a file it brought, read or not. */
+  const aside = () => acted || attachedIds.length > 0 || thisTurnFile || (taken?.leftOut.length ?? 0) > 0;
+  const asked = /\?["»”)]*\s*$/.test(input.text);
   const place = () => ({ planId: planId ?? null, subject: subject || settled || null });
   const toolTurn: Parameters<typeof armChatTools>[0] = {
     chatId,
@@ -1621,6 +1646,7 @@ async function answer(
       language: where.language,
     }),
     started: (tool) => {
+      if (tool !== SOLVER_TOOL) acted = true;
       let mark = marks.find((entry) => entry.tool === tool && !entry.server && entry.callId !== undefined);
       if (mark) mark.server = true;
       else {
@@ -1685,6 +1711,8 @@ async function answer(
         stopped: true,
         error,
         results: readResults(),
+        aside: aside(),
+        asked,
         replacing: Boolean(replacing && !input.resumeFrom),
         now,
       },
@@ -1884,6 +1912,8 @@ async function answer(
     error: null,
     figures,
     results: readResults(),
+    aside: aside(),
+    asked,
     replacing: Boolean(replacing && !input.resumeFrom),
     now,
   });
@@ -1980,6 +2010,10 @@ type SavedReply = {
   figures?: Record<string, string>;
   /** The reply's turn read the student's results (`read_progress`): see `messages.results`. */
   results?: boolean;
+  /** The turn called a tool other than the stronger model, or brought a file (see replyGrounding). */
+  aside?: boolean;
+  /** The student's message is a question: it ends with a question mark (see `asksBack`). */
+  asked?: boolean;
   /**
    * It answers a question again (`regenerateTurn`), which keeps it only if it is not stopped: the older proposals it
    * would close stay open until then.
@@ -2017,6 +2051,7 @@ function saveReply(
     cited: linked.length,
     attached: meta.attached,
     widened: meta.widened || (within != null && linked.some((cite) => !within.has(cite.sourceId))),
+    aside: meta.aside || (!meta.asked && asksBack(parsed.body)),
   });
   // A finished reply from general knowledge records what the search did, in the column a stopped reply keeps its passages in.
   const note = !meta.stopped && grounding === "general" ? meta.searched : undefined;

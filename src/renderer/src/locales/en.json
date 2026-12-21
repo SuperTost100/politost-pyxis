@@ -3526,6 +3526,8 @@
       "engine-missing": "Choose and test an AI tool in Settings before continuing.",
       "disclosure-required": "Confirm what this AI tool receives first, in Settings, AI tools.",
       "stream-truncated": "The AI tool stopped before the answer was finished.",
+      "network": "The AI tool couldn't be reached. Check your connection and try again, or pick another AI tool in Settings, AI tools.",
+      "networkNamed": "{{name}} couldn't be reached. Check your connection and try again, or pick another AI tool in Settings, AI tools.",
       "signedOutNamed": "{{name}} refused the sign-in, which has probably expired. Pyxis won't use it until you sign in again.",
       "modelNotIncludedNamed": "Your {{name}} subscription doesn't include the model this needed. Choose another model or AI tool in Settings.",
       "retiredTool": "This was set to run on {{name}}, which Pyxis no longer uses. Try again and another tool will do it."

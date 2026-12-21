@@ -36,6 +36,31 @@ function httpStatus(message: string): number {
   return stated ? Number(stated[1]) : 0;
 }
 
+/** Node error codes of a lost connection, which a CLI or API provider reports as a plain error with a `code`. */
+const networkCodes = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ENOTFOUND",
+  "ENETUNREACH",
+  "EAI_AGAIN",
+  "ETIMEDOUT",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+/**
+ * A failure text that says the tool could not reach its service: a refused or reset connection, a name that did not
+ * resolve, no route to the network, or a connection that timed out. Claude Code, Codex and Antigravity each word it
+ * their own way, and Claude Code's comes with no code at all.
+ */
+function networkText(text: string): boolean {
+  return (
+    /\b(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ENETUNREACH|EAI_AGAIN|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT)\b/.test(text) ||
+    /\b(?:connection (?:refused|reset)|connect(?:ion)? timed out|no such host|getaddrinfo|dns error|failed to lookup address|could not resolve host|network is unreachable|error sending request|fetch failed)\b/i.test(
+      text,
+    )
+  );
+}
+
 /**
  * Classifies a failure by its text when it carries no structured code or limit: the status it states first, then
  * whole words. Stderr goes through here too, so every pattern is anchored to a word or a stated status.
@@ -43,7 +68,7 @@ function httpStatus(message: string): number {
 function textKind(
   rawCode: string,
   message: string,
-): "refused" | "quota" | "model" | "" {
+): "refused" | "quota" | "model" | "network" | "" {
   const text = `${rawCode} ${message}`;
   // A subscription that leaves out the chosen model, which the engine's other models may still have. Read before the
   // limits below, because such a message may offer credits, and before the status, because a provider may send it with a
@@ -70,6 +95,7 @@ function textKind(
     )
   )
     return "quota";
+  if (networkCodes.has(rawCode) || networkText(text)) return "network";
   return "";
 }
 
@@ -110,6 +136,8 @@ export function translateEngineError(
       code: "model-not-included",
       messageKey: "engines.errors.model-not-included",
     };
+  if (kind === "network")
+    return { code: "network", messageKey: "engines.errors.network" };
   const code = err instanceof FunnelError ? err.code : "cli-failed";
   return { code, messageKey: `engines.errors.${code}` };
 }
@@ -133,27 +161,23 @@ export function fallbackReason(
   return undefined;
 }
 
-/** Node error codes of a lost connection, which a CLI or API provider reports as a plain error with a `code`. */
-const networkCodes = new Set([
-  "ECONNREFUSED",
-  "ECONNRESET",
-  "ENOTFOUND",
-  "EPIPE",
-  "ETIMEDOUT",
-  "UND_ERR_CONNECT_TIMEOUT",
-]);
-
 /**
  * True for a failure of the engine itself: CLI Funnel's own errors (also the plain errors it builds from a stream, which
- * carry its `code`, or only the `limit` it reported, as Codex's usage limit does), and a lost connection. Anything else,
+ * carry its `code`, or only the `limit` it reported, as Codex's usage limit does), and a lost connection, by its code or
+ * by its text when the stream error carries no code. Anything else,
  * such as a reply that cannot be used or a bug in Pyxis, is not an engine problem and keeps its own message.
  */
 function isEngineFailure(err: unknown): boolean {
   if (err instanceof FunnelError || hasLimit(err)) return true;
+  if (err instanceof Error && networkText(err.message)) return true;
   if (!err || typeof err !== "object" || !("code" in err)) return false;
   const code = String(err.code);
   return (
-    funnelCodes.has(code) || code === "cli-failed" || networkCodes.has(code)
+    funnelCodes.has(code) ||
+    code === "cli-failed" ||
+    networkCodes.has(code) ||
+    // A pipe to the tool's own process that broke: the tool failed, though not on the network.
+    code === "EPIPE"
   );
 }
 
