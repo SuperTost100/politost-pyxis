@@ -89,11 +89,15 @@ function drillLive(db: Database.Database, drill: Drill): boolean {
 const pendingDrill = (db: Database.Database, drill: Drill) => !drill.adopted && !drill.skipped && drillLive(db, drill);
 
 function jobOf(db: Database.Database, jobId: string) {
-  const job = db.prepare("SELECT state, params_json FROM jobs WHERE id = ?").get(jobId) as
-    | { state: string; params_json: string }
+  const job = db.prepare("SELECT state, params_json, error FROM jobs WHERE id = ?").get(jobId) as
+    | { state: string; params_json: string; error: string | null }
     | undefined;
   return job
-    ? { state: job.state, itemId: (JSON.parse(job.params_json) as { itemId?: string }).itemId }
+    ? {
+        state: job.state,
+        itemId: (JSON.parse(job.params_json) as { itemId?: string }).itemId,
+        error: job.error ?? undefined,
+      }
     : undefined;
 }
 
@@ -260,7 +264,9 @@ function view(db: Database.Database, planId: string, found: Row) {
   const waiting = body.drills.flatMap((drill) => {
     if (drill.adopted || !drillLive(db, drill)) return [];
     const job = jobOf(db, drill.jobId);
-    return job || drill.skipped ? [{ drill, state: drill.skipped ? "skipped" : job!.state }] : [];
+    return job || drill.skipped
+      ? [{ drill, state: drill.skipped ? "skipped" : job!.state, error: drill.skipped ? undefined : job!.error }]
+      : [];
   });
   // Questions a drill still owes, bounded by what the review asked it for. They are expected, not done.
   const pending = submitted
@@ -295,7 +301,7 @@ function view(db: Database.Database, planId: string, found: Row) {
     // A drill that has not delivered yet, with the state its job is in, so Review can offer cancel, retry or resume.
     drills: submitted
       ? []
-      : waiting.flatMap(({ drill, state }) => {
+      : waiting.flatMap(({ drill, state, error }) => {
           const title = db.prepare("SELECT title FROM topics WHERE id = ?").get(drill.topicId) as
             { title: string } | undefined;
           return state === "succeeded"
@@ -308,6 +314,8 @@ function view(db: Database.Database, planId: string, found: Row) {
                   jobId: drill.jobId,
                   state,
                   want: drill.want,
+                  // How a failed job ended, so Review can say that no AI tool is connected.
+                  ...(state === "failed" && error ? { error } : {}),
                 },
               ];
         }),

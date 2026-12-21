@@ -120,9 +120,6 @@
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
-.px-fc-subject-head h2:focus {
-  outline: none;
-}
 .px-fc-subject-head p {
   margin: 0;
   color: var(--ink-subtle);

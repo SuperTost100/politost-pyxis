@@ -46,6 +46,12 @@ body {
   outline-offset: 2px;
 }
 
+/* A heading takes the focus only when the app puts it there, on arriving at a page or going back, so a screen reader
+   starts reading from it (app/history.ts). Tab never stops on it, so it draws no ring; every control keeps its own. */
+:is(h1, h2, h3)[tabindex="-1"]:focus {
+  outline: none;
+}
+
 /* One thin scrollbar in the app's colours for every scroll area, popovers included, on every system
    (docs/design-system/layout.md, Scroll areas): a 10px gutter with a transparent track, a 4px thumb that widens to
    6px under the pointer. Chromium ignores these rules on an element that sets scrollbar-width or scrollbar-color, so

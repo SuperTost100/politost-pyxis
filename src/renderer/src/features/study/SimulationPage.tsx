@@ -11,7 +11,7 @@ import { StepLines } from "../../components/StepLines";
 import { Download } from "lucide-react";
 import { ExportButton } from "../share/ExportButton";
 import { MenuButton } from "../../components/ItemMenu";
-import { useEngineError } from "../../lib/engineError";
+import { isEngineMissing, useEngineError } from "../../lib/engineError";
 import { useEngineNames } from "../../lib/useEngineNames";
 import { invoke } from "../../lib/ipc";
 import { useGradeScale } from "../../lib/useGradeScale";
@@ -42,6 +42,8 @@ export function SimulationPage() {
   const { planId = "", attemptId } = useParams();
   useActiveTime(planId, null);
   const navigate = useNavigate();
+  // What every AI action says when no tool is connected, with the way to connect one.
+  const toolMissing = describeEngineError("engines.errors.engine-missing");
   const client = useQueryClient();
   // The attempt in the address; starting one or finding one running navigates there.
   const started = attemptId ?? null;
@@ -136,13 +138,14 @@ export function SimulationPage() {
   const index = run && moved?.attemptId === run.attemptId ? moved.index : resumed;
   function startFailed(err: unknown) {
     const text = String((err as { code?: string })?.code ?? err);
+    const missing = isEngineMissing(err) || text.includes("engine-missing");
     setNotice({
-      text: text.includes("engine-missing")
-        ? t("simulation.noEngine")
+      text: missing
+        ? toolMissing.text
         : text.includes("simulation-empty")
           ? t("simulation.empty")
           : t("simulation.startFailed"),
-      needsTool: text.includes("engine-missing"),
+      needsTool: missing,
     });
   }
   function begin(request: Promise<{ attemptId: string }>) {
@@ -265,8 +268,8 @@ export function SimulationPage() {
       });
       await client.invalidateQueries({ queryKey: ["simulation", planId] });
     } catch (err) {
-      const missing = String((err as { code?: string })?.code ?? err).includes("engine-missing");
-      setNotice({ text: missing ? t("simulation.noEngine") : t("simulation.actionFailed"), needsTool: missing });
+      const missing = isEngineMissing(err) || String((err as { code?: string })?.code ?? err).includes("engine-missing");
+      setNotice({ text: missing ? toolMissing.text : t("simulation.actionFailed"), needsTool: missing });
     } finally {
       setBusy(false);
     }
@@ -313,17 +316,7 @@ export function SimulationPage() {
   const setupLocked = busy || open.isPending || (Boolean(building) && !buildStopped);
   const topicCount = plan.data?.topics.length ?? 0;
   const noticeBox = notice ? (
-    <Notice
-      tone={notice.needsTool ? "warning" : "danger"}
-      action={
-        notice.needsTool
-          ? {
-              label: t("simulation.openSettings"),
-              onClick: () => navigate("/settings"),
-            }
-          : undefined
-      }
-    >
+    <Notice tone={notice.needsTool ? "warning" : "danger"} action={notice.needsTool ? toolMissing.action : undefined}>
       {notice.text}
     </Notice>
   ) : null;
@@ -429,13 +422,7 @@ export function SimulationPage() {
       ) : null}
       {run && !running ? noticeBox : null}
       {run && !running && run.blocked && (
-        <Notice
-          tone="warning"
-          action={{
-            label: t("simulation.openSettings"),
-            onClick: () => navigate("/settings"),
-          }}
-        >
+        <Notice tone="warning" action={toolMissing.action}>
           {t("simulation.noEngineLocked")}
         </Notice>
       )}
@@ -709,10 +696,7 @@ export function SimulationPage() {
               <>
                 {noticeBox}
                 {run.blocked ? (
-                  <Notice
-                    tone="warning"
-                    action={{ label: t("simulation.openSettings"), onClick: () => navigate("/settings") }}
-                  >
+                  <Notice tone="warning" action={toolMissing.action}>
                     {t("simulation.noEngineLocked")}
                   </Notice>
                 ) : null}

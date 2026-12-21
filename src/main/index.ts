@@ -1376,17 +1376,21 @@ function registerIpc(): void {
       throw new Error("drop-invalid");
     const extensions = new Set(SOURCE_EXTENSIONS.map((ext) => `.${ext}`));
     const grants: FileGrant[] = [];
-    for (const path of paths as string[]) {
+    // The positions of the paths left out, so the page can name each one.
+    const refused: number[] = [];
+    for (const [index, path] of (paths as string[]).entries()) {
       try {
         grants.push(droppedFileGrant(path, extensions));
       } catch {
-        // Counted below. Folders, unsupported types and unreadable paths are reported, not imported.
+        // Folders, unsupported types and unreadable paths are reported, not imported.
+        refused.push(index);
       }
     }
     if (grants.length) await grantFiles(grants);
     return {
       paths: grants.map((grant) => grant.selectedPath),
-      skipped: paths.length - grants.length,
+      skipped: refused.length,
+      refused,
     };
   });
   ipcMain.handle(mainChannels.dropFolderGrant, async (event, paths: unknown) => {

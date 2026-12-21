@@ -9,6 +9,7 @@ import { Icon, type IconName } from "../../components/Icon";
 import { Notice } from "../../components/Notice";
 import { Working } from "../../components/Working";
 import { invoke } from "../../lib/ipc";
+import { dayText } from "../../lib/dates";
 import {
   defaultChoices,
   importFailure,
@@ -186,7 +187,7 @@ function useImportReview({
         {earlier.data ? (
           <Notice tone="warning">
             {t("shared.review.duplicate", {
-              date: new Date(earlier.data.importedAt).toLocaleDateString(i18n.language),
+              date: dayText(earlier.data.importedAt, i18n.language),
             })}
           </Notice>
         ) : null}

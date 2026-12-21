@@ -786,6 +786,8 @@ export async function enqueueSourceFile(
   // The size is read before the file, so a huge one never gets a buffer.
   const size = (await stat(path)).size;
   if (size > maxSourceBytes(ext)) throw new Error("source-too-big");
+  // An empty file has nothing to study: it is refused, so it never sits in the Library as an empty source.
+  if (size === 0) throw new Error("source-empty");
   if (isHeicExt(ext) && size > MAX_HEIC_BYTES) throw new Error("heic-too-large");
   const bytes = new Uint8Array(await readFile(path));
   if (existingId && ![".pdf", ".docx", ".pptx", ".txt", ".md"].includes(ext))

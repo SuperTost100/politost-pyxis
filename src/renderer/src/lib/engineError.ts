@@ -4,12 +4,14 @@ import type { RequestOutput } from "@shared/ipc";
 import { engineErrorView } from "./engineErrorView";
 import { enginesQuery } from "./queries";
 
-export { errorProvider } from "./engineErrorView";
+export { errorProvider, isEngineMissing } from "./engineErrorView";
 
 /**
  * The text of an engine error and, for a refused sign-in, a "Sign in to …" action that opens that engine's sign-in in
- * Settings › AI engines. A model the subscription refused gets "Choose another model", which opens that page. `params` are the message's own values for every other error. A popover passes `go`, its own
- * way to leave, so it closes before the page changes.
+ * Settings › AI engines. A model the subscription refused gets "Choose another model", which opens that page. With no
+ * tool connected, every screen gets the same sentence and "Connect a tool", which opens that page too; `missing` tells
+ * the screen to offer that in place of trying again, which cannot work. `params` are the message's own values for
+ * every other error. A popover passes `go`, its own way to leave, so it closes before the page changes.
  */
 export function useEngineError(go?: (to: string) => void) {
   const { t } = useTranslation();
@@ -24,13 +26,19 @@ export function useEngineError(go?: (to: string) => void) {
     key: string,
     provider?: string,
     params: Record<string, unknown> = {},
-  ): { text: string; action?: { label: string; onClick: () => void } } => {
+  ): { text: string; action?: { label: string; onClick: () => void }; missing?: boolean } => {
     const rows = client.getQueryData<RequestOutput<"engines.overview">>(
       enginesQuery.queryKey,
     );
     const name = rows?.find((row) => row.id === provider)?.name;
     const view = engineErrorView(key, provider, name);
     const text = t(view.key, { ...params, ...view.params });
+    if (view.connect)
+      return {
+        text,
+        missing: true,
+        action: { label: t("engines.connectTool"), onClick: () => navigate("/settings/engines") },
+      };
     if (view.chooseModel)
       return {
         text,

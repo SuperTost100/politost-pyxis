@@ -943,7 +943,7 @@ test("a failed first map build shows the translated error and Dettagli even befo
   test.setTimeout(180_000);
   const theorems = reply(["Teoremi", "Unicità del limite", "Confronto", "Permanenza del segno"]);
   const { app, page, userData, errors } = await startApp({
-    PYXIS_E2E_MAP_REPLIES: recorded([{ fail: "engine-missing" }, theorems]),
+    PYXIS_E2E_MAP_REPLIES: recorded([{ fail: "timeout" }, theorems]),
     PYXIS_E2E_MAP_DELAY: "1500",
   });
   try {
@@ -953,11 +953,11 @@ test("a failed first map build shows the translated error and Dettagli even befo
     });
     const line = recovery(page);
     await expect(line.locator(".px-notice")).toContainText("Non sono riuscito a creare la mappa. Riprova.");
-    await expect(line.locator(".px-notice")).toContainText("Scegli e prova uno strumento nelle Impostazioni prima di continuare.");
+    await expect(line.locator(".px-notice")).toContainText("Lo strumento non ha risposto in tempo.");
     await expect(line.locator(".px-notice")).toHaveClass(/\bis-danger\b/);
     await expect(line.getByRole("button")).toHaveText(["Dettagli", "Riprova", "Chiudi"]);
     await line.getByRole("button", { name: "Dettagli" }).click();
-    await expect(line.locator(".px-notice-details")).toHaveText("engine-missing");
+    await expect(line.locator(".px-notice-details")).toHaveText("timeout");
     await expectNoAxeViolations(page);
 
     await line.getByRole("button", { name: "Riprova" }).click();
@@ -1154,5 +1154,52 @@ test("a map page's menu stays open when a build of the map starts elsewhere, wit
       removeTestFolder(userData);
       removeTestFolder(holdFolder);
     }
+  }
+});
+
+test("a map build that failed for want of an AI tool says so and leads to Settings › AI tools, with no Riprova", async () => {
+  test.setTimeout(180_000);
+  const { app, page, userData, errors } = await startApp({
+    PYXIS_E2E_MAP_REPLIES: recorded([{ fail: "engine-missing" }]),
+  });
+  try {
+    await askAndWait(page, "solo i teoremi", "failed");
+    await page.evaluate(() => {
+      location.hash = "#/maps/an/t-real";
+    });
+    const line = page.locator(".px-map-recover");
+    await expect(line.locator(".px-notice")).toHaveText(/Nessuno strumento AI è collegato, e a Pyxis ne serve uno per farlo\./);
+    await expect(line.locator(".px-notice")).not.toContainText("Riprova");
+    await expect(line.locator(".px-notice")).toHaveClass(/\bis-warning\b/);
+    await expect(line.getByRole("button")).toHaveText(["Dettagli", "Collega uno strumento", "Chiudi"]);
+    await expectNoAxeViolations(page);
+    await line.getByRole("button", { name: "Collega uno strumento" }).click();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/settings/engines");
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("building a map with no AI tool connected says so at once and offers to connect one", async () => {
+  test.setTimeout(120_000);
+  // No recorded engine: the request is refused before any job starts, as on a computer with no AI tool.
+  const { app, page, userData, errors } = await startApp();
+  try {
+    await page.evaluate(() => {
+      location.hash = "#/maps/an/t-real";
+    });
+    await page.locator(".px-map-card").getByRole("button", { name: "Crea la mappa" }).click();
+    const line = page.locator(".px-map-recover");
+    await expect(line.locator(".px-notice")).toHaveText(/Nessuno strumento AI è collegato, e a Pyxis ne serve uno per farlo\./);
+    await expect(page.getByText("Non sono riuscito a creare la mappa. Riprova.")).toHaveCount(0);
+    await expect(line.getByRole("button")).toHaveText(["Collega uno strumento"]);
+    await line.getByRole("button", { name: "Collega uno strumento" }).click();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/settings/engines");
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
   }
 });

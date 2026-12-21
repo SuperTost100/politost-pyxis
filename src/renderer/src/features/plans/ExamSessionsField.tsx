@@ -5,6 +5,7 @@ import dateEn from "antd/es/date-picker/locale/en_GB";
 import { Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SESSION_LABEL_MAX, SESSION_PLACE_MAX } from "@shared/exam-sessions";
+import { pickerFormats, pickerTimeFormat } from "../../lib/dates";
 import { emptyDraft, MAX_EXAM_SESSIONS, type SessionDraft } from "./examSessions";
 import "./ExamSessionsField.css";
 
@@ -79,7 +80,7 @@ export function ExamSessionsField({
                   id={`${id}-date`}
                   value={row.date ? dayjs(row.date) : null}
                   locale={locale}
-                  format="DD/MM/YYYY"
+                  format={pickerFormats(i18n.language)}
                   disabled={disabled}
                   disabledDate={(day) => day.startOf("day").isBefore(dayjs().startOf("day"))}
                   onChange={(day) => change(row.key, { date: day ? day.format("YYYY-MM-DD") : "" })}
@@ -93,7 +94,8 @@ export function ExamSessionsField({
                   id={`${id}-time`}
                   value={row.time ? dayjs().hour(Number(row.time.slice(0, 2))).minute(Number(row.time.slice(3))) : null}
                   locale={locale}
-                  format="HH:mm"
+                  format={pickerTimeFormat(i18n.language)}
+                  use12Hours={pickerTimeFormat(i18n.language).includes("A")}
                   minuteStep={5}
                   showNow={false}
                   needConfirm={false}

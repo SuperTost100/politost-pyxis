@@ -736,7 +736,9 @@ export function sourceHandlers(
       try {
         const ext = extname(input.path).toLowerCase();
         const maxBytes = maxSourceBytes(ext);
-        if (statSync(input.path).size > maxBytes) throw new Error("source-too-big");
+        const size = statSync(input.path).size;
+        if (size > maxBytes) throw new Error("source-too-big");
+        if (size === 0) throw new Error("source-empty");
         // Hash and blur decode run in the worker. Core only looks the hash up.
         const { sha, variance } = await work<{ sha: string; variance: number | null }>(
           "extract-worker",

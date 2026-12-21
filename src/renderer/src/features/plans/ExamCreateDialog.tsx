@@ -125,6 +125,7 @@ export function ExamCreateDialog({
   const [error, setError] = useState<{
     text: string;
     action?: { label: string; onClick: () => void };
+    missing?: boolean;
   } | null>(null);
   // Each opening of the dialog has a number, and a request acts only while its opening is still the current one: closing
   // the dialog, or leaving it for a page, moves the number on, so a reply that comes after cannot touch the next opening.
@@ -501,7 +502,7 @@ export function ExamCreateDialog({
             </div>
             {error ? (
               <div className="px-acd-error">
-                <Notice tone="danger" action={error.action}>
+                <Notice tone={error.missing ? "warning" : "danger"} action={error.action}>
                   {error.text}
                 </Notice>
               </div>

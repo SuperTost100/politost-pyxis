@@ -345,7 +345,7 @@ test("the Attività list on the cards page leaves the way the back control does,
 
     // Its link to Settings leaves the page like the back control: the session with a rating is recorded first.
     expect(cardSteps()).toBe(0);
-    await page.getByRole("button", { name: "AI tools", exact: true }).click();
+    await page.getByRole("button", { name: "Connect a tool", exact: true }).click();
     await expect(page).toHaveURL(/#\/settings\/engines/);
     expect(cardSteps()).toBe(1);
     db.close();
@@ -389,7 +389,7 @@ test("a link in the Attività list, held by the save of a rated session, does no
 
     // The list's link to Settings waits for the save, which is held. Maps is chosen from the menu while it is on its way.
     await page.getByRole("banner").getByRole("button", { name: /^Background tasks/ }).click();
-    await page.getByRole("button", { name: "AI tools", exact: true }).click();
+    await page.getByRole("button", { name: "Connect a tool", exact: true }).click();
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("maps")?.click());
     await expect(page).toHaveURL(/#\/maps/);
     // The save ends while the student is on Maps: it is recorded, and the link that waited for it, which belongs to a page
@@ -784,6 +784,44 @@ async function answerToday(page: Page, keys: Array<"1" | "2" | "3" | "4">) {
 }
 
 const answers = (page: Page) => page.getByRole("list", { name: "Your answers" }).getByRole("listitem");
+
+test("at the smallest window the four answers sit above the fold, with the text at either size", async () => {
+  test.setTimeout(120_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-card-fold-"));
+  const { app, page, db } = await openToday(userData);
+  try {
+    // The page inside the smallest window Pyxis allows on Windows, frame and title bar taken off.
+    await page.setViewportSize({ width: 944, height: 601 });
+    const rates = page.getByRole("group", { name: "How well did you know it?" }).getByRole("button");
+    for (const size of ["md", "lg"] as const) {
+      await page.evaluate((textSize) => {
+        document.documentElement.dataset.text = textSize;
+      }, size);
+      await expect(page.locator("article.px-card .px-card-front")).toHaveText(TODAY[0]!);
+      await page.keyboard.press("Space");
+      await expect(page.locator("article.px-card")).toHaveAttribute("data-face", "back");
+      await expect(rates).toHaveCount(4);
+      const bottoms = await rates.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().bottom));
+      for (const bottom of bottoms) expect(bottom, `an answer at ${size} text ends inside the window`).toBeLessThanOrEqual(601);
+      expect(await page.evaluate(() => document.scrollingElement?.scrollTop ?? 0)).toBe(0);
+      await page.keyboard.press("Space");
+      await expect(page.locator("article.px-card")).toHaveAttribute("data-face", "front");
+    }
+    // A topic's deck has a row of counts above the card: the answers stick to the window's bottom edge.
+    await page.evaluate(() => {
+      location.hash = "#/plans/p/cards/t";
+    });
+    await expect(page.locator(".px-cards-toolbar")).toContainText("New 4");
+    await page.keyboard.press("Space");
+    await expect(page.locator("article.px-card")).toHaveAttribute("data-face", "back");
+    for (const bottom of await rates.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().bottom)))
+      expect(bottom, "an answer under the deck's toolbar ends inside the window").toBeLessThanOrEqual(601);
+  } finally {
+    db.close();
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
 
 test("session end: the last card's four answers carry their colours without a dot", async () => {
   test.setTimeout(120_000);

@@ -31,13 +31,16 @@ export function useLogsExport(onNote?: (note: Note) => void) {
     setRunning(detailed ? "with" : "without");
     try {
       const out = await invoke("logs.export", { detailed });
-      const saved = await window.pyxis.saveArtifact({ filename: out.filename, base64: out.base64 });
+      const saved = await window.pyxis.saveArtifactWhere({ filename: out.filename, base64: out.base64 });
       setAsking(false);
-      if (saved === "saved")
+      // The message names the folder the student picked, so they know where to find the file to attach.
+      if (saved) {
+        const where = t("logs.saved", { folder: saved.folder });
         tell({
           tone: "done",
-          text: out.leftOut > 0 ? `${t("logs.saved")} ${t("logs.leftOut", { count: out.leftOut })}` : t("logs.saved"),
+          text: out.leftOut > 0 ? `${where} ${t("logs.leftOut", { count: out.leftOut })}` : where,
         });
+      }
     } catch (error) {
       setAsking(false);
       tell({ tone: "failed", text: t(saveErrorKey(error, "logs.failed")) });

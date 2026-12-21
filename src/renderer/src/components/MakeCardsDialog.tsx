@@ -381,7 +381,7 @@ export function MakeCardsDialog() {
           {nowhere ? <Notice tone="info">{t("makeCards.noSubjects")}</Notice> : null}
           {error ? (
             <Notice
-              tone="danger"
+              tone={failure?.missing ? "warning" : "danger"}
               action={
                 failure?.action
                   ? {

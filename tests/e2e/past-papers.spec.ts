@@ -109,7 +109,7 @@ test("past exams: add one, see what was read, practise it and follow it in a sim
     await look(page, "en", "light");
     await expect(page.getByRole("heading", { name: "Past exams" })).toBeVisible();
     await expect(page.getByText("No past exams yet")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Practise past questions" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Practice past questions" })).toHaveCount(0);
     await shoot(page, "sources-empty-en-light");
     await look(page, "it", "dark");
     await expect(page.getByRole("heading", { name: "Appelli passati" })).toBeVisible();
@@ -157,7 +157,7 @@ test("past exams: add one, see what was read, practise it and follow it in a sim
     await expectNoAxeViolations(page);
 
     // Practise one paper: intro, first question, a graded answer.
-    await page.getByRole("button", { name: "Practise", exact: true }).click();
+    await page.getByRole("button", { name: "Practice", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Past questions" })).toBeVisible();
     await expect(page.getByText("6 questions")).toBeVisible();
     await shoot(page, "practise-intro-en-light");

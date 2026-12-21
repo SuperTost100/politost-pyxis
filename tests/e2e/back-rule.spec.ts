@@ -1327,3 +1327,37 @@ test("every page with a back control has a row", () => {
   ]);
   expect(routes.filter((route) => !walked.has(route) && !none.has(route) && !shared.has(route))).toEqual([]);
 });
+
+test("a page reached with nothing to return to puts the focus on its heading with no box around it, and Tab still draws the ring", async () => {
+  test.setTimeout(90_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-heading-focus-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    const side = page.getByRole("complementary", { name: "Barra laterale" });
+    await side.getByRole("link", { name: /^Flashcard/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Flashcard" })).toBeVisible();
+    // A student on the keyboard, whose focus rings show, reaches an address with no control to return to, as a link
+    // from outside the page: the heading takes the focus for a screen reader.
+    await page.keyboard.press("Tab");
+    await page.evaluate(() => {
+      location.hash = "#/exams";
+    });
+    const heading = page.getByRole("heading", { level: 1, name: "Esami" });
+    await expect(heading).toBeFocused();
+    expect(await heading.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
+    // The student's own Tab lands on a control, which draws the ring.
+    await page.keyboard.press("Tab");
+    const ring = await page.evaluate(() => {
+      const active = document.activeElement as HTMLElement;
+      return active === document.body ? null : getComputedStyle(active).outlineStyle;
+    });
+    expect(ring).toBe("solid");
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});

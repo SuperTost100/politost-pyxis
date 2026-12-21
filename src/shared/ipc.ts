@@ -202,6 +202,8 @@ const reviewSessionSchema = z.object({
       jobId: z.string(),
       state: z.string(),
       want: z.number(),
+      /** The job's stored error, for a failed one. */
+      error: z.string().optional(),
     }),
   ),
   // LES-03: the short explanation of each drill whose questions are already in the review.

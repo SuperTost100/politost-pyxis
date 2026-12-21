@@ -19,7 +19,22 @@ export type EngineErrorView = {
   signIn?: string;
   /** The subscription refused the model: the student can pick another model or engine in Settings. */
   chooseModel?: boolean;
+  /** No AI tool is connected: asking again cannot work until the student connects one in Settings. */
+  connect?: boolean;
 };
+
+const ENGINE_MISSING = "engines.errors.engine-missing";
+
+/**
+ * Whether an error says that no AI tool is connected: a request's error (its `code` or `messageKey`), a job's stored
+ * error text, or a message key.
+ */
+export function isEngineMissing(err: unknown): boolean {
+  if (typeof err === "string") return err.includes("engine-missing");
+  if (!err || typeof err !== "object") return false;
+  const { code, messageKey } = err as { code?: unknown; messageKey?: unknown };
+  return code === "engine-missing" || messageKey === ENGINE_MISSING;
+}
 
 /**
  * What a screen says for an engine error. A refused sign-in names the engine and offers its sign-in, and a model the
@@ -31,6 +46,8 @@ export function engineErrorView(
   provider: string | undefined,
   name?: string,
 ): EngineErrorView {
+  // Every screen says the same thing when no tool is connected, and offers the same way to connect one.
+  if (key === ENGINE_MISSING) return { key, params: {}, connect: true };
   // A saved error that names a tool Pyxis no longer offers is history: it says what the work was set to run on, and
   // offers no sign-in and no choice of its models, which no longer exist.
   if (

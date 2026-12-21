@@ -24,6 +24,7 @@ import { openSourceViewer } from "../../components/SourceViewer";
 import { Tag } from "../../components/Tag";
 import { Working } from "../../components/Working";
 import { errorDetails } from "../../lib/errorDetails";
+import { dayText } from "../../lib/dates";
 import { invoke } from "../../lib/ipc";
 import {
   partsQuery,
@@ -323,11 +324,7 @@ function ExamPage({ planId }: { planId: string }) {
           <span>
             {[
               data.importedFrom?.author,
-              new Date(
-                data.importedFrom?.exportedAt ??
-                  data.importedFrom?.importedAt ??
-                  0,
-              ).toLocaleDateString(i18n.language),
+              dayText(data.importedFrom?.exportedAt ?? data.importedFrom?.importedAt ?? 0, i18n.language),
             ]
               .filter(Boolean)
               .join(" · ")}

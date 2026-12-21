@@ -10,6 +10,7 @@ import { MathText } from "../../components/math/MathText";
 import { Logo } from "../../components/Logo";
 import { Notice } from "../../components/Notice";
 import { useGradeScale } from "../../lib/useGradeScale";
+import { dayText } from "../../lib/dates";
 import { partsQuery, plannerQuery } from "../../lib/queries";
 import {
   needsWeeklyHours,
@@ -535,9 +536,7 @@ export function PlanPath({
                                   : `plans.${item.kind}`,
                           )}{" "}
                           ·{" "}
-                          {new Date(item.createdAt).toLocaleDateString(
-                            i18n.language,
-                          )}
+                          {dayText(item.createdAt, i18n.language)}
                         </button>
                       ))}
                     </p>

@@ -533,9 +533,10 @@ describe("gap drills join the review queue (LES-13)", () => {
     expect(session.attemptId).not.toBe("");
     expect(session.progress).toMatchObject({ total: 5, done: 0, questionsPending: 5 });
 
-    db.prepare("UPDATE jobs SET state = 'failed' WHERE id = 'drill-1'").run();
+    db.prepare("UPDATE jobs SET state = 'failed', error = 'engine-missing' WHERE id = 'drill-1'").run();
     const failed = readReview(db, planId)!;
-    expect(failed.drills).toMatchObject([{ jobId: "drill-1", state: "failed" }]);
+    // The job's error goes with it, so Review can say that no AI tool is connected rather than offer a retry alone.
+    expect(failed.drills).toMatchObject([{ jobId: "drill-1", state: "failed", error: "engine-missing" }]);
     expect(failed.progress.questionsPending).toBe(5);
 
     db.prepare("UPDATE jobs SET state = 'queued' WHERE id = 'drill-1'").run();
