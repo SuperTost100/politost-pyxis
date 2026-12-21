@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { RequestOutput } from "@shared/ipc";
-import { engineErrorView } from "./engineErrorView";
+import { engineErrorView, quotaReset } from "./engineErrorView";
 import { engineFeaturesQuery, enginesQuery } from "./queries";
 import { limitBack } from "./toolOrder";
 
@@ -36,8 +36,8 @@ export function useEngineError(go?: (to: string) => void) {
       enginesQuery.queryKey,
     );
     const row = rows?.find((item) => item.id === provider);
-    // A request's error carries the reset core marked when it failed, which is newer than a tools list read before.
-    const until = typeof params.until === "number" ? params.until : row?.limitedUntil;
+    // A request's error carries the reset core marked when it failed; a tools list read after that replaces it.
+    const until = quotaReset(params, row, client.getQueryState(enginesQuery.queryKey)?.dataUpdatedAt);
     const view = engineErrorView(key, provider, row?.name, connectedNow, until);
     const text = t(view.key, {
       ...params,

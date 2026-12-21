@@ -21,7 +21,7 @@ import { Working } from "../../components/Working";
 import { engineStatus, keyStatus, manualChoice } from "../../lib/engineStatus";
 import { invoke } from "../../lib/ipc";
 import { engineChoiceQuery, engineFeaturesQuery, enginesQuery, engineSwitchedOffQuery } from "../../lib/queries";
-import { isConnected, limitWhen, movedOrder, shownOrder, toggledUse } from "../../lib/toolOrder";
+import { isConnected, limitText, movedOrder, shownOrder, toggledUse } from "../../lib/toolOrder";
 import { displayModelName } from "@shared/model-names";
 import { roleItems, roleModelName, roleSummary, roles as roleOrder, rolesOfModel, type Role } from "../../lib/toolRoles";
 import { useEngineNames } from "../../lib/useEngineNames";
@@ -34,7 +34,6 @@ import { ToolList, type Tool, type ToolMenu } from "./ToolList";
 import { useEngineSetup } from "./useEngineSetup";
 import "./EnginesPanel.css";
 import { outbound } from "../../lib/queryClient";
-import { dateFormat } from "../../lib/dates";
 
 const advancedKey = "pyxis.engines.advanced";
 type Engine = RequestOutput<"engines.overview">[number];
@@ -69,19 +68,6 @@ function readAdvanced(): boolean {
 }
 function detailOf(err: unknown): string {
   return err && typeof err === "object" && "detail" in err && typeof err.detail === "string" ? err.detail : "";
-}
-
-/**
- * When a tool that is out of requests has them again, as its row says it: at a time today, tomorrow at a time, or on
- * a day for a limit that lasts longer, such as a weekly one.
- */
-export function limitText(t: TFunction, language: string, until: number, now = Date.now()): string {
-  const when = limitWhen(until, now);
-  const time = dateFormat(language, { hour: "2-digit", minute: "2-digit" })(until);
-  if (when !== "later") return t(`engines.limit.${when}`, { time });
-  return t("engines.limit.later", {
-    day: dateFormat(language, { weekday: "long", day: "numeric", month: "long" })(until),
-  });
 }
 
 /**
@@ -609,7 +595,7 @@ export function EnginesPanel() {
    */
   const detailOfTool = (row: Engine) =>
     inUse(row) && isLimited(row)
-      ? limitText(t, i18n.language, row.limitedUntil!)
+      ? limitText(t, i18n.language, row.limitedUntil!, Date.now(), row.limitGuessed)
       : [
           row.kind === "cli" ? TOOL_PROGRAMS[row.id] : undefined,
           names.modelsLine(row.id, featuresInUse, row.refusedModels, inUse(row)) || row.version,
@@ -643,7 +629,7 @@ export function EnginesPanel() {
       detail: detailOfTool(row),
       roles: roleList.length ? roleList : undefined,
       notes: [
-        ...(limitedNow ? [limitText(t, i18n.language, row.limitedUntil!)] : []),
+        ...(limitedNow ? [limitText(t, i18n.language, row.limitedUntil!, Date.now(), row.limitGuessed)] : []),
         ...(refused.length ? [t("engines.notIncluded", { count: refused.length, models: refused.join(", ") })] : []),
       ],
       position: order && using ? place : undefined,

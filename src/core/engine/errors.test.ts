@@ -46,12 +46,32 @@ describe("translateEngineError", () => {
     expect((engineIpcError(err, "antigravity") as IpcError).params.until).toBeUndefined();
     benchEngine("antigravity", "limit", { resetAt: resetAt.toISOString() });
     try {
-      expect(engineIpcError(err, "antigravity")).toMatchObject({
+      const before = Date.now();
+      const error = engineIpcError(err, "antigravity") as IpcError;
+      expect(error).toMatchObject({
         code: "quota",
         messageKey: "engines.errors.quota",
         params: { provider: "antigravity", until: resetAt.getTime() },
         detail: "Individual quota reached.",
       });
+      // When the error was made, so a tools list read later can replace its reset.
+      expect(error.params.at).toBeGreaterThanOrEqual(before);
+    } finally {
+      clearBench();
+    }
+  });
+
+  it("gives no reset for a limit that came without one: Pyxis's own wait is a guess, not a time to tell", () => {
+    const err = Object.assign(new Error("You've hit your usage limit."), {
+      code: "cli-failed",
+      limit: { kind: "quota", detail: "You've hit your usage limit." },
+    });
+    benchEngine("codex", "limit", undefined);
+    try {
+      const error = engineIpcError(err, "codex") as IpcError;
+      expect(error).toMatchObject({ code: "quota", params: { provider: "codex" } });
+      expect(error.params.until).toBeUndefined();
+      expect(typeof error.params.at).toBe("number");
     } finally {
       clearBench();
     }

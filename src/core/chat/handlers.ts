@@ -137,14 +137,13 @@ function recordedChat(text: string, delayMs: number, figureFixes?: string) {
   // `@@fail <path>` fails once the test creates that file instead.
   const failing = /^@@fail(?: (.+))?$/.exec(tutor.trim());
   // `@@limit <ms>` fails at once with a usage limit that resets that many milliseconds later, in Antigravity's words.
-  const limit = /^@@limit (\d+)$/.exec(tutor.trim());
+  // `@@limit` alone fails with a limit that names no reset, as Codex's bare "usage limit" does.
+  const limit = /^@@limit(?: (\d+))?$/.exec(tutor.trim());
   const replied: ReturnType<typeof recordedReply> = limit
     ? async () => {
         const detail = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits.";
-        throw Object.assign(new Error(detail), {
-          code: "cli-failed",
-          limit: { kind: "quota", detail, resetAt: new Date(Date.now() + Number(limit[1])).toISOString() },
-        });
+        const reset = limit[1] ? { resetAt: new Date(Date.now() + Number(limit[1])).toISOString() } : {};
+        throw Object.assign(new Error(detail), { code: "cli-failed", limit: { kind: "quota", detail, ...reset } });
       }
     : failing
     ? async (input) => {

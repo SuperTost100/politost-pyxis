@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RequestOutput } from "../../../shared/ipc";
-import { callAfter, isConnected, limitWhen, limitsOf, movedOrder, nextTool, shownOrder, toggledUse } from "./toolOrder";
+import type { TFunction } from "i18next";
+import { callAfter, isConnected, limitText, limitWhen, limitsOf, movedOrder, nextTool, shownOrder, toggledUse } from "./toolOrder";
 
 const tool = (id: string) => ({ id });
 
@@ -182,5 +183,19 @@ describe("callAfter", () => {
     stop();
     vi.advanceTimersByTime(10 * day);
     expect(fire).not.toHaveBeenCalled();
+  });
+});
+
+describe("what Settings says about a tool out of requests", () => {
+  // The key and its values, so the test reads which sentence was chosen.
+  const t = ((key: string, values?: Record<string, string>) => `${key} ${JSON.stringify(values ?? {})}`) as unknown as TFunction;
+  const now = new Date(2026, 11, 21, 12, 0).getTime();
+
+  it("says when a reset the provider gave comes back", () => {
+    expect(limitText(t, "it", now + 3_600_000, now)).toBe('engines.limit.today {"time":"13:00"}');
+  });
+
+  it("says only that they come back later when Pyxis guessed the wait, since no time was given", () => {
+    expect(limitText(t, "it", now + 1_800_000, now, true)).toBe("engines.limit.unknown {}");
   });
 });

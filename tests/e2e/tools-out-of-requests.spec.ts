@@ -320,16 +320,45 @@ test("Chat: a question to a tool out of requests names it, says when they are ba
     await box.fill("Che cos'è una mole?");
     await box.press("Enter");
     const notice = page.locator(".ask-dock .px-notice");
-    const back = await page.evaluate(
-      () => new Date(Date.now() + 2 * 86_400_000 + 3_600_000).toLocaleDateString("it", { weekday: "long", day: "numeric", month: "long" }),
-    );
-    await expect(notice.locator("p").first()).toHaveText(`Gemini ha finito le richieste. Tornano ${back}.`, { timeout: 30_000 });
+    await expect(notice.locator("p").first()).toContainText("Gemini ha finito le richieste.", { timeout: 30_000 });
+    // The day is the reset core recorded when the call failed, written as the notice writes it.
+    const back = await page.evaluate(async () => {
+      const rows = (await window.pyxis.invoke("engines.overview", {})) as Array<{ id: string; limitedUntil: number | null }>;
+      const until = rows.find((row) => row.id === "antigravity")?.limitedUntil;
+      return until ? new Date(until).toLocaleDateString("it", { weekday: "long", day: "numeric", month: "long" }) : "";
+    });
+    expect(back).not.toBe("");
+    await expect(notice.locator("p").first()).toHaveText(`Gemini ha finito le richieste. Tornano ${back}.`);
     // The provider's own words stay under Dettagli.
     await notice.getByRole("button", { name: "Dettagli" }).click();
     await expect(notice).toContainText("Individual quota reached.");
     await saveShot(page, "tools/chat-out-it.png", { fullPage: true });
     await notice.getByRole("button", { name: "Scegli un altro strumento" }).click();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/settings/engines");
+  } finally {
+    await close();
+  }
+});
+
+test("Chat: a limit that came without a reset says to try later, in the chat and in Settings, and names no time", async () => {
+  test.skip(process.platform === "win32", "stand-in tools are shell scripts");
+  test.setTimeout(120_000);
+  // Pyxis waits half an hour before it tries Gemini again, but that is its own guess, not a time Gemini gave.
+  const { page, close } = await start(["antigravity"], { reply: "@@limit" });
+  try {
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Che cos'è una mole?");
+    await box.press("Enter");
+    const notice = page.locator(".ask-dock .px-notice");
+    await expect(notice.locator("p").first()).toHaveText(
+      "Gemini ha finito le richieste. Riprova più tardi o scegli un altro strumento.",
+      { timeout: 30_000 },
+    );
+    await notice.getByRole("button", { name: "Scegli un altro strumento" }).click();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/settings/engines");
+    // Settings agrees: the tool is out of requests, back later, at no stated time.
+    await expect(page.getByText("Le richieste tornano più tardi, ma lo strumento non ha detto quando.").first()).toBeVisible();
+    await expect(page.getByText(/Le richieste tornano (domani )?alle/)).toHaveCount(0);
   } finally {
     await close();
   }

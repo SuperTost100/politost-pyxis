@@ -3700,7 +3700,8 @@
     "limit": {
       "today": "Requests are back at {{time}}.",
       "tomorrow": "Requests are back tomorrow at {{time}}.",
-      "later": "Requests are back on {{day}}."
+      "later": "Requests are back on {{day}}.",
+      "unknown": "Requests come back later, but the tool didn't say when."
     },
     "testing": "Testing…",
     "disconnecting": "Signing out…",

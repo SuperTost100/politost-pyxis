@@ -40,20 +40,40 @@ describe("log export", () => {
     try {
       const handlers = logHandlers(db, async () => []);
       // Built, then the save failed or was cancelled: the app log says nothing was exported.
-      const first = await handlers.export({ detailed: false });
+      await handlers.export({ detailed: false });
       expect(await exportLines(logs)).toEqual([]);
-      // Saved: one line, with what the export held. A name that is not the last export's logs nothing.
+      // Saved: one line, with what the export held. An id that is no export's logs nothing.
       const second = await handlers.export({ detailed: false });
-      await handlers.saved({ filename: "pyxis-logs-other.zip" });
+      await handlers.saved({ id: "not-an-export" });
       expect(await exportLines(logs)).toEqual([]);
-      await handlers.saved({ filename: second.filename });
+      await handlers.saved({ id: second.id });
       const lines = await exportLines(logs);
       expect(lines).toHaveLength(1);
       expect(lines[0]).toMatchObject({ detailed: false, leftOut: 0, bytes: Buffer.from(second.base64, "base64").byteLength });
       // The same save reported twice is one export.
-      await handlers.saved({ filename: second.filename });
+      await handlers.saved({ id: second.id });
       expect(await exportLines(logs)).toHaveLength(1);
-      expect(first.filename).toMatch(/\.zip$/);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps two exports started before either is saved apart, each with its own line", async () => {
+    const root = tempDir("pyxis-logs-handlers-");
+    const logs = join(root, "logs");
+    setAppLogRoot(logs);
+    setDebugLogRoot(logs);
+    const db = openDatabase(join(root, "pyxis.db"));
+    try {
+      const handlers = logHandlers(db, async () => []);
+      // Settings and the Help menu start one each within the same minute, so the two files can share a name.
+      const fromSettings = await handlers.export({ detailed: false });
+      const fromHelp = await handlers.export({ detailed: true });
+      expect(fromSettings.id).not.toBe(fromHelp.id);
+      await handlers.saved({ id: fromSettings.id });
+      await handlers.saved({ id: fromHelp.id });
+      const lines = await exportLines(logs);
+      expect(lines.map((line) => line.detailed)).toEqual([false, true]);
     } finally {
       db.close();
     }

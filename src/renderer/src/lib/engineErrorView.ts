@@ -93,6 +93,24 @@ export function engineErrorView(
   };
 }
 
+/**
+ * When the requests of a tool out of them are back, to tell the student: undefined when nobody knows. A request's
+ * error carries the reset core had when it failed (`until`, only one the provider gave) and when that was (`at`). A
+ * tools list read after that is newer and wins, even when it says the tool is back or that its wait is only Pyxis's
+ * guess (`limitGuessed`); one read before it, or none, leaves the error's own reset. A stored error carries neither,
+ * so the list is all there is.
+ */
+export function quotaReset(
+  params: { at?: unknown; until?: unknown },
+  row: { limitedUntil?: number | null; limitGuessed?: boolean } | undefined,
+  rowReadAt: number | undefined,
+): number | undefined {
+  const fromRow = row && !row.limitGuessed ? (row.limitedUntil ?? undefined) : undefined;
+  if (typeof params.at !== "number") return fromRow;
+  if (row && rowReadAt !== undefined && rowReadAt > params.at) return fromRow;
+  return typeof params.until === "number" ? params.until : undefined;
+}
+
 /** The `provider` an engine error carries in its params, if any. */
 export function errorProvider(err: unknown): string | undefined {
   const params =

@@ -36,7 +36,7 @@ export function useLogsExport(onNote?: (note: Note) => void) {
       // The message names the folder the student picked, so they know where to find the file to attach. The app log
       // records the export only now that the file is on disk; a line it cannot write does not undo the saved file.
       if (saved) {
-        void invoke("logs.saved", { filename: out.filename }).catch(() => undefined);
+        void invoke("logs.saved", { id: out.id }).catch(() => undefined);
         const where = t("logs.saved", { folder: saved.folder });
         tell({
           tone: "done",

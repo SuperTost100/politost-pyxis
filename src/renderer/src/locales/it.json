@@ -3700,7 +3700,8 @@
     "limit": {
       "today": "Le richieste tornano alle {{time}}.",
       "tomorrow": "Le richieste tornano domani alle {{time}}.",
-      "later": "Le richieste tornano {{day}}."
+      "later": "Le richieste tornano {{day}}.",
+      "unknown": "Le richieste tornano più tardi, ma lo strumento non ha detto quando."
     },
     "testing": "Provo…",
     "disconnecting": "Scollego…",
