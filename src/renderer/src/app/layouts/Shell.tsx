@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Outlet, useLocation, useNavigate, useNavigation } from "react-router";
+import { Outlet, useLocation, useNavigate, useNavigation, useNavigationType } from "react-router";
 import { useChatActions } from "../../features/ask/chatActions";
 import { JobsButton } from "../../features/jobs/JobsButton";
 import { invoke } from "../../lib/ipc";
@@ -25,6 +25,18 @@ export function Shell() {
   const client = useQueryClient();
   const actions = useChatActions();
   const [finder, setFinder] = useState<FinderScope | null>(null);
+  // A page opened, or a Settings page switched, starts at the top: the window keeps its scroll from the page before, which
+  // would leave a long chat's offset on a short page with its heading cut off. Going back is left to `history.ts`, which
+  // brings what opened the page into view, and a move inside one page (a lesson's next part, a filter) changes only the
+  // query. This runs before the page's own effects, so a page that scrolls itself on arrival (a chat to its last reply,
+  // Settings to a section's link) still does.
+  const navigationType = useNavigationType();
+  const shownPath = useRef(location.pathname);
+  useLayoutEffect(() => {
+    if (shownPath.current === location.pathname) return;
+    shownPath.current = location.pathname;
+    if (navigationType !== "POP") window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [location.pathname, navigationType]);
   const profile = useQuery({ ...profileQuery, retry: 10, retryDelay: 300 });
 
   // Setup is a closed flow: no section and no Settings until it ends. A profile-less launch is already on its way there.
