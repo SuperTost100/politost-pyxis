@@ -33,10 +33,14 @@ const READ_ON_ITS_OWN = "a[href], .katex, .px-item-menu";
 
 /**
  * Whether a right-click or key press in text the student reads, such as an answer, belongs to the system's menu
- * rather than the item's: on selected text in the item, which «Copia» copies, on a link, on a formula, in an open menu, and wherever
+ * rather than the item's: outside the item's own elements, on selected text in the item, which «Copia» copies, on a link, on
+ * a formula, in an open menu, and wherever
  * `keepsSystemMenu` says. A figure or chart in it answers with its own menu first, which the item then leaves alone.
  */
 export function keepsReadingMenu(target: Targetable, item: unknown, selection: Selected): boolean {
+  // React hands the item the events of what it draws elsewhere, such as the enlarged viewer of a figure in it.
+  const holder = item as { contains?: (node: unknown) => boolean } | null;
+  if (holder && typeof holder.contains === "function" && !holder.contains(target)) return true;
   if (keepsSystemMenu(target) || Boolean(target && typeof target.closest === "function" && target.closest(READ_ON_ITS_OWN)))
     return true;
   return Boolean(

@@ -32,8 +32,13 @@ async function answerItems(page: Page) {
   return menu.getByRole("menuitem").allTextContents();
 }
 
-/** A right-click on `target` that the page leaves to the system: no menu of the app opens, and main hears it. */
-async function leftToSystem(page: Page, target: Locator, systemMenus: () => Promise<number>) {
+/**
+ * A right-click on `target` that the page leaves to the system: no menu of the app opens, and main hears it. The system's
+ * menu is answered for the test, since a real one waits for a pick: on a Mac the right-click selects the word under the
+ * pointer, so main shows «Copia» even on a link or a formula.
+ */
+async function leftToSystem(app: ElectronApplication, page: Page, target: Locator, systemMenus: () => Promise<number>) {
+  await answerNextMenu(app, null);
   const before = await systemMenus();
   await target.click({ button: "right" });
   await expect.poll(systemMenus).toBe(before + 1);
@@ -77,13 +82,13 @@ test("a right-click on an answer opens its menu, except on selected text, a link
     await expect(page.getByRole("menu")).toHaveCount(0);
 
     // A link and a formula keep the system's menu.
-    await leftToSystem(page, answer.getByRole("link", { name: "Wikipedia" }), systemMenus);
-    await leftToSystem(page, answer.locator(".katex").first(), systemMenus);
+    await leftToSystem(app, page, answer.getByRole("link", { name: "Wikipedia" }), systemMenus);
+    await leftToSystem(app, page, answer.locator(".katex").first(), systemMenus);
+    await page.evaluate(() => getSelection()!.removeAllRanges());
 
     // Selected text in the answer keeps the system's menu, whose «Copia» copies it.
     await words.evaluate((element) => getSelection()!.selectAllChildren(element));
-    await answerNextMenu(app, null);
-    await leftToSystem(page, words, systemMenus);
+    await leftToSystem(app, page, words, systemMenus);
     expect(await lastMenuLabels(app)).toEqual(["Copia"]);
     await page.evaluate(() => getSelection()!.removeAllRanges());
 

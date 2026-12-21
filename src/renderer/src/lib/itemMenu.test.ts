@@ -64,6 +64,13 @@ describe("item menu behaviour", () => {
     expect(keepsReadingMenu(field, message, none)).toBe(true);
     expect(keepsReadingMenu(plain, message, selectedHere)).toBe(true);
     expect(keepsReadingMenu(plain, message, selectedElsewhere)).toBe(false);
+    // A target outside the item's own elements, such as the enlarged viewer of a figure in it, which React draws in the
+    // document's body and whose events still reach the item, is left alone.
+    const own = { closest: () => null };
+    const viewer = { closest: () => null };
+    const answer = { contains: (node: unknown) => node === own };
+    expect(keepsReadingMenu(own, answer, none)).toBe(false);
+    expect(keepsReadingMenu(viewer, answer, none)).toBe(true);
     // An item that reads that way hands the rule to the trigger, which then opens nothing and prevents nothing.
     const open = vi.fn();
     const event = click(plain, { currentTarget: message });
