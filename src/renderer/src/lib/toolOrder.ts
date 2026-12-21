@@ -1,4 +1,6 @@
+import type { TFunction } from "i18next";
 import { daysBetween } from "../../../shared/local-day";
+import { dateFormat } from "./dates";
 import type { RequestOutput } from "../../../shared/ipc";
 
 type Tool = RequestOutput<"engines.overview">[number];
@@ -77,6 +79,23 @@ export function limitWhen(
 ): "today" | "tomorrow" | "later" {
   const days = daysBetween(now, until);
   return days <= 0 ? "today" : days === 1 ? "tomorrow" : "later";
+}
+
+/**
+ * When a tool that is out of requests has them again, said after a sentence that names it: `text` is "Tornano domani
+ * alle 06:00.", `at` is "domani alle 06:00", to follow a verb.
+ */
+export function limitBack(t: TFunction, language: string, until: number, now = Date.now()) {
+  const when = limitWhen(until, now);
+  const time = dateFormat(language, { hour: "2-digit", minute: "2-digit" })(until);
+  const day = dateFormat(language, { weekday: "long", day: "numeric", month: "long" })(until);
+  return {
+    when,
+    time,
+    day,
+    text: t(`jobs.out.back.${when}`, { time, day }),
+    at: t(`jobs.out.at.${when}`, { time, day }),
+  };
 }
 
 /** When each tool that is out of requests has them again, in ms since the epoch. A tool with requests left is not in it. */

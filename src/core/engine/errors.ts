@@ -1,4 +1,5 @@
 import { IpcError, isAbort } from "../../shared/ipc";
+import { limitedUntil } from "./bench";
 import { DISCLOSURE_REQUIRED } from "./disclosure";
 import { FunnelError, modelNotOffered } from "./funnel";
 
@@ -197,11 +198,13 @@ export function engineIpcError(err: unknown, provider?: string): unknown {
   }
   if (!isEngineFailure(err)) return err;
   const translated = translateEngineError(err, provider);
-  // The engine travels with the error, so a screen can name it and offer its sign-in.
+  // The engine travels with the error, so a screen can name it and offer its sign-in. A usage limit also carries when
+  // its requests are back, as Settings reads it, so the screen can say so without asking for every tool's state.
+  const until = provider && translated.code === "quota" ? limitedUntil(provider) : undefined;
   return new IpcError(
     translated.code,
     translated.messageKey,
-    provider ? { provider } : {},
+    provider ? { provider, ...(until ? { until } : {}) } : {},
     err instanceof Error ? err.message : String(err),
   );
 }

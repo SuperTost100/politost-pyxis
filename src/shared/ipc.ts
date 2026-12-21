@@ -961,6 +961,11 @@ export const requests = {
       leftOut: z.number().int().min(0),
     }),
   },
+  /** The export `logs.export` named is saved: the app log records it. Nothing is logged for one never saved. */
+  "logs.saved": {
+    input: z.object({ filename: z.string().regex(/^[\w.-]{1,120}\.zip$/) }),
+    output: z.void(),
+  },
   "engines.overview": {
     input: z.object({}),
     output: z.array(

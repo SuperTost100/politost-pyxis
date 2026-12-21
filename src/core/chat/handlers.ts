@@ -136,7 +136,17 @@ function recordedChat(text: string, delayMs: number, figureFixes?: string) {
   // A reply that is only `@@fail` fails after the delay, with no text, as an engine that gives up before answering.
   // `@@fail <path>` fails once the test creates that file instead.
   const failing = /^@@fail(?: (.+))?$/.exec(tutor.trim());
-  const replied: ReturnType<typeof recordedReply> = failing
+  // `@@limit <ms>` fails at once with a usage limit that resets that many milliseconds later, in Antigravity's words.
+  const limit = /^@@limit (\d+)$/.exec(tutor.trim());
+  const replied: ReturnType<typeof recordedReply> = limit
+    ? async () => {
+        const detail = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits.";
+        throw Object.assign(new Error(detail), {
+          code: "cli-failed",
+          limit: { kind: "quota", detail, resetAt: new Date(Date.now() + Number(limit[1])).toISOString() },
+        });
+      }
+    : failing
     ? async (input) => {
         const wait = (ms: number) =>
           new Promise<void>((resolve, reject) => {

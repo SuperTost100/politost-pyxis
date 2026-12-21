@@ -15,7 +15,7 @@ import { IconButton } from "../../components/IconButton";
 import { Logo } from "../../components/Logo";
 import { useEngineError } from "../../lib/engineError";
 import { invoke } from "../../lib/ipc";
-import { limitWhen } from "../../lib/toolOrder";
+import { limitBack } from "../../lib/toolOrder";
 import {
   finishedLabelKey,
   jobContext,
@@ -313,20 +313,7 @@ function RequestCard({
 /** When a tool's requests are back, as the row says it: what the Wait button offers and what the row under it tells. */
 function useWhen() {
   const { t, i18n } = useTranslation();
-  return (until: number) => {
-    const when = limitWhen(until, Date.now());
-    const time = dateFormat(i18n.language, { hour: "2-digit", minute: "2-digit" })(until);
-    const day = dateFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" })(until);
-    return {
-      when,
-      time,
-      day,
-      /** "Tornano domani alle 06:00." */
-      text: t(`jobs.out.back.${when}`, { time, day }),
-      /** "domani alle 06:00", to follow a verb. */
-      at: t(`jobs.out.at.${when}`, { time, day }),
-    };
-  };
+  return (until: number) => limitBack(t, i18n.language, until);
 }
 
 /**

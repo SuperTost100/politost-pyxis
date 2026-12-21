@@ -3,19 +3,22 @@ import { useTranslation } from "react-i18next";
 import type { RequestOutput } from "@shared/ipc";
 import { engineErrorView } from "./engineErrorView";
 import { engineFeaturesQuery, enginesQuery } from "./queries";
+import { limitBack } from "./toolOrder";
 
 export { errorProvider, isEngineMissing } from "./engineErrorView";
 
 /**
  * The text of an engine error and, for a refused sign-in, a "Sign in to …" action that opens that engine's sign-in in
- * Settings › AI engines. A model the subscription refused gets "Choose another model", which opens that page. With no
+ * Settings › AI engines. A model the subscription refused gets "Choose another model", which opens that page. A tool
+ * out of requests is named, with when they are back if Pyxis knows (the error's `until`, or the tool's row as Settings
+ * reads it), and gets "Choose another tool", which opens that page too. With no
  * tool connected, every screen gets the same sentence and "Connect a tool", which opens that page too; `missing` tells
  * the screen to offer that in place of trying again, which cannot work. Once a tool is connected, a failure stored from
  * before says it can run now and offers nothing, so the screen shows its own Riprova. `params` are the message's own values for
  * every other error. A popover passes `go`, its own way to leave, so it closes before the page changes.
  */
 export function useEngineError(go?: (to: string) => void) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // Dialogs such as Make cards render outside the router, so the default goes through the router itself. Its navigate
   // runs the page's leave guard, which a change of the address's hash would skip. The router is read when the action
   // runs, since it imports the pages that use this hook.
@@ -32,14 +35,25 @@ export function useEngineError(go?: (to: string) => void) {
     const rows = client.getQueryData<RequestOutput<"engines.overview">>(
       enginesQuery.queryKey,
     );
-    const name = rows?.find((row) => row.id === provider)?.name;
-    const view = engineErrorView(key, provider, name, connectedNow);
-    const text = t(view.key, { ...params, ...view.params });
+    const row = rows?.find((item) => item.id === provider);
+    // A request's error carries the reset core marked when it failed, which is newer than a tools list read before.
+    const until = typeof params.until === "number" ? params.until : row?.limitedUntil;
+    const view = engineErrorView(key, provider, row?.name, connectedNow, until);
+    const text = t(view.key, {
+      ...params,
+      ...view.params,
+      ...(view.until ? { back: limitBack(t, i18n.language, view.until).text } : {}),
+    });
     if (view.connect)
       return {
         text,
         missing: true,
         action: { label: t("engines.connectTool"), onClick: () => navigate("/settings/engines") },
+      };
+    if (view.chooseTool)
+      return {
+        text,
+        action: { label: t("engines.chooseTool"), onClick: () => navigate("/settings/engines") },
       };
     if (view.chooseModel)
       return {

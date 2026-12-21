@@ -21,6 +21,10 @@ export type EngineErrorView = {
   chooseModel?: boolean;
   /** No AI tool is connected: asking again cannot work until the student connects one in Settings. */
   connect?: boolean;
+  /** The tool ran out of requests: the student can pick another tool in Settings. */
+  chooseTool?: boolean;
+  /** When the tool that ran out has its requests again, in ms since the epoch, while that is still to come. */
+  until?: number;
 };
 
 const ENGINE_MISSING = "engines.errors.engine-missing";
@@ -37,16 +41,19 @@ export function isEngineMissing(err: unknown): boolean {
 }
 
 /**
- * What a screen says for an engine error. A refused sign-in names the engine and offers its sign-in, and a model the
- * subscription leaves out names the engine and offers a choice of another model, when the error says which engine it
- * was. Every other error keeps its own message. `connectedNow` says whether a tool is connected at this moment, which
- * decides what an error for want of one offers.
+ * What a screen says for an engine error. A refused sign-in names the engine and offers its sign-in, a model the
+ * subscription leaves out names the engine and offers a choice of another model, and a usage limit names the engine,
+ * says when its requests are back and offers another tool, when the error says which engine it was. Every other error
+ * keeps its own message. `connectedNow` says whether a tool is connected at this moment, which decides what an error for
+ * want of one offers. `limitedUntil` is when the engine's limit resets, as Settings reads it (`engines.overview`).
  */
 export function engineErrorView(
   key: string,
   provider: string | undefined,
   name?: string,
   connectedNow = false,
+  limitedUntil?: number | null,
+  now = Date.now(),
 ): EngineErrorView {
   // Every screen says the same thing when no tool is connected, and offers the same way to connect one. A failure
   // stored from before a tool was connected says it can run now, and the screen offers its own Riprova.
@@ -66,6 +73,15 @@ export function engineErrorView(
       params: { name: name ?? ENGINE_NAMES[provider] ?? provider },
       chooseModel: true,
     };
+  if (key === "engines.errors.quota")
+    return provider
+      ? {
+          key: limitedUntil && limitedUntil > now ? "engines.errors.quotaNamedUntil" : "engines.errors.quotaNamed",
+          params: { name: name ?? ENGINE_NAMES[provider] ?? provider },
+          chooseTool: true,
+          ...(limitedUntil && limitedUntil > now ? { until: limitedUntil } : {}),
+        }
+      : { key, params: {}, chooseTool: true };
   if (key === "engines.errors.network" && provider)
     return { key: "engines.errors.networkNamed", params: { name: name ?? ENGINE_NAMES[provider] ?? provider } };
   if (key !== "engines.errors.not-logged-in" || !provider)

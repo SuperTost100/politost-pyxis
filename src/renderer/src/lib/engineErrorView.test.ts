@@ -47,14 +47,40 @@ describe("engineErrorView", () => {
     expect(
       engineErrorView("engines.errors.not-logged-in", "openai-api").signIn,
     ).toBeUndefined();
-    expect(engineErrorView("engines.errors.quota", "codex")).toEqual({
-      key: "engines.errors.quota",
-      params: {},
-    });
     // Without the engine it keeps the general message that points to Settings.
     expect(engineErrorView("engines.errors.not-logged-in", undefined).key).toBe(
       "engines.errors.not-logged-in",
     );
+  });
+
+  it("names the tool that ran out of requests, says when they are back, and offers another tool", () => {
+    expect(engineErrorView("engines.errors.quota", "antigravity", "Gemini")).toEqual({
+      key: "engines.errors.quotaNamed",
+      params: { name: "Gemini" },
+      chooseTool: true,
+    });
+    // Named before the engine list has loaded too.
+    expect(engineErrorView("engines.errors.quota", "codex").params).toEqual({ name: "ChatGPT" });
+    // While the tool is still out, the view carries when its requests are back.
+    const now = Date.UTC(2026, 11, 21, 12);
+    expect(engineErrorView("engines.errors.quota", "antigravity", "Gemini", true, now + 3_600_000, now)).toEqual({
+      key: "engines.errors.quotaNamedUntil",
+      params: { name: "Gemini" },
+      chooseTool: true,
+      until: now + 3_600_000,
+    });
+    // A limit that has already passed says nothing about when.
+    expect(engineErrorView("engines.errors.quota", "antigravity", "Gemini", true, now - 1, now)).toEqual({
+      key: "engines.errors.quotaNamed",
+      params: { name: "Gemini" },
+      chooseTool: true,
+    });
+    // Without the tool it keeps the general message, and still offers the tools in Settings.
+    expect(engineErrorView("engines.errors.quota", undefined)).toEqual({
+      key: "engines.errors.quota",
+      params: {},
+      chooseTool: true,
+    });
   });
 
   it("names the engine that could not be reached", () => {
@@ -84,7 +110,7 @@ describe("engineErrorView", () => {
     for (const key of ["engines.errors.not-logged-in", "engines.errors.model-not-included", "engines.errors.quota"])
       expect(engineErrorView(key, "agent")).toEqual({ key: "engines.errors.retiredTool", params: { name: "Cursor" } });
     // A tool Pyxis does offer keeps its own messages.
-    expect(engineErrorView("engines.errors.quota", "codex").key).toBe("engines.errors.quota");
+    expect(engineErrorView("engines.errors.quota", "codex").key).toBe("engines.errors.quotaNamed");
   });
 
   it("reads the engine an error body carries", () => {
