@@ -297,3 +297,41 @@ test("EXAM-01 an exam holds a written and an oral session, and a finished exam c
     removeTestFolder(userData);
   }
 });
+
+test("in English a date is written and read day first, on a calendar that starts on Monday, and a time on the 24-hour clock", async () => {
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-sessions-english-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await page.evaluate(() => localStorage.setItem("pyxis.lang", "en"));
+    await page.reload();
+    await page.evaluate(() => {
+      location.hash = "/plans/new";
+    });
+    // 3/4 is 3 April, as it is for a student in Italy, written back as the text around it writes dates.
+    const year = new Date().getFullYear() + 1;
+    const date = page.getByLabel("Exam date");
+    await date.fill(`3/4/${year}`);
+    await page.keyboard.press("Enter");
+    await expect(date).toHaveValue(`3 Apr ${year}`);
+    await expect(page.getByText(`Exam on 3 April ${year}`)).toBeVisible();
+    // The calendar's week starts on Monday.
+    await date.click();
+    await expect(page.locator(".ant-picker-dropdown .ant-picker-content thead th").first()).toHaveText("Mo");
+    await page.keyboard.press("Escape");
+    // A time typed without its leading zero is shown on the 24-hour clock.
+    const time = page.getByLabel("Time (optional)");
+    await time.fill("9:30");
+    await page.keyboard.press("Enter");
+    await expect(time).toHaveValue("09:30");
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});

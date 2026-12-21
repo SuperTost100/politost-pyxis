@@ -34,7 +34,8 @@ export function useBookAdding(): State {
 
 /**
  * Downloads a free book and imports it. `options.subjectId` puts it on that subject's shelf, as when the student moves it there.
- * Resolves with the new source, or null when the add failed (the key is in `failed`) or the book is already being added.
+ * Resolves with the source, or null when the add failed (the key is in `failed`) or the book is already being added. `created`
+ * is false when the book was already in the Library and that copy came back.
  */
 export async function addBook(
   client: QueryClient,
@@ -44,7 +45,7 @@ export async function addBook(
     /** Called with the new source before the lists are read again, so the caller can prepare where its cover arrives. */
     onImported?: (source: { sourceId: string; title: string; subject: string }) => void;
   } = {},
-): Promise<{ sourceId: string; title: string; subject: string } | null> {
+): Promise<{ sourceId: string; title: string; subject: string; created: boolean } | null> {
   if (state.adding.has(bookId)) return null;
   set({
     adding: new Set(state.adding).add(bookId),

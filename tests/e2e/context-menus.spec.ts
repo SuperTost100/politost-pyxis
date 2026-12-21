@@ -591,3 +591,35 @@ test("the head of Esami, an exam, the Flashcard section, the flashcard list and 
     removeTestFolder(userData);
   }
 });
+
+test("in the folded sidebar the profile's name shows on hover, but not over its own open menu", async () => {
+  test.setTimeout(90_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-rail-tip-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1280, height: 832 });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await page.evaluate(() => localStorage.setItem("pyxis.side", "folded"));
+    await page.reload();
+    await expect(page.locator(".px-side[data-folded]")).toBeVisible();
+    const profile = page.locator(".px-side-me");
+    const tip = () => profile.evaluate((button) => getComputedStyle(button, "::after").content);
+    await profile.hover();
+    await expect.poll(tip).not.toBe("none");
+    // Open, by a click and by a right-click, the menu is what the pointer is over: the name would cover its items.
+    for (const button of ["left", "right"] as const) {
+      await profile.click({ button });
+      await expect(page.getByRole("menu", { name: "Il tuo profilo" })).toBeVisible();
+      await profile.hover();
+      await expect.poll(tip).toBe("none");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu", { name: "Il tuo profilo" })).toHaveCount(0);
+    }
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});

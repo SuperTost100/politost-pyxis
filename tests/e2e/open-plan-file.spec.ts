@@ -9,7 +9,7 @@ import { SHOTS, saveShot } from "./shots";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
 import { putBlob } from "../../src/core/blobs";
-import { seedSource } from "./seed";
+import { seedPlan, seedSource } from "./seed";
 
 
 const plan = (title: string, extra: object = {}) =>
@@ -363,6 +363,57 @@ test("the review page shows the exam as it will be, holds it still while it is a
     await expect(page.getByText("Esame importato")).toBeVisible();
     const plans = await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
     expect(plans).toHaveLength(1);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("a file whose creation time no date can hold opens its review, which names who shared it without a date", async () => {
+  test.setTimeout(120000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-open-plan-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await skipSetup(page);
+    await openReview(page, "Analisi Matematica 2.pyxis", shared("Analisi Matematica 2", { createdAt: 1e20 }));
+    const line = page.locator(".px-import-review .px-exam-date");
+    await expect(line).toContainText("condiviso da Marco Bianchi");
+    await expect(line).not.toContainText("condiviso da Marco Bianchi, il");
+    await expect(page.getByRole("button", { name: "Aggiungi ai miei esami" })).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("an imported exam whose file gave a creation time no date can hold opens, dated by its import", async () => {
+  test.setTimeout(90_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-open-plan-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await skipSetup(page);
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10_000 });
+    try {
+      seedPlan(db, { id: "far", title: "Analisi Matematica 2", language: "it", topics: [{ id: "t", title: "Serie" }] });
+      // A finite number past the last moment a Date holds, as a hand-edited file can carry; imported on 5 March 2026.
+      db.prepare("INSERT INTO settings(key,value_json,updated_at) VALUES('plan-import:far',?,?)").run(
+        JSON.stringify({ author: "Marco Bianchi", exportedAt: 1e20 }),
+        new Date(2026, 2, 5, 12).getTime(),
+      );
+    } finally {
+      db.close();
+    }
+    await page.evaluate(() => {
+      location.hash = "#/plans/far";
+    });
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: "Analisi Matematica 2" })).toBeVisible();
+    await expect(page.locator(".px-exam-origin")).toHaveText("Esame importatoMarco Bianchi · 5 mar 2026");
   } finally {
     await app.close();
     removeTestFolder(userData);

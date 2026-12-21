@@ -82,6 +82,7 @@ function Guided({ seed }: { seed: WizardSeed }) {
     setErrorEngine(errorProvider(err));
   }
   const failure = error ? describeEngineError(error, errorEngine) : null;
+  const retry = { label: t("wizard.retry"), onClick: () => void (step === 1 ? propose() : buildTree()) };
   const [creating, setCreating] = useState(false);
   // The outline built here is not saved until the plan is created, so leaving with an answer given asks first.
   const { release } = useLeaveGuard({
@@ -279,13 +280,11 @@ function Guided({ seed }: { seed: WizardSeed }) {
               ]}
             />
             {error ? (
+              // With no AI tool connected, connecting one comes first: Riprova works only after that.
               <Notice
-                tone="danger"
-                action={{
-                  label: t("wizard.retry"),
-                  onClick: () => void (step === 1 ? propose() : buildTree()),
-                }}
-                secondary={failure?.action}
+                tone={failure?.missing ? "warning" : "danger"}
+                action={failure?.missing ? failure.action : retry}
+                secondary={failure?.missing ? retry : failure?.action}
               >
                 {failure?.action ? failure.text : t(error, { defaultValue: t("wizard.guided.failed") })}
               </Notice>
@@ -408,9 +407,9 @@ function Guided({ seed }: { seed: WizardSeed }) {
               }}
             />
             {error ? (
-              <p className="small" role="alert">
+              <Notice tone={failure?.missing ? "warning" : "danger"} action={failure?.action}>
                 {failure?.action ? failure.text : t(error, { defaultValue: t("wizard.guided.failed") })}
-              </p>
+              </Notice>
             ) : null}
           </>
         ) : null}

@@ -19,7 +19,7 @@ import { Notice } from "../../components/Notice";
 import { ProviderSetup } from "../../components/ProviderSetup";
 import { Working } from "../../components/Working";
 import { engineStatus, keyStatus, manualChoice } from "../../lib/engineStatus";
-import { invoke, onBroadcast } from "../../lib/ipc";
+import { invoke } from "../../lib/ipc";
 import { engineChoiceQuery, engineFeaturesQuery, enginesQuery, engineSwitchedOffQuery } from "../../lib/queries";
 import { isConnected, limitWhen, movedOrder, shownOrder, toggledUse } from "../../lib/toolOrder";
 import { displayModelName } from "@shared/model-names";
@@ -34,6 +34,7 @@ import { ToolList, type Tool, type ToolMenu } from "./ToolList";
 import { useEngineSetup } from "./useEngineSetup";
 import "./EnginesPanel.css";
 import { outbound } from "../../lib/queryClient";
+import { dateFormat } from "../../lib/dates";
 
 const advancedKey = "pyxis.engines.advanced";
 type Engine = RequestOutput<"engines.overview">[number];
@@ -76,10 +77,10 @@ function detailOf(err: unknown): string {
  */
 export function limitText(t: TFunction, language: string, until: number, now = Date.now()): string {
   const when = limitWhen(until, now);
-  const time = new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit" }).format(until);
+  const time = dateFormat(language, { hour: "2-digit", minute: "2-digit" })(until);
   if (when !== "later") return t(`engines.limit.${when}`, { time });
   return t("engines.limit.later", {
-    day: new Intl.DateTimeFormat(language, { weekday: "long", day: "numeric", month: "long" }).format(until),
+    day: dateFormat(language, { weekday: "long", day: "numeric", month: "long" })(until),
   });
 }
 
@@ -305,7 +306,8 @@ export function EnginesPanel() {
   const toConnect = rows.filter((row) => row.kind === "cli" && !isConnected(row));
   const keyed = rows.filter((row) => row.kind === "api" && keys.data?.configured.includes(vendorOf(row.id)));
   // The model each role runs for every tool, read from the catalog core plans from, so the row says what the planner
-  // runs and cannot go stale when a tool's list or a refusal changes it: `engine.auto` and every refresh read it again.
+  // runs and cannot go stale when a tool's list or a refusal changes it: `engine.auto` (through `EnginesSync`) and every
+  // refresh read it again.
   // A tool still to connect gets the model file's preferred models. An API provider counts once its key is saved.
   const roleProviders = providers.filter((provider) => !provider.endsWith("-api") || keys.data?.configured.includes(vendorOf(provider)));
   const roleQueries = useQueries({
@@ -318,8 +320,7 @@ export function EnginesPanel() {
     string,
     RequestOutput<"engines.roles"> | undefined
   >;
-  // A newer model file changes the roles without any other change to the page.
-  useEffect(() => onBroadcast("engine.auto", () => void client.invalidateQueries({ queryKey: ["engine-roles"] })), [client]);
+  // A newer model file changes the roles without any other change to the page: `EnginesSync` reads them again.
   /** The engine's own name for a model, normalized to one display spelling. */
   const modelLabel = (provider: string, id: string) => {
     const listed = modelsByProvider[provider]?.find((model) => model.id === id)?.name;

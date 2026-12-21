@@ -471,4 +471,13 @@ describe("SRC-04 vision import fits the image to provider limits", () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM sources").get()).toEqual({ n: 0 });
     db.close();
   });
+
+  it("refuses an empty file, so it never becomes a source with nothing in it", async () => {
+    const { workspace, db, runner } = setup(null);
+    const path = join(workspace, "vuoto.md");
+    writeFileSync(path, "");
+    await expect(enqueueSourceFile(db, workspace, runner, path)).rejects.toThrow("source-empty");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM sources").get()).toEqual({ n: 0 });
+    db.close();
+  });
 });

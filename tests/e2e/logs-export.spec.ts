@@ -47,7 +47,7 @@ test("Export logs in AI tools, Advanced, and in the Help menu: the app log, a su
     await expect(ask).toContainText("il testo del tuo materiale");
     await ask.getByRole("button", { name: "Esporta senza" }).click();
     await expect(ask).toHaveCount(0);
-    await expect(page.getByText("Log salvati.")).toBeVisible();
+    await expect(page.getByText(`Log salvati in ${userData}.`)).toBeVisible();
     const without = zipAt(saved);
     expect(Object.keys(without).sort()).toEqual(["app.log", "summary.json"]);
     // An unpackaged run reports Electron's version as the app's; core is told package.json's.
@@ -89,7 +89,7 @@ test("Export logs in AI tools, Advanced, and in the Help menu: the app log, a su
       }
     };
     await expect.poll(names).toEqual(["app.log", "summary.json"]);
-    await expect(page.getByText("Log salvati.")).toBeVisible();
+    await expect(page.getByText(`Log salvati in ${userData}.`)).toBeVisible();
   } finally {
     await app.close();
     removeTestFolder(userData);

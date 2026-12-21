@@ -192,3 +192,25 @@ test("a paste longer than a message can hold says so instead of vanishing", asyn
     removeTestFolder(userData);
   }
 });
+
+test("with no AI tool connected, sending says so in the shared words and leads to Settings › AI tools", async () => {
+  test.setTimeout(90000);
+  // No recorded reply: nothing can answer, as on a computer with no AI tool.
+  const { app, page, userData } = await launch();
+  try {
+    await page.evaluate(() => {
+      location.hash = "/ask";
+    });
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Che cos'è un limite?");
+    await box.press("Enter");
+    const notice = page.locator(".ask-dock .px-notice");
+    await expect(notice).toContainText("Nessuno strumento AI è collegato, e a Pyxis ne serve uno per farlo.");
+    await expect(notice).toHaveClass(/\bis-warning\b/);
+    await notice.getByRole("button", { name: "Collega uno strumento" }).click();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/settings/engines");
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});

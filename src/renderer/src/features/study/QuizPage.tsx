@@ -65,6 +65,7 @@ import "./QuizPage.css";
 import { gapStateQuery, openGapsQuery, pastPapersQuery, usePlan, useSources } from "../../lib/queries";
 import { Logo } from "../../components/Logo";
 import { Working } from "../../components/Working";
+import { dateFormat } from "../../lib/dates";
 
 const KINDS = ["mcq", "completion", "matching", "tf", "open"] as const;
 type Kind = (typeof KINDS)[number];
@@ -1513,11 +1514,11 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
               ? t("results.result")
               : reopened && session.data?.submittedAt
                 ? t("quiz.answeredOn", {
-                    date: new Date(session.data.submittedAt).toLocaleDateString(i18n.language, {
+                    date: dateFormat(i18n.language, {
                       day: "numeric",
                       month: "long",
                       year: "numeric",
-                    }),
+                    })(session.data.submittedAt),
                   })
                 : t(diagnostic && !review ? "quiz.diagnosticDone" : "quiz.resultLabel")
           }

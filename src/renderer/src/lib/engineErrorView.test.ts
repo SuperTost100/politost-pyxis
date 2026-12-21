@@ -1,7 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { engineErrorView, errorProvider } from "./engineErrorView";
+import { engineErrorView, errorProvider, isEngineMissing } from "./engineErrorView";
 
 describe("engineErrorView", () => {
+  it("says that no AI tool is connected and offers to connect one, whatever engine the error names", () => {
+    const view = { key: "engines.errors.engine-missing", params: {}, connect: true };
+    expect(engineErrorView("engines.errors.engine-missing", undefined)).toEqual(view);
+    expect(engineErrorView("engines.errors.engine-missing", "codex")).toEqual(view);
+    expect(engineErrorView("engines.errors.engine-missing", undefined, undefined, false)).toEqual(view);
+  });
+
+  it("says a stored failure for want of a tool can run again once a tool is connected, with no way to Settings", () => {
+    // The screen then offers its own Riprova, as for any other failure.
+    expect(engineErrorView("engines.errors.engine-missing", undefined, undefined, true)).toEqual({
+      key: "engines.errors.engine-missing-since",
+      params: {},
+    });
+  });
+
+  it("finds the missing tool in a request error, a job's error text and a message key", () => {
+    expect(isEngineMissing({ code: "engine-missing", messageKey: "engines.errors.engine-missing" })).toBe(true);
+    expect(isEngineMissing({ messageKey: "engines.errors.engine-missing" })).toBe(true);
+    expect(isEngineMissing("engine-missing")).toBe(true);
+    expect(isEngineMissing("engines.errors.engine-missing")).toBe(true);
+    expect(isEngineMissing({ code: "timeout", messageKey: "engines.errors.timeout" })).toBe(false);
+    expect(isEngineMissing("invalid-output [codex]: bad json")).toBe(false);
+    expect(isEngineMissing(undefined)).toBe(false);
+  });
+
   it("names a signed-out engine and offers its sign-in", () => {
     expect(
       engineErrorView("engines.errors.not-logged-in", "codex", "Codex"),

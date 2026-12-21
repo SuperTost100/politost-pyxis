@@ -533,9 +533,10 @@ describe("gap drills join the review queue (LES-13)", () => {
     expect(session.attemptId).not.toBe("");
     expect(session.progress).toMatchObject({ total: 5, done: 0, questionsPending: 5 });
 
-    db.prepare("UPDATE jobs SET state = 'failed' WHERE id = 'drill-1'").run();
+    db.prepare("UPDATE jobs SET state = 'failed', error = 'engine-missing' WHERE id = 'drill-1'").run();
     const failed = readReview(db, planId)!;
-    expect(failed.drills).toMatchObject([{ jobId: "drill-1", state: "failed" }]);
+    // The job's error goes with it, so Review can say that no AI tool is connected rather than offer a retry alone.
+    expect(failed.drills).toMatchObject([{ jobId: "drill-1", state: "failed", error: "engine-missing" }]);
     expect(failed.progress.questionsPending).toBe(5);
 
     db.prepare("UPDATE jobs SET state = 'queued' WHERE id = 'drill-1'").run();
@@ -544,6 +545,22 @@ describe("gap drills join the review queue (LES-13)", () => {
     expect(adopted).toMatchObject({ next: "questions", attemptId: session.attemptId });
     expect(adopted.questions).toHaveLength(5);
     expect(adopted.questions.some((question) => question.stem.includes("{{"))).toBe(false);
+  });
+
+  it("queues the drill with no AI tool connected, so the review lists it and its job fails as engine-missing when it runs", () => {
+    const fx = setup();
+    const { db, planId } = fx;
+    gapWithoutQuestions(fx);
+    db.prepare("DELETE FROM feature_engines").run();
+    const { runner, started } = fakeRunner(db);
+    const session = startReview(db, planId, { runner });
+    expect(started).toEqual(["drill-1"]);
+    expect(session.drills).toMatchObject([{ jobId: "drill-1", state: "queued" }]);
+    // No engine goes with the job: it fails as `engine-missing` when it runs, as a drill that lost its tool does.
+    const params = JSON.parse(
+      (db.prepare("SELECT params_json FROM jobs WHERE id = 'drill-1'").get() as { params_json: string }).params_json,
+    ) as { selection?: unknown };
+    expect(params.selection).toBeUndefined();
   });
 
   it("lets a cancelled drill end the wait, and a discard start a new review without losing cards or events", () => {

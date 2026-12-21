@@ -98,8 +98,11 @@ export interface PyxisBridge {
   /** Opens a linked folder, named by its id, in the file manager. False when no linked folder has that id or it is not there. */
   revealLinkedFolder(folderId: string): Promise<boolean>;
   showOpenDialog(options: OpenDialogOptions): Promise<string[] | null>;
-  /** Grants dropped files to core and returns their paths. Only real `File` objects from a drop name a path. */
-  grantDroppedFiles(files: File[]): Promise<{ paths: string[]; skipped: number }>;
+  /**
+   * Grants dropped files to core and returns their paths. Only real `File` objects from a drop name a path.
+   * `skippedNames` names each one left out (a folder, a type Pyxis does not import, an unreadable path).
+   */
+  grantDroppedFiles(files: File[]): Promise<{ paths: string[]; skipped: number; skippedNames: string[] }>;
   /** Grants dropped folders to core, to be linked, and returns their paths. Files and anything unreadable are skipped. */
   grantDroppedFolders(files: File[]): Promise<{ paths: string[]; skipped: number }>;
   keys: {
@@ -166,6 +169,8 @@ export interface PyxisBridge {
     filename: string;
     base64: string;
   }): Promise<"saved" | "cancelled">;
+  /** Saves as `saveArtifact` does, and answers with the folder the student saved the file in, or null if they cancelled. */
+  saveArtifactWhere(input: { filename: string; base64: string }): Promise<{ folder: string } | null>;
   /**
    * The pixels the window shows in `rect` (in CSS pixels from the window's top-left corner), as a PNG at the screen's
    * pixel ratio, in base64. It is the window as drawn, so what is over `rect` at that moment is in the picture.
@@ -252,6 +257,7 @@ export const mainChannels = {
   planFileTake: "plan-file:take",
   planFileWaiting: "plan-file:waiting",
   artifactSave: "artifact:save",
+  artifactSaveWhere: "artifact:save-where",
   pdfExport: "artifact:pdf",
   viewCapture: "artifact:capture-view",
   printData: "print:data",

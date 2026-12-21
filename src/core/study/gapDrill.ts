@@ -4,6 +4,7 @@ import { generate, type GenerateInput } from "../engine/generate";
 import { runTurn } from "../engine/funnel";
 import { planLanguage, systemPrompt, templateVersion } from "../engine/prompts";
 import { selectionFor } from "../engine/selection";
+import { IpcError } from "../../shared/ipc";
 import type { Runner } from "../jobs/runner";
 import { aboutPlan } from "./jobAbout";
 import { generateQuiz, prepareQuiz, saveQuizSnapshot, type QuizSnapshot } from "./configuredQuiz";
@@ -282,11 +283,16 @@ export function readGapDrillJob(
   return { jobId: row.id, state: row.state, attemptId: attemptId ?? null };
 }
 
-/** Reuses a running or untaken drill instead of generating (and paying for) another. */
+/**
+ * Reuses a running or untaken drill instead of generating (and paying for) another. With no AI tool connected it
+ * refuses with `engine-missing`, unless `withoutEngine` is set: the job is then queued with no engine and fails as
+ * `engine-missing` when it runs, so a review that asked for it keeps a drill it can show the connect notice for.
+ */
 export function enqueueGapDrill(
   db: Database.Database,
   runner: Runner,
   input: { planId: string; topicId: string; gapId?: string },
+  options: { withoutEngine?: boolean } = {},
 ): { jobId: string } {
   // As in `readGapDrill`: a page that opened for a gap that has merged since asks again for the same one, and its drill is the survivor's.
   const gap = openGap(db, input.planId, input.topicId, input.gapId ? (successor(db, input.gapId) ?? input.gapId) : undefined);
@@ -304,8 +310,18 @@ export function enqueueGapDrill(
     jobId: runner.start("gap-drill", {
       planId: input.planId,
       topicId: input.topicId,
-      selection: selectionFor(db, "lesson"),
+      selection: options.withoutEngine ? engineIfAny(db) : selectionFor(db, "lesson"),
       gapId: gap.id,
     } satisfies Params),
   };
+}
+
+/** The engine for a new drill, or none when no AI tool is connected. */
+function engineIfAny(db: Database.Database): Params["selection"] {
+  try {
+    return selectionFor(db, "lesson");
+  } catch (error) {
+    if (error instanceof IpcError && error.code === "engine-missing") return undefined;
+    throw error;
+  }
 }

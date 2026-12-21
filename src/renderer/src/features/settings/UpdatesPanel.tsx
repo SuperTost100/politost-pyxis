@@ -11,6 +11,7 @@ import type { UpdateInstallView } from "@shared/updates";
 import { useConfirm } from "../../components/Dialog";
 import { Notice } from "../../components/Notice";
 import { invoke } from "../../lib/ipc";
+import { momentText } from "../../lib/dates";
 import { formatBytes } from "@shared/format-bytes";
 import { updatesQuery } from "./updatesQuery";
 
@@ -287,7 +288,7 @@ export function UpdatesPanel() {
       {query.data?.checkedAt ? (
         <p className="small section-hint">
           {t("updates.checked", {
-            at: new Date(query.data.checkedAt).toLocaleString(i18n.language),
+            at: momentText(query.data.checkedAt, i18n.language),
           })}
         </p>
       ) : null}

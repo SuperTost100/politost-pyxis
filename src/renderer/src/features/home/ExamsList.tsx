@@ -18,6 +18,7 @@ import { errorDetails } from "../../lib/errorDetails";
 import { examlessDueQuery, plansQuery, ringsQuery } from "../../lib/queries";
 import { useGradeScale } from "../../lib/useGradeScale";
 import "./ExamsList.css";
+import { dateFormat } from "../../lib/dates";
 
 type Plan = RequestOutput<"plans.list">[number];
 type Ring = RequestOutput<"plans.rings">[number];
@@ -28,11 +29,11 @@ export function useExamWhen() {
   return (plan: Pick<Plan, "examAt" | "examLabel" | "daysToExam">) => {
     if (plan.examAt == null || plan.daysToExam == null) return t("exams.noDate");
     const label = plan.examLabel?.trim() || t("exams.examWord");
-    const date = new Intl.DateTimeFormat(i18n.language, {
+    const date = dateFormat(i18n.language, {
       weekday: "long",
       day: "numeric",
       month: "long",
-    }).format(plan.examAt);
+    })(plan.examAt);
     if (plan.daysToExam === 0) return t("exams.whenToday", { label });
     return t(plan.daysToExam < 0 ? "exams.whenPast" : "exams.when", { label, date });
   };
@@ -290,10 +291,10 @@ function ArchivedRow({ plan, ring }: { plan: Plan; ring: Ring | undefined }) {
   const grade = useGradeScale();
   const past = plan.examAt != null && plan.daysToExam != null && plan.daysToExam < 0;
   const month = past
-    ? new Intl.DateTimeFormat(i18n.language, {
+    ? dateFormat(i18n.language, {
         month: "long",
         year: new Date(plan.examAt!).getFullYear() === new Date().getFullYear() ? undefined : "numeric",
-      }).format(plan.examAt!)
+      })(plan.examAt!)
     : null;
   const when = month ? t("exams.takenIn", { month }) : t("exams.archivedOne");
   const line =

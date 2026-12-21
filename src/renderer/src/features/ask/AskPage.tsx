@@ -1289,7 +1289,7 @@ export function AskPage() {
           />
         ) : failure ? (
           <Notice
-            tone="danger"
+            tone={failure.missing ? "warning" : "danger"}
             details={errorText || undefined}
             action={failure.action}
             onClose={() => setError(null)}
