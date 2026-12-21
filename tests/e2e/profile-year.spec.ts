@@ -33,7 +33,8 @@ test("the profile's year with no year saved is an empty field with its placehold
     await expect(field).toHaveValue("3");
     await year.getByRole("button", { name: "Più" }).click();
     await expect(field).toHaveValue("4");
-    expect((await page.evaluate(() => window.pyxis.invoke("profile.get", {})))?.year).toBe("4");
+    // The field shows the new year before the save reaches core.
+    await expect.poll(async () => (await page.evaluate(() => window.pyxis.invoke("profile.get", {})))?.year).toBe("4");
   } finally {
     await app.close();
     removeTestFolder(userData);
