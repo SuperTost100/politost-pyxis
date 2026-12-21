@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchPyxis } from "./app-under-test";
@@ -62,6 +63,51 @@ test("a file dropped on the Library page imports with the same result the add di
     ]);
   } finally {
     await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("a file dropped on the Library page that waited for the OCR data still shows its result once it is added again", async () => {
+  test.setTimeout(180000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-library-drop-ocr-"));
+  // A local server stands in for GitHub with the pinned files the fixtures task downloaded, and holds them back until the
+  // file has been refused, so the drop finds the data still on its way.
+  const dir = process.env.PYXIS_TESSDATA_DIR ?? join(process.cwd(), ".tmp", "tessdata-fast");
+  const held: Array<() => void> = [];
+  let open = false;
+  const server = createServer((request, response: ServerResponse) => {
+    const name = /^\/(eng|ita)\.traineddata$/.exec(request.url ?? "")?.[0].slice(1);
+    const send = () =>
+      name && existsSync(join(dir, name))
+        ? response.writeHead(200, { "content-type": "application/octet-stream" }).end(readFileSync(join(dir, name)))
+        : response.writeHead(404).end();
+    if (open) send();
+    else held.push(send);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  const app = await launchPyxis({ userData, env: { PYXIS_E2E_FILE: undefined, PYXIS_E2E_OCR_BASE: base } });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await toLibrary(page);
+    await drop(page, ".px-library-head", [join(process.cwd(), "tests/fixtures/figure-plot.png")]);
+    const dialog = page.getByRole("dialog", { name: "Aggiungi fonti" });
+    // The file was refused: the dialog shows the download under way where the result would be.
+    await expect(dialog.getByRole("group", { name: "Scarico i dati di lettura delle scansioni" })).toBeVisible();
+    await expect(dialog.getByRole("status", { name: "Risultato dell'importazione" })).toHaveCount(0);
+    open = true;
+    for (const send of held.splice(0)) send();
+    await dialog.getByRole("button", { name: "Aggiungi di nuovo il file" }).click({ timeout: 120000 });
+    // The second try is still the drop's: the dialog stays and says how it went, as it does for a drop that went in first.
+    const result = dialog.getByRole("status", { name: "Risultato dell'importazione" });
+    await expect(result).toContainText("1 file importato");
+    expect(await page.evaluate(() => window.pyxis.invoke("sources.list", {}))).toHaveLength(1);
+  } finally {
+    await app.close();
+    server.closeAllConnections();
+    server.close();
     removeTestFolder(userData);
   }
 });

@@ -236,7 +236,9 @@ export function LibraryPanel({
   const [dragging, setDragging] = useState(false);
   // One path for the picker, a drop and a folder. A drop gets its grant from main before core sees a path.
   const add = useMutation({
-    mutationFn: async (input: { dropped?: File[]; paths?: string[]; folder?: string }) => {
+    // `keepOpen`: the dialog stays on the result even for one clean file. A drop on the Library page asks for it, and its
+    // retry after the OCR data came carries it on, since that run gets paths instead of the dropped files.
+    mutationFn: async (input: { dropped?: File[]; paths?: string[]; folder?: string; keepOpen?: boolean }) => {
       setWarning(null);
       setError(null);
       setAgain(null);
@@ -316,7 +318,12 @@ export function LibraryPanel({
               const rest = paths.slice(index);
               setAgain({
                 label: t("sources.ocrData.again.import", { count: rest.length }),
-                run: () => add.mutate({ paths: rest, ...(input.folder ? { folder: input.folder } : {}) }),
+                run: () =>
+                  add.mutate({
+                    paths: rest,
+                    ...(input.folder ? { folder: input.folder } : {}),
+                    ...(input.keepOpen ? { keepOpen: true } : {}),
+                  }),
               });
               throw err;
             }
@@ -355,7 +362,7 @@ export function LibraryPanel({
       // A single clean import has nothing more to say. Anything else stays on screen, closing would hide it. So does a
       // drop on the Library page, which shows nothing else: its file lands wherever its subject puts it, often out of view.
       const clean = value.imported === 1 && !value.notes.length && !value.failed.length && !value.skipped;
-      if (clean && !(input.dropped && !importOnly)) closeAdd();
+      if (clean && !input.keepOpen) closeAdd();
       else setResult(value);
     },
     onError: (err: unknown) => setError(messageKeyOf(err)),
@@ -365,8 +372,8 @@ export function LibraryPanel({
   useEffect(() => {
     if (!droppedFiles?.length || droppedRead.current) return;
     droppedRead.current = true;
-    add.mutate({ dropped: droppedFiles });
-  }, [droppedFiles, add]);
+    add.mutate({ dropped: droppedFiles, keepOpen: !importOnly });
+  }, [droppedFiles, add, importOnly]);
 
   function fail(
     err: unknown,
@@ -855,7 +862,7 @@ export function LibraryPanel({
             event.preventDefault();
             setDragging(false);
             const files = Array.from(event.dataTransfer.files);
-            if (files.length && !add.isPending) add.mutate({ dropped: files });
+            if (files.length && !add.isPending) add.mutate({ dropped: files, keepOpen: !importOnly });
           }}
         >
           <FileText size={28} />
@@ -1151,7 +1158,7 @@ export function LibraryPanel({
         setError(null);
         setAgain(null);
         setAddOpen(true);
-        add.mutate({ dropped: files });
+        add.mutate({ dropped: files, keepOpen: true });
       }}
     >
       {addDialog}
