@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -237,6 +238,37 @@ test("EXP-01/03 quiz PDF with math, exact attempt, native Anki save and export m
       rmSync(freshData, { recursive: true, force: true });
     }
     expect(errors).toEqual([]);
+  } finally {
+    await app.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("an export chosen inside Pyxis's data folder says to choose another folder", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pyxis-export-inside-"));
+  const userData = join(root, "userData");
+  // The save dialog answers with a file in the workspace, where an export could replace the database.
+  const inside = join(userData, "workspace", "Fisica.pyxis");
+  const app = await launchPyxis({ userData, env: { PYXIS_E2E_SAVE: inside } });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    seedPlan(db, { id: "inside-plan", title: "Fisica", topics: [{ id: "inside-topic", title: "Energia" }] });
+    db.close();
+    await page.evaluate(() => {
+      location.hash = "/plans/inside-plan";
+    });
+    await page.getByRole("button", { name: "Impostazioni dell'esame" }).click();
+    await page.getByRole("button", { name: "Esporta", exact: true }).click();
+    const modal = page.getByRole("dialog", { name: "Esporta" });
+    await clickSettled(page, modal.getByRole("button", { name: "Salva file", exact: true }));
+    // Trying again would fail the same way, so the notice names the folder instead of asking for a retry.
+    await expect(modal.getByText("Il file non si può salvare nella cartella dei dati di Pyxis. Scegli un'altra cartella.")).toBeVisible();
+    await expect(modal).toBeVisible();
+    expect(existsSync(inside)).toBe(false);
   } finally {
     await app.close();
     rmSync(root, { recursive: true, force: true });

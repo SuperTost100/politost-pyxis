@@ -20,7 +20,8 @@ import { importSmartbook, smartbookChapters } from "../sources/smartbook";
 import { loadLesson } from "../study/lesson";
 import { readQuiz } from "../study/quizJobs";
 import { topicExercises } from "../study/exercises";
-import { deleteCard, rateCard, undoRating } from "../study/cards";
+import { deleteCard, dueCards, rateCard, undoRating } from "../study/cards";
+import { newCard, review, type ScheduleState } from "../study/schedule";
 import { currentSelfRatings, rateExercise } from "../study/selfRating";
 import { planHandlers } from "./handlers";
 import { saveProfile } from "../profile/profile";
@@ -182,8 +183,10 @@ describe("plan file", () => {
       )
       .get(restored) as { rating: string; state_json: string };
     expect(review.rating).toBe("good");
+    // The review at 80 000 is after this import at 70 000, so it is filed at the import and its due date moves back
+    // with it.
     expect(JSON.parse(review.state_json)).toEqual({
-      dueAt: 90000,
+      dueAt: 80000,
       intervalDays: 0,
       ease: 2.5,
     });
@@ -462,6 +465,42 @@ describe("plan file", () => {
       .prepare(`SELECT id FROM card_reviews WHERE card_id = ? ORDER BY reviewed_at DESC, rowid DESC LIMIT 1`)
       .get(card.id) as { id: string };
     expect(latest.id).toBe(rated.reviewId);
+  });
+
+  it("schedules a card reviewed in the future from the time of the import, so it comes due after its interval", () => {
+    // Two Good ratings on 1 January 2100: the card is in Review, due some days after that review.
+    const future = 4_102_444_800_000;
+    const state = review(review(newCard(future), "good", future), "good", future + 600_000);
+    const at = future + 600_000;
+    const interval = state.dueAt - at;
+    expect(state.intervalDays).toBeGreaterThan(0);
+    const db = openDatabase(":memory:");
+    const now = Date.UTC(2026, 11, 21, 10);
+    const planId = importPlan(
+      db,
+      {
+        version: 1,
+        title: "Futuro",
+        topics: [{ title: "Moti", position: 0, grounding: "general" }],
+        nodes: [],
+        cards: [{ front: "F", back: "B", topic: 0, schedule: { rating: "good", state, at } }],
+      },
+      now,
+    );
+    const saved = JSON.parse(
+      (db.prepare(`SELECT state_json FROM card_reviews`).get() as { state_json: string }).state_json,
+    ) as ScheduleState;
+    expect(saved.fsrs?.last_review).toBe(new Date(now).toISOString());
+    expect(saved.dueAt).toBe(now + interval);
+    expect(saved.fsrs?.due).toBe(new Date(now + interval).toISOString());
+    expect(saved.intervalDays).toBe(state.intervalDays);
+    expect(dueCards(db, planId, now + interval - 1)).toHaveLength(0);
+    const due = dueCards(db, planId, now + interval);
+    expect(due).toHaveLength(1);
+    // Rated when due, the card is scheduled from that rating, not from 2100.
+    const next = rateCard(db, due[0]!.id, "good", now + interval);
+    expect(next.fsrs?.last_review).toBe(new Date(now + interval).toISOString());
+    expect(next.dueAt).toBeLessThan(future);
   });
 
   it("refuses a node that points past the topic list", () => {

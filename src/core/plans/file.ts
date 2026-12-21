@@ -5,7 +5,7 @@ import type Database from "better-sqlite3";
 import { readFileSync, statSync } from "node:fs";
 import { uuidv7 } from "../../shared/ids";
 import { cardReviewSchema } from "../../shared/card-schedule";
-import { ZodError } from "zod";
+import { ZodError, type z } from "zod";
 import { IpcError } from "../../shared/ipc";
 import {
   citationOrder,
@@ -743,6 +743,39 @@ function portableQuestionIds(itemId: string, body: unknown): unknown {
       const digest = sha256(JSON.stringify([itemId, index]));
       return { ...value, id: `pyxis-question-${digest.slice(0, 32)}` };
     }),
+  };
+}
+
+/**
+ * A card's imported review, never later than the import. A review dated after it, from a clock that runs ahead or a
+ * crafted file, would stay the card's latest through every later rating, so it is filed at the time of the import. Its
+ * schedule moves back by as much: FSRS reads the last review from the state and the queue reads `dueAt`, and left in
+ * the future they would keep the card from coming due until then. The card is due after the same interval, counted
+ * from the import.
+ */
+function filedReview(
+  schedule: z.infer<typeof cardReviewSchema>,
+  now: number,
+): { at: number; state: z.infer<typeof cardReviewSchema>["state"] } {
+  const { state } = schedule;
+  const lastReview = state.fsrs?.last_review ? Date.parse(state.fsrs.last_review) : schedule.at;
+  const shift = Math.max(0, schedule.at - now, lastReview - now);
+  if (shift === 0) return { at: schedule.at, state };
+  // A due date before the review it follows, which only a crafted file has, stays a valid time.
+  const dueAt = Math.max(0, state.dueAt - shift);
+  return {
+    at: Math.min(schedule.at, now),
+    state: {
+      ...state,
+      dueAt,
+      ...(state.fsrs && {
+        fsrs: {
+          ...state.fsrs,
+          due: new Date(dueAt).toISOString(),
+          ...(state.fsrs.last_review && { last_review: new Date(lastReview - shift).toISOString() }),
+        },
+      }),
+    },
   };
 }
 
@@ -1677,18 +1710,18 @@ function importPortablePlan(
         c.suspended ? 1 : 0,
         now,
       );
-      if (c.schedule)
+      if (c.schedule) {
+        const filed = filedReview(c.schedule, now);
         db.prepare(
           "INSERT INTO card_reviews(id,card_id,rating,state_json,reviewed_at) VALUES(?,?,?,?,?)",
         ).run(
           uuidv7(now + sequence++),
           cardIds[i],
           c.schedule.rating,
-          JSON.stringify(c.schedule.state),
-          // A review dated after the import, from a clock that runs ahead or a crafted file, would stay the card's latest
-          // through every later rating, so it is filed at the time of the import.
-          Math.min(c.schedule.at, now),
+          JSON.stringify(filed.state),
+          filed.at,
         );
+      }
     });
     maps.forEach((m, i) =>
       db

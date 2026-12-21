@@ -5,6 +5,7 @@ import { reportProblemLink } from "@shared/menu";
 import { ControlRow } from "../../components/Controls";
 import { Dialog } from "../../components/Dialog";
 import { invoke } from "../../lib/ipc";
+import { saveErrorKey } from "../../lib/saveError";
 
 type Note = { tone: "done" | "failed"; text: string };
 
@@ -37,9 +38,9 @@ export function useLogsExport(onNote?: (note: Note) => void) {
           tone: "done",
           text: out.leftOut > 0 ? `${t("logs.saved")} ${t("logs.leftOut", { count: out.leftOut })}` : t("logs.saved"),
         });
-    } catch {
+    } catch (error) {
       setAsking(false);
-      tell({ tone: "failed", text: t("logs.failed") });
+      tell({ tone: "failed", text: t(saveErrorKey(error, "logs.failed")) });
     } finally {
       setRunning(null);
       busy.current = false;

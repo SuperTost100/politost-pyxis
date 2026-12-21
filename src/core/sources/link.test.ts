@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/connection";
-import { articleFromHtml, fetchSnapshot } from "./link";
+import { articleFromHtml, fetchSnapshot, linkExcerpt } from "./link";
 import { createRunner } from "../jobs/runner";
 import { enqueueSourceData, registerSourceJobs } from "./jobs";
 import { extractPlain } from "./documents";
@@ -176,24 +176,38 @@ describe("link import", () => {
   it("refuses a link that points at the local network", async () => {
     await expect(
       fetchSnapshot("http://127.0.0.1/notes", fetch, publicHost),
-    ).rejects.toThrow(/link-scheme/);
+    ).rejects.toThrow(/link-private/);
     await expect(
       fetchSnapshot("http://10.0.0.4/notes", fetch, async () => ["10.0.0.4"]),
-    ).rejects.toThrow(/link-scheme/);
+    ).rejects.toThrow(/link-private/);
     await expect(
       fetchSnapshot("http://[::ffff:127.0.0.1]/notes", fetch, async () => [
         "::ffff:127.0.0.1",
       ]),
-    ).rejects.toThrow(/link-scheme/);
+    ).rejects.toThrow(/link-private/);
     await expect(
       fetchSnapshot("http://[fe90::1]/notes", fetch, async () => ["fe90::1"]),
-    ).rejects.toThrow(/link-scheme/);
+    ).rejects.toThrow(/link-private/);
     await expect(
       fetchSnapshot("http://[ff02::1]/notes", fetch, async () => ["ff02::1"]),
-    ).rejects.toThrow(/link-scheme/);
+    ).rejects.toThrow(/link-private/);
     await expect(
       fetchSnapshot("http://[fec0::1]/notes", fetch, async () => ["fec0::1"]),
-    ).rejects.toThrow(/link-scheme/);
+    ).rejects.toThrow(/link-private/);
+  });
+
+  it("names a link to this computer or a private network apart from one that is not http", async () => {
+    const db = openDatabase(":memory:");
+    const dir = mkdtempSync(join(tmpdir(), "pyxis-link-private-"));
+    try {
+      const handlers = sourceHandlers(db, dir, createRunner(db, () => {}));
+      await expect(handlers.linkPreview({ url: "http://127.0.0.1:9111/limiti.html" })).rejects.toMatchObject({
+        messageKey: "sources.linkPrivate",
+      });
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("refuses a non-http link", async () => {
@@ -383,5 +397,29 @@ describe("link details", () => {
       db.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("link preview text", () => {
+  it("shows a page's Markdown as plain text, cut at a word", () => {
+    const markdown =
+      'In [matematica](https://it.wikipedia.org/wiki/Matematica "Matematica"), il **limite di una funzione** in un ' +
+      "[punto di accumulazione](https://it.wikipedia.org/wiki/Punto_di_accumulazione)[[1]](#cite_note-1) per il suo " +
+      "dominio esprime la quantità a cui tende il valore assunto dalla _funzione_ all'avvicinarsi del suo argomento.";
+    const excerpt = linkExcerpt(markdown, 120);
+    expect(excerpt).toBe(
+      "In matematica, il limite di una funzione in un punto di accumulazione[1] per il suo dominio esprime la quantità a cui…",
+    );
+    expect([...excerpt].length).toBeLessThanOrEqual(120);
+  });
+
+  it("joins headings and paragraphs with a space and keeps a short page whole", () => {
+    expect(linkExcerpt("# Limiti\n\nUna `f(x)` tende a $L$.\n\n- primo\n- secondo", 400)).toBe(
+      "Limiti Una f(x) tende a L. primo secondo",
+    );
+  });
+
+  it("cuts a single long word where it has to", () => {
+    expect(linkExcerpt("a".repeat(50), 10)).toBe(`${"a".repeat(9)}…`);
   });
 });

@@ -555,6 +555,7 @@
     "linkHint": "Pyxis salva il testo dell'articolo. Non esegue la pagina.",
     "pageEmpty": "Quella pagina ha quasi nessun testo. Incolla il testo.",
     "linkScheme": "Si possono salvare solo link http e https.",
+    "linkPrivate": "Non si possono salvare link a questo computer o a una rete privata.",
     "linkFailed": "Non sono riuscito a leggere quel link.",
     "folder": "Aggiungi una cartella",
     "folderHint": "Pyxis cerca nella cartella e nelle sue sottocartelle i file che sa leggere. Poi scegli quali importare.",
@@ -1578,6 +1579,7 @@
     "anki": "Anki",
     "saved": "File salvato",
     "failed": "Impossibile esportare il file. Riprova.",
+    "insideData": "Il file non si può salvare nella cartella dei dati di Pyxis. Scegli un'altra cartella.",
     "sourcesLeftOut_one": "File salvato senza il file della fonte {{titles}}. Renderebbe l'esame troppo grande da condividere. Chi importa l'esame può aggiungerlo dalla propria copia.",
     "sourcesLeftOut_other": "File salvato senza {{count}} file delle fonti: {{titles}}. Renderebbero l'esame troppo grande da condividere. Chi importa l'esame può aggiungerli dalle proprie copie.",
     "description": {

@@ -157,6 +157,17 @@ describe("answerReading", () => {
     expect(answerReading("$v=\\frac{s}{t}$", "en")).toBe("v equals s over t");
   });
 
+  it("reads an answer typed as a formula without dollar signs as it reads between them", () => {
+    expect(answerReading("x^{2}+1", "it")).toBe("x al quadrato più 1");
+    expect(answerReading("x^{2}+1", "it")).toBe(answerReading("$x^{2}+1$", "it"));
+    expect(answerReading(" f(x)=\\frac{1}{x} ", "en")).toBe(answerReading("$f(x)=\\frac{1}{x}$", "en"));
+  });
+
+  it("leaves a sentence without dollar signs as it is typed", () => {
+    expect(answerReading("La derivata vale x^2", "it")).toBeNull();
+    expect(answerReading("x+1", "it")).toBeNull();
+  });
+
   it("is null when the answer reads as it is typed", () => {
     expect(answerReading("È lo spostamento diviso il tempo.", "it")).toBeNull();
     expect(answerReading("Costa 5\\$ in tutto", "it")).toBeNull();

@@ -1,4 +1,4 @@
-import { mathSpans } from "./math-delimiters";
+import { hasProse, mathSpans } from "./math-delimiters";
 import { SIGNS } from "./spoken-math";
 
 export type ReadingLanguage = "it" | "en";
@@ -742,12 +742,19 @@ export function formulaWords(latex: string, language: ReadingLanguage): string |
 }
 
 /**
- * A written answer as it reads, its `$…$` formulas in words and its other text as it is. Null when the answer holds no
- * formula, since it then reads as it is typed, or holds one that cannot be read.
+ * A written answer as it reads, its `$…$` formulas in words and its other text as it is. An answer that is one formula
+ * typed without dollar signs, such as `x^{2}+1`, reads as it would between them. Null when the answer holds no formula,
+ * since it then reads as it is typed, or holds one that cannot be read.
  */
 export function answerReading(input: string, language: ReadingLanguage): string | null {
   const spans = mathSpans(input);
-  if (!spans.length) return null;
+  if (!spans.length) {
+    // Only TeX that reads differently from how it looks (an exponent, an index, a command) is read back, and never a
+    // sentence: "x+1" reads as typed, and the words of "la derivata vale x^2" are not letters of a formula.
+    const formula = input.trim();
+    if (!/[\\^_]/.test(formula) || formula.includes("$") || hasProse(formula)) return null;
+    return formulaWords(formula, language);
+  }
   let out = "";
   let at = 0;
   for (const [start, end] of spans) {
