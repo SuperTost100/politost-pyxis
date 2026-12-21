@@ -2,11 +2,13 @@ import type { AttachmentView } from "../../../../shared/ipc";
 import { MAX_ATTACHED_FILES } from "../../../../shared/source-types";
 import {
   attachFailure,
+  draftKey,
   fileName,
   isLocalFile,
   LOCAL_PREFIX,
   readPendingFiles,
   refusedFile,
+  SUBJECT_KEY,
   writePendingFiles,
   type PickedFile,
 } from "./attachments";
@@ -88,6 +90,62 @@ export function createDraftFiles(storage: Pick<Storage, "getItem" | "setItem" | 
 }
 
 export type DraftFiles = ReturnType<typeof createDraftFiles>;
+
+/** The history entry whose new chat page the new chat's draft was last shown on, kept in the session. */
+const DRAFT_ENTRY = "pyxis-draft-entry";
+/** The draft name a new chat's draft is kept under once another new chat opened over it: its history entry's. */
+const parkedAt = (entry: string) => `new@${entry}`;
+
+/**
+ * The new chat's draft (its text, files and subject choice) when the student asks for another new chat while one holds a
+ * draft. The new chat page has one draft, which follows the student wherever they open the page from. Asked for again
+ * over a draft, the page opens a new history entry with an empty composer, and the draft stays with the entry it was
+ * written at (`park`), so going back there finds it again (`show`). `attaching` says whether files are still being
+ * attached to the new chat's draft.
+ */
+export function newChatDrafts(
+  drafts: DraftFiles,
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem">,
+  attaching: () => boolean,
+) {
+  const subjectKey = (name: string) => (name ? `${SUBJECT_KEY}:${name}` : SUBJECT_KEY);
+  const holdsDraft = (name: string) => Boolean(storage.getItem(draftKey(name || undefined))) || drafts.files.get(name).length > 0;
+  const moveKey = (from: string, to: string) => {
+    const value = storage.getItem(from);
+    storage.removeItem(from);
+    if (value === null) storage.removeItem(to);
+    else storage.setItem(to, value);
+  };
+  /** Moves a whole draft, "" being the new chat page's own. */
+  const move = (from: string, to: string) => {
+    moveKey(draftKey(from || undefined), draftKey(to || undefined));
+    moveKey(subjectKey(from), subjectKey(to));
+    const files = drafts.files.get(from);
+    drafts.files.set(from, []);
+    drafts.files.set(to, files);
+  };
+  return {
+    /** Whether the new chat's composer holds text or files, or files on their way. */
+    holds: () => attaching() || holdsDraft(""),
+    /** Before another new chat opens over the one at history entry `entry`: its draft stays with that entry. */
+    park(entry: string) {
+      if (holdsDraft("")) move("", parkedAt(entry));
+    },
+    /**
+     * The new chat page shows at history entry `entry`, which is `own` when another new chat opened it over a draft. An
+     * entry with a draft of its own, parked there or none for an `own` one, gets it back, and the draft the composer held
+     * goes to the entry it was shown at. Any other entry keeps what the composer holds, as the page always did.
+     */
+    show(entry: string, own = false) {
+      const owner = storage.getItem(DRAFT_ENTRY);
+      const parked = holdsDraft(parkedAt(entry));
+      if ((own || parked) && holdsDraft("") && owner && owner !== entry) move("", parkedAt(owner));
+      // A draft with no entry to go to stays where it is, and the parked one waits.
+      if (parked && !holdsDraft("")) move(parkedAt(entry), "");
+      storage.setItem(DRAFT_ENTRY, entry);
+    },
+  };
+}
 
 /** Two lists of a draft's files in one, each file once: a question's files put back beside the ones dropped meanwhile. */
 export function mergeFiles(first: PickedFile[], second: PickedFile[]): PickedFile[] {

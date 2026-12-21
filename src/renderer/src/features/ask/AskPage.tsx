@@ -48,7 +48,7 @@ import {
   takeBoardAttachment,
   writePendingSubject,
 } from "./attachments";
-import { attachQueue, drafts, syncDraftFiles, useDraftFiles, useFilePreviews, useFileViews } from "./draftSession";
+import { attachQueue, drafts, newChatDraft, ownsDraft, syncDraftFiles, useDraftFiles, useFilePreviews, useFileViews } from "./draftSession";
 import { mergeFiles, type Preview } from "./draftFiles";
 import { ChatHeader } from "./ChatHeader";
 import { pastedPng } from "./paste";
@@ -382,7 +382,7 @@ export function AskPage() {
   // The new chat the page is moving to at its question event, until the router has drawn the page there. A reply that
   // ends sooner than that still belongs on this page, with its notices.
   const moving = useRef<string | null>(null);
-  const { key: entry } = useLocation();
+  const { key: entry, state: entryState } = useLocation();
   useLayoutEffect(() => {
     moving.current = null;
   }, [entry]);
@@ -409,6 +409,14 @@ export function AskPage() {
     // A new chat shows the subject kept for it, which is Pyxis's choice once its first question has gone.
     setNewSubject(readPendingSubject(sessionStorage));
   }, [chatId]);
+  // Each history entry of the new chat page keeps the draft it was left with when another new chat opened over it: a
+  // new one starts empty, and going back finds the draft again (`newChatDrafts`).
+  useLayoutEffect(() => {
+    if (chatId) return;
+    newChatDraft.show(entry, ownsDraft(entryState));
+    setDraft(sessionStorage.getItem(draftKey()) ?? "");
+    setNewSubject(readPendingSubject(sessionStorage));
+  }, [chatId, entry, entryState]);
   useEffect(() => {
     const board = takeBoardAttachment(sessionStorage);
     if (!board) return;

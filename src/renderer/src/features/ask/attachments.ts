@@ -95,7 +95,7 @@ export function writePendingFiles(
   else store.setItem(filesKey(chatId), JSON.stringify(kept));
 }
 
-const SUBJECT_KEY = "pyxis-subject";
+export const SUBJECT_KEY = "pyxis-subject";
 
 /**
  * The subject a student chose on a new chat's first page stays with that chat's draft until the first question is sent,

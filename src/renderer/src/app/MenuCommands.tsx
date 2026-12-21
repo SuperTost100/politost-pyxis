@@ -12,6 +12,7 @@ import { sectionNavigation } from "./sections";
 import { canForward } from "./trail";
 import { checkUpdatesNow } from "../features/settings/UpdatesPanel";
 import { ReportProblemDialog, useLogsExport } from "../features/settings/LogsExport";
+import { newChatNavigation } from "../features/ask/draftSession";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 
 /**
@@ -82,8 +83,8 @@ export function MenuCommands() {
         // A section goes straight to its main page, as the sidebar's row does.
         const section = goPages.find((page) => page.command === command);
         if (section || command === "new-chat") {
-          const to = section?.path ?? pageCommands["new-chat"];
-          void router.navigate(to, sectionNavigation(to, router.state.location));
+          if (!section) return void router.navigate(pageCommands["new-chat"], newChatNavigation(router.state.location));
+          void router.navigate(section.path, sectionNavigation(section.path, router.state.location));
           return;
         }
         const path = pageCommands[command as keyof typeof pageCommands];

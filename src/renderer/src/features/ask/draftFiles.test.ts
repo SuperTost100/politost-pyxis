@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AttachmentView } from "../../../../shared/ipc";
-import { createAttachQueue, createDraftFiles, mergeFiles, syncFiles } from "./draftFiles";
+import { createAttachQueue, createDraftFiles, mergeFiles, newChatDrafts, syncFiles } from "./draftFiles";
 
 function store(entries: Record<string, string> = {}) {
   const data = new Map(Object.entries(entries));
@@ -271,5 +271,64 @@ describe("a file that is read before core's answer to its attach reaches the win
     const queue = createAttachQueue(drafts, async () => view("reading"));
     await queue.attach("", ["/x/esercizio.jpg"]);
     expect(drafts.views.get()["f1"]).toMatchObject({ state: "reading" });
+  });
+});
+
+describe("the new chat's draft when another new chat is asked for over it", () => {
+  const file = (id: string) => ({ id, name: `${id}.pdf`, path: `/tmp/${id}.pdf` });
+  const setup = () => {
+    const s = store();
+    const drafts = createDraftFiles(s);
+    return { s, drafts, chats: newChatDrafts(drafts, s, () => false) };
+  };
+
+  it("goes with the entry it was written at, so the new one starts empty and Back finds it", () => {
+    const { s, drafts, chats } = setup();
+    chats.show("a");
+    s.setItem("pyxis-draft", "Bozza");
+    s.setItem("pyxis-subject", JSON.stringify({ kind: "subject", name: "Analisi 1" }));
+    drafts.files.set("", [file("f1"), file("f2")]);
+    expect(chats.holds()).toBe(true);
+    chats.park("a");
+    chats.show("b", true);
+    expect(s.getItem("pyxis-draft")).toBeNull();
+    expect(s.getItem("pyxis-subject")).toBeNull();
+    expect(drafts.files.get("")).toEqual([]);
+    expect(chats.holds()).toBe(false);
+    // Typed in the second new chat, then Back to the first: each finds its own.
+    s.setItem("pyxis-draft", "Seconda");
+    chats.show("a");
+    expect(s.getItem("pyxis-draft")).toBe("Bozza");
+    expect(JSON.parse(s.getItem("pyxis-subject")!)).toEqual({ kind: "subject", name: "Analisi 1" });
+    expect(drafts.files.get("").map((item) => item.id)).toEqual(["f1", "f2"]);
+    // Forward again.
+    chats.show("b", true);
+    expect(s.getItem("pyxis-draft")).toBe("Seconda");
+    expect(drafts.files.get("")).toEqual([]);
+    // The second one emptied, Back and Forward again: it stays empty.
+    s.removeItem("pyxis-draft");
+    chats.show("a");
+    expect(s.getItem("pyxis-draft")).toBe("Bozza");
+    chats.show("b", true);
+    expect(s.getItem("pyxis-draft")).toBeNull();
+    expect(drafts.files.get("")).toEqual([]);
+  });
+
+  it("follows the student to the new chat page from anywhere else, as before, and parks nothing that is empty", () => {
+    const { s, drafts, chats } = setup();
+    chats.show("a");
+    drafts.files.set("", [file("f1")]);
+    // From the Library, Nuova chat opens another entry: no draft waits there, so the one in the composer stays.
+    chats.show("c");
+    expect(drafts.files.get("").map((item) => item.id)).toEqual(["f1"]);
+    drafts.files.set("", []);
+    chats.park("c");
+    expect([...s.data.keys()].filter((key) => key.includes("new@"))).toEqual([]);
+  });
+
+  it("counts files still being attached as something the composer holds", () => {
+    const s = store();
+    const drafts = createDraftFiles(s);
+    expect(newChatDrafts(drafts, s, () => true).holds()).toBe(true);
   });
 });
