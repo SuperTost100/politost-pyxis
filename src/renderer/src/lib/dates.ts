@@ -20,16 +20,20 @@ export const dateLocale = (language: string): string => (stand(language) === "en
 export const dayjsLocale = (language: string): string => (stand(language) === "en" ? "en-gb" : "it");
 
 /**
- * Formats dates with these `Intl` options in the language's date locale. `en-GB` writes September "Sept", and the date
- * picker writes "Sep": the formatted text uses "Sep" too, so a date reads the same in a field and in the text around it.
+ * Formats dates with these `Intl` options in the language's date locale, and writes nothing for a time a Date cannot
+ * hold (`isTime`), so a number read from a file never stops a page from drawing. `en-GB` writes September "Sept", and
+ * the date picker writes "Sep": the formatted text uses "Sep" too, so a date reads the same in a field and in the text
+ * around it.
  */
 export function dateFormat(language: string, options: Intl.DateTimeFormatOptions): (at: number | Date) => string {
   const format = new Intl.DateTimeFormat(dateLocale(language), options);
   return (at) =>
-    format
-      .formatToParts(at)
-      .map((part) => (part.type === "month" && part.value === "Sept" ? "Sep" : part.value))
-      .join("");
+    isTime(at)
+      ? format
+          .formatToParts(at)
+          .map((part) => (part.type === "month" && part.value === "Sept" ? "Sep" : part.value))
+          .join("")
+      : "";
 }
 
 /**
@@ -42,7 +46,7 @@ export function isTime(at: number | Date): boolean {
 
 /** A day with its year: "19 Jan 2027", "19 gen 2027". Empty for a time a Date cannot hold. */
 export function dayText(at: number | Date, language: string): string {
-  return isTime(at) ? dateFormat(language, { dateStyle: "medium" })(at) : "";
+  return dateFormat(language, { dateStyle: "medium" })(at);
 }
 
 /**
@@ -50,7 +54,7 @@ export function dayText(at: number | Date, language: string): string {
  * Date cannot hold.
  */
 export function momentText(at: number | Date, language: string): string {
-  return isTime(at) ? dateFormat(language, { dateStyle: "medium", timeStyle: "short" })(at) : "";
+  return dateFormat(language, { dateStyle: "medium", timeStyle: "short" })(at);
 }
 
 /**

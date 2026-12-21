@@ -369,6 +369,27 @@ test("the review page shows the exam as it will be, holds it still while it is a
   }
 });
 
+test("a file whose creation time no date can hold opens its review, which names who shared it without a date", async () => {
+  test.setTimeout(120000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-open-plan-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await skipSetup(page);
+    await openReview(page, "Analisi Matematica 2.pyxis", shared("Analisi Matematica 2", { createdAt: 1e20 }));
+    const line = page.locator(".px-import-review .px-exam-date");
+    await expect(line).toContainText("condiviso da Marco Bianchi");
+    await expect(line).not.toContainText("condiviso da Marco Bianchi, il");
+    await expect(page.getByRole("button", { name: "Aggiungi ai miei esami" })).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
 test("an imported exam whose file gave a creation time no date can hold opens, dated by its import", async () => {
   test.setTimeout(90_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-open-plan-"));

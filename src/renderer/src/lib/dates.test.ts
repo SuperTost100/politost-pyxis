@@ -76,6 +76,7 @@ describe("dates", () => {
       expect(dayText(at, "en")).toBe("");
       expect(momentText(at, "it")).toBe("");
     }
+    for (const at of [1e20, Number.NaN]) expect(dateFormat("en", { day: "numeric", month: "long", year: "numeric" })(at)).toBe("");
     expect(isTime(exam)).toBe(true);
     expect(isTime(0)).toBe(true);
   });

@@ -16,6 +16,15 @@ describe("moveErrorKey", () => {
     expect(moveErrorKey(remote("ENAMETOOLONG: name too long, mkdir 'x'"))).toBe("settings.moveTooLong");
   });
 
+  it("reads the reason from the error's code, not from a word in a path it names", () => {
+    // A chosen folder named ENOSPC that went away before the move: the error is ENOENT, so the general message.
+    expect(moveErrorKey(remote("ENOENT: no such file or directory, stat '/media/ENOSPC/Pyxis workspace'"))).toBe("settings.moveFailed");
+    expect(moveErrorKey(remote("ENOENT: no such file or directory, open 'C:\\EACCES\\EBUSY\\pyxis.db'"))).toBe("settings.moveFailed");
+    expect(moveErrorKey(remote("workspace-move-copy-mismatch: '/x/workspace-move-symlink'"))).toBe("settings.moveFailed");
+    expect(moveErrorKey("ENOSPC: no space left on device, write")).toBe("settings.moveNoSpace");
+    expect(moveErrorKey(remote("toString"))).toBe("settings.moveFailed");
+  });
+
   it("keeps the messages for Pyxis's own refusals, and the general one for anything else", () => {
     expect(moveErrorKey(remote("workspace-move-destination-exists"))).toBe("settings.moveExists");
     expect(moveErrorKey(remote("workspace-move-path-overlap"))).toBe("settings.moveOverlap");

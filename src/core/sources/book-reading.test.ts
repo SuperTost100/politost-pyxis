@@ -158,6 +158,9 @@ describe("reading a free book before it is added", () => {
     expect(first.created).toBe(true);
     const again = await ctx.handlers.importBook({ id: "fisica-demo" });
     expect(again).toMatchObject({ sourceId: first.sourceId, created: false });
+    // The import goes on in the background: the test ends once it has, so no file of the workspace is still open when
+    // the folder is removed (Windows refuses that).
+    await expect.poll(() => (ctx.db.prepare("SELECT state FROM jobs WHERE id = ?").get(first.jobId!) as { state: string }).state, { timeout: 15_000 }).toBe("succeeded");
     ctx.db.close();
   });
 
