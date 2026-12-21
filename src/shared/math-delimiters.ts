@@ -493,13 +493,14 @@ function promotions(text: string): Edit[] {
 }
 
 /**
- * Punctuation that a writer put right after a `$$` block, at the start of the next line: a full stop, comma, semicolon,
- * colon, question or exclamation mark followed by a space or the end of its line, so ".5" and "..." stay text. As edits
- * that move it to the end of the formula, where display maths keeps it, so it never opens the next paragraph alone.
+ * Punctuation that a writer put right after a `$$` block, at the start of the paragraph that follows it in the same
+ * container: a full stop, comma, semicolon, colon, question or exclamation mark followed by a space or the end of its
+ * line, so ".5" and "..." stay text. As edits that move it to the end of the formula, where display maths keeps it, so it
+ * never opens the next paragraph alone. After a last line that ends in a TeX comment it goes on a line of its own.
  */
 function blockPunctuation(text: string): Edit[] {
   const edits: Edit[] = [];
-  walk(parseMarkdown(text), (node) => {
+  walk(parseMarkdown(text), (node, parent) => {
     if (node.type !== "math") return;
     const from = start(node);
     const to = end(node);
@@ -509,8 +510,14 @@ function blockPunctuation(text: string): Edit[] {
     if (!width || lastBreak < 0 || !closesFence(block.slice(lastBreak + 1), width)) return false;
     const after = /^((?:\n[ \t>]*)*\n[ \t>]*)([.,;:!?])(?=[ \t\n]|$)[ \t]*/.exec(text.slice(to));
     if (!after) return false;
-    edits.push({ from: from + lastBreak, to: from + lastBreak, text: `\\text{${after[2]}}` });
     const mark = to + after[1]!.length;
+    // Indented code, another quote or a paragraph outside this formula's quote or item is not the sentence it ends.
+    const next = parent?.children?.[parent.children.indexOf(node) + 1];
+    if (next?.type !== "paragraph" || start(next) !== mark) return false;
+    const lastLine = block.slice(block.lastIndexOf("\n", lastBreak - 1) + 1, lastBreak);
+    const comment = /(^|[^\\])(\\\\)*%/.test(lastLine);
+    const prefix = /^[ \t>]*/.exec(block.slice(lastBreak + 1))![0];
+    edits.push({ from: from + lastBreak, to: from + lastBreak, text: `${comment ? `\n${prefix}` : ""}\\text{${after[2]}}` });
     edits.push({ from: mark, to: to + after[0].length, text: "" });
     return false;
   });

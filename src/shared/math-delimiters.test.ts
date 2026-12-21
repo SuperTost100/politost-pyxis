@@ -135,6 +135,26 @@ describe("punctuation after a display formula", () => {
     expect(displayMathLines("1. Passo\n   $$\n   x^2\n   $$\n   ; poi")).toBe("1. Passo\n   $$\n   x^2\\text{;}\n   $$\n   poi");
   });
 
+  it("moves only punctuation that opens a paragraph next to the formula, in the same container", () => {
+    expect(displayMathLines("> $$\n> x^2\n> $$\n> . dentro")).toBe("> $$\n> x^2\\text{.}\n> $$\n> dentro");
+    // Indented code, a separate quote, and a paragraph outside the quote that holds the formula are not its sentence.
+    const code = "$$\nx^2\n$$\n\n    . codice";
+    expect(displayMathLines(code)).toBe(code);
+    const quote = "$$\nx^2\n$$\n\n> . citazione";
+    expect(displayMathLines(quote)).toBe(quote);
+    const outside = "> $$\n> x^2\n> $$\n\n. fuori";
+    expect(displayMathLines(outside)).toBe(outside);
+  });
+
+  it("puts the punctuation on a line of its own after a formula that ends in a TeX comment", () => {
+    expect(displayMathLines("$$\nx^2 % il quadrato\n$$\n. Poi")).toBe("$$\nx^2 % il quadrato\n\\text{.}\n$$\nPoi");
+    expect(displayMathLines("1. Passo\n   $$\n   x % c\n   $$\n   ; poi")).toBe(
+      "1. Passo\n   $$\n   x % c\n   \\text{;}\n   $$\n   poi",
+    );
+    // An escaped percent sign is a character, not a comment.
+    expect(displayMathLines("$$\n50\\%\n$$\n. Poi")).toBe("$$\n50\\%\\text{.}\n$$\nPoi");
+  });
+
   it("leaves text that only starts with a number or an ellipsis, and a formula on one line that stays inline", () => {
     const decimal = "$$\nx^2\n$$\n.5 è il valore";
     expect(displayMathLines(decimal)).toBe(decimal);
