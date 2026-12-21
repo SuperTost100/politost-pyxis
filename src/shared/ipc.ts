@@ -202,6 +202,8 @@ const reviewSessionSchema = z.object({
       jobId: z.string(),
       state: z.string(),
       want: z.number(),
+      /** The job's stored error, for a failed one. */
+      error: z.string().optional(),
     }),
   ),
   // LES-03: the short explanation of each drill whose questions are already in the review.
@@ -3756,6 +3758,8 @@ export const requests = {
       jobId: z.string().optional(),
       title: z.string(),
       subject: z.string(),
+      /** True when this add made the source; false when the book was already here and that copy is returned. */
+      created: z.boolean(),
     }),
   },
   /**

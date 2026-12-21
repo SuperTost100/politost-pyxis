@@ -387,7 +387,9 @@ export function sourceHandlers(
           Boolean(input.subjectId) && !db.prepare(`SELECT 1 FROM subjects WHERE id = ?`).get(input.subjectId);
         // Where the book goes: the shelf the student added it from. A subject that is gone refuses before anything is downloaded.
         if (subjectGone()) throw new Error("subject-missing");
-        const place = (result: { sourceId: string; jobId?: string; title: string; subject: string }) => {
+        // `created` is true only when this add made the source, so a caller undoing its own add leaves a copy that was
+        // already here.
+        const place = (result: { sourceId: string; jobId?: string; title: string; subject: string; created: boolean }) => {
           if (input.subjectId) moveSource(db, result.sourceId, { subjectId: input.subjectId });
           return result;
         };
@@ -397,7 +399,7 @@ export function sourceHandlers(
         if (existing) {
           // A copy a chat or a plan file brought in joins the library, so the book shows there.
           promoteSource(db, existing);
-          return place({ sourceId: existing, title: book.title, subject: book.subject });
+          return place({ sourceId: existing, title: book.title, subject: book.subject, created: false });
         }
         // A book the student opened first is already here, checked against the catalog: it is not downloaded again.
         const bytes =
@@ -413,7 +415,8 @@ export function sourceHandlers(
           });
         } catch (err) {
           // The book arrived another way while it downloaded: that copy is the book.
-          if (err instanceof SourceExists) return place({ sourceId: err.sourceId, title: book.title, subject: book.subject });
+          if (err instanceof SourceExists)
+            return place({ sourceId: err.sourceId, title: book.title, subject: book.subject, created: false });
           throw err;
         }
         // The held package stays until its time is up: a reader still open on the book goes on from it.
@@ -422,6 +425,7 @@ export function sourceHandlers(
           jobId: imported.jobId,
           title: book.title,
           subject: book.subject,
+          created: true,
         });
       } catch (err) {
         sourceError(err);
@@ -736,7 +740,9 @@ export function sourceHandlers(
       try {
         const ext = extname(input.path).toLowerCase();
         const maxBytes = maxSourceBytes(ext);
-        if (statSync(input.path).size > maxBytes) throw new Error("source-too-big");
+        const size = statSync(input.path).size;
+        if (size > maxBytes) throw new Error("source-too-big");
+        if (size === 0) throw new Error("source-empty");
         // Hash and blur decode run in the worker. Core only looks the hash up.
         const { sha, variance } = await work<{ sha: string; variance: number | null }>(
           "extract-worker",

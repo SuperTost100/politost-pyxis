@@ -23,6 +23,7 @@ const SOURCE_ERROR_KEYS: Record<string, string> = {
   "heic-too-large": "sources.importFailed",
   "heic-decoder-unavailable": "sources.importFailed",
   "source-too-big": "sources.tooBig",
+  "source-empty": "sources.fileEmpty",
   "source-changed": "sources.changed",
   "source-unreadable": "sources.unreadable",
   "vision-image-unsupported": "sources.imageUnsupported",

@@ -18,6 +18,7 @@ import { TypedAnswer } from "./TypedAnswer";
 import { answerSource, blanks, pairs, questionPoints, stemText, verdict } from "./quizText";
 import "./QuizPage.css";
 import "./MistakesNotebook.css";
+import { dateFormat } from "../../lib/dates";
 
 const PAGE_SIZE = 25;
 
@@ -26,11 +27,11 @@ type Entry = RequestOutput<"study.mistakes">["entries"][number];
 function dateText(at: number) {
   const date = new Date(at);
   const year = date.getFullYear() === new Date().getFullYear();
-  return new Intl.DateTimeFormat(i18n.language, {
+  return dateFormat(i18n.language, {
     day: "numeric",
     month: "short",
     ...(year ? {} : { year: "numeric" }),
-  }).format(date);
+  })(date);
 }
 
 /**

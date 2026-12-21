@@ -502,7 +502,8 @@ html[data-platform="darwin"] .px-side[data-folded] .px-side-top {
   bottom: 0;
   width: 240px;
 }
-.px-side[data-folded] [data-tip]:hover::after {
+/* A button whose menu is open shows no name: the menu sits where the pointer is, and the name would cover its items. */
+.px-side[data-folded] [data-tip]:not([aria-expanded="true"]):hover::after {
   content: attr(data-tip);
   position: absolute;
   left: calc(100% + 10px);

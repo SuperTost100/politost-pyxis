@@ -24,6 +24,7 @@ import { openSourceViewer } from "../../components/SourceViewer";
 import { Tag } from "../../components/Tag";
 import { Working } from "../../components/Working";
 import { errorDetails } from "../../lib/errorDetails";
+import { dateFormat, dayText, isTime } from "../../lib/dates";
 import { invoke } from "../../lib/ipc";
 import {
   partsQuery,
@@ -66,11 +67,11 @@ function sessionLine(
   language: string,
   t: (key: string) => string,
 ): string {
-  const day = new Intl.DateTimeFormat(language, {
+  const day = dateFormat(language, {
     weekday: "short",
     day: "numeric",
     month: "short",
-  }).format(session.date);
+  })(session.date);
   const when = session.time ? `${day}, ${session.time}` : day;
   const over = dayjs(session.date).isBefore(dayjs().startOf("day"));
   return [
@@ -323,11 +324,13 @@ function ExamPage({ planId }: { planId: string }) {
           <span>
             {[
               data.importedFrom?.author,
-              new Date(
-                data.importedFrom?.exportedAt ??
-                  data.importedFrom?.importedAt ??
-                  0,
-              ).toLocaleDateString(i18n.language),
+              // An imported file can carry a creation time no Date can hold: the import's own time stands in for it.
+              dayText(
+                typeof data.importedFrom?.exportedAt === "number" && isTime(data.importedFrom.exportedAt)
+                  ? data.importedFrom.exportedAt
+                  : (data.importedFrom?.importedAt ?? 0),
+                i18n.language,
+              ),
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -446,11 +449,11 @@ function ExamWhen({ plan }: { plan: Plan }) {
   if (plan.examAt == null) return <>{t("examPage.noDate")}</>;
   const session = plan.sessions.find((entry) => entry.date === plan.examAt);
   const label = session?.label?.trim() || t("plans.path.exam");
-  const date = new Intl.DateTimeFormat(i18n.language, {
+  const date = dateFormat(i18n.language, {
     weekday: "long",
     day: "numeric",
     month: "long",
-  }).format(plan.examAt);
+  })(plan.examAt);
   const days = dayjs(plan.examAt)
     .startOf("day")
     .diff(dayjs().startOf("day"), "day");

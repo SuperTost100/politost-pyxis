@@ -30,7 +30,7 @@ import { ScanNotice, scanPending } from "../../components/ScanNotice";
 import { isOcrRefusal } from "../../components/ocrErrors";
 import { invoke } from "../../lib/ipc";
 import { reportError } from "../../lib/errorReports";
-import { searchMatcher } from "../../lib/search";
+import { searchMatcher, snippetText } from "../../lib/search";
 import { FreeBooks } from "../../components/FreeBooks";
 import { useBookUpdate, useFreeBooks } from "../../lib/freeBooks";
 import { useConfirm } from "../../components/Dialog";
@@ -67,6 +67,8 @@ type ImportResult = {
   notes: Array<{ name: string; text: string }>;
   failed: Array<{ name: string; key: string }>;
   skipped: number;
+  /** The names of the dropped items left out, each said on its own line; `skipped` also counts any without a name. */
+  skippedNames: string[];
   /** What the heading says when nothing came in, for material that is not a file. */
   none?: string;
 };
@@ -77,6 +79,7 @@ const alreadyThere = (title: string, t: (key: string) => string): ImportResult =
   notes: [{ name: title, text: t("sources.reused") }],
   failed: [],
   skipped: 0,
+  skippedNames: [],
   none: t("sources.importedNothing"),
 });
 
@@ -242,6 +245,7 @@ export function LibraryPanel({
       setResult(null);
       let paths: string[];
       let skipped = 0;
+      let skippedNames: string[] = [];
       if (input.dropped) {
         // Main refuses a larger drop as a whole. Saying how many fit is more use than a general failure.
         if (input.dropped.length > MAX_DROPPED_FILES)
@@ -249,6 +253,7 @@ export function LibraryPanel({
         const granted = await window.pyxis.grantDroppedFiles(input.dropped);
         paths = granted.paths;
         skipped = granted.skipped;
+        skippedNames = granted.skippedNames;
       } else if (input.paths) {
         paths = input.paths;
       } else {
@@ -260,13 +265,15 @@ export function LibraryPanel({
             ],
           })) ?? [];
       }
-      if (!paths.length && skipped) throw { messageKey: "sources.dropSkipped" };
-      if (!paths.length) return null;
+      // Nothing to import, and no name to say what was left out: the general line is all there is to say.
+      if (!paths.length && skipped && !skippedNames.length) throw { messageKey: "sources.dropSkipped" };
+      if (!paths.length && !skipped) return null;
       const outcome: ImportResult & { ids: string[]; done: string[]; added: string[] } = {
         imported: 0,
         notes: [],
         failed: [],
         skipped,
+        skippedNames,
         ids: [],
         done: [],
         added: [],
@@ -342,8 +349,9 @@ export function LibraryPanel({
           onImported?.([...new Set(outcome.ids)]);
         }
       }
-      // Nothing came in and something failed: the error shows as a notice, with its own recovery.
-      if (!outcome.ids.length && firstError) throw firstError;
+      // The only file failed and nothing was left out: the error shows as a notice, with its own recovery. With more to
+      // say, the result names each file and item on its own line.
+      if (!outcome.ids.length && firstError && outcome.failed.length === 1 && !outcome.skipped) throw firstError;
       return outcome;
     },
     onSuccess: (value) => {
@@ -822,7 +830,14 @@ export function LibraryPanel({
                   {t(item.key)}
                 </li>
               ))}
-              {result.skipped ? <li>{t("sources.dropSkipped")}</li> : null}
+              {result.skippedNames.map((name, index) => (
+                <li key={`skipped-${index}`} className="is-failed">
+                  <strong>{name}</strong>
+                  {" · "}
+                  {t("sources.dropSkippedItem")}
+                </li>
+              ))}
+              {result.skipped > result.skippedNames.length ? <li>{t("sources.dropSkipped")}</li> : null}
             </ul>
           ) : null}
           <Button type="primary" shape="round" onClick={closeAdd}>
@@ -1254,7 +1269,7 @@ export function LibraryPanel({
                     onClick={() => openHit(hit)}
                   >
                     <span className="body-strong">{hit.sectionPath}</span>
-                    <span className="small">{hit.text.slice(0, 140)}</span>
+                    <span className="small">{snippetText(hit.text)}</span>
                   </button>
                 </li>
               ))}

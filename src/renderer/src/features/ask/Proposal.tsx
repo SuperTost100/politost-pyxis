@@ -16,6 +16,7 @@ import { frontText } from "../home/cardBrowserLogic";
 import { emptyDraft } from "../plans/examSessions";
 import type { WizardSeed } from "../plans/wizardSeed";
 import "./Proposal.css";
+import { dateFormat } from "../../lib/dates";
 
 type Action = "apply" | "decline" | "reopen" | "undo";
 
@@ -179,12 +180,12 @@ type CardProps<V> = {
 function useDay(weekday = true) {
   const { i18n } = useTranslation();
   return (at: number) =>
-    new Intl.DateTimeFormat(i18n.language, {
+    dateFormat(i18n.language, {
       ...(weekday ? { weekday: "long" as const } : {}),
       day: "numeric",
       month: "long",
       ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
-    }).format(at);
+    })(at);
 }
 
 /** The card while it waits: the kicker, the question, what it holds and the buttons. */

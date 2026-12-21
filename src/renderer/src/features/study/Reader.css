@@ -196,10 +196,6 @@
   color: inherit;
 }
 
-/* The title takes the focus when a part opens from Continua: the page moves on, and no box is drawn around it. */
-.px-reader-head h1[tabindex="-1"]:focus {
-  outline: none;
-}
 
 .px-reader-note {
   display: flex;

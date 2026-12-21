@@ -382,15 +382,22 @@ for (const theme of ["light", "dark"] as const) {
       await open(page, "look-followups");
       const chips = page.locator(".px-msg-chips .px-chip");
       await expect(chips).toHaveText(["Mostrami la soluzione completa", "Dammi un indizio", /^Perché non è/]);
-      const boxes = await chips.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON() as DOMRect));
+      // The chips, the answer and its footer are measured in one frame: the chat may still be scrolling into place, and
+      // boxes read in separate calls would then come from different scroll positions.
+      const { boxes, text, foot } = await page.evaluate(() => {
+        const rect = (node: Element) => node.getBoundingClientRect().toJSON() as DOMRect;
+        return {
+          boxes: [...document.querySelectorAll(".px-msg-chips .px-chip")].map(rect),
+          text: rect(document.querySelector(".px-msg-text")!),
+          foot: rect(document.querySelector(".px-msg-foot")!),
+        };
+      });
       // One row, left to right, 6 px apart, the first at the answer's left edge.
       expect(new Set(boxes.map((box) => Math.round(box.y))).size).toBe(1);
       expect(boxes[1]!.x - (boxes[0]!.x + boxes[0]!.width)).toBeCloseTo(6, 0);
-      const text = await page.locator(".px-msg-text").first().boundingBox();
-      expect(Math.abs(boxes[0]!.x - text!.x)).toBeLessThan(2);
+      expect(Math.abs(boxes[0]!.x - text.x)).toBeLessThan(2);
       // Close under the footer: no gap left where the mode switch used to be.
-      const foot = await page.locator(".px-msg-foot").first().boundingBox();
-      expect(boxes[0]!.y - (foot!.y + foot!.height)).toBeLessThanOrEqual(16);
+      expect(boxes[0]!.y - (foot.y + foot.height)).toBeLessThanOrEqual(16);
       // No outline: a fill.
       await expect(chips.first()).toHaveCSS("border-top-width", "0px");
       await saveShot(page, `chat-look/followups-${theme}.png`, { animations: "disabled" });

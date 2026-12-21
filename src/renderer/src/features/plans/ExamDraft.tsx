@@ -26,6 +26,7 @@ import { emptyDraft, sessionsFromDrafts, type SessionDraft } from "./examSession
 import { WizardSources } from "./WizardSources";
 import { availableSeed, examChosen, type ExamChoice, type WizardSeed } from "./wizardSeed";
 import "./PlanWizard.css";
+import { dateFormat } from "../../lib/dates";
 
 type Style = "read" | "practice" | "decide";
 
@@ -190,8 +191,12 @@ export function useExamDraft({
     if (!title.trim() || starting) return null;
     setStartError(null);
     setStarting(true);
+    // The book this attempt put in the exam. A creation that does not go through takes it out of the Library again when
+    // this attempt downloaded it (`created`), so a failed exam leaves nothing behind and a copy that was already there
+    // stays. The offer comes back ticked for the next try.
+    let added: { sourceId: string; title: string; created: boolean } | null = null;
+    let made = false;
     try {
-      let added: { sourceId: string; title: string } | null = null;
       if (offered && bookOn) {
         // The ticked book is downloaded now. If that fails the exam is not made, and the tick stays for another try.
         const result = await addBook(client, offered.id);
@@ -199,7 +204,7 @@ export function useExamDraft({
           setStartError(addFailure(offered.id) ?? "sources.books.offline");
           return null;
         }
-        // It is a source of the form from here on, so a later failure keeps it, unless it was unticked meanwhile.
+        // It is a source of the form from here on, unless it was unticked meanwhile.
         if (!now.current.leftOut.has(offered.id)) {
           pick([result.sourceId]);
           added = result;
@@ -221,6 +226,7 @@ export function useExamDraft({
         ),
       });
       if (!result) return null;
+      made = true;
       await client.invalidateQueries({ queryKey: ["plans"] });
       return result.planId;
     } catch (err) {
@@ -231,8 +237,20 @@ export function useExamDraft({
       if (key !== "errors.aborted") setStartError(key || "wizard.failed");
       return null;
     } finally {
+      if (added?.created && !made) await takeBack(added.sourceId);
       setStarting(false);
     }
+  }
+
+  /** Takes a book this form downloaded out of the Library again. If that fails, it stays a source of the form. */
+  async function takeBack(sourceId: string) {
+    const removed = await invoke("sources.remove", { sourceId, confirmed: true }).then(
+      () => true,
+      () => false,
+    );
+    if (!removed) return;
+    setPicked((current) => current.filter((id) => id !== sourceId));
+    await client.invalidateQueries({ queryKey: ["sources"] });
   }
 
   // PLAN-10: no material leads to the guided flow, which asks its own questions.
@@ -373,11 +391,11 @@ export function ExamStep({ draft }: { draft: ExamDraft }) {
             {examAt != null
               ? t(examDays.length > 1 ? "wizard.examSummaryMany" : "wizard.examSummary", {
                   count: examDays.length,
-                  date: new Intl.DateTimeFormat(i18n.language, {
+                  date: dateFormat(i18n.language, {
                     day: "numeric",
                     month: "long",
                     year: "numeric",
-                  }).format(examAt),
+                  })(examAt),
                 }) +
                 (daysLeft != null && daysLeft >= 0
                   ? `, ${t(daysLeft === 0 ? "wizard.daysLeftToday" : "wizard.daysLeft", { count: daysLeft })}`
