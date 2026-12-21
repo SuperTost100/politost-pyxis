@@ -2,6 +2,7 @@ import { App, Button, Tooltip } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "../../lib/ipc";
+import { saveErrorKey } from "../../lib/saveError";
 import { IconButton } from "../../components/IconButton";
 
 /**
@@ -74,8 +75,8 @@ export function useSaveCalendar(planId: string) {
         base64: file.base64,
       });
       if (result === "saved") void message.success(t("calendar.saved"));
-    } catch {
-      void message.error(t("calendar.failed"));
+    } catch (error) {
+      void message.error(t(saveErrorKey(error, "calendar.failed")));
     } finally {
       setBusy(false);
     }

@@ -93,7 +93,7 @@ const TEXT_COMMANDS = /\\(?:text|textbf|textit|textrm|textsf|texttt|textnormal|m
 const TEXT_COMMAND_NAMES = "text|textbf|textit|textrm|textsf|texttt|textnormal|mbox|mathrm|emph";
 
 /** Two words in a row outside the commands that hold words: a sentence, which a formula is not. */
-function hasProse(latex: string): boolean {
+export function hasProse(latex: string): boolean {
   return /\p{L}{2,}[ \t]+\p{L}{2,}/u.test(latex.replace(TEXT_COMMANDS, "").replace(/\\[A-Za-z]+/g, ""));
 }
 

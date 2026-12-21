@@ -1,4 +1,4 @@
-import { mathSpans } from "./math-delimiters";
+import { hasProse, mathSpans } from "./math-delimiters";
 import { SIGNS } from "./spoken-math";
 
 export type ReadingLanguage = "it" | "en";
@@ -742,12 +742,31 @@ export function formulaWords(latex: string, language: ReadingLanguage): string |
 }
 
 /**
- * A written answer as it reads, its `$…$` formulas in words and its other text as it is. Null when the answer holds no
- * formula, since it then reads as it is typed, or holds one that cannot be read.
+ * Whether a formula typed without dollar signs holds a word of a sentence: two or more letters standing apart, which are
+ * neither a function's name ("sin x") nor a differential ("dx"). Letters joined to a sign or a number, as in "2ab" or
+ * "xy+1", belong to the formula.
+ */
+function hasWord(formula: string, language: ReadingLanguage): boolean {
+  return formula
+    .split(/\s+/)
+    .map((token) => token.replace(/[.,;:!?]+$/, ""))
+    .some((token) => /^\p{L}{2,}$/u.test(token) && !own(WORDS[language].functions, token) && !/^d\p{L}$/u.test(token));
+}
+
+/**
+ * A written answer as it reads, its `$…$` formulas in words and its other text as it is. An answer that is one formula
+ * typed without dollar signs, such as `x^{2}+1`, reads as it would between them. Null when the answer holds no formula,
+ * since it then reads as it is typed, or holds one that cannot be read.
  */
 export function answerReading(input: string, language: ReadingLanguage): string | null {
   const spans = mathSpans(input);
-  if (!spans.length) return null;
+  if (!spans.length) {
+    // Only TeX that reads differently from how it looks (an exponent, an index, a command) is read back, and never a
+    // sentence: "x+1" reads as typed, and the words of "x^2 è un quadrato" are not letters of a formula.
+    const formula = input.trim();
+    if (!/[\\^_]/.test(formula) || formula.includes("$") || hasProse(formula) || hasWord(formula, language)) return null;
+    return formulaWords(formula, language);
+  }
   let out = "";
   let at = 0;
   for (const [start, end] of spans) {

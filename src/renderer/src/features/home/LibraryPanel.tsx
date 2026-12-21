@@ -48,6 +48,7 @@ import { Button as PxButton } from "../../components/Button";
 import { SkeletonRows } from "../../components/Skeleton";
 import { Logo } from "../../components/Logo";
 import { LinkedFolders } from "./LinkedFolders";
+import { linkPreviewText } from "./linkPreview";
 
 const messageKeyOf = (err: unknown): string =>
   err && typeof err === "object" && "messageKey" in err
@@ -419,6 +420,9 @@ export function LibraryPanel({
     onError: (err: unknown) => fail(err),
   });
   const linkPreviewMatches = linkPreview.data?.url === linkUrl.trim();
+  const linkPreviewBody = linkPreview.data
+    ? linkPreviewText(linkPreview.data, t("sources.pdfPreviewHint"))
+    : null;
   const linkSave = useMutation({
     mutationFn: async (url: string) => {
       const value = await invoke("sources.link", { url, ...(sortsSubjects ? { sort: true } : {}) });
@@ -1021,9 +1025,7 @@ export function LibraryPanel({
                   ? ""
                   : ` · ${sizeText(linkPreview.data.bytes)}`}
               </p>
-              <p className="body">
-                {linkPreview.data.excerpt || t("sources.pdfPreviewHint")}
-              </p>
+              {linkPreviewBody ? <p className="body">{linkPreviewBody}</p> : null}
             </section>
           ) : null}
         </form>

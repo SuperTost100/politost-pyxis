@@ -14,6 +14,7 @@ const SOURCE_ERROR_KEYS: Record<string, string> = {
   "paste-short": "sources.pasteShort",
   "page-empty": "sources.pageEmpty",
   "link-scheme": "sources.linkScheme",
+  "link-private": "sources.linkPrivate",
   "link-failed": "sources.linkFailed",
   "link-timeout": "sources.linkFailed",
   "link-redirect": "sources.linkFailed",
