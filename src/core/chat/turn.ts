@@ -63,7 +63,7 @@ import {
   contextBlock,
   dataBlock,
 } from "./prompts";
-import { askedSubject, guessSubject, liveSubject, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
+import { askedSubject, guessSubject, liveSubject, liveSubjectName, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
 import {
   contextHash,
   currentSession,
@@ -1347,13 +1347,14 @@ async function answer(
       subject: namedSubject ?? subject,
       subjectBy: namedSubject ? ("pyxis" as const) : subjectBy,
       named: namedSubject,
+      namedNow: liveSubjectName(db, namedSubject),
       userMessageId,
       attachedIds,
       inserted,
       before,
     };
   };
-  const { sourceIds, subject, subjectBy, named, userMessageId, attachedIds, inserted, before } = commitStaged(db, input.workspace ?? "", blobs, () =>
+  const { sourceIds, subject, subjectBy, named, namedNow, userMessageId, attachedIds, inserted, before } = commitStaged(db, input.workspace ?? "", blobs, () =>
     persist(reused),
   );
   // The files are tied to the question they went with, whatever the send does next.
@@ -1434,6 +1435,9 @@ async function answer(
   // Where the chat's tools put what they make when the chat has no subject yet: the one Pyxis picks, or else the one subject
   // every relevant passage of this search belongs to. A tool that makes something there gives the chat that subject.
   const settled = picked ?? (searches && !narrowed && !subjectBy ? settledSubject(votes) : null);
+  // The reply may run for minutes, and the student may rename these subjects meanwhile: the final write reads them again.
+  const pickedNow = liveSubjectName(db, picked);
+  const settledNow = liveSubjectName(db, settled);
   const found = {
     ...gathered,
     hits: [
@@ -1946,9 +1950,9 @@ async function answer(
   const made = marks.flatMap((mark) => (mark.resultId ? [mark.resultId] : []));
   const guessedIn = guessedSubjects(db, chatId, made);
   // What the tools filed outside the search's subject (the subject the student named, say) counts before the search.
-  const filedIn = guessedIn.length > 0 ? (guessedIn.length === 1 ? guessedIn[0]! : null) : settled;
+  const filedIn = guessedIn.length > 0 ? (guessedIn.length === 1 ? guessedIn[0]! : null) : settledNow();
   // The subject the question named in full comes before the search's pick: it is the student's word.
-  const pyxisSubject = guessedIn.length > 0 ? filedIn : (named ?? picked ?? (filedIn && made.length > 0 ? filedIn : null));
+  const pyxisSubject = guessedIn.length > 0 ? filedIn : (namedNow() ?? pickedNow() ?? (filedIn && made.length > 0 ? filedIn : null));
   if (pyxisSubject) {
     const scopeNow = readScope(db, chatId);
     // A subject Pyxis chose moves with what the student asked to make in another one.

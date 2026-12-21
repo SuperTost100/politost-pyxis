@@ -496,6 +496,33 @@ describe("a chat's subject", () => {
     db.close();
   });
 
+  it("follows a subject renamed while the reply is written, whether the student named it or the search picked it", async () => {
+    const db = twoAnalyses();
+    const idOf = (name: string) => db.prepare("SELECT id FROM subjects WHERE name = ?").pluck().get(name) as string;
+    const renaming = (id: string, name: string) => async (): Promise<EngineResult> => {
+      renameSubject(db, id, name);
+      return { text: "Ecco [P1].", model: "m", provider: "claude", inputTokens: 1 };
+    };
+    // Named in full in the question.
+    const named = await askTurn(db, {
+      text: "Cos'è un limite di una funzione, in Analisi matematica I?",
+      embed: null,
+      python: null,
+      run: renaming(idOf("Analisi matematica I"), "Analisi uno"),
+    });
+    expect(chatSubject(db, named.chatId)).toBe("Analisi uno");
+    expect(chatSubjectBy(db, named.chatId)).toBe("pyxis");
+    // Picked by the search, from the passages.
+    const picked = await askTurn(db, {
+      text: "Il limite di una funzione di due variabili lungo le rette per l'origine",
+      embed: null,
+      python: null,
+      run: renaming(idOf("Analisi matematica II"), "Analisi due"),
+    });
+    expect(chatSubject(db, picked.chatId)).toBe("Analisi due");
+    db.close();
+  });
+
   it("set by the student sticks, the whole Library included, and a failed turn changes nothing", async () => {
     const db = library([
       { id: "fis", subject: "Fisica 2", texts: physics },

@@ -249,6 +249,17 @@ export function guessSubject(subjects: readonly string[], votes: readonly Subjec
 }
 
 /**
+ * A subject's name read again by the id it had: what a reply decided while it was written goes to the subject itself, so
+ * a rename meanwhile is followed and a deletion meanwhile leaves nothing to file under. A name that matches no subject
+ * reads null.
+ */
+export function liveSubjectName(db: Database.Database, name: string | null): () => string | null {
+  if (name === null) return () => null;
+  const id = db.prepare("SELECT id FROM subjects WHERE name = ? COLLATE NOCASE").pluck().get(name) as string | undefined;
+  return () => (id === undefined ? null : ((db.prepare("SELECT name FROM subjects WHERE id = ?").pluck().get(id) as string | undefined) ?? null));
+}
+
+/**
  * The subject each source belongs to, by name: the Library file's own subject, or else the subject of the exams that study
  * it when they all have the same one. A chat attachment, or a file with neither, has none.
  */
