@@ -24,8 +24,11 @@ export function useToolLimits() {
       void client.invalidateQueries({ queryKey: enginesQuery.queryKey });
     });
   }, [soonest, client]);
+  // A tool whose limit came without a reset: its time is when Pyxis tries again, not when the requests are back.
+  const guessed = useMemo(() => new Set((rows ?? []).filter((row) => row.limitGuessed).map((row) => row.id)), [rows]);
   return {
     limits,
+    guessed,
     rows: rows ?? [],
     next: (failed: string | undefined) => nextTool(rows ?? [], choice.data?.order ?? null, failed, now),
   };

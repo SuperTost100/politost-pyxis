@@ -313,7 +313,7 @@ function RequestCard({
 /** When a tool's requests are back, as the row says it: what the Wait button offers and what the row under it tells. */
 function useWhen() {
   const { t, i18n } = useTranslation();
-  return (until: number) => limitBack(t, i18n.language, until);
+  return (until: number, guessed = false) => limitBack(t, i18n.language, until, Date.now(), guessed);
 }
 
 /**
@@ -347,7 +347,7 @@ function OutOfRequestsCard({
   const name = tool?.name ?? engine ?? "";
   const until = engine ? tools.limits.get(engine) : undefined;
   const next = tools.next(engine);
-  const when = until === undefined ? undefined : whenOf(until);
+  const when = until === undefined ? undefined : whenOf(until, !!engine && tools.guessed.has(engine));
   const named = (action: string) => (many ? undefined : t("jobs.actionOn", { action, name: nameOf(first) }));
   // Each choice starts every job of the row, and the row goes when they leave the list.
   const send = (run: (job: JobView) => Promise<unknown>) => {
@@ -438,7 +438,10 @@ function WaitingRow({
       <div className="px-jobs-body">
         <p className="px-jobs-what">{nameOf(job)}</p>
         <p className="px-jobs-sub">
-          {t(retired ? "jobs.out.waitingRetired" : "jobs.out.waiting", { tool, when: whenOf(until).at })}
+          {t(retired ? "jobs.out.waitingRetired" : engine && tools.guessed.has(engine) ? "jobs.out.waitingGuessed" : "jobs.out.waiting", {
+            tool,
+            when: whenOf(until).at,
+          })}
         </p>
       </div>
       <IconButton

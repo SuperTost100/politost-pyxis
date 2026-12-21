@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RequestOutput } from "../../../shared/ipc";
 import type { TFunction } from "i18next";
-import { callAfter, isConnected, limitText, limitWhen, limitsOf, movedOrder, nextTool, shownOrder, toggledUse } from "./toolOrder";
+import { callAfter, isConnected, limitBack, limitText, limitWhen, limitsOf, movedOrder, nextTool, shownOrder, toggledUse } from "./toolOrder";
 
 const tool = (id: string) => ({ id });
 
@@ -197,5 +197,18 @@ describe("what Settings says about a tool out of requests", () => {
 
   it("says only that they come back later when Pyxis guessed the wait, since no time was given", () => {
     expect(limitText(t, "it", now + 1_800_000, now, true)).toBe("engines.limit.unknown {}");
+  });
+});
+
+describe("what the jobs list says about a tool out of requests", () => {
+  const t = ((key: string, values?: Record<string, string>) => `${key} ${JSON.stringify(values ?? {})}`) as unknown as TFunction;
+  const now = new Date(2026, 11, 21, 12, 0).getTime();
+
+  it("says when the requests are back only when the provider gave the time", () => {
+    expect(limitBack(t, "it", now + 3_600_000, now).text).toBe('jobs.out.back.today {"time":"13:00","day":"lunedì 21 dicembre"}');
+    // A guessed wait is when the job tries again, not when the requests are back.
+    const guessed = limitBack(t, "it", now + 1_800_000, now, true);
+    expect(guessed.text).toBe("jobs.out.backUnknown {}");
+    expect(guessed.guessed).toBe(true);
   });
 });

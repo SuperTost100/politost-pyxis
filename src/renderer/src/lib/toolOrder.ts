@@ -98,9 +98,10 @@ export function limitText(t: TFunction, language: string, until: number, now = D
 
 /**
  * When a tool that is out of requests has them again, said after a sentence that names it: `text` is "Tornano domani
- * alle 06:00.", `at` is "domani alle 06:00", to follow a verb.
+ * alle 06:00.", `at` is "domani alle 06:00", to follow a verb. When the provider gave no reset, `until` is only when
+ * Pyxis tries again: `text` then says the tool did not say when, and `at` is that try, for a sentence about it.
  */
-export function limitBack(t: TFunction, language: string, until: number, now = Date.now()) {
+export function limitBack(t: TFunction, language: string, until: number, now = Date.now(), guessed = false) {
   const when = limitWhen(until, now);
   const time = dateFormat(language, { hour: "2-digit", minute: "2-digit" })(until);
   const day = dateFormat(language, { weekday: "long", day: "numeric", month: "long" })(until);
@@ -108,7 +109,8 @@ export function limitBack(t: TFunction, language: string, until: number, now = D
     when,
     time,
     day,
-    text: t(`jobs.out.back.${when}`, { time, day }),
+    guessed,
+    text: guessed ? t("jobs.out.backUnknown") : t(`jobs.out.back.${when}`, { time, day }),
     at: t(`jobs.out.at.${when}`, { time, day }),
   };
 }

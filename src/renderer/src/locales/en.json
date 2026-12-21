@@ -2817,6 +2817,7 @@
     "lessonPartInvalid": "I couldn't write this part of the lesson. Try again.",
     "out": {
       "why": "{{tool}} is out of requests.",
+      "backUnknown": "It didn't say when they come back.",
       "back": {
         "today": "They are back at {{time}}.",
         "tomorrow": "They are back tomorrow at {{time}}.",
@@ -2834,6 +2835,7 @@
         "later": "Wait until {{day}}"
       },
       "waiting": "Starts again by itself when {{tool}}'s requests are back, {{when}}",
+      "waitingGuessed": "Tries again by itself {{when}}: {{tool}} didn't say when its requests come back.",
       "stopWaiting": "Stop waiting",
       "waitingRetired": "Starts again by itself {{when}}, on another tool: Pyxis no longer uses {{tool}}."
     },

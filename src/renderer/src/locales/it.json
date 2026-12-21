@@ -2817,6 +2817,7 @@
     "lessonPartInvalid": "Non sono riuscito a scrivere questa parte della lezione. Riprova.",
     "out": {
       "why": "{{tool}} ha finito le richieste.",
+      "backUnknown": "Non ha detto quando tornano.",
       "back": {
         "today": "Tornano alle {{time}}.",
         "tomorrow": "Tornano domani alle {{time}}.",
@@ -2834,6 +2835,7 @@
         "later": "Aspetta fino a {{day}}"
       },
       "waiting": "Riparte da sola quando tornano le richieste di {{tool}}, {{when}}",
+      "waitingGuessed": "Riprova da sola {{when}}: {{tool}} non ha detto quando tornano le richieste.",
       "stopWaiting": "Smetti di aspettare",
       "waitingRetired": "Riparto da sola {{when}}, con un altro strumento: Pyxis non usa più {{tool}}."
     },
