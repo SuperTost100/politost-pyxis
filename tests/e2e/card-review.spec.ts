@@ -76,8 +76,9 @@ test("card review: the study bar, ratings only under the card, undo, the card me
     await expect(bar.getByRole("button", { name: "More on the flashcards", exact: true })).toBeVisible();
     // Every button at the bar's right end, New flashcard included, has its name as a tooltip, which is all an icon-only
     // tool shows under 1,100 px.
+    // Undo is not among them while a card shows: it sits under the card once there is something to take back.
     const tools = await bar.locator(".px-studybar-actions button").all();
-    expect(tools.length).toBeGreaterThanOrEqual(4);
+    expect(tools.length).toBeGreaterThanOrEqual(3);
     const names: string[] = [];
     for (const tool of tools) {
       const name = (await tool.getAttribute("title")) ?? "";
@@ -88,8 +89,11 @@ test("card review: the study bar, ratings only under the card, undo, the card me
     expect(new Set(names).size, "no two tools share a name").toBe(names.length);
     // Edit is not a tool of the bar: it is in the card's own menu.
     await expect(bar.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
-    const undoLast = bar.getByRole("button", { name: "Undo last", exact: true });
-    await expect(undoLast).toBeDisabled();
+    // Nothing has been rated, suspended or removed yet: there is nothing to undo, so neither the control nor its line shows.
+    await expect(page.getByRole("button", { name: "Undo last", exact: true })).toHaveCount(0);
+    await expect(page.locator(".px-cards-undo")).toHaveCount(0);
+    // Once there is, the line says what happened to the previous card, with the control that takes it back beside it.
+    const undoLast = page.locator(".px-cards-undo").getByRole("button", { name: "Undo last", exact: true });
     // The header counts the card on screen, and the deck counts say why the session is shorter than the deck.
     await expect(meta).toHaveText("Flashcards · 1 of 3");
     await expect(page.locator(".px-cards-toolbar .small")).toHaveText(
@@ -133,8 +137,10 @@ test("card review: the study bar, ratings only under the card, undo, the card me
 
     // A rating can be taken back: the card shows again and its review and event are gone.
     await page.keyboard.press("3");
-    await expect(page.locator(".px-cards-undo")).toContainText("You picked “Knew it”.");
+    await expect(page.locator(".px-cards-undo")).toContainText("Previous card: you picked “Knew it”.");
     await expect(meta).toHaveText("Flashcards · 2 of 3");
+    // The bar holds no second Undo while a card shows.
+    await expect(bar.getByRole("button", { name: "Undo last", exact: true })).toHaveCount(0);
     await expect(front).toHaveText("Unità della forza?");
     expect(count("SELECT COUNT(*) AS n FROM card_reviews")).toBe(1);
     // The next card can show before the rating's refresh ends, and keys wait for it; Undo turns on when it ends.
@@ -143,7 +149,7 @@ test("card review: the study bar, ratings only under the card, undo, the card me
     await expect(front).toHaveText("Seconda legge di Newton?");
     await expect(meta).toHaveText("Flashcards · 1 of 3");
     await expect(page.locator(".px-cards-undo")).toHaveCount(0);
-    await expect(undoLast).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Undo last", exact: true })).toHaveCount(0);
     expect(count("SELECT COUNT(*) AS n FROM card_reviews")).toBe(0);
     expect(
       count("SELECT COUNT(*) AS n FROM learning_events WHERE kind = 'card_rated'"),
@@ -152,7 +158,7 @@ test("card review: the study bar, ratings only under the card, undo, the card me
     // Suspend from the card's menu, then Undo.
     await page.getByRole("button", { name: "Flashcard actions" }).click();
     await clickSettled(page, page.getByRole("menuitem", { name: /Suspend/ }));
-    await expect(page.locator(".px-cards-undo")).toContainText("Flashcard suspended.");
+    await expect(page.locator(".px-cards-undo")).toContainText("Previous card suspended.");
     await expect(front).toHaveText("Unità della forza?");
     await undoLast.click();
     await expect(front).toHaveText("Seconda legge di Newton?");
@@ -189,7 +195,7 @@ test("card review: the study bar, ratings only under the card, undo, the card me
     await expect(open).toHaveCount(1);
     await expect(open.getByRole("menuitem", { name: /^Edit/ })).toBeVisible();
     await clickSettled(page, open.getByRole("menuitem", { name: /^Suspend/ }));
-    await expect(page.locator(".px-cards-undo")).toContainText("Flashcard suspended.");
+    await expect(page.locator(".px-cards-undo")).toContainText("Previous card suspended.");
     await undoLast.click();
     await expect(front).toHaveText("Seconda legge di Newton?");
     await expect(page.locator(".px-cards-undo")).toHaveCount(0);
@@ -197,7 +203,7 @@ test("card review: the study bar, ratings only under the card, undo, the card me
 
     // D removes a card Pyxis wrote with Undo at hand.
     await page.keyboard.press("d");
-    await expect(page.locator(".px-cards-undo")).toContainText("Flashcard removed.");
+    await expect(page.locator(".px-cards-undo")).toContainText("Previous card removed.");
     expect(count("SELECT COUNT(*) AS n FROM cards WHERE removed = 1")).toBe(1);
     await undoLast.click();
     await expect(front).toHaveText("Seconda legge di Newton?");
@@ -542,7 +548,8 @@ test("new flashcard: a form grown from the bar adds to the deck, closes on Esc a
     // The card's menu and the bar's other actions wait, so the card editor can't open behind the form.
     const bar = page.getByRole("banner");
     await expect(page.getByRole("button", { name: "Flashcard actions" })).toBeDisabled();
-    await expect(bar.getByRole("button", { name: "Undo last", exact: true })).toBeDisabled();
+    // Nothing was rated yet, so there is no Undo to wait.
+    await expect(page.getByRole("button", { name: "Undo last", exact: true })).toHaveCount(0);
     const frontField = form.getByRole("textbox", { name: "Front", exact: true });
     const backField = form.getByRole("textbox", { name: "Back", exact: true });
     await expect(frontField).toBeFocused();
