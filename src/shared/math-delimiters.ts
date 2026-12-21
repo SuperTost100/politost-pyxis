@@ -492,6 +492,40 @@ function promotions(text: string): Edit[] {
   return edits;
 }
 
+/**
+ * Punctuation that a writer put right after a `$$` block, at the start of the paragraph that follows it in the same
+ * container: a full stop, comma, semicolon, colon, question or exclamation mark followed by a space or the end of its
+ * line, so ".5" and "..." stay text. As edits that move it to the end of the formula, where display maths keeps it, so it
+ * never opens the next paragraph alone. After a last line that ends in a TeX comment it goes on a line of its own.
+ */
+function blockPunctuation(text: string): Edit[] {
+  const edits: Edit[] = [];
+  walk(parseMarkdown(text), (node, parent) => {
+    if (node.type !== "math") return;
+    const from = start(node);
+    const to = end(node);
+    const block = text.slice(from, to);
+    const width = /^\$+/.exec(block)?.[0].length ?? 0;
+    const lastBreak = block.lastIndexOf("\n");
+    if (!width || lastBreak < 0 || !closesFence(block.slice(lastBreak + 1), width)) return false;
+    // An empty formula has no line of its own: on the opening fence the command would be read as the fence's info.
+    if (!(node.value ?? "").trim()) return false;
+    const after = /^((?:\n[ \t>]*)*\n[ \t>]*)([.,;:!?])(?=[ \t\n]|$)[ \t]*/.exec(text.slice(to));
+    if (!after) return false;
+    const mark = to + after[1]!.length;
+    // Indented code, another quote or a paragraph outside this formula's quote or item is not the sentence it ends.
+    const next = parent?.children?.[parent.children.indexOf(node) + 1];
+    if (next?.type !== "paragraph" || start(next) !== mark) return false;
+    const lastLine = block.slice(block.lastIndexOf("\n", lastBreak - 1) + 1, lastBreak);
+    const comment = /(^|[^\\])(\\\\)*%/.test(lastLine);
+    const prefix = /^[ \t>]*/.exec(block.slice(lastBreak + 1))![0];
+    edits.push({ from: from + lastBreak, to: from + lastBreak, text: `${comment ? `\n${prefix}` : ""}\\text{${after[2]}}` });
+    edits.push({ from: mark, to: to + after[0].length, text: "" });
+    return false;
+  });
+  return edits;
+}
+
 /** `text` with the edits `next` finds made one at a time, each on the parse of what the last one left. */
 function untilDone(text: string, next: (text: string) => Edit | null): string {
   for (let round = 0; round < 40; round += 1) {
@@ -505,11 +539,13 @@ function untilDone(text: string, next: (text: string) => Edit | null): string {
 /**
  * Puts a `$$ … $$` that starts and ends at a line edge on lines of its own. remark-math reads `$$x$$` on one line as
  * inline math, so without this a model's display formula renders small and left-aligned like body text. The blocks that
- * remark-math misreads (`nextBlockEdit`) are put right first, as `normalizeMathDelimiters` does.
+ * remark-math misreads (`nextBlockEdit`) are put right first, as `normalizeMathDelimiters` does, and punctuation the
+ * writer put after a block goes inside it (`blockPunctuation`).
  */
 export function displayMathLines(input: string): string {
   const right = untilDone(input, nextBlockEdit);
-  return applyEdits(right, promotions(right));
+  const promoted = applyEdits(right, promotions(right));
+  return applyEdits(promoted, blockPunctuation(promoted));
 }
 
 /**

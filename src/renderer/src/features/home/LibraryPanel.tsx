@@ -18,7 +18,7 @@ import { sizeText } from "../../components/SourceRow";
 import { SourceDetails } from "../../components/SourceDetails";
 import "./LibraryPanel.css";
 import { FILE_KINDS } from "@shared/file-kind";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { EmptyArt } from "../../components/EmptyArt";
@@ -48,6 +48,7 @@ import { Button as PxButton } from "../../components/Button";
 import { SkeletonRows } from "../../components/Skeleton";
 import { Logo } from "../../components/Logo";
 import { LinkedFolders } from "./LinkedFolders";
+import { PLAN_NAME } from "../../app/OpenedPlans";
 import { linkPreviewText } from "./linkPreview";
 
 const messageKeyOf = (err: unknown): string =>
@@ -238,7 +239,9 @@ export function LibraryPanel({
   const [dragging, setDragging] = useState(false);
   // One path for the picker, a drop and a folder. A drop gets its grant from main before core sees a path.
   const add = useMutation({
-    mutationFn: async (input: { dropped?: File[]; paths?: string[]; folder?: string }) => {
+    // `keepOpen`: the dialog stays on the result even for one clean file. A drop on the Library page asks for it, and its
+    // retry after the OCR data came carries it on, since that run gets paths instead of the dropped files.
+    mutationFn: async (input: { dropped?: File[]; paths?: string[]; folder?: string; keepOpen?: boolean }) => {
       setWarning(null);
       setError(null);
       setAgain(null);
@@ -322,7 +325,12 @@ export function LibraryPanel({
               const rest = paths.slice(index);
               setAgain({
                 label: t("sources.ocrData.again.import", { count: rest.length }),
-                run: () => add.mutate({ paths: rest, ...(input.folder ? { folder: input.folder } : {}) }),
+                run: () =>
+                  add.mutate({
+                    paths: rest,
+                    ...(input.folder ? { folder: input.folder } : {}),
+                    ...(input.keepOpen ? { keepOpen: true } : {}),
+                  }),
               });
               throw err;
             }
@@ -354,14 +362,15 @@ export function LibraryPanel({
       if (!outcome.ids.length && firstError && outcome.failed.length === 1 && !outcome.skipped) throw firstError;
       return outcome;
     },
-    onSuccess: (value) => {
+    onSuccess: (value, input) => {
       if (!value) return;
       const last = value.ids[value.ids.length - 1];
       if (last) setSourceId(last);
       setChapter(null);
-      // A single clean import has nothing more to say. Anything else stays on screen, closing would hide it.
-      if (value.imported === 1 && !value.notes.length && !value.failed.length && !value.skipped)
-        closeAdd();
+      // A single clean import has nothing more to say. Anything else stays on screen, closing would hide it. So does a
+      // drop on the Library page, which shows nothing else: its file lands wherever its subject puts it, often out of view.
+      const clean = value.imported === 1 && !value.notes.length && !value.failed.length && !value.skipped;
+      if (clean && !input.keepOpen) closeAdd();
       else setResult(value);
     },
     onError: (err: unknown) => setError(messageKeyOf(err)),
@@ -371,8 +380,8 @@ export function LibraryPanel({
   useEffect(() => {
     if (!droppedFiles?.length || droppedRead.current) return;
     droppedRead.current = true;
-    add.mutate({ dropped: droppedFiles });
-  }, [droppedFiles, add]);
+    add.mutate({ dropped: droppedFiles, keepOpen: !importOnly });
+  }, [droppedFiles, add, importOnly]);
 
   function fail(
     err: unknown,
@@ -868,7 +877,7 @@ export function LibraryPanel({
             event.preventDefault();
             setDragging(false);
             const files = Array.from(event.dataTransfer.files);
-            if (files.length && !add.isPending) add.mutate({ dropped: files });
+            if (files.length && !add.isPending) add.mutate({ dropped: files, keepOpen: !importOnly });
           }}
         >
           <FileText size={28} />
@@ -1139,8 +1148,34 @@ export function LibraryPanel({
     items: [{ key: "books", label: t("books.open") }],
     onClick: () => setBooksOpen(true),
   };
+  // Files dropped anywhere on the Library page import as the add dialog's drop zone does, in that dialog, which shows
+  // the import and its result. A zone that took the drop itself (the dialog's) has already marked it handled, and a
+  // shared plan's file goes on to the window, which opens its review (`OpenedPlans`).
+  const pageDrop = (event: ReactDragEvent) =>
+    !importOnly &&
+    !event.defaultPrevented &&
+    event.dataTransfer.types.includes("Files") &&
+    !Array.from(event.dataTransfer.files).some((file) => PLAN_NAME.test(file.name));
   return (
-    <div className="px-library">
+    <div
+      className="px-library"
+      onDragOver={(event) => {
+        if (importOnly || event.defaultPrevented || !event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDrop={(event) => {
+        if (!pageDrop(event)) return;
+        event.preventDefault();
+        const files = Array.from(event.dataTransfer.files);
+        if (!files.length || add.isPending) return;
+        setAddTab("file");
+        setError(null);
+        setAgain(null);
+        setAddOpen(true);
+        add.mutate({ dropped: files, keepOpen: true });
+      }}
+    >
       {addDialog}
       <FreeBooks open={booksOpen} onClose={() => setBooksOpen(false)} />
       <PdfPasswordDialog
