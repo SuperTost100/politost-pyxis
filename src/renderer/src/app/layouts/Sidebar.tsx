@@ -15,13 +15,12 @@ import {
   UserRound,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { ThemeSource } from "@shared/bridge";
 import { goPages, type GoCommand } from "@shared/menu";
 import { RenameField, type ChatActions } from "../../features/ask/chatActions";
-import { newChatNavigation } from "../../features/ask/draftSession";
 import { menuTrigger } from "../../lib/itemMenu";
 import { useChats, useProfile } from "../../lib/queries";
 import { useAppState } from "../app-state";
@@ -89,24 +88,8 @@ export function Sidebar({
   const folded = chosen || narrow;
   const chats = useChats();
   const here = useLocation();
-  const navigate = useNavigate();
-  // Every row opens its section's page the way Vai > its section does (`sections.ts`). A new chat asked for over a new
-  // chat that holds a draft opens a new entry and leaves the draft with the old one, decided at the click, since the
-  // composer changes without drawing the sidebar again (`newChatNavigation`).
-  const open = (to: string) => ({
-    to,
-    ...sectionNavigation(to, here),
-    ...(to === "/ask"
-      ? {
-          onClick: (event: ReactMouseEvent) => {
-            const navigation = newChatNavigation(here);
-            if (navigation.replace) return;
-            event.preventDefault();
-            navigate(to, navigation);
-          },
-        }
-      : {}),
-  });
+  // Every row opens its section's page the way Vai > its section does (`sections.ts`).
+  const open = (to: string) => ({ to, ...sectionNavigation(to, here) });
 
   // Each section's row, which opens the section's main page; Chiedi has no row of its own, since the sidebar starts a new
   // chat and lists the recent ones. The row lit is the page's section, so a map opened from an exam keeps Esami lit.
