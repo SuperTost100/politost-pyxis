@@ -508,6 +508,8 @@ function blockPunctuation(text: string): Edit[] {
     const width = /^\$+/.exec(block)?.[0].length ?? 0;
     const lastBreak = block.lastIndexOf("\n");
     if (!width || lastBreak < 0 || !closesFence(block.slice(lastBreak + 1), width)) return false;
+    // An empty formula has no line of its own: on the opening fence the command would be read as the fence's info.
+    if (!(node.value ?? "").trim()) return false;
     const after = /^((?:\n[ \t>]*)*\n[ \t>]*)([.,;:!?])(?=[ \t\n]|$)[ \t]*/.exec(text.slice(to));
     if (!after) return false;
     const mark = to + after[1]!.length;

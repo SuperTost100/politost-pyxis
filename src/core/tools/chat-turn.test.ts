@@ -13,6 +13,7 @@ import { tempDir } from "../test-temp";
 import { heldFilesFor } from "../chat/test-attach";
 import { createPlan } from "../plans/create";
 import { decideProposal } from "./proposals";
+import { renameSubject } from "../plans/subjects";
 
 afterEach(async () => {
   await stopToolServer();
@@ -44,6 +45,23 @@ const cards = [
 ];
 
 describe("a chat turn with tools", () => {
+  it("files what a tool makes under the subject's current name when the subject is renamed during the reply", async () => {
+    const db = setup();
+    const first = await askTurn(db, {
+      text: "Fammi 2 flashcard sui principi.",
+      subject: "Fisica 1",
+      run: async (input): Promise<EngineResult> => {
+        renameSubject(db, "phys", "Fisica uno");
+        const answer = await callTool(input.tools!, "create_flashcards", { cards, title: "sui principi" });
+        expect(answer.result.isError).toBeUndefined();
+        return { text: "Le trovi nel mazzo.", model: "claude-sonnet-5", provider: "claude", inputTokens: 1 };
+      },
+    });
+    const [resultId] = toolBlockIds(first.message!.body);
+    expect(first.message!.tools?.[resultId!]).toMatchObject({ count: 2, deck: "Fisica uno" });
+    expect(chatSubject(db, first.chatId)).toBe("Fisica uno");
+    db.close();
+  });
   it("places the result where the model called the tool, stores it with the reply and tells the next turn", async () => {
     const db = setup();
     let seen: TurnInput["tools"];

@@ -1634,7 +1634,9 @@ async function answer(
   /** The turn was about something other than the Library: an action, or a file it brought, read or not. */
   const aside = () => acted || attachedIds.length > 0 || thisTurnFile || (taken?.leftOut.length ?? 0) > 0;
   const asked = /\?["»”)]*\s*$/.test(input.text);
-  const place = () => ({ planId: planId ?? null, subject: subject || settled || null });
+  // The subject is read again at each call, so a rename during the reply files under the current name.
+  const subjectNow = liveSubjectName(db, subject || null);
+  const place = () => ({ planId: planId ?? null, subject: (subject ? subjectNow() : settledNow()) ?? null });
   const toolTurn: Parameters<typeof armChatTools>[0] = {
     chatId,
     tally,
@@ -1650,7 +1652,7 @@ async function answer(
       const subjects = db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE").pluck().all() as string[];
       if (subject) {
         const asked = askedSubject(subjects, input.text);
-        return asked && asked.toLocaleLowerCase() !== subject.toLocaleLowerCase()
+        return asked && asked.toLocaleLowerCase() !== (here.subject ?? subject).toLocaleLowerCase()
           ? { planId: null, subject: asked, guessed: "asked" }
           : here;
       }

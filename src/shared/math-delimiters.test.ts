@@ -155,6 +155,11 @@ describe("punctuation after a display formula", () => {
     expect(displayMathLines("$$\n50\\%\n$$\n. Poi")).toBe("$$\n50\\%\\text{.}\n$$\nPoi");
   });
 
+  it("leaves the punctuation after an empty formula where it is, since the fence has no line to take it", () => {
+    const empty = "$$\n$$\n. Poi";
+    expect(displayMathLines(empty)).toBe(empty);
+  });
+
   it("leaves text that only starts with a number or an ellipsis, and a formula on one line that stays inline", () => {
     const decimal = "$$\nx^2\n$$\n.5 è il valore";
     expect(displayMathLines(decimal)).toBe(decimal);
