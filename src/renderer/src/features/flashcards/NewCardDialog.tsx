@@ -12,7 +12,7 @@ import { Logo } from "../../components/Logo";
 import { FormulaPreview } from "../../components/FormulaPreview";
 import { Notice } from "../../components/Notice";
 import { ProposedCards, type ProposedRow } from "../../components/ProposedCards";
-import { errorProvider, useEngineError } from "../../lib/engineError";
+import { errorParams, errorProvider, useEngineError } from "../../lib/engineError";
 import { canTakeFocus } from "../../app/focusable";
 import { invoke } from "../../lib/ipc";
 import { NEW_SUBJECT, chosenSubject, saveProposedInput, whatWouldBeLost, type Loss, type ProposalTarget } from "./newCardLogic";
@@ -136,7 +136,7 @@ export function NewCardDialog({
       })
     | null
   >(null);
-  const [failure, setFailure] = useState<{ key: string; provider?: string } | null>(null);
+  const [failure, setFailure] = useState<{ key: string; provider?: string; params?: Record<string, unknown> } | null>(null);
   const [savingProposed, setSavingProposed] = useState(false);
   const cancel = useRef<(() => void) | null>(null);
   const run = useRef(0);
@@ -448,7 +448,11 @@ export function NewCardDialog({
       if (id !== run.current) return;
       const key =
         err && typeof err === "object" && "messageKey" in err ? String((err as { messageKey: unknown }).messageKey) : "";
-      setFailure({ key: !key || key === "errors.internal" ? "flashcards.new.failed" : key, provider: errorProvider(err) });
+      setFailure({
+        key: !key || key === "errors.internal" ? "flashcards.new.failed" : key,
+        provider: errorProvider(err),
+        params: errorParams(err),
+      });
       setStep("form");
     } finally {
       if (cancel.current === handle.cancel) cancel.current = null;
@@ -481,7 +485,7 @@ export function NewCardDialog({
     }
   }
 
-  const failureView = failure ? describeEngineError(failure.key, failure.provider) : null;
+  const failureView = failure ? describeEngineError(failure.key, failure.provider, failure.params) : null;
   const retry = { label: t("flashcards.new.retry"), onClick: () => void (step === "review" ? saveProposed() : make()) };
 
   // ---------- Layout ----------

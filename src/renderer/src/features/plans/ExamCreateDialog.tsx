@@ -15,7 +15,7 @@ import {
 import { Dialog } from "../../components/Dialog";
 import { Icon, type IconName } from "../../components/Icon";
 import { Notice } from "../../components/Notice";
-import { errorProvider, useEngineError } from "../../lib/engineError";
+import { errorParams, errorProvider, useEngineError } from "../../lib/engineError";
 import { invoke } from "../../lib/ipc";
 import { pastPapersQuery } from "../../lib/queries";
 import type { MadeActivity } from "./making";
@@ -213,7 +213,7 @@ export function ExamCreateDialog({
           : code.includes("past-empty")
             ? "examPage.createDialog.pastEmpty"
             : "planOverview.failed";
-    setError(describeEngineError(key, errorProvider(err)));
+    setError(describeEngineError(key, errorProvider(err), errorParams(err)));
   }
 
   async function create() {

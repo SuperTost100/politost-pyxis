@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { engineErrorView, errorProvider, isEngineMissing, quotaReset } from "./engineErrorView";
+import { engineErrorView, errorParams, errorProvider, isEngineMissing, quotaReset } from "./engineErrorView";
 
 describe("engineErrorView", () => {
   it("says that no AI tool is connected and offers to connect one, whatever engine the error names", () => {
@@ -81,6 +81,14 @@ describe("engineErrorView", () => {
       params: {},
       chooseTool: true,
     });
+  });
+
+  it("keeps every value an engine error carries, so a screen can pass on the reset it names", () => {
+    const err = { messageKey: "engines.errors.quota", params: { provider: "codex", at: 1_000, until: 50_000 } };
+    expect(errorParams(err)).toEqual({ provider: "codex", at: 1_000, until: 50_000 });
+    expect(errorProvider(err)).toBe("codex");
+    expect(errorParams(new Error("x"))).toEqual({});
+    expect(errorParams({ params: "x" })).toEqual({});
   });
 
   it("takes the reset a tools list read after the failure gives, and the error's own before that", () => {

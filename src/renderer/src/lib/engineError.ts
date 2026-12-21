@@ -4,7 +4,7 @@ import { engineErrorView, quotaReset } from "./engineErrorView";
 import { engineFeaturesQuery, enginesQuery } from "./queries";
 import { limitBack } from "./toolOrder";
 
-export { errorProvider, isEngineMissing } from "./engineErrorView";
+export { errorParams, errorProvider, isEngineMissing } from "./engineErrorView";
 
 /**
  * The text of an engine error and, for a refused sign-in, a "Sign in to …" action that opens that engine's sign-in in

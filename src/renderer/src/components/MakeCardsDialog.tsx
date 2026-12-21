@@ -3,7 +3,7 @@ import { App, Select } from "antd";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type { RequestOutput } from "@shared/ipc";
-import { errorProvider, useEngineError } from "../lib/engineError";
+import { errorParams, errorProvider, useEngineError } from "../lib/engineError";
 import { invoke } from "../lib/ipc";
 import { Dialog, type DialogAction } from "./Dialog";
 import { Notice } from "./Notice";
@@ -74,9 +74,10 @@ export function MakeCardsDialog() {
     key: string;
     save: boolean;
     provider?: string;
+    params?: Record<string, unknown>;
   } | null>(null);
   const failure = error
-    ? describeEngineError(error.key, error.provider)
+    ? describeEngineError(error.key, error.provider, error.params)
     : undefined;
   const [saving, setSaving] = useState(false);
   const cancel = useRef<(() => void) | null>(null);
@@ -175,7 +176,7 @@ export function MakeCardsDialog() {
       setStep("review");
     } catch (err) {
       if (id !== run.current) return;
-      setError({ key: failureKey(err), save: false, provider: errorProvider(err) });
+      setError({ key: failureKey(err), save: false, provider: errorProvider(err), params: errorParams(err) });
       setStep("pick");
     } finally {
       if (cancel.current === handle.cancel) cancel.current = null;

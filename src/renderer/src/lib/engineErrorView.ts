@@ -111,15 +111,14 @@ export function quotaReset(
   return typeof params.until === "number" ? params.until : undefined;
 }
 
+/** The params an engine error carries, such as its `provider` and the reset core read (`at`, `until`). */
+export function errorParams(err: unknown): Record<string, unknown> {
+  const params = err && typeof err === "object" && "params" in err ? (err as { params: unknown }).params : undefined;
+  return params && typeof params === "object" ? (params as Record<string, unknown>) : {};
+}
+
 /** The `provider` an engine error carries in its params, if any. */
 export function errorProvider(err: unknown): string | undefined {
-  const params =
-    err && typeof err === "object" && "params" in err
-      ? (err as { params: unknown }).params
-      : undefined;
-  const provider =
-    params && typeof params === "object" && "provider" in params
-      ? (params as { provider: unknown }).provider
-      : undefined;
+  const provider = errorParams(err).provider;
   return typeof provider === "string" ? provider : undefined;
 }
