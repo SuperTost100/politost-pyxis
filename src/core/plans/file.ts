@@ -748,10 +748,10 @@ function portableQuestionIds(itemId: string, body: unknown): unknown {
 
 /**
  * A card's imported review, never later than the import. A review dated after it, from a clock that runs ahead or a
- * crafted file, would stay the card's latest through every later rating, so it is filed at the time of the import. Its
- * schedule moves back by as much: FSRS reads the last review from the state and the queue reads `dueAt`, and left in
- * the future they would keep the card from coming due until then. The card is due after the same interval, counted
- * from the import.
+ * crafted file, would stay the card's latest through every later rating, so it is filed at the time of the import. FSRS
+ * reads the last review from the state and the queue reads `dueAt`, and left in the future they would keep the card from
+ * coming due until then: the last review is filed at the import too, and the due date moves back as far as the review
+ * did, so the card is due after the same interval, counted from the import.
  */
 function filedReview(
   schedule: z.infer<typeof cardReviewSchema>,
@@ -772,7 +772,9 @@ function filedReview(
         fsrs: {
           ...state.fsrs,
           due: new Date(dueAt).toISOString(),
-          ...(state.fsrs.last_review && { last_review: new Date(lastReview - shift).toISOString() }),
+          // Clamped at the import, as the review's own time is: a last review already in the past stays as it is, so
+          // even the earliest date a file can hold never moves out of range.
+          ...(state.fsrs.last_review && { last_review: new Date(Math.min(lastReview, now)).toISOString() }),
         },
       }),
     },

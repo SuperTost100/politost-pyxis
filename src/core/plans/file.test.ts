@@ -503,6 +503,47 @@ describe("plan file", () => {
     expect(next.dueAt).toBeLessThan(future);
   });
 
+  it("keeps a last review at the earliest date a file can hold when the review itself is in the future", () => {
+    // Moved back with its review, the earliest representable date would fall out of range and stop the import.
+    const db = openDatabase(":memory:");
+    const now = Date.UTC(2026, 11, 21, 10);
+    const earliest = "-271821-04-20T00:00:00.000Z";
+    const due = new Date(now + 86_400_000).toISOString();
+    const state = {
+      intervalDays: 1,
+      ease: 5,
+      dueAt: Date.parse(due),
+      fsrs: {
+        due,
+        stability: 3,
+        difficulty: 5,
+        elapsed_days: 0,
+        scheduled_days: 1,
+        learning_steps: 0,
+        reps: 1,
+        lapses: 0,
+        state: 2,
+        last_review: earliest,
+      },
+    };
+    importPlan(
+      db,
+      planFileSchema.parse({
+        version: 1,
+        title: "Bordo",
+        topics: [{ title: "Moti", position: 0, grounding: "general" }],
+        nodes: [],
+        cards: [{ front: "F", back: "B", topic: 0, schedule: { rating: "good", state, at: now + 1 } }],
+      }),
+      now,
+    );
+    const saved = JSON.parse(
+      (db.prepare(`SELECT state_json FROM card_reviews`).get() as { state_json: string }).state_json,
+    ) as ScheduleState;
+    expect(saved.fsrs?.last_review).toBe(earliest);
+    expect(saved.dueAt).toBe(Date.parse(due) - 1);
+  });
+
   it("refuses a node that points past the topic list", () => {
     const db = openDatabase(":memory:");
     expect(() =>
