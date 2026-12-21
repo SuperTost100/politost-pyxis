@@ -52,6 +52,12 @@ describe("replyGrounding", () => {
     expect(replyGrounding({ ...turn, cited: 1, widened: true })).toBe("wider");
     expect(replyGrounding({ ...turn, widened: true })).toBe("general");
   });
+  it("says nothing of a turn that was not a question to the Library, unless its reply cites it", () => {
+    // A tool call, a file brought along, or a reply that only asks something back: citing nothing, the reply makes no
+    // claim about where an answer came from.
+    expect(replyGrounding({ ...turn, aside: true })).toBeNull();
+    expect(replyGrounding({ ...turn, aside: true, cited: 1 })).toBe("sources");
+  });
 });
 
 describe("splitFollowups", () => {

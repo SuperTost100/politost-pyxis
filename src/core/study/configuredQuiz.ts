@@ -113,6 +113,11 @@ export type QuizInput = {
    * and a quiz across the exam reads the passages that mention it first.
    */
   focus?: string;
+  /**
+   * The quiz's own name, for a quiz asked for in a chat: its card shows it, so its page and results show it too, rather
+   * than the title of the topic their route opens.
+   */
+  title?: string;
 };
 export type QuizSnapshot = {
   config: z.infer<typeof quizConfig>;
@@ -515,6 +520,7 @@ export function saveQuizSnapshot(
       // Every quiz corrects each answer as it is given.
       config: { ...snapshot.config, feedback: true },
       ...(snapshot.explanation ? { explanation: snapshot.explanation } : {}),
+      ...(input.title ? { title: input.title } : {}),
       complete: snapshot.questions.length === snapshot.config.count,
       questions: snapshot.questions.map(({ grade, ...question }) => ({
         ...question,

@@ -152,7 +152,6 @@ export function ResultsScreen({
   const deciding = graded && Boolean(review) && outcome.isPending;
   const fallback = outcome.data?.fallback;
   const gap = graded && outcome.data ? drillGap(outcome.data.gaps) : undefined;
-  const gapTopic = gap ? outcome.data?.topics.find((topic) => topic.id === gap.topicId)?.title : undefined;
   const parts = tally(items);
   // The way back to the exam as a quiet second action, under the step that follows.
   const exam = graded && toExam ? (
@@ -251,7 +250,7 @@ export function ResultsScreen({
               <div>
                 <b>{t("results.newStep")}</b>
                 <span>
-                  {[gapTopic, t(gap.severity === "severe" ? "results.gapSevereShort" : "results.gapShort")]
+                  {[gap.topicTitle, t(gap.severity === "severe" ? "results.gapSevereShort" : "results.gapShort")]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>

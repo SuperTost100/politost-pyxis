@@ -45,6 +45,8 @@ export function engineErrorView(
       params: { name: name ?? ENGINE_NAMES[provider] ?? provider },
       chooseModel: true,
     };
+  if (key === "engines.errors.network" && provider)
+    return { key: "engines.errors.networkNamed", params: { name: name ?? ENGINE_NAMES[provider] ?? provider } };
   if (key !== "engines.errors.not-logged-in" || !provider)
     return { key, params: {} };
   return {

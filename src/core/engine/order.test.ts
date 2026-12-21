@@ -242,7 +242,8 @@ describe("work that moves to the next tool of the list", () => {
     const error = await ask(db, ["antigravity"], () =>
       Object.assign(new Error("connect ECONNRESET"), { code: "ECONNRESET" }),
     ).catch((err: unknown) => err);
-    expect(error).toMatchObject({ code: "cli-failed" });
+    // A lost connection stays with the tool that lost it, named as such so the student checks the connection.
+    expect(error).toMatchObject({ code: "network", messageKey: "engines.errors.network" });
     expect(isBenched("antigravity")).toBe(false);
     db.close();
   });

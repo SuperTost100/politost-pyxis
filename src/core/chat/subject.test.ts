@@ -331,6 +331,9 @@ describe("flashcards asked in a chat whose subject Pyxis chooses", () => {
     expect(answer).not.toMatch(/button/);
     expect(db.prepare("SELECT count(*) FROM cards").pluck().get()).toBe(0);
     expect(chatSubject(db, chatId)).toBeNull();
+    // The reply asks instead of answering: it makes no claim that the Library had nothing, though the search found none.
+    expect(readChat(db, chatId).at(-1)).toMatchObject({ grounding: null });
+    expect(readChat(db, chatId).at(-1)!.searched).toBeUndefined();
     db.close();
   });
 });
@@ -593,6 +596,28 @@ describe("a chat's subject", () => {
     setChatSubject(db, "old", "Analisi 1");
     const wider = await uncited(db, "Ricetta della carbonara", "old");
     expect(wider.searched).toEqual({ found: false, where: "library" });
+    db.close();
+  });
+
+  it("makes no claim about the Library for a reply that only asks the student something back", async () => {
+    const db = library([{ id: "an", subject: "Analisi 1", texts: calculus }]);
+    const back = (text: string, reply: string) =>
+      askTurn(db, {
+        text,
+        embed: null,
+        python: null,
+        run: async () => ({ text: reply, model: "m", provider: "claude", inputTokens: 1 }),
+      }).then((result) => readChat(db, result.chatId).at(-1)!);
+    // An instruction with no subject matter finds nothing, and the reply asks which topic: nothing was answered.
+    const asked = await back("Fammi un quiz di 4 domande", "Certo! Su quale argomento vuoi il quiz: limiti, derivate o serie?");
+    expect(asked.grounding).toBeNull();
+    expect(asked.searched).toBeUndefined();
+    // A real answer from general knowledge still says the Library had nothing on it.
+    const answered = await back(
+      "Ricetta della carbonara",
+      "La carbonara si fa con guanciale, uova, pecorino e pepe. Si cuoce la pasta, si rosola il guanciale e si manteca fuori dal fuoco.",
+    );
+    expect(answered).toMatchObject({ grounding: "general", searched: { found: false, where: "library" } });
     db.close();
   });
 });
