@@ -215,6 +215,7 @@ describe("propose_card_edit", () => {
     );
     expect(out.declined).toBeUndefined();
     expect(out.text).toMatch(/new text for 2 flashcards, 1 of them written by the student.*nothing has changed/);
+    expect(out.text).not.toMatch(/until they apply/);
     const id = out.shown!.resultId;
     expect(text(db, "here").back).toBe("$v = \\frac{ds}{dt}$");
     save(db, "chat", id);

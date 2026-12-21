@@ -10,10 +10,11 @@ import { editPlanTopics } from "../plans/topicsEdit";
 import type { DeleteProposalView, ExamProposalView, PathProposalView } from "../../shared/ipc";
 import { setToolRunner } from "./jobs";
 import { decidedSince, decideProposal } from "./proposals";
-import { CARDS_PER_DELETION, deleteInput, proposeDeleteTool } from "./proposeDelete";
-import { examInput, proposeExamTool } from "./proposeExam";
+import { CARD_EDIT_DESCRIPTION } from "./proposeCardEdit";
+import { CARDS_PER_DELETION, DELETE_DESCRIPTION, deleteInput, proposeDeleteTool } from "./proposeDelete";
+import { EXAM_DESCRIPTION, examInput, proposeExamTool } from "./proposeExam";
 import { flashcardsInput, flashcardsTool } from "./flashcards";
-import { pathInput, proposePathTool } from "./proposePath";
+import { PATH_DESCRIPTION, pathInput, proposePathTool } from "./proposePath";
 import { quizInput, quizTool } from "./quiz";
 import { chatToolList } from "./registry";
 import { dropStrayToolResults, linkToolResults, restoreToolResults, takeBackToolResults, toolNote, toolView, undoToolResult } from "./results";
@@ -116,6 +117,21 @@ function jobs(db: Db) {
   return runner;
 }
 
+/**
+ * What a reply would say about its card's choice being still open. The reply's text stays as written after the student
+ * decides, so the model is never asked to write it: the card says the choice waits, and then what was chosen.
+ */
+const STILL_OPEN = /nothing (changes|has changed|exists|is deleted) (until|yet)|until (the student|they) (applies|apply|presses|confirms?|creates?)/i;
+
+describe("what the model writes beside a proposal's card", () => {
+  it("never describes the choice as open, since the reply keeps its text once the card is decided", () => {
+    for (const description of [PATH_DESCRIPTION, EXAM_DESCRIPTION, DELETE_DESCRIPTION, CARD_EDIT_DESCRIPTION]) {
+      expect(description).toMatch(/One proposal of this kind per answer|After the call/);
+      expect(description).not.toMatch(STILL_OPEN);
+    }
+  });
+});
+
 describe("propose_path_change", () => {
   it("proposes the date, the hours and the topics, and changes nothing until the student applies it", async () => {
     const { db, planId } = fixture();
@@ -133,6 +149,7 @@ describe("propose_path_change", () => {
     );
     expect(outcome.declined).toBeUndefined();
     expect(outcome.text).toMatch(/not decided yet and nothing has changed/);
+    expect(outcome.text).not.toMatch(STILL_OPEN);
     const id = outcome.shown!.resultId;
     const view = toolView(db, "chat", id) as PathProposalView;
     expect(view).toMatchObject({ state: "pending", ready: false, exam: "Fisica 1", hours: { from: 6, to: 8 }, changed: 3 });
@@ -361,6 +378,7 @@ describe("propose_exam", () => {
       examInput.parse({ title: "Chimica generale", exam_date: `${NEXT_YEAR}-02-09` }),
     );
     expect(out.text).toMatch(/1 source of the student's Library on Chimica generale/);
+    expect(out.text).not.toMatch(STILL_OPEN);
     const id = out.shown!.resultId;
     expect(db.prepare("SELECT count(*) FROM plans").pluck().get()).toBe(1);
     save(db, "chat", id);
@@ -402,6 +420,7 @@ describe("propose_delete", () => {
     jobs(db);
     const before = record(db);
     const out = await proposeDeleteTool(db).run(turn({ planId, subject: null }), deleteInput.parse({ kind: "flashcards", topic: "cinematica" }));
+    expect(out.text).not.toMatch(STILL_OPEN);
     const id = out.shown!.resultId;
     save(db, "chat", id);
     const view = toolView(db, "chat", id) as DeleteProposalView;

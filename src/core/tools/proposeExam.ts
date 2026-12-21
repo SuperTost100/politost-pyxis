@@ -8,7 +8,7 @@ import { PLAN_TITLE_MAX } from "../../shared/plan-file";
 import { activityOf } from "../jobs/activity";
 import { enqueuePlan } from "../plans/jobs";
 import { jobRow, jobState, toolRunner } from "./jobs";
-import { plainName, propose, registerProposalKind, type ProposalContext, type ProposalKind } from "./proposals";
+import { AFTER_PROPOSAL, plainName, PROPOSAL_REPLY, propose, registerProposalKind, type ProposalContext, type ProposalKind } from "./proposals";
 import type { Tool } from "./server";
 
 /**
@@ -48,7 +48,7 @@ export const EXAM_DESCRIPTION = [
   "Proposes a new exam in Pyxis, with its own study path. It creates nothing by itself: the student sees the draft as a card in your answer and creates it or not.",
   "Call it when the student asks you to create or set up an exam they have to prepare, or accepts your offer to. Never call it on your own initiative.",
   "Give the exam's name, its subject when it differs, and the date only if the student said it. Pyxis picks the material from the student's Library on that subject; you do not choose it.",
-  "One proposal of this kind per answer. After the call, say in one short sentence that you prepared the draft and that nothing exists until the student creates it. Never say the exam is created: you will be told what the student chose in their next message.",
+  `One proposal of this kind per answer. ${AFTER_PROPOSAL}`,
 ].join(" ");
 
 export type ExamProposal = {
@@ -210,7 +210,7 @@ export function proposeExamTool(db: Database.Database): Tool {
         ? `built from ${proposal.sources.length} source${proposal.sources.length === 1 ? "" : "s"} of the student's Library on ${subject}`
         : `with no material: the Library has nothing on ${subject}, so the student can choose sources or build the path with a few questions from the card`;
       return {
-        text: `Shown to the student as a draft to confirm: the exam "${proposal.title}"${date === null ? "" : ` on ${dayKey(date)}`}, ${material}. It does not exist until they create it, and nothing has changed. In one short sentence say what you prepared and that nothing exists until they create it; never say it is created.`,
+        text: `Shown to the student as a draft to confirm: the exam "${proposal.title}"${date === null ? "" : ` on ${dayKey(date)}`}, ${material}. It does not exist yet, and nothing has changed. ${PROPOSAL_REPLY}`,
         shown: { resultId },
       };
     },
