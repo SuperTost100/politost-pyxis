@@ -178,6 +178,10 @@
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
+.px-ctl-stepper > input::placeholder {
+  color: var(--ink-subtle);
+  font-weight: 450;
+}
 
 /* A titled group of rows, as the Studio, Profile and Data pages draw them. */
 .px-ctl-group-title {
