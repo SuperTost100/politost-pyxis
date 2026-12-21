@@ -549,7 +549,8 @@ const rows: Row[] = [
       await openSettings(page);
     },
     label: "Esami",
-    lit: "Esami",
+    // Settings lights no study row: no study page shows while it is open, and Back still leads to Esami.
+    lit: null,
     leadsTo: "/exams",
     focus: "Esami",
   },
@@ -562,7 +563,8 @@ const rows: Row[] = [
       await expect(walk.page.getByRole("heading", { level: 1, name: "Profilo" })).toBeVisible();
     },
     label: "Esami",
-    lit: "Esami",
+    // Settings lights no study row: no study page shows while it is open, and Back still leads to Esami.
+    lit: null,
     leadsTo: "/exams",
     focus: "Esami",
   },
@@ -1013,13 +1015,14 @@ test("the sidebar lights the section the page came from, and every row opens its
   const { page } = walk;
   const sections = page.getByRole("navigation", { name: "Sezioni" });
   const row = (name: string) => sections.getByRole("link", { name, exact: true });
-  // A map opened from an exam keeps Esami lit, and Settings opened over that map does too.
+  // A map opened from an exam keeps Esami lit. Settings opened over that map lights no study row, since no study page
+  // shows while it is open.
   await rows[1]!.reach(walk);
   await expect(lit(page)).toHaveAccessibleName("Esami");
   await page.getByRole("button", { name: /^Profilo/ }).click();
   await clickSettled(page, page.getByRole("menuitem", { name: "Impostazioni" }));
   await expect(page).toHaveURL(/#\/settings$/);
-  await expect(lit(page)).toHaveAccessibleName("Esami");
+  await expect(lit(page)).toHaveCount(0);
   // The rows go to the sections' main pages, whatever page the student left them on.
   await row("Mappe").click();
   await expect(page).toHaveURL(/#\/maps$/);
