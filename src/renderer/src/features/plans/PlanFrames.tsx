@@ -413,6 +413,7 @@ export function SharedPlanPage() {
                       : detail.includes("plan-redirect")
                         ? "shared.redirectFailed"
                         : detail.includes("link-scheme") ||
+                            detail.includes("link-private") ||
                             detail.includes("plan-url")
                           ? "shared.unsafeLink"
                           : "shared.downloadFailed",

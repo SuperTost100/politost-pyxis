@@ -8,6 +8,7 @@ import { formulaHtml } from "../../markdown/formulaHtml";
 import { usePlace } from "../../app/usePlace";
 import { IconButton } from "../../components/IconButton";
 import { invoke } from "../../lib/ipc";
+import { saveErrorKey } from "../../lib/saveError";
 import { draftKey, lastAskChat } from "../ask/attachments";
 import { BarTool, StudyLayout } from "../study/StudyBar";
 import { toolLine } from "./toolLine";
@@ -184,8 +185,8 @@ export function GraphPage() {
         });
         if (saved === "saved") setNotice(t("graph.saved"));
       }
-    } catch {
-      setNotice(t("graph.exportFailed"));
+    } catch (error) {
+      setNotice(t(saveErrorKey(error, "graph.exportFailed")));
     } finally {
       setBusy(false);
     }

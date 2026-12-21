@@ -1,4 +1,5 @@
 import { lookup } from "node:dns/promises";
+import { type MdNode, parseMarkdown } from "../../shared/markdown-tree";
 import { idleTimeout, readCapped } from "./capped-body";
 import { allowed, fetchPinned, publicAddresses } from "./public-fetch";
 
@@ -24,6 +25,36 @@ export function parseLinkUrl(raw: string): URL {
   }
   allowed(url);
   return url;
+}
+
+/** Nodes whose children run on in one line of text: a link's words stay in their sentence. */
+const INLINE = new Set(["paragraph", "heading", "tableCell", "emphasis", "strong", "delete", "link", "linkReference"]);
+/** Nodes with words of their own, kept as written. */
+const WORDS = new Set(["text", "inlineCode", "inlineMath", "math", "code"]);
+/** Nothing a reader sees as text: markup, pictures and the targets of reference links. */
+const HIDDEN = new Set(["html", "image", "imageReference", "definition", "footnoteDefinition"]);
+/** How much of a page is parsed for its preview. A preview shows a few hundred characters of its start. */
+const PREVIEW_SOURCE_CHARS = 20_000;
+
+function readable(node: MdNode): string {
+  if (HIDDEN.has(node.type)) return "";
+  if (WORDS.has(node.type)) return node.value ?? "";
+  if (node.type === "break") return " ";
+  return (node.children ?? []).map(readable).join(INLINE.has(node.type) ? "" : " ");
+}
+
+/**
+ * The start of a page's Markdown as a reader sees it: a link's words without its address, no emphasis marks, and at
+ * most `max` characters cut at a word with an ellipsis.
+ */
+export function linkExcerpt(markdown: string, max = 400): string {
+  const text = readable(parseMarkdown(markdown.slice(0, PREVIEW_SOURCE_CHARS))).replace(/\s+/g, " ").trim();
+  const chars = [...text];
+  if (chars.length <= max) return text;
+  const cut = chars.slice(0, max - 1).join("");
+  // A cut that falls just before a space keeps its last word; otherwise that word is left out, not shown in part.
+  const word = chars[max - 1] === " " ? cut.length : cut.lastIndexOf(" ");
+  return `${(word > 0 ? cut.slice(0, word) : cut).trimEnd()}…`;
 }
 
 /** A PDF link is named after its file, decoded and without the extension: `.../Appunti%20di%20Fisica.pdf` is "Appunti di Fisica". */

@@ -58,6 +58,7 @@ import { MathText } from "../../components/math/MathText";
 import { invoke } from "../../lib/ipc";
 import { useStillHere } from "../../lib/useStillHere";
 import { claimOnce, wasClaimed } from "../../lib/claimOnce";
+import { saveErrorKey } from "../../lib/saveError";
 import { safeFileName } from "@shared/file-name";
 import { MAP_INSTRUCTION_MAX, mapColors as fills, type MapAddress, type MapOp } from "@shared/concept-map";
 import "@xyflow/react/dist/style.css";
@@ -1263,8 +1264,8 @@ export function MapPage() {
         base64: png,
       });
       if (result === "saved") void message.success(t("export.saved"));
-    } catch {
-      setNotice(t("map.exportFailed"));
+    } catch (error) {
+      setNotice(t(saveErrorKey(error, "map.exportFailed")));
     } finally {
       setBusy(false);
     }

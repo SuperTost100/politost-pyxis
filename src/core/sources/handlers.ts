@@ -1,4 +1,4 @@
-import { fetchSnapshot, parseLinkUrl } from "./link";
+import { fetchSnapshot, linkExcerpt, parseLinkUrl } from "./link";
 import { blobSize } from "../blobs";
 import { sourceDetails } from "./details";
 import { latestDocument } from "./documents";
@@ -527,7 +527,7 @@ export function sourceHandlers(
         );
         return {
           title: snapshot.title,
-          excerpt: snapshot.markdown.slice(0, 400),
+          excerpt: linkExcerpt(snapshot.markdown),
           kind: snapshot.pdf ? ("pdf" as const) : ("web" as const),
           bytes: snapshot.pdf?.byteLength ?? null,
         };

@@ -555,6 +555,7 @@
     "linkHint": "Pyxis saves the article text. It does not run the page.",
     "pageEmpty": "That page has almost no text. Paste the text instead.",
     "linkScheme": "Only http and https links can be saved.",
+    "linkPrivate": "Links to this computer or a private network can't be saved.",
     "linkFailed": "That link could not be read.",
     "folder": "Add a folder",
     "folderHint": "Pyxis looks through the folder and its subfolders for files it can read. Then you choose which to import.",
@@ -1578,6 +1579,7 @@
     "anki": "Anki",
     "saved": "File saved",
     "failed": "Could not export this file. Try again.",
+    "insideData": "The file can't be saved in Pyxis's own data folder. Choose another folder.",
     "sourcesLeftOut_one": "File saved without the source file {{titles}}. It would make the exam too large to share. Whoever imports the exam can add it from their own copy.",
     "sourcesLeftOut_other": "File saved without {{count}} source files: {{titles}}. They would make the exam too large to share. Whoever imports the exam can add them from their own copies.",
     "description": {
