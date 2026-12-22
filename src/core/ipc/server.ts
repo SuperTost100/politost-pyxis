@@ -917,15 +917,18 @@ export function bindChat(
 /** Removes the copies of picked files that a quit in the middle of a request left behind. Nothing reads them again. */
 function removeLeftSnapshots(): void {
   if (!existsSync(fileScratch)) return;
-  for (const name of readdirSync(fileScratch)) {
-    if (!name.startsWith("picked-")) continue;
+  // Nothing here may keep core from starting, and a copy still open elsewhere must not keep the others. The next start
+  // tries again.
+  const attempt = <T,>(work: () => T): T | undefined => {
     try {
-      rmSync(join(fileScratch, name), { recursive: true, force: true });
+      return work();
     } catch (error) {
-      // A copy still open elsewhere must not keep core from starting, nor the others here. The next start tries again.
       console.warn("pyxis-core: a picked file's copy was not removed", (error as NodeJS.ErrnoException).code);
+      return undefined;
     }
-  }
+  };
+  for (const name of attempt(() => readdirSync(fileScratch)) ?? [])
+    if (name.startsWith("picked-")) attempt(() => rmSync(join(fileScratch, name), { recursive: true, force: true }));
 }
 
 export function bindSources(

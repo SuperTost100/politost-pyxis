@@ -32,6 +32,10 @@ describe("snippetText", () => {
       "Le misure si ripetono. Non sommare gli errori.",
     );
     expect(snippetText('::: :::mistake{id="2.2"} Non sommare gli errori alle 10:30.')).toBe("Non sommare gli errori alle 10:30.");
+    // A box's title is on the page, so it stays, whatever it holds.
+    expect(snippetText(':::mistake{id="2.2" title="Insieme A}B"}\nNon sommare gli errori.\n:::')).toBe(
+      "Insieme A}B Non sommare gli errori.",
+    );
     expect(snippetText("Usa a:::b come separatore.")).toBe("Usa a:::b come separatore.");
   });
 

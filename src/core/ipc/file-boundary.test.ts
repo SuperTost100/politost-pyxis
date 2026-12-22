@@ -215,3 +215,11 @@ it("removes the copies of picked files that a quit left in the scratch folder, a
   expect(existsSync(join(root, "scratch", "picked-abc"))).toBe(false);
   expect(existsSync(join(root, "scratch", "chat"))).toBe(true);
 });
+
+it("still binds when the scratch folder cannot be listed, so core starts", () => {
+  const root = mkdtempSync(join(tmpdir(), "pyxis-boundary-"));
+  roots.push(root);
+  // A file where the folder should be fails the listing on every platform, as a folder without read permission does.
+  writeFileSync(join(root, "scratch"), "");
+  expect(() => bindSources(null as never, root, null as never)).not.toThrow();
+});
