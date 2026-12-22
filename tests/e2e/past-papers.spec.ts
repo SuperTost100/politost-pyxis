@@ -212,7 +212,7 @@ test("past exams: add one, see what was read, practise it and follow it in a sim
     cut.prepare("UPDATE jobs SET state = 'interrupted', error = NULL WHERE id = 'job-scan'").run();
     cut.close();
     await look(page, "it", "dark");
-    await expect(page.getByText("Pyxis si è chiuso durante la lettura. Puoi riprenderla.")).toBeVisible();
+    await expect(page.getByText("La lettura si è interrotta. Puoi riprenderla.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Riprendi", exact: true })).toBeVisible();
     await expect(page.locator(".px-paper-failed")).toHaveCount(0);
     await look(page, "en", "light");

@@ -175,7 +175,11 @@ test("quitting while files are being added asks first, and staying adds them all
     await app.evaluate(({ app }) => app.quit());
     await expect.poll(() => closed).toBe(true);
   } finally {
-    if (!closed) await app.close();
+    if (!closed) {
+      // The question must not hold the close of a test that failed in the middle of an import.
+      await answer(1);
+      await app.close();
+    }
     removeTestFolder(userData);
   }
 });

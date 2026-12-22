@@ -7,8 +7,11 @@ const WORDS = new Set(["text", "inlineCode", "inlineMath", "math", "code"]);
 /** Nothing a reader sees as text: markup, pictures and the targets of reference links. */
 const HIDDEN = new Set(["html", "image", "imageReference", "definition", "footnoteDefinition"]);
 
-/** The marks of a PoliTost book's boxes (`:::mistake{id="2.2"}` and the `:::` that ends one). */
-const BOX_MARKS = /:{3,}(?:\w+(?:\{[^}]*\})?)?/g;
+/**
+ * The marks of a PoliTost book's boxes (`:::mistake{id="2.2"}` and the `:::` that ends one). They stand on their own, so
+ * colons inside a word (`a:::b`) are text.
+ */
+const BOX_MARKS = /(?<!\S):{3,}(?:\w+(?:\{[^}]*\})?)?(?!\S)/g;
 
 function readable(node: MdNode): string {
   if (HIDDEN.has(node.type)) return "";

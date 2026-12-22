@@ -150,7 +150,9 @@ export function PastPapers({ planId }: { planId: string }) {
                     steps={[{ id: paper.sourceId, label: t("pastPapers.reading"), state: "running" }]}
                   />
                 ) : paper.status === "interrupted" ? (
-                  <span className="small ink-muted">{t("pastPapers.readInterrupted")}</span>
+                  <span className="small ink-muted" role="status">
+                    {t("pastPapers.readInterrupted")}
+                  </span>
                 ) : (
                   <span className="small px-paper-failed" role="alert">
                     {paper.status === "cancelled"

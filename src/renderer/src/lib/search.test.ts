@@ -32,6 +32,7 @@ describe("snippetText", () => {
       "Le misure si ripetono. Non sommare gli errori.",
     );
     expect(snippetText('::: :::mistake{id="2.2"} Non sommare gli errori alle 10:30.')).toBe("Non sommare gli errori alle 10:30.");
+    expect(snippetText("Usa a:::b come separatore.")).toBe("Usa a:::b come separatore.");
   });
 
   it("shows formulas and code as written, without their delimiters, and stops at the length asked for", () => {

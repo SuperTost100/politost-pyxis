@@ -604,11 +604,17 @@ export function AskPage() {
   // Opening a chat lands on its latest message. Going back to one returns to where the student was reading.
   const wentBack = useNavigationType() === "POP";
   const returning = useRef<ChatPlace | null>(null);
+  const placedIn = useRef<string | null>(null);
   useLayoutEffect(() => {
-    returning.current = wentBack ? chatPlace(entry, chatId) : null;
-    following.current = !returning.current;
-    if (returning.current) setRange({ chat: chatId, from: returning.current.from });
-  }, [chatId]);
+    const opened = placedIn.current !== (chatId ?? "");
+    placedIn.current = chatId ?? "";
+    const place = wentBack ? chatPlace(entry, chatId) : null;
+    // Another entry of the same chat (Cerca opens the chat on screen again) moves the page only to go back to a place.
+    if (!place && !opened) return;
+    returning.current = place;
+    following.current = !place;
+    if (place) setRange({ chat: chatId, from: place.from });
+  }, [chatId, entry]);
   const drawnFrom = useRef(0);
   useLayoutEffect(() => {
     if (!chatId) return;
@@ -627,8 +633,9 @@ export function AskPage() {
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onScroll);
-      const kept = following.current ? null : at;
-      keepChatPlace(entry, kept && { chat: chatId, from: drawnFrom.current, message: kept.id, top: kept.top });
+      if (following.current) keepChatPlace(entry, null);
+      // Without a scroll since it was drawn the page is where it was, and so is the place kept for it.
+      else if (at) keepChatPlace(entry, { chat: chatId, from: drawnFrom.current, message: at.id, top: at.top });
     };
   }, [chatId, entry]);
   useEffect(() => {

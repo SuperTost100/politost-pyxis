@@ -239,132 +239,142 @@ export function LibraryPanel({
 
   const [dragging, setDragging] = useState(false);
   // One path for the picker, a drop and a folder. A drop gets its grant from main before core sees a path.
-  const add = useMutation({
-    // `keepOpen`: the dialog stays on the result even for one clean file. A drop on the Library page asks for it, and its
-    // retry after the OCR data came carries it on, since that run gets paths instead of the dropped files.
-    mutationFn: async (input: { dropped?: File[]; paths?: string[]; folder?: string; keepOpen?: boolean }) => {
-      setWarning(null);
-      setError(null);
-      setAgain(null);
-      setResult(null);
-      let paths: string[];
-      let skipped = 0;
-      let skippedNames: string[] = [];
-      if (input.dropped) {
-        // Main refuses a larger drop as a whole. Saying how many fit is more use than a general failure.
-        if (input.dropped.length > MAX_DROPPED_FILES)
-          throw { messageKey: "sources.dropTooMany" };
-        const granted = await window.pyxis.grantDroppedFiles(input.dropped);
-        paths = granted.paths;
-        skipped = granted.skipped;
-        skippedNames = granted.skippedNames;
-      } else if (input.paths) {
-        paths = input.paths;
-      } else {
-        paths =
-          (await window.pyxis.showOpenDialog({
-            properties: ["openFile", "multiSelections"],
-            filters: [
-              { name: t("exams.sources"), extensions: [...SOURCE_EXTENSIONS] },
-            ],
-          })) ?? [];
-      }
-      // Nothing to import, and no name to say what was left out: the general line is all there is to say.
-      if (!paths.length && skipped && !skippedNames.length) throw { messageKey: "sources.dropSkipped" };
-      if (!paths.length && !skipped) return null;
-      const outcome: ImportResult & { ids: string[]; done: string[]; added: string[] } = {
-        imported: 0,
-        notes: [],
-        failed: [],
-        skipped,
-        skippedNames,
-        ids: [],
-        done: [],
-        added: [],
-      };
-      let firstError: unknown;
-      // Files added together are one request, which Attività shows as one row.
-      const run = crypto.randomUUID();
-      const batch =
-        paths.length > 1 ? { id: crypto.randomUUID(), ...(input.folder ? { folder: input.folder } : {}) } : undefined;
-      try {
-        for (const [index, path] of paths.entries()) {
-          setProgress({ done: index, total: paths.length, name: fileName(path) });
-          setImportsLeft(run, paths.length - index);
-          try {
-            const preview = await invoke("sources.preview", { path });
-            if (preview.blurry)
-              outcome.notes.push({
-                name: fileName(path),
-                text: t("sources.blurry"),
-              });
-            if (preview.existingSourceId) {
-              // The same bytes are already a source. That source is used, no second copy is made. A copy a chat or a
-              // plan file left out of the library joins it, so it shows here and deleting that chat keeps it.
-              await invoke("sources.promote", { sourceId: preview.existingSourceId });
-              outcome.notes.push({
-                name: fileName(path),
-                text: t("sources.reused"),
-              });
-              outcome.ids.push(preview.existingSourceId);
-            } else {
-              const value = await invoke("sources.import", {
-                path,
-                ...(batch ? { batch } : {}),
-                ...(sortsSubjects ? { sort: true } : {}),
-              });
-              outcome.ids.push(value.sourceId);
-              // Core found the same bytes already there after the preview, or in a linked folder: no second copy.
-              if (value.existing) outcome.notes.push({ name: fileName(path), text: t("sources.reused") });
-              else {
-                outcome.imported += 1;
-                outcome.added.push(value.sourceId);
-              }
-            }
-            outcome.done.push(path);
-          } catch (err) {
-            // The files from the refused one on stay chosen, so nothing has to be picked or dropped again.
-            if (isOcrRefusal(messageKeyOf(err))) {
-              const rest = paths.slice(index);
-              setAgain({
-                label: t("sources.ocrData.again.import", { count: rest.length }),
-                run: () =>
-                  add.mutate({
-                    paths: rest,
-                    ...(input.folder ? { folder: input.folder } : {}),
-                    ...(input.keepOpen ? { keepOpen: true } : {}),
-                  }),
-              });
-              throw err;
-            }
-            // One unreadable file does not stop the others. It is listed in the result.
-            firstError ??= err;
-            outcome.failed.push({
+  // `keepOpen`: the dialog stays on the result even for one clean file. A drop on the Library page asks for it, and its
+  // retry after the OCR data came carries it on, since that run gets paths instead of the dropped files.
+  type AddInput = { dropped?: File[]; paths?: string[]; folder?: string; keepOpen?: boolean };
+  async function addFiles(input: AddInput, run: string) {
+    setWarning(null);
+    setError(null);
+    setAgain(null);
+    setResult(null);
+    let paths: string[];
+    let skipped = 0;
+    let skippedNames: string[] = [];
+    if (input.dropped) {
+      // Main refuses a larger drop as a whole. Saying how many fit is more use than a general failure.
+      if (input.dropped.length > MAX_DROPPED_FILES)
+        throw { messageKey: "sources.dropTooMany" };
+      const granted = await window.pyxis.grantDroppedFiles(input.dropped);
+      paths = granted.paths;
+      skipped = granted.skipped;
+      skippedNames = granted.skippedNames;
+    } else if (input.paths) {
+      paths = input.paths;
+    } else {
+      paths =
+        (await window.pyxis.showOpenDialog({
+          properties: ["openFile", "multiSelections"],
+          filters: [
+            { name: t("exams.sources"), extensions: [...SOURCE_EXTENSIONS] },
+          ],
+        })) ?? [];
+    }
+    // Nothing to import, and no name to say what was left out: the general line is all there is to say.
+    if (!paths.length && skipped && !skippedNames.length) throw { messageKey: "sources.dropSkipped" };
+    if (!paths.length && !skipped) return null;
+    const outcome: ImportResult & { ids: string[]; done: string[]; added: string[] } = {
+      imported: 0,
+      notes: [],
+      failed: [],
+      skipped,
+      skippedNames,
+      ids: [],
+      done: [],
+      added: [],
+    };
+    let firstError: unknown;
+    // Files added together are one request, which Attività shows as one row.
+    const batch =
+      paths.length > 1 ? { id: crypto.randomUUID(), ...(input.folder ? { folder: input.folder } : {}) } : undefined;
+    try {
+      for (const [index, path] of paths.entries()) {
+        setProgress({ done: index, total: paths.length, name: fileName(path) });
+        setImportsLeft(run, paths.length - index);
+        try {
+          const preview = await invoke("sources.preview", { path });
+          if (preview.blurry)
+            outcome.notes.push({
               name: fileName(path),
-              key: messageKeyOf(err),
+              text: t("sources.blurry"),
             });
+          if (preview.existingSourceId) {
+            // The same bytes are already a source. That source is used, no second copy is made. A copy a chat or a
+            // plan file left out of the library joins it, so it shows here and deleting that chat keeps it.
+            await invoke("sources.promote", { sourceId: preview.existingSourceId });
+            outcome.notes.push({
+              name: fileName(path),
+              text: t("sources.reused"),
+            });
+            outcome.ids.push(preview.existingSourceId);
+          } else {
+            const value = await invoke("sources.import", {
+              path,
+              ...(batch ? { batch } : {}),
+              ...(sortsSubjects ? { sort: true } : {}),
+            });
+            outcome.ids.push(value.sourceId);
+            // Core found the same bytes already there after the preview, or in a linked folder: no second copy.
+            if (value.existing) outcome.notes.push({ name: fileName(path), text: t("sources.reused") });
+            else {
+              outcome.imported += 1;
+              outcome.added.push(value.sourceId);
+            }
           }
-        }
-      } finally {
-        setProgress(null);
-        setImportsLeft(run, 0);
-        // One sort for the files the run added, also when a refusal stopped it: those files are in.
-        await sortAdded(outcome.added);
-        // Files already in stay out of the checklist, whether the run finished or stopped on a refusal.
-        const imported = new Set(outcome.done);
-        if (imported.size)
-          setFolderFiles((current) =>
-            current.filter((file) => !imported.has(file.path)),
-          );
-        if (outcome.ids.length) {
-          void client.invalidateQueries({ queryKey: ["sources"] });
-          onImported?.([...new Set(outcome.ids)]);
+          outcome.done.push(path);
+        } catch (err) {
+          // The files from the refused one on stay chosen, so nothing has to be picked or dropped again.
+          if (isOcrRefusal(messageKeyOf(err))) {
+            const rest = paths.slice(index);
+            setAgain({
+              label: t("sources.ocrData.again.import", { count: rest.length }),
+              run: () =>
+                add.mutate({
+                  paths: rest,
+                  ...(input.folder ? { folder: input.folder } : {}),
+                  ...(input.keepOpen ? { keepOpen: true } : {}),
+                }),
+            });
+            throw err;
+          }
+          // One unreadable file does not stop the others. It is listed in the result.
+          firstError ??= err;
+          outcome.failed.push({
+            name: fileName(path),
+            key: messageKeyOf(err),
+          });
         }
       }
-      // The only file failed and nothing was left out: the error shows as a notice, with its own recovery. With more to
-      // say, the result names each file and item on its own line.
-      if (!outcome.ids.length && firstError && outcome.failed.length === 1 && !outcome.skipped) throw firstError;
-      return outcome;
+    } finally {
+      setProgress(null);
+      setImportsLeft(run, 0);
+      // One sort for the files the run added, also when a refusal stopped it: those files are in.
+      await sortAdded(outcome.added);
+      // Files already in stay out of the checklist, whether the run finished or stopped on a refusal.
+      const imported = new Set(outcome.done);
+      if (imported.size)
+        setFolderFiles((current) =>
+          current.filter((file) => !imported.has(file.path)),
+        );
+      if (outcome.ids.length) {
+        void client.invalidateQueries({ queryKey: ["sources"] });
+        onImported?.([...new Set(outcome.ids)]);
+      }
+    }
+    // The only file failed and nothing was left out: the error shows as a notice, with its own recovery. With more to
+    // say, the result names each file and item on its own line.
+    if (!outcome.ids.length && firstError && outcome.failed.length === 1 && !outcome.skipped) throw firstError;
+    return outcome;
+  }
+  const add = useMutation({
+    mutationFn: async (input: AddInput) => {
+      // Counted from the drop on: main can take a moment to grant the files, and a close then would lose them too.
+      const run = crypto.randomUUID();
+      if (input.dropped) setImportsLeft(run, input.dropped.length);
+      try {
+        return await addFiles(input, run);
+      } finally {
+        setImportsLeft(run, 0);
+      }
     },
     onSuccess: (value, input) => {
       if (!value) return;
