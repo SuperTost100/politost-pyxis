@@ -1621,6 +1621,7 @@
     "reading": "Reading the questions",
     "readFailed": "Pyxis could not read the questions of this exam.",
     "readCancelled": "Reading stopped.",
+    "readInterrupted": "Reading was interrupted. You can resume it.",
     "retry": "Try again",
     "resume": "Resume",
     "style": "Simulations copy these exams: {{facts}}.",

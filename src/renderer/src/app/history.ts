@@ -106,8 +106,9 @@ export function goingBackToParent(to: string): void {
 
 /**
  * After going back: the focus returns to what opened the page left behind (the path's step, the map's tile, the row),
- * once that page has drawn it, or else to the page's main heading. The page does not scroll unless that element is out
- * of sight. A click or a key of the student's own meanwhile ends the wait.
+ * once that page has drawn it, or else to the page's main heading. The page scrolls only to an opener that is out of
+ * sight: the heading says nothing about where the student was, so it takes the focus where the page is. A click or a key
+ * of the student's own meanwhile ends the wait.
  *
  * The page being left is still on screen for a moment, and it may have a button of the same name, so what is there now
  * counts only once the wait is over, except the sidebar, which stays. A page still reading its data may draw the
@@ -122,12 +123,12 @@ function returnFocus(opener: string | undefined) {
   // What the focus was put on while the page was still being drawn: a page can draw an element and then replace it (an
   // exam's lesson step, until its parts are read), which would leave the focus on the body.
   let placed: HTMLElement | null = null;
-  const place = (element: HTMLElement, late: boolean) => {
+  const place = (element: HTMLElement, late: boolean, show = true) => {
     if (late) finish();
     else placed = element;
     if (element.tabIndex < 0 && !element.hasAttribute("tabindex")) element.setAttribute("tabindex", "-1");
     element.focus({ preventScroll: true });
-    element.scrollIntoView({ block: "nearest" });
+    if (show) element.scrollIntoView({ block: "nearest" });
   };
   const started = performance.now();
   const look = (late: boolean) => {
@@ -143,7 +144,7 @@ function returnFocus(opener: string | undefined) {
     if (found) return place(found, late);
     if (!opener || late) {
       const heading = [...document.querySelectorAll<HTMLElement>("main h1, h1")].find((element) => usable(element, late));
-      if (heading) return place(heading, late);
+      if (heading) return place(heading, late, false);
     }
     if (late) finish();
   };

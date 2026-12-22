@@ -338,6 +338,7 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
+  --formula-wrap: nowrap;
   text-overflow: ellipsis;
 }
 .px-res-chevron {

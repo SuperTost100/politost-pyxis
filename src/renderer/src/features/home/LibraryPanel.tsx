@@ -18,7 +18,7 @@ import { sizeText } from "../../components/SourceRow";
 import { SourceDetails } from "../../components/SourceDetails";
 import "./LibraryPanel.css";
 import { FILE_KINDS } from "@shared/file-kind";
-import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { EmptyArt } from "../../components/EmptyArt";
@@ -49,6 +49,7 @@ import { SkeletonRows } from "../../components/Skeleton";
 import { Logo } from "../../components/Logo";
 import { LinkedFolders } from "./LinkedFolders";
 import { PLAN_NAME } from "../../app/OpenedPlans";
+import { setImportsLeft } from "../../lib/importing";
 import { linkPreviewText } from "./linkPreview";
 
 const messageKeyOf = (err: unknown): string =>
@@ -238,129 +239,142 @@ export function LibraryPanel({
 
   const [dragging, setDragging] = useState(false);
   // One path for the picker, a drop and a folder. A drop gets its grant from main before core sees a path.
-  const add = useMutation({
-    // `keepOpen`: the dialog stays on the result even for one clean file. A drop on the Library page asks for it, and its
-    // retry after the OCR data came carries it on, since that run gets paths instead of the dropped files.
-    mutationFn: async (input: { dropped?: File[]; paths?: string[]; folder?: string; keepOpen?: boolean }) => {
-      setWarning(null);
-      setError(null);
-      setAgain(null);
-      setResult(null);
-      let paths: string[];
-      let skipped = 0;
-      let skippedNames: string[] = [];
-      if (input.dropped) {
-        // Main refuses a larger drop as a whole. Saying how many fit is more use than a general failure.
-        if (input.dropped.length > MAX_DROPPED_FILES)
-          throw { messageKey: "sources.dropTooMany" };
-        const granted = await window.pyxis.grantDroppedFiles(input.dropped);
-        paths = granted.paths;
-        skipped = granted.skipped;
-        skippedNames = granted.skippedNames;
-      } else if (input.paths) {
-        paths = input.paths;
-      } else {
-        paths =
-          (await window.pyxis.showOpenDialog({
-            properties: ["openFile", "multiSelections"],
-            filters: [
-              { name: t("exams.sources"), extensions: [...SOURCE_EXTENSIONS] },
-            ],
-          })) ?? [];
-      }
-      // Nothing to import, and no name to say what was left out: the general line is all there is to say.
-      if (!paths.length && skipped && !skippedNames.length) throw { messageKey: "sources.dropSkipped" };
-      if (!paths.length && !skipped) return null;
-      const outcome: ImportResult & { ids: string[]; done: string[]; added: string[] } = {
-        imported: 0,
-        notes: [],
-        failed: [],
-        skipped,
-        skippedNames,
-        ids: [],
-        done: [],
-        added: [],
-      };
-      let firstError: unknown;
-      // Files added together are one request, which Attività shows as one row.
-      const batch =
-        paths.length > 1 ? { id: crypto.randomUUID(), ...(input.folder ? { folder: input.folder } : {}) } : undefined;
-      try {
-        for (const [index, path] of paths.entries()) {
-          setProgress({ done: index, total: paths.length, name: fileName(path) });
-          try {
-            const preview = await invoke("sources.preview", { path });
-            if (preview.blurry)
-              outcome.notes.push({
-                name: fileName(path),
-                text: t("sources.blurry"),
-              });
-            if (preview.existingSourceId) {
-              // The same bytes are already a source. That source is used, no second copy is made. A copy a chat or a
-              // plan file left out of the library joins it, so it shows here and deleting that chat keeps it.
-              await invoke("sources.promote", { sourceId: preview.existingSourceId });
-              outcome.notes.push({
-                name: fileName(path),
-                text: t("sources.reused"),
-              });
-              outcome.ids.push(preview.existingSourceId);
-            } else {
-              const value = await invoke("sources.import", {
-                path,
-                ...(batch ? { batch } : {}),
-                ...(sortsSubjects ? { sort: true } : {}),
-              });
-              outcome.ids.push(value.sourceId);
-              // Core found the same bytes already there after the preview, or in a linked folder: no second copy.
-              if (value.existing) outcome.notes.push({ name: fileName(path), text: t("sources.reused") });
-              else {
-                outcome.imported += 1;
-                outcome.added.push(value.sourceId);
-              }
-            }
-            outcome.done.push(path);
-          } catch (err) {
-            // The files from the refused one on stay chosen, so nothing has to be picked or dropped again.
-            if (isOcrRefusal(messageKeyOf(err))) {
-              const rest = paths.slice(index);
-              setAgain({
-                label: t("sources.ocrData.again.import", { count: rest.length }),
-                run: () =>
-                  add.mutate({
-                    paths: rest,
-                    ...(input.folder ? { folder: input.folder } : {}),
-                    ...(input.keepOpen ? { keepOpen: true } : {}),
-                  }),
-              });
-              throw err;
-            }
-            // One unreadable file does not stop the others. It is listed in the result.
-            firstError ??= err;
-            outcome.failed.push({
+  // `keepOpen`: the dialog stays on the result even for one clean file. A drop on the Library page asks for it, and its
+  // retry after the OCR data came carries it on, since that run gets paths instead of the dropped files.
+  type AddInput = { dropped?: File[]; paths?: string[]; folder?: string; keepOpen?: boolean };
+  async function addFiles(input: AddInput, run: string) {
+    setWarning(null);
+    setError(null);
+    setAgain(null);
+    setResult(null);
+    let paths: string[];
+    let skipped = 0;
+    let skippedNames: string[] = [];
+    if (input.dropped) {
+      // Main refuses a larger drop as a whole. Saying how many fit is more use than a general failure.
+      if (input.dropped.length > MAX_DROPPED_FILES)
+        throw { messageKey: "sources.dropTooMany" };
+      const granted = await window.pyxis.grantDroppedFiles(input.dropped);
+      paths = granted.paths;
+      skipped = granted.skipped;
+      skippedNames = granted.skippedNames;
+    } else if (input.paths) {
+      paths = input.paths;
+    } else {
+      paths =
+        (await window.pyxis.showOpenDialog({
+          properties: ["openFile", "multiSelections"],
+          filters: [
+            { name: t("exams.sources"), extensions: [...SOURCE_EXTENSIONS] },
+          ],
+        })) ?? [];
+    }
+    // Nothing to import, and no name to say what was left out: the general line is all there is to say.
+    if (!paths.length && skipped && !skippedNames.length) throw { messageKey: "sources.dropSkipped" };
+    if (!paths.length && !skipped) return null;
+    const outcome: ImportResult & { ids: string[]; done: string[]; added: string[] } = {
+      imported: 0,
+      notes: [],
+      failed: [],
+      skipped,
+      skippedNames,
+      ids: [],
+      done: [],
+      added: [],
+    };
+    let firstError: unknown;
+    // Files added together are one request, which Attività shows as one row.
+    const batch =
+      paths.length > 1 ? { id: crypto.randomUUID(), ...(input.folder ? { folder: input.folder } : {}) } : undefined;
+    try {
+      for (const [index, path] of paths.entries()) {
+        setProgress({ done: index, total: paths.length, name: fileName(path) });
+        setImportsLeft(run, paths.length - index);
+        try {
+          const preview = await invoke("sources.preview", { path });
+          if (preview.blurry)
+            outcome.notes.push({
               name: fileName(path),
-              key: messageKeyOf(err),
+              text: t("sources.blurry"),
             });
+          if (preview.existingSourceId) {
+            // The same bytes are already a source. That source is used, no second copy is made. A copy a chat or a
+            // plan file left out of the library joins it, so it shows here and deleting that chat keeps it.
+            await invoke("sources.promote", { sourceId: preview.existingSourceId });
+            outcome.notes.push({
+              name: fileName(path),
+              text: t("sources.reused"),
+            });
+            outcome.ids.push(preview.existingSourceId);
+          } else {
+            const value = await invoke("sources.import", {
+              path,
+              ...(batch ? { batch } : {}),
+              ...(sortsSubjects ? { sort: true } : {}),
+            });
+            outcome.ids.push(value.sourceId);
+            // Core found the same bytes already there after the preview, or in a linked folder: no second copy.
+            if (value.existing) outcome.notes.push({ name: fileName(path), text: t("sources.reused") });
+            else {
+              outcome.imported += 1;
+              outcome.added.push(value.sourceId);
+            }
           }
-        }
-      } finally {
-        setProgress(null);
-        // One sort for the files the run added, also when a refusal stopped it: those files are in.
-        await sortAdded(outcome.added);
-        // Files already in stay out of the checklist, whether the run finished or stopped on a refusal.
-        const imported = new Set(outcome.done);
-        if (imported.size)
-          setFolderFiles((current) =>
-            current.filter((file) => !imported.has(file.path)),
-          );
-        if (outcome.ids.length) {
-          void client.invalidateQueries({ queryKey: ["sources"] });
-          onImported?.([...new Set(outcome.ids)]);
+          outcome.done.push(path);
+        } catch (err) {
+          // The files from the refused one on stay chosen, so nothing has to be picked or dropped again.
+          if (isOcrRefusal(messageKeyOf(err))) {
+            const rest = paths.slice(index);
+            setAgain({
+              label: t("sources.ocrData.again.import", { count: rest.length }),
+              run: () =>
+                add.mutate({
+                  paths: rest,
+                  ...(input.folder ? { folder: input.folder } : {}),
+                  ...(input.keepOpen ? { keepOpen: true } : {}),
+                }),
+            });
+            throw err;
+          }
+          // One unreadable file does not stop the others. It is listed in the result.
+          firstError ??= err;
+          outcome.failed.push({
+            name: fileName(path),
+            key: messageKeyOf(err),
+          });
         }
       }
-      // The only file failed and nothing was left out: the error shows as a notice, with its own recovery. With more to
-      // say, the result names each file and item on its own line.
-      if (!outcome.ids.length && firstError && outcome.failed.length === 1 && !outcome.skipped) throw firstError;
-      return outcome;
+    } finally {
+      setProgress(null);
+      setImportsLeft(run, 0);
+      // One sort for the files the run added, also when a refusal stopped it: those files are in.
+      await sortAdded(outcome.added);
+      // Files already in stay out of the checklist, whether the run finished or stopped on a refusal.
+      const imported = new Set(outcome.done);
+      if (imported.size)
+        setFolderFiles((current) =>
+          current.filter((file) => !imported.has(file.path)),
+        );
+      if (outcome.ids.length) {
+        void client.invalidateQueries({ queryKey: ["sources"] });
+        onImported?.([...new Set(outcome.ids)]);
+      }
+    }
+    // The only file failed and nothing was left out: the error shows as a notice, with its own recovery. With more to
+    // say, the result names each file and item on its own line.
+    if (!outcome.ids.length && firstError && outcome.failed.length === 1 && !outcome.skipped) throw firstError;
+    return outcome;
+  }
+  const add = useMutation({
+    mutationFn: async (input: AddInput) => {
+      // Counted from the drop on: main can take a moment to grant the files, and a close then would lose them too.
+      const run = crypto.randomUUID();
+      if (input.dropped) setImportsLeft(run, input.dropped.length);
+      try {
+        return await addFiles(input, run);
+      } finally {
+        setImportsLeft(run, 0);
+      }
     },
     onSuccess: (value, input) => {
       if (!value) return;
@@ -714,6 +728,9 @@ export function LibraryPanel({
   }
   function closeAdd() {
     setAddOpen(false);
+    // What went wrong in the dialog was said there, and goes with it.
+    setError(null);
+    setAgain(null);
     setResult(null);
     setFolderFiles([]);
     setFolderScanned(null);
@@ -1109,6 +1126,37 @@ export function LibraryPanel({
       ) : null}
     </Dialog>
   );
+  // Files dropped anywhere on the Library page import as the add dialog's drop zone does, in that dialog, which shows
+  // the import and its result. The page listens on the document, since a short Library ends well above the window's foot.
+  // A zone that took the drop itself (the dialog's) has already marked it handled, and a shared plan's file goes on to
+  // the window, which opens its review (`OpenedPlans`).
+  const takeDrop = useRef<(event: DragEvent) => void>(() => undefined);
+  takeDrop.current = (event) => {
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (event.defaultPrevented || !files.length || files.some((file) => PLAN_NAME.test(file.name))) return;
+    event.preventDefault();
+    if (add.isPending) return;
+    setAddTab("file");
+    setError(null);
+    setAgain(null);
+    setAddOpen(true);
+    add.mutate({ dropped: files, keepOpen: true });
+  };
+  useEffect(() => {
+    if (importOnly) return;
+    const drop = (event: DragEvent) => takeDrop.current(event);
+    const over = (event: DragEvent) => {
+      if (event.defaultPrevented || !event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+    };
+    document.addEventListener("dragover", over);
+    document.addEventListener("drop", drop);
+    return () => {
+      document.removeEventListener("dragover", over);
+      document.removeEventListener("drop", drop);
+    };
+  }, [importOnly]);
   if (importOnly) return addDialog;
   const loadFailed = list.isError && !list.data;
   const empty = list.isSuccess && sources.length === 0;
@@ -1148,34 +1196,8 @@ export function LibraryPanel({
     items: [{ key: "books", label: t("books.open") }],
     onClick: () => setBooksOpen(true),
   };
-  // Files dropped anywhere on the Library page import as the add dialog's drop zone does, in that dialog, which shows
-  // the import and its result. A zone that took the drop itself (the dialog's) has already marked it handled, and a
-  // shared plan's file goes on to the window, which opens its review (`OpenedPlans`).
-  const pageDrop = (event: ReactDragEvent) =>
-    !importOnly &&
-    !event.defaultPrevented &&
-    event.dataTransfer.types.includes("Files") &&
-    !Array.from(event.dataTransfer.files).some((file) => PLAN_NAME.test(file.name));
   return (
-    <div
-      className="px-library"
-      onDragOver={(event) => {
-        if (importOnly || event.defaultPrevented || !event.dataTransfer.types.includes("Files")) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
-      }}
-      onDrop={(event) => {
-        if (!pageDrop(event)) return;
-        event.preventDefault();
-        const files = Array.from(event.dataTransfer.files);
-        if (!files.length || add.isPending) return;
-        setAddTab("file");
-        setError(null);
-        setAgain(null);
-        setAddOpen(true);
-        add.mutate({ dropped: files, keepOpen: true });
-      }}
-    >
+    <div className="px-library">
       {addDialog}
       <FreeBooks open={booksOpen} onClose={() => setBooksOpen(false)} />
       <PdfPasswordDialog
@@ -1278,7 +1300,7 @@ export function LibraryPanel({
         />
       )}
       {warning ? <Notice tone="warning">{warning}</Notice> : null}
-      {errorView}
+      {addOpen ? null : errorView}
       {info ? <Notice tone="info">{info}</Notice> : null}
       {subjectsFailed ? (
         <LoadError onRetry={() => void subjects.refetch()}>{t("sources.shelf.subjectsFailed")}</LoadError>

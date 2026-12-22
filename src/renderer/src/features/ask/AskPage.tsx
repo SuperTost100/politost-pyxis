@@ -13,10 +13,11 @@ import {
   type DragEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation, useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useNavigationType, useParams } from "react-router";
 import { usePlace } from "../../app/usePlace";
 import { ChatMessage, ThinkingMessage } from "../../components/ChatMessage";
 import { AttachmentChip } from "./AttachmentChip";
+import { chatPlace, keepChatPlace, readingAt, type ChatPlace } from "./chatPlace";
 import { SentFiles, type SentFile } from "./SentFiles";
 import { formatBytes } from "@shared/format-bytes";
 import { Composer } from "../../components/Composer";
@@ -600,10 +601,43 @@ export function AskPage() {
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
-  // Opening a chat lands on its latest message.
+  // Opening a chat lands on its latest message. Going back to one returns to where the student was reading.
+  const wentBack = useNavigationType() === "POP";
+  const returning = useRef<ChatPlace | null>(null);
+  const placedIn = useRef<string | null>(null);
   useLayoutEffect(() => {
-    following.current = true;
-  }, [chatId]);
+    const opened = placedIn.current !== (chatId ?? "");
+    placedIn.current = chatId ?? "";
+    const place = wentBack ? chatPlace(entry, chatId) : null;
+    // Another entry of the same chat (Cerca opens the chat on screen again) moves the page only to go back to a place.
+    if (!place && !opened) return;
+    returning.current = place;
+    following.current = !place;
+    if (place) setRange({ chat: chatId, from: place.from });
+  }, [chatId, entry]);
+  const drawnFrom = useRef(0);
+  useLayoutEffect(() => {
+    if (!chatId) return;
+    // Read as the student scrolls: by the time this page is left, the shell around it has taken the next page's shape.
+    let at: { id: string; top: number } | null = null;
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      const rows = [...(page.current?.querySelectorAll<HTMLElement>("[data-message]") ?? [])];
+      at = readingAt(rows.map((row) => ({ id: row.dataset.message!, top: row.getBoundingClientRect().top })));
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(read);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll);
+      if (following.current) keepChatPlace(entry, null);
+      // Without a scroll since it was drawn the page is where it was, and so is the place kept for it.
+      else if (at) keepChatPlace(entry, { chat: chatId, from: drawnFrom.current, message: at.id, top: at.top });
+    };
+  }, [chatId, entry]);
   useEffect(() => {
     if (following.current) toBottom();
   }, [messages.length, busy, pendingQuestion, thread.dataUpdatedAt]);
@@ -946,9 +980,36 @@ export function AskPage() {
   const [range, setRange] = useState<{ chat?: string; from: number }>({ from: 0 });
   const firstShown =
     range.chat === chatId ? range.from : Math.max(0, shownMessages.length - RECENT);
+  useLayoutEffect(() => {
+    drawnFrom.current = firstShown;
+  });
+  // The chat to return to is drawn: the message goes back to where it was. A message drawn for the first time can still
+  // settle to its real height (content-visibility), so its place is set again for a few frames, unless the student moves.
+  useLayoutEffect(() => {
+    const place = returning.current;
+    if (!place || place.chat !== chatId || range.chat !== chatId) return;
+    const row = () => page.current?.querySelector(`[data-message="${CSS.escape(place.message)}"]`);
+    if (!row()) return;
+    returning.current = null;
+    let frames = 0;
+    let frame = 0;
+    const settle = () => {
+      const now = row();
+      if (now) window.scrollBy({ top: now.getBoundingClientRect().top - place.top, behavior: "instant" });
+      if ((frames += 1) < 10) frame = requestAnimationFrame(settle);
+    };
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      for (const event of ["wheel", "pointerdown", "keydown"]) window.removeEventListener(event, stop, true);
+    };
+    for (const event of ["wheel", "pointerdown", "keydown"]) window.addEventListener(event, stop, true);
+    settle();
+  }, [chatId, range, messages]);
   useEffect(() => {
-    if (thread.data && range.chat !== chatId)
-      setRange({ chat: chatId, from: Math.max(0, thread.data.messages.length - RECENT) });
+    if (!thread.data) return;
+    const from = Math.max(0, thread.data.messages.length - RECENT);
+    // The place to return to may have set the range since this was drawn.
+    setRange((now) => (now.chat === chatId ? now : { chat: chatId, from }));
   }, [chatId, thread.data, range.chat]);
   const showEarlier = useStable(() =>
     setRange({ chat: chatId, from: Math.max(0, firstShown - RECENT) }),

@@ -52,12 +52,23 @@ test("a file dropped on the Library page imports with the same result the add di
       .toEqual(["limiti"]);
     await result.getByRole("button", { name: "Fatto" }).click();
     await expect(dialog).toHaveCount(0);
+    // So does one dropped on the blank part under a short Library, which belongs to the window and not to the page's box.
+    const blank = join(userData, "derivate.txt");
+    writeFileSync(blank, "La derivata è la pendenza della retta tangente al grafico in un punto.\n");
+    expect(await page.evaluate(() => document.querySelector(".px-library")!.getBoundingClientRect().bottom)).toBeLessThan(
+      await page.evaluate(() => innerHeight),
+    );
+    await drop(page, "body", [blank]);
+    await expect(result).toContainText("1 file importato");
+    await result.getByRole("button", { name: "Fatto" }).click();
+    await expect(dialog).toHaveCount(0);
     // A file dropped on the dialog's own zone is imported once, by the zone.
     await page.getByRole("button", { name: "Aggiungi fonti" }).click();
     await expect(dialog.locator(".px-library-upload")).toBeVisible();
     await drop(page, ".px-library-upload", [other]);
     await expect(result).toContainText("1 file importato");
     expect((await page.evaluate(() => window.pyxis.invoke("sources.list", {}))).map((row) => row.title).sort()).toEqual([
+      "derivate",
       "limiti",
       "serie",
     ]);
@@ -108,6 +119,93 @@ test("a file dropped on the Library page that waited for the OCR data still show
     await app.close();
     server.closeAllConnections();
     server.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("quitting while files are being added asks first, and staying adds them all", async () => {
+  test.setTimeout(120000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-library-quit-"));
+  const files = (prefix: string) =>
+    Array.from({ length: 20 }, (_, index) => {
+      const path = join(userData, `${prefix}-${index}.txt`);
+      writeFileSync(path, `Appunti ${prefix} ${index}. Una serie geometrica converge quando la ragione è minore di uno.\n`.repeat(4000));
+      return path;
+    });
+  const app = await launchPyxis({ userData, env: { PYXIS_E2E_FILE: undefined } });
+  let closed = false;
+  app.on("close", () => {
+    closed = true;
+  });
+  /** Answers main's question with `response` and keeps what it asked. */
+  const answer = (response: number) =>
+    app.evaluate(({ dialog }, response) => {
+      const seen = globalThis as unknown as { asked?: string[] };
+      seen.asked ??= [];
+      dialog.showMessageBox = (async (...args: unknown[]) => {
+        seen.asked!.push((args.at(-1) as { message: string }).message);
+        return { response, checkboxChecked: false };
+      }) as typeof dialog.showMessageBox;
+    }, response);
+  const asked = () => app.evaluate(() => (globalThis as unknown as { asked?: string[] }).asked ?? []);
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await toLibrary(page);
+    await answer(0);
+    const dialog = page.getByRole("dialog", { name: "Aggiungi fonti" });
+    const progress = dialog.locator(".px-library-progress");
+    await drop(page, ".px-library-head", files("primo"));
+    await expect(progress).toBeVisible();
+    // Quitting and closing the window both ask, and "Continua ad aggiungere" leaves the import running to its end.
+    await app.evaluate(({ app }) => app.quit());
+    await expect.poll(async () => (await asked()).length).toBe(1);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.isVisible() || window.webContents.getURL().includes("index.html"))!.close());
+    await expect.poll(async () => (await asked()).length).toBe(2);
+    expect((await asked())[0]).toMatch(/^Pyxis sta ancora aggiungendo \d+ fonti$/);
+    const result = dialog.getByRole("status", { name: "Risultato dell'importazione" });
+    await expect(result).toContainText("20 file importati", { timeout: 60000 });
+    expect((await page.evaluate(() => window.pyxis.invoke("sources.list", {}))).length).toBe(20);
+    await result.getByRole("button", { name: "Fatto" }).click();
+    // "Chiudi lo stesso" closes the app.
+    await answer(1);
+    await drop(page, ".px-library-head", files("secondo"));
+    await expect(progress).toBeVisible();
+    await app.evaluate(({ app }) => app.quit());
+    await expect.poll(() => closed).toBe(true);
+  } finally {
+    if (!closed) {
+      // The question must not hold the close of a test that failed in the middle of an import.
+      await answer(1);
+      await app.close();
+    }
+    removeTestFolder(userData);
+  }
+});
+
+test("a refused link is said in the add dialog only, and goes when the dialog closes", async () => {
+  test.setTimeout(120000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-library-link-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await toLibrary(page);
+    await page.getByRole("button", { name: "Aggiungi fonti" }).click();
+    const dialog = page.getByRole("dialog", { name: "Aggiungi fonti" });
+    await dialog.getByText("Link", { exact: true }).click();
+    await dialog.locator("#source-link").fill("http://127.0.0.1/x");
+    await dialog.getByRole("button", { name: "Anteprima" }).click();
+    const refusal = page.getByText("Non si possono salvare link a questo computer o a una rete privata.");
+    await expect(dialog.getByText("Non si possono salvare link a questo computer o a una rete privata.")).toBeVisible();
+    await expect(refusal).toHaveCount(1);
+    await dialog.getByRole("button", { name: "Chiudi", exact: true }).last().click();
+    await expect(dialog).toHaveCount(0);
+    await expect(refusal).toHaveCount(0);
+  } finally {
+    await app.close();
     removeTestFolder(userData);
   }
 });

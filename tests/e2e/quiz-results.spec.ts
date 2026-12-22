@@ -156,6 +156,21 @@ test("results list every question in order, right ones folded in green, the othe
         return same;
       }),
     ).toBe(true);
+    // It stays one line at any width, also with a formula in it, which could break after its "=".
+    const wrapped = await rows(page).evaluateAll((nodes) => {
+      const lines = nodes.filter((node) => node.classList.contains("is-correct")).map((node) => node.querySelector<HTMLElement>(".px-res-q-line")!);
+      const found: string[] = [];
+      for (const line of lines) {
+        const one = parseFloat(getComputedStyle(line).lineHeight) * 1.8;
+        for (let width = 120; width <= 700; width += 4) {
+          line.style.maxWidth = `${width}px`;
+          if (line.offsetHeight > one) found.push(`${line.textContent!.slice(0, 20)} at ${width}`);
+        }
+        line.style.maxWidth = "";
+      }
+      return found;
+    });
+    expect(wrapped).toEqual([]);
     const head = first.locator(".px-res-q-head");
     await expect(head).toHaveAttribute("aria-expanded", "false");
     await head.click();

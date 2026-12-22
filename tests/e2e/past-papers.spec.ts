@@ -207,6 +207,14 @@ test("past exams: add one, see what was read, practise it and follow it in a sim
     await look(page, "it", "dark");
     await shoot(page, "sources-failed-it-dark");
     await expectNoAxeViolations(page);
+    // One that closing Pyxis cut off says so, and is not called a failure.
+    const cut = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    cut.prepare("UPDATE jobs SET state = 'interrupted', error = NULL WHERE id = 'job-scan'").run();
+    cut.close();
+    await look(page, "it", "dark");
+    await expect(page.getByText("La lettura si è interrotta. Puoi riprenderla.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Riprendi", exact: true })).toBeVisible();
+    await expect(page.locator(".px-paper-failed")).toHaveCount(0);
     await look(page, "en", "light");
 
     // Removing the papers brings the plain setup back.

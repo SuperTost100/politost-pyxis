@@ -7,7 +7,7 @@ import { launchPyxis, setUp } from "./app-under-test";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
 import { PHOTO_NAME, seedFigureChat, seedFollowupsChat, seedOutlineChat, seedSentFilesChat, seedStoppedChat } from "./chat-look-seed";
-import { atRest, clickSettled } from "./settled";
+import { animationsSettled, atRest, clickSettled } from "./settled";
 import { saveShot } from "./shots";
 
 /*
@@ -481,6 +481,63 @@ test("with a hundred questions the outline stays inside the window, every mark i
     await expect(marks.first()).toHaveAttribute("aria-current", "true");
     await expect.poll(() => inside(0)).toBe(true);
     await saveShot(page, "chat-look/outline-long.png", { animations: "disabled" });
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("Back from Settings returns to the place in a long chat, and a chat left at its end opens at its end", async () => {
+  test.setTimeout(120000);
+  const { app, page, userData } = await launch((db) => {
+    seedOutlineChat(db);
+    seedOutlineChat(db, "look-two", 2);
+  });
+  try {
+    await open(page, "look-two");
+    await expect(page.locator(".px-msg-user")).toHaveCount(2);
+    await expect(page.getByRole("navigation", { name: "Indice della conversazione" })).toHaveCount(0);
+
+    await open(page, "look-outline");
+    const place = () => page.evaluate(() => Math.round(document.scrollingElement!.scrollTop));
+    const questions = page.locator(".px-msg-user");
+    await expect(questions.last()).toBeVisible();
+    await animationsSettled(page);
+    const settings = async () => {
+      await page.locator(".px-side-me").click();
+      await page.getByRole("menuitem", { name: "Profilo" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Profilo" })).toBeVisible();
+      expect(await place()).toBe(0);
+      await page.goBack();
+      await expect(questions.last()).toBeAttached();
+    };
+    // Scrolled up to the middle, with the wheel as the student does.
+    await page.mouse.move(700, 300);
+    const end = await place();
+    await expect
+      .poll(async () => {
+        await page.mouse.wheel(0, -300);
+        return end - (await place());
+      })
+      .toBeGreaterThan(600);
+    await atRest(questions.last());
+    const before = await questions.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
+    const at = before.findLastIndex((top) => top <= 0);
+    const text = await questions.nth(Math.max(at, 0)).innerText();
+    const top = before[Math.max(at, 0)]!;
+    await settings();
+    const topNow = async () => Math.round((await questions.filter({ hasText: text }).first().boundingBox())!.y);
+    await expect.poll(async () => Math.abs((await topNow()) - top)).toBeLessThanOrEqual(2);
+    // Nothing pulls the page away once it is there.
+    await page.waitForTimeout(700);
+    expect(Math.abs((await topNow()) - top)).toBeLessThanOrEqual(2);
+    // Left at its end, the chat opens at its end.
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await atRest(questions.last());
+    await settings();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollHeight - scrollY - innerHeight))
+      .toBeLessThan(4);
   } finally {
     await app.close();
     removeTestFolder(userData);

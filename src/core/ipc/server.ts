@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { maxSourceBytes } from "../../shared/source-types";
 import { FileGrants, pickedFileGrant, type FileGrant } from "./file-grants";
@@ -914,6 +914,23 @@ export function bindChat(
   setChecksListener((event) => broadcast("chats.checks", event));
 }
 
+/** Removes the copies of picked files that a quit in the middle of a request left behind. Nothing reads them again. */
+function removeLeftSnapshots(): void {
+  if (!existsSync(fileScratch)) return;
+  // Nothing here may keep core from starting, and a copy still open elsewhere must not keep the others. The next start
+  // tries again.
+  const attempt = <T,>(work: () => T): T | undefined => {
+    try {
+      return work();
+    } catch (error) {
+      console.warn("pyxis-core: a picked file's copy was not removed", (error as NodeJS.ErrnoException).code);
+      return undefined;
+    }
+  };
+  for (const name of attempt(() => readdirSync(fileScratch)) ?? [])
+    if (name.startsWith("picked-")) attempt(() => rmSync(join(fileScratch, name), { recursive: true, force: true }));
+}
+
 export function bindSources(
   db: Parameters<typeof sourceHandlers>[0],
   workspace: string,
@@ -925,6 +942,7 @@ export function bindSources(
   run?: NonNullable<Parameters<typeof sourceHandlers>[6]>["run"],
 ): void {
   fileScratch = join(workspace, "scratch");
+  removeLeftSnapshots();
   sources = sourceHandlers(
     db,
     workspace,
