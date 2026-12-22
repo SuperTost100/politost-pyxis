@@ -660,7 +660,8 @@ const BEFORE_MARK = new RegExp(
   "iu",
 );
 const AFTER_MARKS = /^[ \t,;:.…]*(?:(?:ecc|eccetera|etc|e altri|and others)(?!\p{L})[ \t.…]*)?$/iu;
-const ASIDE = /\(([^()\n]*)\)/g;
+/** An aside on one line. A line may break only inside a group of marks, as in "(vedi [P1,\n P2])". */
+const ASIDE = /\(((?:[^()\n]|\n(?=[\s,;P\d]{0,200}\]))*)\)/gi;
 const PASSAGE_MARKS = new RegExp(PASSAGE_MARK, "gi");
 
 /**

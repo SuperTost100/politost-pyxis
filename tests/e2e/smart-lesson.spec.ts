@@ -11,7 +11,7 @@ import { expectNoAxeViolations } from "./axe";
 import { saveShot } from "./shots";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
-import { clickSettled } from "./settled";
+import { animationsSettled, clickSettled } from "./settled";
 
 const block = (kind: string, body: unknown) =>
   ["```pyxis-" + kind, JSON.stringify(body), "```"].join("\n");
@@ -401,7 +401,14 @@ test("smart lesson: opening never completes it, checks give feedback, the recap 
       }
     };
     expect(checkAnswers()).toBe(4);
-    await page.getByRole("button", { name: "Livello Bilanciato" }).click();
+    const level = page.getByRole("button", { name: "Livello Bilanciato" });
+    const colour = (element: Element) => getComputedStyle(element).color;
+    const resting = await level.evaluate(colour);
+    await level.click();
+    // Under the pointer the button darkens, and its first word with it, like the level after it.
+    await expect.poll(() => level.evaluate(colour)).not.toBe(resting);
+    await animationsSettled(page);
+    expect(await level.getByText("Livello", { exact: true }).evaluate(colour)).toBe(await level.evaluate(colour));
     await clickSettled(page, page.getByRole("menuitem", { name: "Semplice" }));
     await expect(page.getByRole("button", { name: "Livello Semplice" })).toBeVisible();
     // Writing: an in-place status with Stop and skeleton lines, then the lesson.

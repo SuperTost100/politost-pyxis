@@ -340,6 +340,9 @@ describe("an aside that only points at passages", () => {
     const kept = "$$([P1] e [P2])$$\n\n[il testo (vedi [P1])](https://example.com)";
     expect(stripPassageRefsOutsideCode(kept)).toBe(kept);
     expect(stripPassageRefsOutsideCode("Vale (se $a > 0$ [P1]) sempre.")).toBe("Vale (se $a > 0$) sempre.");
+    // A line may break inside a group of marks, and nowhere else in the aside.
+    expect(stripPassageRefsOutsideCode("Ci sono altri appunti (vedi [P1,\nP2]).")).toBe("Ci sono altri appunti.");
+    expect(stripPassageRefsOutsideCode("Ci sono altri appunti (vedi\n[P1]).")).toContain("(vedi");
   });
 
   it.each([

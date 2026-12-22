@@ -25,7 +25,9 @@
   gap: var(--space-1);
 }
 
+/* The word follows its button's colour, which changes on hover and while the menu is open. */
 .px-reader-level .ink-muted {
+  color: inherit;
   font-weight: 400;
 }
 

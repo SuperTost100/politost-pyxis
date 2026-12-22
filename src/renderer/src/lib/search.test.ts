@@ -48,6 +48,8 @@ describe("snippetText", () => {
     );
     expect(snippetText("**Vale $x_1 * y_2 * z$ sempre**")).toBe("Vale $x_1 * y_2 * z$ sempre");
     expect(snippetText("$$\n\\sum_{k} a_k \\cdot b_k\n$$")).toBe("$\\sum_{k} a_k \\cdot b_k$");
+    // The backslash of a space at the end would escape the closing dollar sign.
+    expect(snippetText("Vale $$x\\ $$ sempre.")).toBe("Vale $x$ sempre.");
   });
 
   it("keeps the underscores of code as written", () => {

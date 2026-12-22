@@ -67,6 +67,7 @@ test("Search: a passage and a chat message draw their formulas in a result, and 
         { id: "p1", text: "All'equilibrio il pendolo termico porta ad assumere $T_1 = T_2$ e un valore di $E_k$ nullo.", locator: {}, section: "1. Equilibrio" },
         // The place where the row ends falls inside the formula.
         ...[0, 20, 40, 60].map((cut, index) => ({ id: `p${index + 2}`, text: `${long.slice(0, 150 - cut)} ${energy} e così via.`, locator: {}, section: `${index + 2}. Energia` })),
+        { id: "p6", text: "Per il pendolo il programma scrive `x^{2}+1` nel file.", locator: {}, section: "6. Codice" },
       ],
     });
     db.exec(`
@@ -76,6 +77,11 @@ test("Search: a passage and a chat message draw their formulas in a result, and 
     db.prepare("INSERT INTO messages(id,chat_id,role,body,created_at) VALUES('m2','c1','assistant',?,2)").run(
       "Quando i corpi si toccano \\(\\Delta T = T_1 - T_2\\) si annulla e lo scambio finisce, con \\(\\alpha\\) costante.",
     );
+    db.exec(`
+      INSERT INTO chats(id,title,created_at,updated_at) VALUES('c2','Un file',1,1);
+      INSERT INTO messages(id,chat_id,role,body,created_at) VALUES('m3','c2','user','Che cosa salva?',1);
+      INSERT INTO messages(id,chat_id,role,body,created_at) VALUES('m4','c2','assistant','Il programma salva \`x^{2}+1\` nel registro.',2);
+    `);
     db.close();
     /** A raw command, dollar, brace or index outside a drawn formula. */
     const raw = (row: ReturnType<typeof page.locator>) =>
@@ -91,10 +97,14 @@ test("Search: a passage and a chat message draw their formulas in a result, and 
     await page.getByRole("textbox", { name: "Cerca nei brani" }).fill("pendolo");
     await page.keyboard.press("Enter");
     const hits = page.locator(".px-library-hit");
-    await expect(hits).toHaveCount(5);
+    await expect(hits).toHaveCount(6);
     await animationsSettled(page);
     await saveShot(page, "search-math-library.png");
-    for (const hit of await hits.all()) expect(await raw(hit)).toBeNull();
+    // Code is not a formula, even when it looks like one.
+    const code = hits.filter({ hasText: "6. Codice" });
+    await expect(code).toContainText("scrive x^{2}+1 nel file");
+    await expect(code.locator(".katex")).toHaveCount(0);
+    for (const hit of await hits.filter({ hasNotText: "6. Codice" }).all()) expect(await raw(hit)).toBeNull();
     await expect(hits.filter({ hasText: "1. Equilibrio" }).locator('annotation[encoding="application/x-tex"]')).toHaveText(["T_1 = T_2", "E_k"]);
     await expect(page.locator(".px-library-hit .katex-error, .px-library-hit .px-formula-source")).toHaveCount(0);
     await expectNoAxeViolations(page);
@@ -109,6 +119,11 @@ test("Search: a passage and a chat message draw their formulas in a result, and 
     expect(await raw(found)).toBeNull();
     await expect(found.locator(".katex").first()).toBeVisible();
     await expectNoAxeViolations(page);
+    await finder.getByRole("combobox", { name: "Cerca" }).fill("registro");
+    const file = finder.getByRole("option", { name: /^Un file/ });
+    await expect(file.locator("mark")).toHaveText("registro");
+    await expect(file).toContainText("x^{2}+1");
+    await expect(file.locator(".katex")).toHaveCount(0);
   } finally {
     await app.close();
     removeTestFolder(userData);

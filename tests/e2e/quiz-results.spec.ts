@@ -705,6 +705,8 @@ test("a right answer cut to one line ends at its ellipsis when the window change
     );
     db.close();
     await zoomWindow(app, page, 1280, 1);
+    // Ink is dark on light below, whatever theme the system has.
+    await page.evaluate(() => window.pyxis.setAppearance("light"));
     await open(page);
     const line = page.locator(".px-res-q.is-correct .px-res-q-line").first();
     await expect(line.locator(".katex").first()).toBeVisible();

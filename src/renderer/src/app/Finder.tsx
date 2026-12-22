@@ -243,11 +243,11 @@ export function Finder({
             {row.sub ? <span className="px-finder-sub">{row.sub}</span> : null}
             {row.snippet ? (
               <span className="px-finder-snippet">
-                <MathText text={row.snippet.text.slice(0, row.snippet.start)} />
+                <MathText dollarsOnly text={row.snippet.text.slice(0, row.snippet.start)} />
                 <mark>
-                  <MathText text={row.snippet.text.slice(row.snippet.start, row.snippet.end)} />
+                  <MathText dollarsOnly text={row.snippet.text.slice(row.snippet.start, row.snippet.end)} />
                 </mark>
-                <MathText text={row.snippet.text.slice(row.snippet.end)} />
+                <MathText dollarsOnly text={row.snippet.text.slice(row.snippet.end)} />
               </span>
             ) : null}
           </div>

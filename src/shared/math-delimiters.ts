@@ -18,7 +18,7 @@ export function mathSpans(text: string): Array<[number, number]> {
 /**
  * A formula for a line of a list, such as a search result: its LaTeX on one line, without the comments that would then
  * take in the rest of it, or null for one too tall for it, which takes several lines or holds a matrix. A dollar sign
- * inside is escaped, so the formula can go between two.
+ * inside is escaped, and a lone backslash at the end goes, so the formula can go between two.
  */
 export function lineFormula(latex: string): string | null {
   if (/\\\\|\\begin\b/.test(latex)) return null;
@@ -26,7 +26,8 @@ export function lineFormula(latex: string): string | null {
     .replace(/(?<!\\)%.*$/gm, "")
     .replace(/\s+/g, " ")
     .replace(/(?<!\\)\$/g, "\\$")
-    .trim();
+    .trim()
+    .replace(/\s*\\$/, "");
 }
 
 /** A `$…$` or `$$…$$` pair with something between the dollars, spaces at its edges included, as the renderer draws it. */

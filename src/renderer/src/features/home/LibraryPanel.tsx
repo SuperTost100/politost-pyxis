@@ -55,7 +55,7 @@ import { MathText } from "../../components/math/MathText";
 
 /** A found passage's snippet, kept between renders: the page renders at every letter typed in the search. */
 const HitSnippet = memo(function HitSnippet({ text }: { text: string }) {
-  return <MathText text={snippetText(text)} />;
+  return <MathText dollarsOnly text={snippetText(text)} />;
 });
 
 const messageKeyOf = (err: unknown): string =>
