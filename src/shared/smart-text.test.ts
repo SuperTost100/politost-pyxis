@@ -19,6 +19,7 @@ import {
   stripPassageRefs,
   stripPassageRefsOutsideCode,
   writtenSections,
+  unwrapMarkAsides,
 } from "./smart-text";
 import { repairLatexInProse } from "./math-delimiters";
 
@@ -340,6 +341,10 @@ describe("an aside that only points at passages", () => {
     const kept = "$$([P1] e [P2])$$\n\n[il testo (vedi [P1])](https://example.com)";
     expect(stripPassageRefsOutsideCode(kept)).toBe(kept);
     expect(stripPassageRefsOutsideCode("Vale (se $a > 0$ [P1]) sempre.")).toBe("Vale (se $a > 0$) sempre.");
+    // Marks that are links, by their definitions, stay apart: joined, the two would be one link to the second page.
+    const links = "Vale (confronta [P1, P2] e [P3]).\n\n[P1, P2]: https://example.com/a\n[P3]: https://example.com/b";
+    expect(stripPassageRefsOutsideCode(links)).toBe(links);
+    expect(unwrapMarkAsides(links)).toBe(links);
     // A line may break inside a group of marks, and nowhere else in the aside.
     expect(stripPassageRefsOutsideCode("Ci sono altri appunti (vedi [P1,\nP2]).")).toBe("Ci sono altri appunti.");
     expect(stripPassageRefsOutsideCode("Ci sono altri appunti (vedi\n[P1]).")).toContain("(vedi");

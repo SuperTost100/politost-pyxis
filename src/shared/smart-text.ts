@@ -680,7 +680,7 @@ export function unwrapMarkAsides(text: string): string {
     if (!AFTER_MARKS.test(last) || !words.every((part) => BEFORE_MARK.test(part))) return all;
     // A single letter, or a sign, joins only between two marks.
     const points = /\p{L}{2}|\p{L}\.\p{L}/u.test(words.join(" ") + last) || /[\p{L}&–]/u.test(words.slice(1).join(""));
-    if (!points || inRanges((skip ??= notProseRanges(text)), at)) return all;
+    if (!points || (skip ??= notProseRanges(text)).some(([from, to]) => from < at + all.length && to > at)) return all;
     return marks.join("");
   });
 }

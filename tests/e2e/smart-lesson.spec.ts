@@ -404,11 +404,12 @@ test("smart lesson: opening never completes it, checks give feedback, the recap 
     const level = page.getByRole("button", { name: "Livello Bilanciato" });
     const colour = (element: Element) => getComputedStyle(element).color;
     const resting = await level.evaluate(colour);
-    await level.click();
+    await level.hover();
     // Under the pointer the button darkens, and its first word with it, like the level after it.
     await expect.poll(() => level.evaluate(colour)).not.toBe(resting);
     await animationsSettled(page);
     expect(await level.getByText("Livello", { exact: true }).evaluate(colour)).toBe(await level.evaluate(colour));
+    await level.click();
     await clickSettled(page, page.getByRole("menuitem", { name: "Semplice" }));
     await expect(page.getByRole("button", { name: "Livello Semplice" })).toBeVisible();
     // Writing: an in-place status with Stop and skeleton lines, then the lesson.
