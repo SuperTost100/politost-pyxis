@@ -70,8 +70,7 @@ function find(
 /** Where the formulas of a message are, in any of the delimiters the app draws. The dollar signs of code are not theirs. */
 function formulaSpans(message: string): Array<[number, number]> {
   let text = message;
-  // Only a message with both code and a formula or a dollar sign needs the parser.
-  if (/[$\\]/.test(message) && /`|~~~|^(?: {4}|\t)/m.test(message))
+  if (/[$\\]/.test(message))
     for (const [from, to] of codeRanges(message))
       text = text.slice(0, from) + text.slice(from, to).replace(/[^\n]/g, "x") + text.slice(to);
   const dollars = mathSpans(text);

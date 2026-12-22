@@ -104,6 +104,8 @@ describe("searchChats", () => {
     message("a", "assistant", "Il registro è in `$HOME/dati:$PWD`,$x^2$ no.\n\n```sh\necho $A:$B\n```\n\nFine a 5\\$ netti.");
     const { text } = searchChats(db, "registro")[0]!.snippet!;
     expect(text).toMatch(/^Il registro è in `\\\$HOME\/dati:\\\$PWD`,\$x\^2\$ no\./);
+    message("a", "assistant", "Scrivi così:\n\n>     echo $HOME:$PWD");
+    expect(searchChats(db, "scrivi")[0]!.snippet!.text).toContain("echo \\$HOME:\\$PWD");
     expect(searchChats(db, "netti")[0]!.snippet!.text).toMatch(/echo \\\$A:\\\$B ``` Fine a 5\\\$ netti\.$/);
   });
 
