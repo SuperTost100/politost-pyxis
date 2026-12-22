@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { openDatabase } from "../db/connection";
 import { SCHEMA_VERSION } from "../db/migrate";
 import type { GenerateInput } from "../engine/generate";
@@ -531,6 +532,51 @@ describe("create_quiz", () => {
     for (const id of [choice.shown!.resultId, open.shown!.resultId]) await until(() => quizOf(db, id).job === "done", () => quizOf(db, id));
     expect(quizOf(db, choice.shown!.resultId).kinds).toEqual({ mcq: 4 });
     expect(quizOf(db, open.shown!.resultId)).toMatchObject({ count: 1, kinds: { open: 1 } });
+    db.close();
+  });
+
+  it("takes how many questions of each kind, and says what is wrong with numbers it cannot follow", () => {
+    expect(quizInput.parse({ topic: "attrito", counts: { mcq: 3, tf: 1 } }).counts).toEqual({ mcq: 3, tf: 1 });
+    // The same total or the same kinds said twice are no contradiction.
+    expect(quizInput.safeParse({ topic: "attrito", questions: 4, kinds: ["tf", "mcq"], counts: { mcq: 3, tf: 1 } }).success).toBe(true);
+    const refusal = (input: Record<string, unknown>) => {
+      const parsed = quizInput.safeParse({ topic: "attrito", ...input });
+      return parsed.success ? null : z.prettifyError(parsed.error);
+    };
+    expect(refusal({ counts: { mcq: 3, tf: 0 } })).toMatch(/Give a kind at least 1 question, or leave it out[^]*counts\.tf/);
+    expect(refusal({ counts: { mcq: -1 } })).toContain("Give a kind at least 1 question, or leave it out");
+    expect(refusal({ counts: {} })).toContain("Name at least one kind");
+    expect(refusal({ counts: { mcq: 8, open: 4 } })).toContain("A quiz has at most 10 questions, and these add up to 12");
+    expect(refusal({ questions: 10, counts: { open: 3 } })).toContain("`counts` adds up to 3 and `questions` is 10");
+    expect(refusal({ kinds: ["mcq"], counts: { mcq: 3, tf: 1 } })).toContain("`kinds` and `counts` name different kinds");
+    expect(refusal({ counts: { essay: 2 } })).toContain("essay");
+    expect(refusal({ counts: { mcq: 2.5 } })).not.toBeNull();
+  });
+
+  it("writes as many questions of each kind as the student asked for, also when its build stops half way and goes on", async () => {
+    const db = fixture();
+    // A saved exercise of the topic is an open question that is in the quiz before the model is asked.
+    const exercise = db.prepare(`INSERT INTO exercises (id, prompt, answer, locator_json, created_at) VALUES (?, ?, 'Azione e reazione.', '{"kind":"generated","topicId":"dyn"}', 1)`);
+    for (const id of ["ex1", "ex2", "ex3"]) exercise.run(id, `Enuncia il principio ${id}.`);
+    let calls = 0;
+    const gate = held(quizRun!);
+    jobs(db, { quiz: async (input) => (++calls === 1 ? quizRun!(input) : gate.run!(input)) });
+    const outcome = await quizTool(db).run(
+      turn({ planId: "mech", subject: null }),
+      quizInput.parse({ topic: "Dinamica", counts: { mcq: 5, tf: 1, open: 1 } }),
+    );
+    expect(outcome.text).toContain('a quiz of 7 questions (5 multiple choice, 1 true or false, 1 open answer) on "Dinamica"');
+    const id = outcome.shown!.resultId;
+    expect(quizOf(db, id).count).toBe(7);
+    const { attemptId } = quizOf(db, id);
+    await until(() => calls === 2, () => readQuiz(db, attemptId));
+    expect(undoToolResult(db, "chat", id)).toMatchObject({ undone: true, stopped: true });
+    const build = db.prepare("SELECT id FROM jobs WHERE kind = 'quiz-build'").pluck().get() as string;
+    await until(() => jobOf(db, build).state === "cancelled", () => jobOf(db, build));
+    gate.release();
+    restoreToolResult(db, "chat", id);
+    await until(() => quizOf(db, id).job === "done", () => quizOf(db, id));
+    expect(quizOf(db, id)).toMatchObject({ count: 7, kinds: { mcq: 5, tf: 1, open: 1 } });
     db.close();
   });
 

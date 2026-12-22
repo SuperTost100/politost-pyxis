@@ -16,6 +16,7 @@ import { claimOnce } from "../../lib/claimOnce";
 import { cardSectionsQuery } from "../../lib/queries";
 import { useStillHere } from "../../lib/useStillHere";
 import { stepPath } from "../plans/reopen";
+import { useBackToday } from "../study/useBackToday";
 import { AnkiDialog } from "../home/AnkiDialog";
 import { NewCardDialog, type NewCardSide } from "./NewCardDialog";
 import { readPlacesAhead, whenPlacesRead } from "./newCardPlaces";
@@ -259,7 +260,7 @@ export function FlashcardsHome() {
         onClose={() => setAnki(null)}
         onImported={() =>
           void Promise.all(
-            ["card-sections", "card-browse", "cards", "card-queue", "card-suspended", "review-session"].map((key) =>
+            ["card-sections", "card-browse", "cards", "card-queue", "card-suspended", "review-session", "back-today"].map((key) =>
               client.invalidateQueries({ queryKey: [key] }),
             ),
           )
@@ -294,6 +295,7 @@ function SubjectCard({
   const { t } = useTranslation();
   const name = subject.name ?? t("cardBrowser.noSubject");
   const id = headingId(subject.subjectId);
+  const back = useBackToday({ subjectId: subject.subjectId }, subject.due === 0, cardSectionsQuery.queryKey);
   return (
     <section className="px-fc-subject" aria-labelledby={id} data-landed={landed} key={landed}>
       <div className="px-fc-subject-head">
@@ -315,9 +317,11 @@ function SubjectCard({
           >
             {t("flashcards.review")}
           </Button>
-        ) : (
-          <span className="small px-fc-none">{t("flashcards.noneDue")}</span>
-        )}
+        ) : back !== undefined ? (
+          <span className="small px-fc-none">
+            {back ? t("flashcards.noneNow", { time: back }) : t("flashcards.noneDue")}
+          </span>
+        ) : null}
       </div>
       {subject.exams.map((exam) =>
         exam.topics.length > 0 || exam.noTopic ? (
