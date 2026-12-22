@@ -260,9 +260,7 @@ function convertEdits(text: string): Edit[] {
   for (const [open, close] of pairs) {
     const body = text.slice(open.at + 2, close.at);
     if (open.kind === "[") {
-      // The block's lines start as the container's do, so a formula in a quote or a list item stays in it.
-      const line = text.slice(text.lastIndexOf("\n", open.at - 1) + 1, open.at);
-      const lead = continuation(/^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d+[.)](?=[ \t])))*[ \t]*/.exec(line)![0]);
+      const lead = containerLead(text, open.at);
       edits.push({ from: open.at, to: close.at + 2, text: `\n${lead}$$\n${lead}${body.trim()}\n${lead}$$\n${lead}` });
       continue;
     }
@@ -445,6 +443,15 @@ const closesFence = (line: string, width: number) => (/^[ \t>]*(\$+)[ \t]*$/.exe
 
 /** What a line inside the container of `prefix` starts with: a quote mark stays, a list marker becomes the spaces it stands for. */
 const continuation = (prefix: string) => prefix.replace(/[-*+](?=[ \t])|\d+[.)](?=[ \t])/g, (marker) => " ".repeat(marker.length));
+
+/**
+ * What a new line put in `text` at `at` starts with to stay in the quote or list item the line of `at` is in, so a
+ * display formula written there doesn't end it.
+ */
+export function containerLead(text: string, at: number): string {
+  const line = text.slice(text.lastIndexOf("\n", at - 1) + 1, at);
+  return continuation(/^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d+[.)](?=[ \t])))*[ \t]*/.exec(line)![0]);
+}
 
 /**
  * The first `$$` block of `text` that remark-math reads differently from what its writer meant, as an edit. The block's

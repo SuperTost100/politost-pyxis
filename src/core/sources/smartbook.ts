@@ -15,6 +15,7 @@ import { MATERIAL_KINDS, type MaterialKind } from "../../shared/linked-folders";
 import type { PassageHit } from "./retrieve";
 import { suggestSourceRebuild } from "../plans/views";
 import { bookBoxes } from "../../shared/book-boxes";
+import { containerLead } from "../../shared/math-delimiters";
 
 /**
  * Tool-call tags a book generator leaked into the text (`</markdown>`, `</invoke>`…). content-core's validator calls
@@ -233,8 +234,10 @@ export function addSmartbookVersion(
     passages = insertBookPassages(db, sourceId, documentId, n, parsed, now);
 
     // Only a citation whose exact text the new version no longer has goes out of date. A passage stored before Pyxis knew
-    // the books' boxes still has their marks, which are no change of the book.
-    const kept = new Set(parsed.paragraphs.map((paragraph) => paragraph.text));
+    // the books' boxes still has their marks, and one stored before a formula kept its list item has other spaces around
+    // it: neither is a change of the book.
+    const words = (text: string) => bookBoxes(text).replace(/\s+/g, " ").trim();
+    const kept = new Set(parsed.paragraphs.map((paragraph) => words(paragraph.text)));
     const markStale = db.prepare(`UPDATE item_passages SET stale = 1 WHERE passage_id = ?`);
     for (const cited of db
       .prepare(
@@ -242,7 +245,7 @@ export function addSmartbookVersion(
          WHERE p.source_id = ? AND p.document_id != ?`,
       )
       .all(sourceId, documentId) as Array<{ id: string; text: string }>)
-      if (!kept.has(cited.text) && !kept.has(bookBoxes(cited.text))) markStale.run(cited.id);
+      if (!kept.has(words(cited.text))) markStale.run(cited.id);
 
     let bookId = source.bookId;
     if (bookId)
@@ -354,17 +357,22 @@ function displayLatex(latex: string): string {
 
 /**
  * `{{formula:1.5}}` in running text points at a formula the book numbers. The reader the app gives has no hover to show it,
- * so the mention becomes the formula itself: inline when it fits on a line, a display block for a multi-line one or an environment. A number the
+ * so the mention becomes the formula itself: inline when it fits on a line, a display block for a multi-line one or an environment. The block's
+ * lines, and the words after it, start as the line's quote or list item needs, or the block would end it. A number the
  * book has no formula for stays as it is, and the renderer reads it as a reference.
  */
 function formulaMentions(text: string, formulas: Map<string, string>): string {
   if (!text.includes("{{formula:")) return text;
-  return text.replace(/\{\{formula:([\d.]+)\}\}/g, (mention, id: string) => {
+  return text.replace(/\{\{formula:([\d.]+)\}\}/g, (mention, id: string, at: number) => {
     const latex = formulas.get(id);
     if (latex === undefined) return mention;
     const body = formulaBody(latex);
     if (body === "") return mention;
-    return /[\n$]|\\begin|\\\\/.test(body) ? displayLatex(latex) : `$${body}$`;
+    if (!/[\n$]|\\begin|\\\\/.test(body)) return `$${body}$`;
+    const line = `\n${containerLead(text, at)}`;
+    // Nothing follows on the line: a blank one here would space out the whole list.
+    const ends = /^[ \t]*(?:\n|$)/.test(text.slice(at + mention.length));
+    return `${line}$$${line}${body.replaceAll("\n", () => line)}${line}$$${ends ? "" : line}`;
   });
 }
 
