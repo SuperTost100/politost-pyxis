@@ -260,7 +260,7 @@ export function FlashcardsHome() {
         onClose={() => setAnki(null)}
         onImported={() =>
           void Promise.all(
-            ["card-sections", "card-browse", "cards", "card-queue", "card-suspended", "review-session"].map((key) =>
+            ["card-sections", "card-browse", "cards", "card-queue", "card-suspended", "review-session", "back-today"].map((key) =>
               client.invalidateQueries({ queryKey: [key] }),
             ),
           )
