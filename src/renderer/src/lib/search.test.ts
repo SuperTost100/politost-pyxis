@@ -29,14 +29,14 @@ describe("snippetText", () => {
 
   it("shows a PoliTost book's box as its name, its title and its text, with no marks", () => {
     expect(snippetText('Le misure si ripetono.\n\n:::mistake{id="14.1" title="confondere $Q$ e $W$"}\nNon sommare gli errori.\n:::')).toBe(
-      "Le misure si ripetono. Errore tipico: confondere Q e W Non sommare gli errori.",
+      "Le misure si ripetono. Errore tipico: confondere $Q$ e $W$ Non sommare gli errori.",
     );
     expect(snippetText("Usa a:::b come separatore.")).toBe("Usa a:::b come separatore.");
   });
 
-  it("shows formulas and code as written, without their delimiters, and stops at the length asked for", () => {
+  it("keeps formulas between dollar signs for MathText to draw, and stops at the length asked for", () => {
     expect(snippetText("Se $a_n$ e $b_n$ convergono, anche $a_n + b_n$ converge.")).toBe(
-      "Se a_n e b_n convergono, anche a_n + b_n converge.",
+      "Se $a_n$ e $b_n$ convergono, anche $a_n + b_n$ converge.",
     );
     expect(snippetText("1. Primo punto\n2. Secondo punto")).toBe("Primo punto Secondo punto");
     expect(snippetText("parola ".repeat(40), 20)).toBe("parola parola parola");
@@ -44,10 +44,10 @@ describe("snippetText", () => {
 
   it("leaves a formula's underscores and braces as written", () => {
     expect(snippetText("La stima $\\hat{x}_{n} + \\hat{y}_{m}$ è _corretta_.")).toBe(
-      "La stima \\hat{x}_{n} + \\hat{y}_{m} è corretta.",
+      "La stima $\\hat{x}_{n} + \\hat{y}_{m}$ è corretta.",
     );
-    expect(snippetText("**Vale $x_1 * y_2 * z$ sempre**")).toBe("Vale x_1 * y_2 * z sempre");
-    expect(snippetText("$$\n\\sum_{k} a_k \\cdot b_k\n$$")).toBe("\\sum_{k} a_k \\cdot b_k");
+    expect(snippetText("**Vale $x_1 * y_2 * z$ sempre**")).toBe("Vale $x_1 * y_2 * z$ sempre");
+    expect(snippetText("$$\n\\sum_{k} a_k \\cdot b_k\n$$")).toBe("$\\sum_{k} a_k \\cdot b_k$");
   });
 
   it("keeps the underscores of code as written", () => {
@@ -69,5 +69,21 @@ describe("snippetText", () => {
     expect(snippetText(`needle ${openings}`)).toBe(`needle ${openings.slice(0, 133)}`);
     const stars = "*a,".repeat(70_000);
     expect(snippetText(`needle,${stars}`)).toBe(`needle,${stars.slice(0, 133)}`);
+  });
+
+  it("never cuts a formula: one that does not fit, or that the passage cuts, leaves an ellipsis", () => {
+    expect(snippetText("Il risultato vale per $\\alpha + \\beta$ reali.", 26)).toBe("Il risultato vale per …");
+    expect(snippetText("Il risultato vale per $\\alpha + \\beta$ reali.", 27)).toBe("Il risultato vale per $\\alpha + \\beta$");
+    expect(snippetText("Si ricava\n\n$$\nE_k = \\frac{1}{2} m v^2 + \\frac{")).toBe("Si ricava …");
+  });
+
+  it("puts an ellipsis for a formula of several lines and goes on with the words after it", () => {
+    expect(snippetText("Vale\n\n$$\n\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}\n$$\n\ncon $a$ reale.")).toBe("Vale … con $a$ reale.");
+    expect(snippetText(`$$\n${"x + ".repeat(60)}x\n$$\n\nLa somma converge.`)).toBe("… La somma converge.");
+  });
+
+  it("reads the formulas of a page or a scan in their other delimiters, and leaves prices as text", () => {
+    expect(snippetText("Un valore di \\(E_k\\) positivo.")).toBe("Un valore di $E_k$ positivo.");
+    expect(snippetText("Costa 5 $ al kg e 7 $ al litro.")).toBe("Costa 5 \\$ al kg e 7 \\$ al litro.");
   });
 });

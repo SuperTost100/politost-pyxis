@@ -15,6 +15,20 @@ export function mathSpans(text: string): Array<[number, number]> {
   return [...text.matchAll(MATH_SPAN)].map((m) => [m.index, m.index + m[0].length]);
 }
 
+/**
+ * A formula for a line of a list, such as a search result: its LaTeX on one line, without the comments that would then
+ * take in the rest of it, or null for one too tall for it, which takes several lines or holds a matrix. A dollar sign
+ * inside is escaped, so the formula can go between two.
+ */
+export function lineFormula(latex: string): string | null {
+  if (/\\\\|\\begin\b/.test(latex)) return null;
+  return latex
+    .replace(/(?<!\\)%.*$/gm, "")
+    .replace(/\s+/g, " ")
+    .replace(/(?<!\\)\$/g, "\\$")
+    .trim();
+}
+
 /** A `$…$` or `$$…$$` pair with something between the dollars, spaces at its edges included, as the renderer draws it. */
 const DOLLAR_FORMULA = /\$(?=[^$]*\S)[^$]+\$/;
 

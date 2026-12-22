@@ -18,7 +18,7 @@ import { sizeText } from "../../components/SourceRow";
 import { SourceDetails } from "../../components/SourceDetails";
 import "./LibraryPanel.css";
 import { FILE_KINDS } from "@shared/file-kind";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { EmptyArt } from "../../components/EmptyArt";
@@ -51,6 +51,12 @@ import { LinkedFolders } from "./LinkedFolders";
 import { PLAN_NAME } from "../../app/OpenedPlans";
 import { setImportsLeft } from "../../lib/importing";
 import { linkPreviewText } from "./linkPreview";
+import { MathText } from "../../components/math/MathText";
+
+/** A found passage's snippet, kept between renders: the page renders at every letter typed in the search. */
+const HitSnippet = memo(function HitSnippet({ text }: { text: string }) {
+  return <MathText text={snippetText(text)} />;
+});
 
 const messageKeyOf = (err: unknown): string =>
   err && typeof err === "object" && "messageKey" in err
@@ -1326,7 +1332,9 @@ export function LibraryPanel({
                     onClick={() => openHit(hit)}
                   >
                     <span className="body-strong">{hit.sectionPath}</span>
-                    <span className="small">{snippetText(hit.text)}</span>
+                    <span className="small">
+                      <HitSnippet text={hit.text} />
+                    </span>
                   </button>
                 </li>
               ))}

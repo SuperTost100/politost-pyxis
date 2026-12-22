@@ -3,13 +3,15 @@ import { expect, test } from "@playwright/test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { manyPagePdf } from "../../src/core/sources/test-pdf";
 import { launchPyxis } from "./app-under-test";
 import { expectNoAxeViolations } from "./axe";
-import { animationsSettled } from "./settled";
+import { animationsSettled, clickSettled } from "./settled";
+import { seedSource } from "./seed";
 import { saveShot } from "./shots";
 import { removeTestFolder } from "./cleanup";
-import { fromChiediToExams } from "./doors";
+import { fromChiediToExams, toLibrary } from "./doors";
 
 test("Ask: a suggested follow-up with math draws the formula, and sends its own text", async () => {
   test.setTimeout(120000);
@@ -40,6 +42,73 @@ test("Ask: a suggested follow-up with math draws the formula, and sends its own 
     // The chip still sends the student's text, with its `$`, and the sent message draws it as math.
     await chips.first().click();
     await expect(page.locator(".px-mathtext-view .katex")).toHaveCount(1);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("Search: a passage and a chat message draw their formulas in a result, and never show one cut in half", async () => {
+  test.setTimeout(120000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-math-search-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    const long = `Il pendolo dissipa energia a ogni oscillazione, quindi l'ampiezza cala ${"sempre più lentamente ".repeat(4)}`;
+    const energy = "$E_k = \\frac{1}{2} m v^2 + \\frac{1}{2} I \\omega^2 + m g h_{\\text{centro}} + \\frac{1}{2} k x^2$";
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    seedSource(db, {
+      id: "s1",
+      title: "Appunti di fisica",
+      document: { id: "d1" },
+      passages: [
+        { id: "p1", text: "All'equilibrio il pendolo termico porta ad assumere $T_1 = T_2$ e un valore di $E_k$ nullo.", locator: {}, section: "1. Equilibrio" },
+        // The place where the row ends falls inside the formula.
+        ...[0, 20, 40, 60].map((cut, index) => ({ id: `p${index + 2}`, text: `${long.slice(0, 150 - cut)} ${energy} e così via.`, locator: {}, section: `${index + 2}. Energia` })),
+      ],
+    });
+    db.exec(`
+      INSERT INTO chats(id,title,created_at,updated_at) VALUES('c1','Termodinamica',1,2);
+      INSERT INTO messages(id,chat_id,role,body,created_at) VALUES('m1','c1','user','Come sta in equilibrio?',1);
+    `);
+    db.prepare("INSERT INTO messages(id,chat_id,role,body,created_at) VALUES('m2','c1','assistant',?,2)").run(
+      "Quando i corpi si toccano \\(\\Delta T = T_1 - T_2\\) si annulla e lo scambio finisce, con \\(\\alpha\\) costante.",
+    );
+    db.close();
+    /** A raw command, dollar, brace or index outside a drawn formula. */
+    const raw = (row: ReturnType<typeof page.locator>) =>
+      row.evaluate((element) => {
+        const copy = element.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll(".katex").forEach((formula) => formula.remove());
+        return /[\\$_{}^]/.test(copy.textContent ?? "") ? copy.textContent : null;
+      });
+
+    await toLibrary(page);
+    await page.getByRole("combobox", { name: "Cerca in" }).click();
+    await clickSettled(page, page.locator('.ant-select-dropdown:visible .ant-select-item-option[title="Contenuto"]'));
+    await page.getByRole("textbox", { name: "Cerca nei brani" }).fill("pendolo");
+    await page.keyboard.press("Enter");
+    const hits = page.locator(".px-library-hit");
+    await expect(hits).toHaveCount(5);
+    await animationsSettled(page);
+    await saveShot(page, "search-math-library.png");
+    for (const hit of await hits.all()) expect(await raw(hit)).toBeNull();
+    await expect(hits.filter({ hasText: "1. Equilibrio" }).locator('annotation[encoding="application/x-tex"]')).toHaveText(["T_1 = T_2", "E_k"]);
+    await expect(page.locator(".px-library-hit .katex-error, .px-library-hit .px-formula-source")).toHaveCount(0);
+    await expectNoAxeViolations(page);
+
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+K" : "Control+K");
+    const finder = page.getByRole("dialog", { name: "Cerca" });
+    await finder.getByRole("combobox", { name: "Cerca" }).fill("scambio");
+    const found = finder.getByRole("option", { name: /^Termodinamica/ });
+    await expect(found.locator("mark")).toHaveText("scambio");
+    await animationsSettled(page);
+    await saveShot(page, "search-math-finder.png");
+    expect(await raw(found)).toBeNull();
+    await expect(found.locator(".katex").first()).toBeVisible();
+    await expectNoAxeViolations(page);
   } finally {
     await app.close();
     removeTestFolder(userData);

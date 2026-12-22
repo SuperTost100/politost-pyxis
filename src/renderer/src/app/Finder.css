@@ -107,6 +107,10 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+/* A long formula breaks between its parts, as the words around it do. */
+.px-finder-snippet .px-mathtext-view .katex {
+  white-space: normal;
+}
 .px-finder-snippet mark {
   background: transparent;
   color: var(--ink);
