@@ -21,6 +21,42 @@
   !insertmacro pyxisRemoveInstallerCopy
 !macroend
 
+; The study data is in %APPDATA%\politost-pyxis, and removing the app leaves it there. A person who uninstalls Pyxis is asked
+; whether it goes too, with "No" on Enter. An update runs this uninstaller with /S and --updated: it never asks and always
+; keeps the data, and so does any other silent run. electron-builder has already made this run silent when the macro
+; starts, so the command line is what tells the two apart.
+!macro customUnInit
+  Var /GLOBAL pyxisDeleteData
+  StrCpy $pyxisDeleteData "no"
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/S" $R1
+  ${if} ${Errors}
+  ${andIfNot} ${isUpdated}
+  ; Data moved to another folder from Settings is not here, and that folder is the student's own: it is left alone.
+  ${andIf} ${FileExists} "$APPDATA\politost-pyxis\workspace\pyxis.db"
+    ${if} $LANGUAGE == 1040
+      StrCpy $R1 "Vuoi eliminare anche i tuoi dati di studio?$\r$\n$\r$\nEsami, fonti, flashcard e chat sono in questo computer, nella cartella $APPDATA\politost-pyxis. Se li tieni, li ritrovi quando reinstalli Pyxis.$\r$\n$\r$\nLe copie di sicurezza, se le hai attivate, restano nella loro cartella (di solito Documenti\Pyxis backups).$\r$\n$\r$\nSì: elimina i dati. No: tienili."
+    ${else}
+      StrCpy $R1 "Do you want to delete your study data too?$\r$\n$\r$\nExams, sources, flashcards and chats are on this computer, in the folder $APPDATA\politost-pyxis. If you keep them, you find them again when you reinstall Pyxis.$\r$\n$\r$\nBackups, if you turned them on, stay in their folder (usually Documents\Pyxis backups).$\r$\n$\r$\nYes: delete the data. No: keep it."
+    ${endif}
+    ${if} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$R1" IDYES`
+      StrCpy $pyxisDeleteData "yes"
+    ${endif}
+  ${endif}
+!macroend
+
 !macro customUnInstall
   !insertmacro pyxisRemoveInstallerCopy
+  ${if} $pyxisDeleteData == "yes"
+    ClearErrors
+    RMDir /r "$APPDATA\politost-pyxis"
+    ${if} ${Errors}
+      ${if} $LANGUAGE == 1040
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Alcuni dati di studio sono ancora in $APPDATA\politost-pyxis, perché un altro programma li sta usando. Puoi eliminare tu la cartella."
+      ${else}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Some study data is still in $APPDATA\politost-pyxis, because another program is using it. You can delete the folder yourself."
+      ${endif}
+    ${endif}
+  ${endif}
 !macroend
