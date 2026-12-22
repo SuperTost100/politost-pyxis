@@ -11,6 +11,7 @@ import { CitedText } from "../../components/CitedText";
 import { openSourceViewer } from "../../components/SourceViewer";
 import type { RequestOutput } from "@shared/ipc";
 import { currentToolLabel } from "@shared/tool-names";
+import { cutLine } from "../../lib/cutLine";
 import { invoke } from "../../lib/ipc";
 import { DrillStopped } from "../plans/DrillStopped";
 import { useGapDrill } from "../plans/useGapDrill";
@@ -432,7 +433,7 @@ function Question({ item, number, planId }: { item: ResultItem; number: number; 
           aria-controls={body}
           onClick={() => setOpen((value) => !value)}
         >
-          <span className="px-res-q-line">
+          <span ref={cutLine} className="px-res-q-line">
             <span className="px-res-n">{number}</span>
             {" · "}
             <InlineMarkdown>{stemText(item.stem)}</InlineMarkdown>
