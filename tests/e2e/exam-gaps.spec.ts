@@ -620,6 +620,39 @@ test("with no AI tool connected, Colma says so and leads to Settings › AI tool
   }
 });
 
+test("with no AI tool connected, Rivedi gli errori pressed far down the exam's path brings its notice into view", async () => {
+  test.setTimeout(120_000);
+  const run = await start(null);
+  try {
+    const { app, page } = run;
+    run.db((handle) => setGaps(handle, [EIGHT[0]!, EIGHT[3]!, EIGHT[6]!]));
+    const path = page.getByRole("region", { name: "Percorso" });
+    const notice = path.locator(".px-notice").filter({ hasText: "Nessuno strumento AI è collegato" });
+    for (const width of [1280, 960]) {
+      await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]!.setContentSize(w, 800), width);
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
+      await openExam(page);
+      // The step of an open topic, at the end of the path: what is above the list has scrolled away.
+      await path.getByRole("button", { name: /^Massimi e minimi vincolati/ }).click();
+      const step = path.getByRole("button", { name: /^Rivedi gli errori, / }).last();
+      const list = path.getByRole("list", { name: /^Percorso/ }).first();
+      const pressAtTheTop = async () => {
+        await step.evaluate((element) => window.scrollBy({ top: element.getBoundingClientRect().top - 120, behavior: "instant" }));
+        expect(await list.evaluate((element) => element.getBoundingClientRect().top)).toBeLessThan(0);
+        await step.click();
+      };
+      await pressAtTheTop();
+      await expect(notice).toBeInViewport({ ratio: 1 });
+      await saveShot(page, `drill-notice/step-it-${width}.png`, { animations: "disabled" });
+      // Pressed again after scrolling back down, the notice comes into view again.
+      await pressAtTheTop();
+      await expect(notice).toBeInViewport({ ratio: 1 });
+    }
+  } finally {
+    await stop(run);
+  }
+});
+
 test("a drill whose AI tool has gone from the computer says which one, and leads to choosing another", async () => {
   test.setTimeout(120_000);
   const run = await start({ fail: "not-installed [claude]: spawn claude ENOENT" });
