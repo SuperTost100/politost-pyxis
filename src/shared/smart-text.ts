@@ -647,22 +647,41 @@ export const PASSAGE_MARK = String.raw`\[P\d+(?:\s*[,;]\s*P?\d+)*\]`;
 const SYNTAX_LEAD = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+|>[ \t]?)*(?:#{1,6}[ \t]+)?$/;
 
 /**
- * An aside that only points at passages, "(per esempio [P5] e [P12])": without its marks it would read "(per esempio e)".
- * `([P1])` alone is not one: with no word in it, it may be code or a set.
+ * What an aside says before each of its marks when it only points at them: at most one word that joins, then words that
+ * point or name the source. No phrase here is made of two others, so a text matches in one way only.
  */
-const MARK_ASIDE = new RegExp(
-  String.raw`\(((?:(?:per|ad) esempio|es\.|vedi(?: anche)?|cfr\.?|see(?: also)?|for example|e\.g\.),?[ \t]+)?(${PASSAGE_MARK}(?:(?:[ \t]*[,;][ \t]*|[ \t]+)(?:(?:e|ed|o|and|or)[ \t]+)?${PASSAGE_MARK})*)\)`,
-  "gi",
+const POINTS = [
+  "(?:per|ad) esempio|es|in particolare|soprattutto|vedi|si ved(?:a|ano)|cfr|confronta|come|anche|inoltre|infine|poi|cioè|ovvero",
+  "oltre (?:che|ad?)|insieme (?:con|ad?)|fino ad?|secondo|in|nel|nei|per|con|da|dal|dai|tra|fra|sia|(?:(?:i|la|il|le) )?(?:brani|brano|fonti|fonte)",
+  "for (?:example|instance)|e\\.g|i\\.e|especially|such as|see|cf|compare|also|then|as well as|as|besides|in addition to|including|from|by|with|both|(?:the )?(?:passages?|sources?)",
+].join("|");
+const BEFORE_MARK = new RegExp(
+  String.raw`^[ \t,;:.…]*(?:(?:e|ed|o|od|oppure|nonché|ma|ad?|and|or|but|to|&|–|-)(?![\p{L}\p{N}'’])[ \t,;:.…]*)?(?:(?:${POINTS})(?![\p{L}\p{N}'’])[ \t,;:.…]*)*$`,
+  "iu",
 );
-/** Leaves only the marks of such an aside, neighbours of the sentence they support. Code, formulas and links stay. */
+const AFTER_MARKS = /^[ \t,;:.…]*(?:(?:ecc|eccetera|etc|e altri|and others)(?!\p{L})[ \t.…]*)?$/iu;
+const ASIDE = /\(([^()\n]*)\)/g;
+const PASSAGE_MARKS = new RegExp(PASSAGE_MARK, "gi");
+
+/**
+ * Leaves only the marks of an aside that just points at passages, neighbours of the sentence they support: without them
+ * "(per esempio [P5] e [P12], oltre a [P3])" would read "(per esempio e, oltre a)". An aside that says anything else
+ * stays, and so does one with nothing but its marks, or a letter before them, which may be code, a set or a name:
+ * `([P1])`, "(a [P1])". Code, formulas and links stay.
+ */
 export function unwrapMarkAsides(text: string): string {
-  if (text.search(MARK_ASIDE) === -1) return text;
-  const skip = notProseRanges(text);
-  return text.replace(MARK_ASIDE, (all: string, lead: string | undefined, marks: string, at: number) =>
-    !inRanges(skip, at) && (lead || /\][ \t,;]+[a-z]/i.test(marks))
-      ? marks.replace(/\](?:[ \t,;]+(?:e|ed|o|and|or)?[ \t]*)\[/gi, "][")
-      : all,
-  );
+  let skip: Array<[number, number]> | null = null;
+  return text.replace(ASIDE, (all: string, body: string, at: number) => {
+    const marks = body.match(PASSAGE_MARKS);
+    if (!marks) return all;
+    const words = body.split(PASSAGE_MARKS);
+    const last = words.pop()!;
+    if (!AFTER_MARKS.test(last) || !words.every((part) => BEFORE_MARK.test(part))) return all;
+    // A single letter, or a sign, joins only between two marks.
+    const points = /\p{L}{2}|\p{L}\.\p{L}/u.test(words.join(" ") + last) || /[\p{L}&–]/u.test(words.slice(1).join(""));
+    if (!points || inRanges((skip ??= notProseRanges(text)), at)) return all;
+    return marks.join("");
+  });
 }
 
 /**

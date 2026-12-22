@@ -118,6 +118,9 @@ describe("removing citation marks", () => {
     expect(linkCitations("Ci sono altri appunti (per esempio [P5] e [P12]).", () => true)).toBe(
       "Ci sono altri appunti[](cite:p5)[](cite:p12).",
     );
+    const longer = "Ci sono altri appunti (per esempio [P1] e [P2], oltre a [P3] e [P4]).";
+    expect(plain(longer)).toBe("Ci sono altri appunti.");
+    expect(linkCitations(longer, () => true)).toBe("Ci sono altri appunti[](cite:p1)[](cite:p2)[](cite:p3)[](cite:p4).");
     expect(plain("Vale (vedi [P1]) sempre.")).toBe("Vale sempre.");
     expect(plain("Vale (vedi il grafico [P1]) sempre.")).toBe("Vale (vedi il grafico) sempre.");
     expect(plain("Si scrive `f(vedi [P1])`.")).toBe("Si scrive `f(vedi [P1])`.");
