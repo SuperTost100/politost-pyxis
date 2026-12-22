@@ -647,6 +647,25 @@ export const PASSAGE_MARK = String.raw`\[P\d+(?:\s*[,;]\s*P?\d+)*\]`;
 const SYNTAX_LEAD = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+|>[ \t]?)*(?:#{1,6}[ \t]+)?$/;
 
 /**
+ * An aside that only points at passages, "(per esempio [P5] e [P12])": without its marks it would read "(per esempio e)".
+ * `([P1])` alone is not one: with no word in it, it may be code or a set.
+ */
+const MARK_ASIDE = new RegExp(
+  String.raw`\(((?:(?:per|ad) esempio|es\.|vedi(?: anche)?|cfr\.?|see(?: also)?|for example|e\.g\.),?[ \t]+)?(${PASSAGE_MARK}(?:(?:[ \t]*[,;][ \t]*|[ \t]+)(?:(?:e|ed|o|and|or)[ \t]+)?${PASSAGE_MARK})*)\)`,
+  "gi",
+);
+/** Leaves only the marks of such an aside, neighbours of the sentence they support. Code, formulas and links stay. */
+export function unwrapMarkAsides(text: string): string {
+  if (text.search(MARK_ASIDE) === -1) return text;
+  const skip = notProseRanges(text);
+  return text.replace(MARK_ASIDE, (all: string, lead: string | undefined, marks: string, at: number) =>
+    !inRanges(skip, at) && (lead || /\][ \t,;]+[a-z]/i.test(marks))
+      ? marks.replace(/\](?:[ \t,;]+(?:e|ed|o|and|or)?[ \t]*)\[/gi, "][")
+      : all,
+  );
+}
+
+/**
  * Replaces each run of neighbouring marks ("[P1], [P2]") with `render(run)`, and touches whitespace only next to a run. The
  * commas and semicolons between the marks only separate them, so they go with the run; the sentence's own punctuation
  * after it stays. After prose, the spaces before the run go too, and the ones after it when punctuation follows, so
@@ -706,7 +725,7 @@ export function splitCitationGroups(markdown: string): string {
  * pyxis-* blocks are JSON that carries marks too.
  */
 export function stripPassageRefsOutsideCode(markdown: string): string {
-  return replaceMarkRuns(markdown, PASSAGE_REF, () => "");
+  return replaceMarkRuns(unwrapMarkAsides(markdown), PASSAGE_REF, () => "");
 }
 
 export type SmartSection = { title: string; start: number; end: number };

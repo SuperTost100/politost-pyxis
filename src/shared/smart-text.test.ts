@@ -332,6 +332,17 @@ describe("smart text", () => {
   });
 });
 
+describe("an aside that only points at passages", () => {
+  it("goes with its marks in a copied or exported reply, outside code", () => {
+    expect(stripPassageRefsOutsideCode("Ci sono altri appunti (per esempio [P5] e [P12]). Usa `f(vedi [P1])`.")).toBe(
+      "Ci sono altri appunti. Usa `f(vedi [P1])`.",
+    );
+    const kept = "$$([P1] e [P2])$$\n\n[il testo (vedi [P1])](https://example.com)";
+    expect(stripPassageRefsOutsideCode(kept)).toBe(kept);
+    expect(stripPassageRefsOutsideCode("Vale (se $a > 0$ [P1]) sempre.")).toBe("Vale (se $a > 0$) sempre.");
+  });
+});
+
 describe("figure blocks", () => {
   const png =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

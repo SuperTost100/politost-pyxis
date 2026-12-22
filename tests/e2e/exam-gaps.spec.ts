@@ -619,3 +619,21 @@ test("with no AI tool connected, Colma says so and leads to Settings › AI tool
     await stop(run);
   }
 });
+
+test("a drill whose AI tool has gone from the computer says which one, and leads to choosing another", async () => {
+  test.setTimeout(120_000);
+  const run = await start({ fail: "not-installed [claude]: spawn claude ENOENT" });
+  try {
+    const { page } = run;
+    run.db((handle) => setGaps(handle, [EIGHT[0]!]));
+    await openExam(page);
+    await page.getByRole("button", { name: /^Colma: Confondi/ }).click();
+    writeFileSync(run.release, "");
+    const notice = page.locator(".px-gp-sheet .px-notice");
+    await expect(notice).toContainText("Claude non è più su questo computer.");
+    await notice.getByRole("button", { name: "Scegli un altro strumento" }).click();
+    await expect(page).toHaveURL(/#\/settings\/engines$/);
+  } finally {
+    await stop(run);
+  }
+});

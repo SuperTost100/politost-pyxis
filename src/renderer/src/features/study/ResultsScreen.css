@@ -524,3 +524,14 @@
     transition: none;
   }
 }
+
+/* The summary is a narrow column: a notice's button goes under its sentence, which would otherwise break every two words. */
+.px-res-summary .px-notice {
+  flex-wrap: wrap;
+}
+.px-res-summary .px-notice-body {
+  flex-basis: calc(100% - 26px);
+}
+.px-res-summary .px-notice-actions {
+  margin-left: auto;
+}

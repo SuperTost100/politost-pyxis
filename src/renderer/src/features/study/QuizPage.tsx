@@ -859,7 +859,8 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
         ? t("quiz.buildCancelled")
         : buildFailure
           ? `${t("quiz.buildStopped")} ${buildFailure.text}`
-          : t("quiz.buildFailed")}
+          : // A quiz that came with an exam from elsewhere has no job to run again.
+            t(session.data?.jobId ? "quiz.buildFailed" : "quiz.buildUnfinished")}
     </ErrorState>
   ) : null;
   // The results screen: the score counts every answer not marked wrong by the student.

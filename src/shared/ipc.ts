@@ -1986,6 +1986,8 @@ export const requests = {
         jobId: z.string(),
         state: z.string(),
         attemptId: z.string().nullable(),
+        /** Why the job failed, as the jobs list has it. */
+        error: z.string().nullable(),
       })
       .nullable(),
   },

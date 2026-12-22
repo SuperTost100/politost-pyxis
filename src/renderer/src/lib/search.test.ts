@@ -27,14 +27,9 @@ describe("snippetText", () => {
     );
   });
 
-  it("leaves out the marks of a PoliTost book's boxes and keeps their text", () => {
-    expect(snippetText('Le misure si ripetono.\n\n:::\n\n:::mistake{id="2.2"}\nNon sommare gli errori.\n:::')).toBe(
-      "Le misure si ripetono. Non sommare gli errori.",
-    );
-    expect(snippetText('::: :::mistake{id="2.2"} Non sommare gli errori alle 10:30.')).toBe("Non sommare gli errori alle 10:30.");
-    // A box's title is on the page, so it stays, whatever it holds.
-    expect(snippetText(':::mistake{id="2.2" title="Insieme A}B"}\nNon sommare gli errori.\n:::')).toBe(
-      "Insieme A}B Non sommare gli errori.",
+  it("shows a PoliTost book's box as its name, its title and its text, with no marks", () => {
+    expect(snippetText('Le misure si ripetono.\n\n:::mistake{id="14.1" title="confondere $Q$ e $W$"}\nNon sommare gli errori.\n:::')).toBe(
+      "Le misure si ripetono. Errore tipico: confondere Q e W Non sommare gli errori.",
     );
     expect(snippetText("Usa a:::b come separatore.")).toBe("Usa a:::b come separatore.");
   });

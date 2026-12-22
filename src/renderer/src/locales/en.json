@@ -1816,6 +1816,7 @@
     "waitingMore_other": "Waiting for {{count}} more questions",
     "buildFailed": "Writing stopped before the questions were ready. Retry to pick up this session.",
     "buildStopped": "Writing stopped before the questions were ready.",
+    "buildUnfinished": "This quiz was never written to the end, so you can't hand it in. Prepare a new one.",
     "partialStopped_one": "{{ready}} of {{total}} ready: 1 question left to write.",
     "partialStopped_other": "{{ready}} of {{total}} ready: {{count}} questions left to write.",
     "buildCancelled": "Question preparation was cancelled. Retry to continue this session.",
@@ -3524,6 +3525,7 @@
     },
     "errors": {
       "not-installed": "The program is not installed.",
+      "notInstalledNamed": "{{name}} is no longer on this computer.",
       "not-logged-in": "You're signed out of this AI tool. Sign in again in Settings, AI tools.",
       "unsupported": "This AI tool is not available.",
       "invalid-selection": "That choice is not valid.",

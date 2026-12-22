@@ -57,6 +57,8 @@ export function engineErrorView(
 ): EngineErrorView {
   // Every screen says the same thing when no tool is connected, and offers the same way to connect one. A failure
   // stored from before a tool was connected says it can run now, and the screen offers its own Riprova.
+  // The tool a job ran on is no longer on this computer: with no other one connected that is the same thing.
+  if (key === "engines.errors.not-installed" && !connectedNow) return { key: ENGINE_MISSING, params: {}, connect: true };
   if (key === ENGINE_MISSING)
     return connectedNow ? { key: `${ENGINE_MISSING}-since`, params: {} } : { key, params: {}, connect: true };
   // A saved error that names a tool Pyxis no longer offers is history: it says what the work was set to run on, and
@@ -82,6 +84,8 @@ export function engineErrorView(
           ...(limitedUntil && limitedUntil > now ? { until: limitedUntil } : {}),
         }
       : { key, params: {}, chooseTool: true };
+  if (key === "engines.errors.not-installed" && provider)
+    return { key: "engines.errors.notInstalledNamed", params: { name: name ?? ENGINE_NAMES[provider] ?? provider }, chooseTool: true };
   if (key === "engines.errors.network" && provider)
     return { key: "engines.errors.networkNamed", params: { name: name ?? ENGINE_NAMES[provider] ?? provider } };
   if (key !== "engines.errors.not-logged-in" || !provider)
