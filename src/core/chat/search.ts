@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { lineFormula, mathSpans } from "../../shared/math-delimiters";
+import { codeRanges } from "../../shared/outside-code";
 import { plainTitle } from "../../shared/spoken-math";
 import { visibleText } from "./visible";
 
@@ -66,8 +67,13 @@ function find(
   return first;
 }
 
-/** Where the formulas of a message are, in any of the delimiters the app draws. */
-function formulaSpans(text: string): Array<[number, number]> {
+/** Where the formulas of a message are, in any of the delimiters the app draws. The dollar signs of code are not theirs. */
+function formulaSpans(message: string): Array<[number, number]> {
+  let text = message;
+  // Only a message with both code and a formula or a dollar sign needs the parser.
+  if (/[$\\]/.test(message) && /`|~~~|^(?: {4}|\t)/m.test(message))
+    for (const [from, to] of codeRanges(message))
+      text = text.slice(0, from) + text.slice(from, to).replace(/[^\n]/g, "x") + text.slice(to);
   const dollars = mathSpans(text);
   const others = [...text.matchAll(/\\\([^\n]+?\\\)|\\\[[\s\S]+?\\\]/g)]
     .map((match): [number, number] => [match.index, match.index + match[0].length])
@@ -78,6 +84,7 @@ function formulaSpans(text: string): Array<[number, number]> {
 /**
  * The words around the match on one line, its formulas between single dollar signs for the screen to draw. No formula is
  * cut: a match inside one marks all of it, one at the edge is left out, and "…" stands for one too tall for the line.
+ * Any other dollar sign is escaped, so the screen does not take it for a formula's.
  */
 function snippetOf(
   text: string,
@@ -96,6 +103,7 @@ function snippetOf(
     if (open < from && from < close) from = close;
     if (open < to && to < close) to = open;
   }
+  const words = (start: number, end: number) => text.slice(start, end).replace(/(?<!\\)\$/g, "\\$");
   const line = (start: number, end: number) => {
     let out = "";
     let done = start;
@@ -103,10 +111,10 @@ function snippetOf(
       if (open < start || close > end) continue;
       const width = text[open] === "$" && text[open + 1] !== "$" ? 1 : 2;
       const latex = lineFormula(text.slice(open + width, close - width));
-      out += text.slice(done, open) + (latex === null ? "…" : `$${latex}$`);
+      out += words(done, open) + (latex === null ? "…" : `$${latex}$`);
       done = close;
     }
-    return (out + text.slice(done, end)).replace(/\s+/g, " ");
+    return (out + words(done, end)).replace(/\s+/g, " ");
   };
   const before = `${from > 0 ? "…" : ""}${line(from, at.start).trimStart()}`;
   const match = line(at.start, at.end);

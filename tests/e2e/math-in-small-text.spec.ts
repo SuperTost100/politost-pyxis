@@ -80,7 +80,7 @@ test("Search: a passage and a chat message draw their formulas in a result, and 
     db.exec(`
       INSERT INTO chats(id,title,created_at,updated_at) VALUES('c2','Un file',1,1);
       INSERT INTO messages(id,chat_id,role,body,created_at) VALUES('m3','c2','user','Che cosa salva?',1);
-      INSERT INTO messages(id,chat_id,role,body,created_at) VALUES('m4','c2','assistant','Il programma salva \`x^{2}+1\` nel registro.',2);
+      INSERT INTO messages(id,chat_id,role,body,created_at) VALUES('m4','c2','assistant','Il programma salva \`x^{2}+1\` in \`$HOME/dati:$PWD\` nel registro.',2);
     `);
     db.close();
     /** A raw command, dollar, brace or index outside a drawn formula. */
@@ -123,6 +123,7 @@ test("Search: a passage and a chat message draw their formulas in a result, and 
     const file = finder.getByRole("option", { name: /^Un file/ });
     await expect(file.locator("mark")).toHaveText("registro");
     await expect(file).toContainText("x^{2}+1");
+    await expect(file).toContainText("$HOME/dati:$PWD");
     await expect(file.locator(".katex")).toHaveCount(0);
   } finally {
     await app.close();

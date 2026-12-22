@@ -98,6 +98,15 @@ describe("searchChats", () => {
     expect(searchChats(db, "soluzione")[0]!.snippet!.text).toBe("Vale … ha soluzione.");
   });
 
+  it("leaves the dollar signs of code as text, and still finds the formula after it", () => {
+    const { db, chat, message } = setup();
+    chat("a", "Chat", 1);
+    message("a", "assistant", "Il registro è in `$HOME/dati:$PWD`,$x^2$ no.\n\n```sh\necho $A:$B\n```\n\nFine a 5\\$ netti.");
+    const { text } = searchChats(db, "registro")[0]!.snippet!;
+    expect(text).toMatch(/^Il registro è in `\\\$HOME\/dati:\\\$PWD`,\$x\^2\$ no\./);
+    expect(searchChats(db, "netti")[0]!.snippet!.text).toMatch(/echo \\\$A:\\\$B ``` Fine a 5\\\$ netti\.$/);
+  });
+
   it("does not search the stored followups, checks, check fences or citation markers", () => {
     const { db, chat, message } = setup();
     chat("a", "Chat", 1);
