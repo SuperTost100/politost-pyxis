@@ -18,7 +18,7 @@ import { sizeText } from "../../components/SourceRow";
 import { SourceDetails } from "../../components/SourceDetails";
 import "./LibraryPanel.css";
 import { FILE_KINDS } from "@shared/file-kind";
-import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { EmptyArt } from "../../components/EmptyArt";
@@ -49,6 +49,7 @@ import { SkeletonRows } from "../../components/Skeleton";
 import { Logo } from "../../components/Logo";
 import { LinkedFolders } from "./LinkedFolders";
 import { PLAN_NAME } from "../../app/OpenedPlans";
+import { setImportsLeft } from "../../lib/importing";
 import { linkPreviewText } from "./linkPreview";
 
 const messageKeyOf = (err: unknown): string =>
@@ -283,11 +284,13 @@ export function LibraryPanel({
       };
       let firstError: unknown;
       // Files added together are one request, which Attività shows as one row.
+      const run = crypto.randomUUID();
       const batch =
         paths.length > 1 ? { id: crypto.randomUUID(), ...(input.folder ? { folder: input.folder } : {}) } : undefined;
       try {
         for (const [index, path] of paths.entries()) {
           setProgress({ done: index, total: paths.length, name: fileName(path) });
+          setImportsLeft(run, paths.length - index);
           try {
             const preview = await invoke("sources.preview", { path });
             if (preview.blurry)
@@ -344,6 +347,7 @@ export function LibraryPanel({
         }
       } finally {
         setProgress(null);
+        setImportsLeft(run, 0);
         // One sort for the files the run added, also when a refusal stopped it: those files are in.
         await sortAdded(outcome.added);
         // Files already in stay out of the checklist, whether the run finished or stopped on a refusal.
@@ -714,6 +718,9 @@ export function LibraryPanel({
   }
   function closeAdd() {
     setAddOpen(false);
+    // What went wrong in the dialog was said there, and goes with it.
+    setError(null);
+    setAgain(null);
     setResult(null);
     setFolderFiles([]);
     setFolderScanned(null);
@@ -1109,6 +1116,37 @@ export function LibraryPanel({
       ) : null}
     </Dialog>
   );
+  // Files dropped anywhere on the Library page import as the add dialog's drop zone does, in that dialog, which shows
+  // the import and its result. The page listens on the document, since a short Library ends well above the window's foot.
+  // A zone that took the drop itself (the dialog's) has already marked it handled, and a shared plan's file goes on to
+  // the window, which opens its review (`OpenedPlans`).
+  const takeDrop = useRef<(event: DragEvent) => void>(() => undefined);
+  takeDrop.current = (event) => {
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (event.defaultPrevented || !files.length || files.some((file) => PLAN_NAME.test(file.name))) return;
+    event.preventDefault();
+    if (add.isPending) return;
+    setAddTab("file");
+    setError(null);
+    setAgain(null);
+    setAddOpen(true);
+    add.mutate({ dropped: files, keepOpen: true });
+  };
+  useEffect(() => {
+    if (importOnly) return;
+    const drop = (event: DragEvent) => takeDrop.current(event);
+    const over = (event: DragEvent) => {
+      if (event.defaultPrevented || !event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+    };
+    document.addEventListener("dragover", over);
+    document.addEventListener("drop", drop);
+    return () => {
+      document.removeEventListener("dragover", over);
+      document.removeEventListener("drop", drop);
+    };
+  }, [importOnly]);
   if (importOnly) return addDialog;
   const loadFailed = list.isError && !list.data;
   const empty = list.isSuccess && sources.length === 0;
@@ -1148,34 +1186,8 @@ export function LibraryPanel({
     items: [{ key: "books", label: t("books.open") }],
     onClick: () => setBooksOpen(true),
   };
-  // Files dropped anywhere on the Library page import as the add dialog's drop zone does, in that dialog, which shows
-  // the import and its result. A zone that took the drop itself (the dialog's) has already marked it handled, and a
-  // shared plan's file goes on to the window, which opens its review (`OpenedPlans`).
-  const pageDrop = (event: ReactDragEvent) =>
-    !importOnly &&
-    !event.defaultPrevented &&
-    event.dataTransfer.types.includes("Files") &&
-    !Array.from(event.dataTransfer.files).some((file) => PLAN_NAME.test(file.name));
   return (
-    <div
-      className="px-library"
-      onDragOver={(event) => {
-        if (importOnly || event.defaultPrevented || !event.dataTransfer.types.includes("Files")) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
-      }}
-      onDrop={(event) => {
-        if (!pageDrop(event)) return;
-        event.preventDefault();
-        const files = Array.from(event.dataTransfer.files);
-        if (!files.length || add.isPending) return;
-        setAddTab("file");
-        setError(null);
-        setAgain(null);
-        setAddOpen(true);
-        add.mutate({ dropped: files, keepOpen: true });
-      }}
-    >
+    <div className="px-library">
       {addDialog}
       <FreeBooks open={booksOpen} onClose={() => setBooksOpen(false)} />
       <PdfPasswordDialog
@@ -1278,7 +1290,7 @@ export function LibraryPanel({
         />
       )}
       {warning ? <Notice tone="warning">{warning}</Notice> : null}
-      {errorView}
+      {addOpen ? null : errorView}
       {info ? <Notice tone="info">{info}</Notice> : null}
       {subjectsFailed ? (
         <LoadError onRetry={() => void subjects.refetch()}>{t("sources.shelf.subjectsFailed")}</LoadError>

@@ -31,7 +31,8 @@ export function Shell() {
   // query. This runs before the page's own effects, so a page that scrolls itself on arrival (a chat to its last reply,
   // Settings to a section's link) still does.
   const navigationType = useNavigationType();
-  const shownPath = useRef(location.pathname);
+  // Null until the shell has shown a page: a lesson or a review has no shell, so leaving one draws it anew.
+  const shownPath = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (shownPath.current === location.pathname) return;
     shownPath.current = location.pathname;

@@ -21,6 +21,7 @@ import {
 } from "./pathRows";
 import { keepsLessonStep, partPath, partsHeading, partsLine, type Outline } from "./partsText";
 import { reopenPath, stepPath } from "./reopen";
+import { DrillStopped } from "./DrillStopped";
 import type { useGapDrill } from "./useGapDrill";
 import "./PlanPath.css";
 
@@ -318,17 +319,7 @@ export function PlanPath({
           {t("plans.path.hoursHint")}
         </Notice>
       ) : null}
-      {drill.stopped != null ? (
-        <Notice
-          tone="danger"
-          action={{
-            label: t("components.notice.retry"),
-            onClick: drill.retry,
-          }}
-        >
-          {t(drill.readFailed ? "examPage.reviewReadFailed" : "examPage.reviewFailed")}
-        </Notice>
-      ) : null}
+      <DrillStopped drill={drill} failed={t("examPage.reviewFailed")} readFailed={t("examPage.reviewReadFailed")} />
       <ol
         className="px-xpath-list"
         aria-label={t("plans.path.label", { count: rows.length })}

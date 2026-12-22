@@ -8,11 +8,11 @@ import { Logo } from "../../components/Logo";
 import { openMakeCards } from "../../components/MakeCardsDialog";
 import { MarkdownView } from "../../components/MarkdownView";
 import { CitedText } from "../../components/CitedText";
-import { Notice } from "../../components/Notice";
 import { openSourceViewer } from "../../components/SourceViewer";
 import type { RequestOutput } from "@shared/ipc";
 import { currentToolLabel } from "@shared/tool-names";
 import { invoke } from "../../lib/ipc";
+import { DrillStopped } from "../plans/DrillStopped";
 import { useGapDrill } from "../plans/useGapDrill";
 import { useGradeScale, type GradeFormat } from "../../lib/useGradeScale";
 import { questionPoints, stemText, type AnswerSource, type Citation } from "./quizText";
@@ -311,11 +311,7 @@ export function ResultsScreen({
           )}
           {secondary}
         </div>
-        {drill.stopped !== null ? (
-          <Notice tone="danger" action={{ label: t("components.notice.retry"), onClick: drill.retry }}>
-            {t(drill.readFailed ? "examPage.reviewReadFailed" : "examPage.reviewFailed")}
-          </Notice>
-        ) : null}
+        <DrillStopped drill={drill} failed={t("examPage.reviewFailed")} readFailed={t("examPage.reviewReadFailed")} />
         {extra ? <div className="px-res-extra">{extra}</div> : null}
         {after ? <p className="small px-res-after">{after}</p> : null}
         {topics.length ? (

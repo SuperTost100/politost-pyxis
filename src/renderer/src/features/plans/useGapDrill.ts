@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
+import { errorParams, errorProvider } from "../../lib/engineErrorView";
 import { invoke } from "../../lib/ipc";
 import { useStillHere } from "../../lib/useStillHere";
 import { cancelsStoppedStart, drillQuizPath, drillStatus, readDrillRequest, stoppedTopic } from "./gapDrillRequest";
@@ -28,6 +29,8 @@ export function useGapDrill(planId: string, { replace = false }: { replace?: boo
   } | null>(null);
   // The topic of a drill that could not be started: there is no job to read, so Retry needs it kept here.
   const [failedTopic, setFailedTopic] = useState<string | null>(null);
+  // Why that start failed, when the AI tool is the reason.
+  const [error, setError] = useState<{ key: string; provider?: string; params: Record<string, unknown> } | null>(null);
   // The gap of the last drill asked for, which Retry asks for again; the path's drills name a topic only.
   const lastGap = useRef<string | undefined>(undefined);
   const drillRead = useQuery({
@@ -77,6 +80,7 @@ export function useGapDrill(planId: string, { replace = false }: { replace?: boo
     const mine = (latestStart.current += 1);
     latestDrill.current = { topicId, gapId };
     setFailedTopic(null);
+    setError(null);
     lastGap.current = gapId;
     setDrill({ topicId, gapId });
     try {
@@ -93,10 +97,12 @@ export function useGapDrill(planId: string, { replace = false }: { replace?: boo
       // Only the drill this start made: the student may have asked for another one, or dismissed it, in the meantime.
       setDrill((current) => (current && current.topicId === topicId && current.gapId === gapId ? { ...current, jobId } : current));
       await client.invalidateQueries({ queryKey: ["gap-drill", planId] });
-    } catch {
+    } catch (err) {
       // A start the student stopped, or one a later start replaced, has nothing to say.
       if (mine !== latestStart.current || stoppedStart.current >= mine) return;
       setDrill(null);
+      const key = err && typeof err === "object" && "messageKey" in err ? String(err.messageKey) : "";
+      if (key.startsWith("engines.errors.")) setError({ key, provider: errorProvider(err), params: errorParams(err) });
       setFailedTopic(topicId);
     }
   }
@@ -126,6 +132,8 @@ export function useGapDrill(planId: string, { replace = false }: { replace?: boo
     preparing: preparing ? (drill?.topicId ?? null) : null,
     /** The topic whose drill stopped, with nothing to open. */
     stopped,
+    /** The AI tool's error that kept the drill from starting, or null when something else did. */
+    error: failedTopic === null ? null : error,
     /** The drill's state could not be read, so it is not known to have stopped. */
     readFailed,
     /** Reads the drill again after a failed read; otherwise starts the stopped drill again. */

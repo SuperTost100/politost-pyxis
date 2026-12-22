@@ -1621,6 +1621,7 @@
     "reading": "Leggo le domande",
     "readFailed": "Pyxis non è riuscito a leggere le domande di questo appello.",
     "readCancelled": "Lettura interrotta.",
+    "readInterrupted": "Pyxis si è chiuso durante la lettura. Puoi riprenderla.",
     "retry": "Riprova",
     "resume": "Riprendi",
     "style": "Le simulazioni copiano questi appelli: {{facts}}.",

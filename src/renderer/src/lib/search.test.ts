@@ -27,6 +27,13 @@ describe("snippetText", () => {
     );
   });
 
+  it("leaves out the marks of a PoliTost book's boxes and keeps their text", () => {
+    expect(snippetText('Le misure si ripetono.\n\n:::\n\n:::mistake{id="2.2"}\nNon sommare gli errori.\n:::')).toBe(
+      "Le misure si ripetono. Non sommare gli errori.",
+    );
+    expect(snippetText('::: :::mistake{id="2.2"} Non sommare gli errori alle 10:30.')).toBe("Non sommare gli errori alle 10:30.");
+  });
+
   it("shows formulas and code as written, without their delimiters, and stops at the length asked for", () => {
     expect(snippetText("Se $a_n$ e $b_n$ convergono, anche $a_n + b_n$ converge.")).toBe(
       "Se a_n e b_n convergono, anche a_n + b_n converge.",

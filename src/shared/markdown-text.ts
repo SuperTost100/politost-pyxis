@@ -7,8 +7,12 @@ const WORDS = new Set(["text", "inlineCode", "inlineMath", "math", "code"]);
 /** Nothing a reader sees as text: markup, pictures and the targets of reference links. */
 const HIDDEN = new Set(["html", "image", "imageReference", "definition", "footnoteDefinition"]);
 
+/** The marks of a PoliTost book's boxes (`:::mistake{id="2.2"}` and the `:::` that ends one). */
+const BOX_MARKS = /:{3,}(?:\w+(?:\{[^}]*\})?)?/g;
+
 function readable(node: MdNode): string {
   if (HIDDEN.has(node.type)) return "";
+  if (node.type === "text") return (node.value ?? "").replace(BOX_MARKS, " ");
   if (WORDS.has(node.type)) return node.value ?? "";
   if (node.type === "break") return " ";
   return (node.children ?? []).map(readable).join(INLINE.has(node.type) ? "" : " ");

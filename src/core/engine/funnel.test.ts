@@ -131,6 +131,25 @@ afterEach(() => {
 });
 
 describe("runTurn", () => {
+  it("limits how often Claude Code tries again when it can't be reached, and keeps a limit the student set", async () => {
+    const before = process.env.CLAUDE_CODE_MAX_RETRIES;
+    const limit = async () => {
+      closeFunnel();
+      run.mockResolvedValueOnce({ text: "ok" });
+      await runTurn({ selection: { provider: "claude", model: "m" }, prompt: "hi" });
+      return process.env.CLAUDE_CODE_MAX_RETRIES;
+    };
+    try {
+      delete process.env.CLAUDE_CODE_MAX_RETRIES;
+      expect(await limit()).toBe("5");
+      process.env.CLAUDE_CODE_MAX_RETRIES = "2";
+      expect(await limit()).toBe("2");
+    } finally {
+      if (before === undefined) delete process.env.CLAUDE_CODE_MAX_RETRIES;
+      else process.env.CLAUDE_CODE_MAX_RETRIES = before;
+    }
+  });
+
   it.each(["antigravity", "claude"] as const)(
     "runs %s with text-only access in the scratch folder",
     async (provider) => {

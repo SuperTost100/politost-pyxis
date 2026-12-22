@@ -22,6 +22,7 @@ import {
   startLiveBackupWorker,
 } from "./auto-backup";
 import { commitRestore, RestoreRecoveryRequired } from "./restore-commit";
+import { ImportGuard, leaveImportDialog } from "./leave-import";
 import { StudyReminders } from "./reminders";
 import {
   isReminderTime,
@@ -749,15 +750,25 @@ function createWindow(route?: string): void {
   });
   mainWindow.on("resize", saveBoundsSoon);
   mainWindow.on("move", saveBoundsSoon);
-  mainWindow.on("close", () => {
+  mainWindow.on("close", (event) => {
+    if (importGuard.holds(() => mainWindow?.close())) {
+      event.preventDefault();
+      return;
+    }
     clearTimeout(boundsTimer);
     saveBounds();
   });
   // On macOS the app outlives its window; core restart messages must not reach a destroyed one. Elsewhere the app is
   // its main window: the hidden windows that run work for it stay open after they answer, so `window-all-closed` cannot
   // be what ends it (see `main-window.ts`).
+  // A reload or a crash ends what the page was adding.
+  mainWindow.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) importGuard.reset();
+  });
+  mainWindow.webContents.on("render-process-gone", () => importGuard.reset());
   mainWindow.on("closed", () => {
     mainWindow = null;
+    importGuard.reset();
     if (endsWithMainWindow(process.platform)) app.quit();
   });
 
@@ -1089,6 +1100,15 @@ function installMenu(): void {
 function installSpellChecker(): void {
   applySpellCheckerLanguages(session.defaultSession, menuLanguage ?? systemLanguage());
 }
+
+/** Asks before a close or a quit that would lose files still being added. */
+const importGuard = new ImportGuard(async (left) => {
+  const options = leaveImportDialog(menuLanguage ?? systemLanguage(), left);
+  const { response } = mainWindow
+    ? await dialog.showMessageBox(mainWindow, options)
+    : await dialog.showMessageBox(options);
+  return response === 1;
+});
 
 let newerWorkspaceShown = false;
 
@@ -1442,6 +1462,10 @@ function registerIpc(): void {
     menuLanguage = language;
     installMenu();
     installSpellChecker();
+  });
+  ipcMain.on(mainChannels.importing, (event, left: unknown) => {
+    if (event.sender.id !== mainWindow?.webContents.id) return;
+    if (Number.isSafeInteger(left) && (left as number) >= 0) importGuard.set(left as number);
   });
   ipcMain.handle(mainChannels.navState, (event, state: unknown) => {
     requireMainSender(event, "menu-untrusted-sender");
@@ -2067,6 +2091,11 @@ let installerAfterQuit: string | null = null;
 let quitAfterAutoBackup = false;
 
 app.on("before-quit", (event) => {
+  // First, before anything below stops: the student may choose to stay.
+  if (importGuard.holds(() => app.quit())) {
+    event.preventDefault();
+    return;
+  }
   // No check may start a backup from here on. A running one is stopped below.
   autoBackups?.dispose();
   reminders?.dispose();

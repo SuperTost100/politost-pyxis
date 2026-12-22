@@ -367,6 +367,7 @@ const bridge: PyxisBridge = {
     ipcRenderer.invoke(mainChannels.updatesCheck, force === true),
   setMenuLanguage: (language: MenuLanguage) =>
     ipcRenderer.invoke(mainChannels.menuLanguage, language),
+  setImporting: (left) => ipcRenderer.send(mainChannels.importing, left),
   setNavState: (state: NavState) => ipcRenderer.invoke(mainChannels.navState, state),
   onMenuCommand: (cb) => {
     const listener = (_event: unknown, command: unknown) => {

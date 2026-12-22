@@ -14,7 +14,8 @@
   white-space: nowrap;
 }
 .px-formula-run > .katex {
-  white-space: normal;
+  /* A row kept on one line sets --formula-wrap to nowrap, or its formulas would still break. */
+  white-space: var(--formula-wrap, normal);
 }
 .px-formula-run > .katex > .katex-html > .katex-base:last-child {
   display: inline;

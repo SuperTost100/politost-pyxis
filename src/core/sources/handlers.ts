@@ -842,15 +842,16 @@ export function sourceHandlers(
     remove(input: { sourceId: string; confirmed: boolean }) {
       try {
         const result = removeSource(db, input.sourceId, input.confirmed);
-        // An import or index still working on the source stops, so it does not keep reading a file nobody sees.
+        // An import or index still working on the source stops, so it does not keep reading a file nobody sees. It also
+        // leaves Attività, where resuming it could only fail.
         if (result.removed) {
           const jobs = db
             .prepare(
               `SELECT id FROM jobs WHERE kind IN ('source-import', 'source-import-vision', 'source-index', 'source-ocr')
-               AND json_extract(params_json, '$.sourceId') = ? AND state IN ('queued', 'running', 'interrupted')`,
+               AND json_extract(params_json, '$.sourceId') = ? AND state <> 'succeeded'`,
             )
             .all(input.sourceId) as Array<{ id: string }>;
-          for (const job of jobs) runner.cancel(job.id);
+          for (const job of jobs) runner.discard(job.id);
         }
         return result;
       } catch (err) {

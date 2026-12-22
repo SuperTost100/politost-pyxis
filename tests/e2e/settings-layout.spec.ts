@@ -369,6 +369,26 @@ test("every Settings page and every page opened from the profile menu starts at 
     await expect(page.getByRole("heading", { level: 1, name: "Profilo" })).toBeInViewport({ ratio: 1 });
     expect(await scrolled()).toBe(0);
 
+    // So does Settings from a page with no sidebar, such as a lesson, a review or a tool. The body is made tall, so any
+    // page of the test can be scrolled.
+    await page.evaluate(() => {
+      document.body.style.minHeight = "3000px";
+      location.hash = "/tools/python";
+    });
+    await expect(page.locator(".px-side")).toHaveCount(0);
+    await toBottom();
+    // The application menu's Impostazioni… opens it there.
+    await app.evaluate(({ Menu, BrowserWindow }) => {
+      const item = Menu.getApplicationMenu()!.getMenuItemById("settings")!;
+      item.click(undefined, BrowserWindow.getAllWindows()[0], undefined);
+    });
+    await expect(page).toHaveURL(/#\/settings/);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    await expect.poll(scrolled).toBe(0);
+    await page.evaluate(() => {
+      document.body.style.minHeight = "";
+    });
+
     // Narrow, the sidebar is a column of icons, and none of them stays lit either.
     await page.setViewportSize({ width: 960, height: 600 });
     await expect(page.locator(".px-side[data-folded]")).toHaveCount(1);

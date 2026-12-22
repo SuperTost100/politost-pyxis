@@ -72,7 +72,8 @@ export function ExamSessionsField({
               </div>
             ) : null}
             <div className="px-session-grid">
-              <div className="px-form-field">
+              {/* The month is an abbreviation ("apr"), which the spell checker would underline. */}
+              <div className="px-form-field" spellCheck={false}>
                 <label className="label" htmlFor={`${id}-date`}>
                   {index === 0 ? dateLabel : t("sessions.date")}
                 </label>
@@ -86,7 +87,7 @@ export function ExamSessionsField({
                   onChange={(day) => change(row.key, { date: day ? day.format("YYYY-MM-DD") : "" })}
                 />
               </div>
-              <div className="px-form-field">
+              <div className="px-form-field" spellCheck={false}>
                 <label className="label" htmlFor={`${id}-time`}>
                   {t("sessions.time")}
                 </label>

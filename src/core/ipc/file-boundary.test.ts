@@ -204,3 +204,14 @@ it("finds a moved linked folder only at a folder a picker granted, by its real p
   expect(allowed.value.path).toBe(realpathSync(found));
   expect(relocateFolder).toHaveBeenCalledTimes(1);
 });
+
+it("removes the copies of picked files that a quit left in the scratch folder, and nothing else there", () => {
+  const root = mkdtempSync(join(tmpdir(), "pyxis-boundary-"));
+  roots.push(root);
+  mkdirSync(join(root, "scratch", "picked-abc", "0"), { recursive: true });
+  writeFileSync(join(root, "scratch", "picked-abc", "0", "scan.pdf"), "left by a quit");
+  mkdirSync(join(root, "scratch", "chat"));
+  bindSources(null as never, root, null as never);
+  expect(existsSync(join(root, "scratch", "picked-abc"))).toBe(false);
+  expect(existsSync(join(root, "scratch", "chat"))).toBe(true);
+});

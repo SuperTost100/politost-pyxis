@@ -103,18 +103,19 @@ function drillReply() {
 type Run = { app: ElectronApplication; page: Page; userData: string; release: string; db: <T>(use: (db: DatabaseSync) => T) => T };
 
 /** One app with one exam and its recorded drill replies; the questions wait for the test to create `release`. */
-async function start(extra: object = {}): Promise<Run> {
+/** `extra: null` records no replies: nothing can answer, as on a computer with no AI tool. */
+async function start(extra: object | null = {}): Promise<Run> {
   const userData = mkdtempSync(join(tmpdir(), "pyxis-exam-gaps-"));
   const release = join(userData, "release-drill");
   const app = await launchPyxis({
     userData,
-    env: {
+    env: extra ? {
       PYXIS_E2E_PLAN_REPLIES: JSON.stringify({
         markdown: { markdown: "## Ripasso\nUsa le formule [P1]." },
         explanation: { explanation: EXPLANATION },
         quizQuestions: { ...drillReply(), hold: release, ...extra },
       }),
-    },
+    } : undefined,
   });
   return setUp(app, userData, async () => {
     const page = await app.firstWindow();
@@ -597,5 +598,24 @@ test("a drill that fails shows the notice with Riprova in place of the working m
     expect(existsSync(failing.release)).toBe(true);
   } finally {
     await stop(failing);
+  }
+});
+
+test("with no AI tool connected, Colma says so and leads to Settings › AI tools", async () => {
+  test.setTimeout(120_000);
+  const run = await start(null);
+  try {
+    const { page } = run;
+    run.db((handle) => setGaps(handle, [EIGHT[0]!]));
+    await openExam(page);
+    await page.getByRole("button", { name: /^Colma: Confondi/ }).click();
+    const notice = page.locator(".px-gp-sheet .px-notice");
+    await expect(notice).toContainText("Nessuno strumento AI è collegato, e a Pyxis ne serve uno per farlo.");
+    await expect(notice).toHaveClass(/\bis-warning\b/);
+    await expect(notice.getByRole("button", { name: "Riprova", exact: true })).toHaveCount(0);
+    await notice.getByRole("button", { name: "Collega uno strumento" }).click();
+    await expect(page).toHaveURL(/#\/settings\/engines$/);
+  } finally {
+    await stop(run);
   }
 });

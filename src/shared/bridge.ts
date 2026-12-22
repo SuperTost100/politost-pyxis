@@ -193,6 +193,8 @@ export interface PyxisBridge {
    * last state when it rebuilds the menu.
    */
   setNavState(state: NavState): Promise<void>;
+  /** Tells main how many files the page still has to add, so closing Pyxis asks first. */
+  setImporting(left: number): void;
   /** Runs when the student picks a menu item or presses its shortcut. Unknown commands never arrive. */
   onMenuCommand(cb: (command: MenuCommand) => void): () => void;
   /** Downloads and verifies the installer for this computer. Only a click on Download and install calls it. */
@@ -264,6 +266,7 @@ export const mainChannels = {
   printReady: "print:ready",
   updatesCheck: "updates:check",
   menuLanguage: "menu:language",
+  importing: "sources:importing",
   navState: "menu:nav-state",
   menuCommand: "menu:command",
   updatesInstall: "updates:install",
