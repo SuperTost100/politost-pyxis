@@ -6,7 +6,7 @@ import type { QuizResultView } from "../../shared/ipc";
 import { QUIZ_MAX_QUESTIONS, quizMinutes } from "../../shared/quiz";
 import { SCHEMA_VERSION } from "../db/migrate";
 import { activityOf } from "../jobs/activity";
-import { quizKinds } from "../study/configuredQuiz";
+import { countedKinds, countsTotal, quizCounts, quizKinds } from "../study/configuredQuiz";
 import { enqueueQuiz } from "../study/quizJobs";
 import { goOnWithJob, insertRows, jobRow, jobState, readRows, showJob, stopJob, toolRunner } from "./jobs";
 import { askForSubject, filedSubject, guessedNote } from "./flashcards";
@@ -40,8 +40,29 @@ export const quizInput = z
       .describe(
         'The kinds of question, only when the student asked for some: "mcq" multiple choice, "tf" true or false, "completion" fill in the blank, "matching" matching pairs, "open" a written answer. Without it the quiz mixes every kind.',
       ),
+    counts: quizCounts
+      .optional()
+      .describe(
+        'How many questions of each kind, only when the student said how many of each: {"mcq": 3, "tf": 1} for "tre a scelta multipla e una vero o falso". Leave out `questions` and `kinds` then: the numbers here decide both.',
+      ),
   })
-  .strict();
+  .strict()
+  .superRefine(({ questions, kinds, counts }, ctx) => {
+    if (!counts) return;
+    const total = countsTotal(counts);
+    if (questions !== undefined && questions !== total)
+      ctx.addIssue({
+        code: "custom",
+        path: ["counts"],
+        message: `\`counts\` adds up to ${total} and \`questions\` is ${questions}: give every kind its number so that they agree, or leave out \`questions\``,
+      });
+    if (kinds && (kinds.length !== countedKinds(counts).length || kinds.some((kind) => !counts[kind])))
+      ctx.addIssue({
+        code: "custom",
+        path: ["counts"],
+        message: "`kinds` and `counts` name different kinds: give every kind its number in `counts` and leave out `kinds`",
+      });
+  });
 
 /** The kinds as the model reads them back in the tool's answer. */
 const KIND_NAMES: Record<(typeof quizKinds)[number], string> = {
@@ -56,7 +77,7 @@ export const QUIZ_DESCRIPTION = [
   "Creates a quiz in Pyxis, in the exam of this chat, that the student takes on Pyxis's quiz page and hands in for a grade.",
   "Call it when the student asks for a quiz or a test on a topic (\"fammi un quiz su…\", \"interrogami con un quiz\"), or accepts your offer to make one. Never call it on your own initiative. To ask the student one or two questions in the conversation, just ask them in your answer.",
   "Give `topic` as a few words naming what the quiz covers, in the student's language, and only the subject matter: never the number or the kind of questions. Give `questions` only when the student asked for a number.",
-  `A quiz has at most ${QUIZ_MAX_QUESTIONS} questions written from the exam's material, of every kind unless \`kinds\` names some. When the student asks for kinds of question ("a risposta multipla", "vero o falso", "domande aperte", "a risposta scritta"), give exactly those in \`kinds\`: "mcq" for multiple choice, "tf" for true or false, "completion" for fill in the blank, "matching" for matching pairs and "open" for questions answered in writing.`,
+  `A quiz has at most ${QUIZ_MAX_QUESTIONS} questions written from the exam's material, of every kind unless \`kinds\` names some. When the student asks for kinds of question ("a risposta multipla", "vero o falso", "domande aperte", "a risposta scritta"), give exactly those in \`kinds\`: "mcq" for multiple choice, "tf" for true or false, "completion" for fill in the blank, "matching" for matching pairs and "open" for questions answered in writing. When they also say how many of each ("tre a scelta multipla e una vero o falso"), give the numbers in \`counts\` instead, such as {"mcq": 3, "tf": 1}.`,
   "Pyxis writes the quiz in the background: the call returns once the writing has started, and the student sees a card in your answer, where you made the call, that shows the quiz at work and then opens it.",
   "At most one quiz per answer. After the call, write one short sentence that is true whatever the writing comes to: ready, still at work or failed. Say, for example, that its card follows the quiz and opens it once it is ready. Do not say that the quiz is ready or made, or that they can open it now: the writing can still fail, and only its card shows how it ended. Also never say where the card is on the page, never that you are preparing it, and never how long it takes. Do not write the questions in your answer.",
 ].join(" ");
@@ -202,7 +223,7 @@ export function quizTool(db: Database.Database): Tool {
       if ("refused" in exam) return { declined: true, text: exam.refused };
       turn.tally.quizzes = 1;
       const topic = quizTopic(db, exam.planId, args.topic);
-      const count = args.questions ?? QUIZ_MAX_QUESTIONS;
+      const count = args.counts ? countsTotal(args.counts) : (args.questions ?? QUIZ_MAX_QUESTIONS);
       const title = topic?.exact ? topic.title : asTitle(args.topic);
       const resultId = db.transaction(() => {
         const started = enqueueQuiz(db, toolRunner(), {
@@ -211,6 +232,7 @@ export function quizTool(db: Database.Database): Tool {
           ...(topic ? { topicId: topic.id } : {}),
           count,
           ...(args.kinds ? { types: args.kinds } : {}),
+          ...(args.counts ? { counts: args.counts } : {}),
           title,
           // An exam topic named exactly needs no words beside it; anything else tells the questions what to be about.
           ...(topic?.exact ? {} : { focus: args.topic }),
@@ -233,8 +255,11 @@ export function quizTool(db: Database.Database): Tool {
         ).run(id, turn.chatId, JSON.stringify(data), Date.now());
         return id;
       })();
+      const { counts } = args;
+      const kinds = args.kinds && !counts ? ` ${args.kinds.map((kind) => KIND_NAMES[kind]).join(", ")}` : "";
+      const each = counts ? ` (${countedKinds(counts).map((kind) => `${counts[kind]} ${KIND_NAMES[kind]}`).join(", ")})` : "";
       return {
-        text: `Pyxis started writing a quiz of ${count}${args.kinds ? ` ${args.kinds.map((kind) => KIND_NAMES[kind]).join(", ")}` : ""} question${count === 1 ? "" : "s"} on "${title}" in the exam ${exam.title}. The student sees it as a card at work and then ready to open. The card appears in your answer where you made the call, so never say where it is on the page: words such as below or above are often wrong. Write one short sentence that is true whatever the writing comes to: ready, still at work or failed, such as that its card follows the quiz and opens it once it is ready. Do not say that the quiz is ready or made, or that they can open it now: the writing can still fail, and only its card shows how it ended. Mention nothing else about it: never that you are preparing it, and never how long it takes. Do not write the questions.${guessedNote(filed, "the quiz")}`,
+        text: `Pyxis started writing a quiz of ${count}${kinds} question${count === 1 ? "" : "s"}${each} on "${title}" in the exam ${exam.title}. The student sees it as a card at work and then ready to open. The card appears in your answer where you made the call, so never say where it is on the page: words such as below or above are often wrong. Write one short sentence that is true whatever the writing comes to: ready, still at work or failed, such as that its card follows the quiz and opens it once it is ready. Do not say that the quiz is ready or made, or that they can open it now: the writing can still fail, and only its card shows how it ended. Mention nothing else about it: never that you are preparing it, and never how long it takes. Do not write the questions.${guessedNote(filed, "the quiz")}`,
         shown: { resultId },
       };
     },
