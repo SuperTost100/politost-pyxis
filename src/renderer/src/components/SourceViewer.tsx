@@ -3,6 +3,7 @@ import type { MenuProps } from "antd";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { bookBoxes } from "@shared/book-boxes";
 import { topicTitle } from "@shared/book-text";
 import { spokenText } from "@shared/spoken-math";
 import { bookErrorKey } from "../lib/bookErrors";
@@ -597,7 +598,7 @@ function TextView({
           className={row.current ? "source-viewer-paragraph is-current" : "source-viewer-paragraph"}
           aria-label={row.current ? t("sources.viewer.cited") : spokenText(topicTitle(row.text, 70)) || undefined}
         >
-          {markdown ? <markdown.MarkdownView>{row.text}</markdown.MarkdownView> : null}
+          {markdown ? <markdown.MarkdownView>{plan.unit === "chapter" ? bookBoxes(row.text) : row.text}</markdown.MarkdownView> : null}
         </section>
       ))}
     </div>

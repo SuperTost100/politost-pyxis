@@ -231,7 +231,7 @@ export function readGapDrill(
   topicId: string,
   gapId?: string,
   now = Date.now(),
-): { jobId: string; state: string; attemptId: string | null } | null {
+): { jobId: string; state: string; attemptId: string | null; error: string | null } | null {
   // A gap that merged while its drill was written hands the drill to the gap that absorbed it, which is the one asked about.
   const gap = openGap(db, planId, topicId, gapId ? (successor(db, gapId) ?? gapId) : undefined);
   if (!gap) return null;
@@ -240,14 +240,14 @@ export function readGapDrill(
     .prepare(
       `WITH RECURSIVE merged(id) AS (
          SELECT ? UNION SELECT g.id FROM gaps g JOIN merged m ON g.merged_into = m.id)
-       SELECT id, state, params_json FROM jobs WHERE kind = 'gap-drill'
+       SELECT id, state, error, params_json FROM jobs WHERE kind = 'gap-drill'
          AND json_extract(params_json, '$.planId') = ? AND json_extract(params_json, '$.topicId') = ?
          AND (json_extract(params_json, '$.gapId') IN (SELECT id FROM merged)
               OR (json_extract(params_json, '$.gapId') IS NULL AND created_at >= ?))
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
     .get(gap.id, planId, topicId, gap.openedAt) as
-    | { id: string; state: string; params_json: string }
+    | { id: string; state: string; error: string | null; params_json: string }
     | undefined;
   if (!row) return null;
   const { attemptId } = JSON.parse(row.params_json) as Params;
@@ -260,7 +260,7 @@ export function readGapDrill(
     if (!attempt || attempt.submitted_at != null) return null;
     if (adoptedJobs(db, planId, now).has(row.id)) return null;
   }
-  return { jobId: row.id, state: row.state, attemptId: attemptId ?? null };
+  return { jobId: row.id, state: row.state, attemptId: attemptId ?? null, error: row.error };
 }
 
 /**
@@ -271,16 +271,16 @@ export function readGapDrillJob(
   db: Database.Database,
   planId: string,
   jobId: string,
-): { jobId: string; state: string; attemptId: string | null } | null {
+): { jobId: string; state: string; attemptId: string | null; error: string | null } | null {
   const row = db
     .prepare(
-      `SELECT id, state, params_json FROM jobs
+      `SELECT id, state, error, params_json FROM jobs
        WHERE id = ? AND kind = 'gap-drill' AND json_extract(params_json, '$.planId') = ?`,
     )
-    .get(jobId, planId) as { id: string; state: string; params_json: string } | undefined;
+    .get(jobId, planId) as { id: string; state: string; error: string | null; params_json: string } | undefined;
   if (!row) return null;
   const { attemptId } = JSON.parse(row.params_json) as Params;
-  return { jobId: row.id, state: row.state, attemptId: attemptId ?? null };
+  return { jobId: row.id, state: row.state, attemptId: attemptId ?? null, error: row.error };
 }
 
 /**

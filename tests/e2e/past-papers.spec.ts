@@ -215,6 +215,9 @@ test("past exams: add one, see what was read, practise it and follow it in a sim
     await expect(page.getByText("La lettura si è interrotta. Puoi riprenderla.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Riprendi", exact: true })).toBeVisible();
     await expect(page.locator(".px-paper-failed")).toHaveCount(0);
+    // In the quiet colour, not the text's own.
+    const colour = (node: Element) => getComputedStyle(node).color;
+    expect(await page.locator(".px-paper-cut").evaluate(colour)).not.toBe(await page.locator(".px-paper .body-strong").first().evaluate(colour));
     await look(page, "en", "light");
 
     // Removing the papers brings the plain setup back.

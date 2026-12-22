@@ -399,3 +399,13 @@
   color: var(--ink-muted);
   overflow-wrap: anywhere;
 }
+
+/* A book's box (a definition, a theorem, a typical mistake: `bookBoxes`): the line at its side shows where it ends. */
+.source-viewer-chapter blockquote {
+  margin: var(--space-4) 0;
+  padding-left: var(--space-4);
+  border-left: 2px solid var(--border);
+}
+.source-viewer-chapter blockquote > :last-child {
+  margin-bottom: 0;
+}

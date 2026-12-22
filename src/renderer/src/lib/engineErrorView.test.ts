@@ -83,6 +83,19 @@ describe("engineErrorView", () => {
     });
   });
 
+  it("takes a tool that is gone from the computer for no tool at all when none is connected, and names it otherwise", () => {
+    expect(engineErrorView("engines.errors.not-installed", "claude")).toEqual({
+      key: "engines.errors.engine-missing",
+      params: {},
+      connect: true,
+    });
+    expect(engineErrorView("engines.errors.not-installed", "claude", undefined, true)).toEqual({
+      key: "engines.errors.notInstalledNamed",
+      params: { name: "Claude" },
+      chooseTool: true,
+    });
+  });
+
   it("keeps every value an engine error carries, so a screen can pass on the reset it names", () => {
     const err = { messageKey: "engines.errors.quota", params: { provider: "codex", at: 1_000, until: 50_000 } };
     expect(errorParams(err)).toEqual({ provider: "codex", at: 1_000, until: 50_000 });

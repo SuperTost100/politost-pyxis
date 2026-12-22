@@ -69,6 +69,30 @@ describe("importSmartbook", () => {
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 
+  it("stores a book's boxes as quotes, a numbered formula inside one included, and exercises too", () => {
+    const db = openDatabase(":memory:");
+    importSmartbook(
+      db,
+      pack({
+        "smartbook.json": JSON.stringify({
+          id: "boxes",
+          title: "Boxes",
+          access: "public",
+          specVersion: "1.3",
+          chapters: [{ id: "c1", number: 1, title: "Moti", file: "01.md" }],
+        }),
+        "chapters/01.md":
+          '## p1 | Energia\nPrima.\n\n:::mistake{id="1.1" title="Il segno di $W$"}\nErrore.\n\n:::formula{id="1.1" label="lavoro"}\n$$\nW = F s\n$$\n:::\n\nFine.\n:::\n\nDopo.\n',
+        "esercizi.md": ':::exercise{id="e1" chapter="1"}\nQuanto vale?\n:::solution\n:::remark\nDue.\n:::\n:::\n:::\n',
+      }),
+    );
+    const { text } = db.prepare("SELECT text FROM passages").get() as { text: string };
+    expect(text).not.toContain(":::");
+    expect(text).toMatch(/^Prima\.\n\n> \*\*Errore tipico:\*\* Il segno di \$W\$\n>\n> Errore\./);
+    expect(text).toMatch(/> \$\$\n> W = F s\n> \$\$\n>\n> Fine\.\n\nDopo\.$/);
+    expect((db.prepare("SELECT answer FROM exercises").get() as { answer: string }).answer).toBe("> **Osservazione**\n>\n> Due.");
+  });
+
   it("replaces a {{formula:N}} mention with the formula, in any chapter and in exercises, and keeps one the book lacks", () => {
     const db = openDatabase(":memory:");
     importSmartbook(

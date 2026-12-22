@@ -1816,6 +1816,7 @@
     "waitingMore_other": "In attesa delle altre {{count}} domande",
     "buildFailed": "La scrittura si è fermata prima che le domande fossero pronte. Riprova per riprendere questa sessione.",
     "buildStopped": "La scrittura si è fermata prima che le domande fossero pronte.",
+    "buildUnfinished": "Questo quiz non è stato scritto fino in fondo, quindi non si può consegnare. Preparane uno nuovo.",
     "partialStopped_one": "{{ready}} di {{total}} pronte: manca 1 domanda.",
     "partialStopped_other": "{{ready}} di {{total}} pronte: mancano {{count}} domande.",
     "buildCancelled": "La preparazione delle domande è stata annullata. Riprova per continuare questa sessione.",
@@ -3524,6 +3525,7 @@
     },
     "errors": {
       "not-installed": "Il programma non è installato.",
+      "notInstalledNamed": "{{name}} non è più su questo computer.",
       "not-logged-in": "Non sei più collegato a questo strumento. Accedi di nuovo in Impostazioni, Strumenti AI.",
       "unsupported": "Questo strumento non è disponibile.",
       "invalid-selection": "La scelta non è valida.",

@@ -69,3 +69,6 @@
     padding: var(--space-3) var(--space-4);
   }
 }
+.px-paper-cut {
+  color: var(--ink-muted);
+}

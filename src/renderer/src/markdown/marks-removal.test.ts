@@ -112,6 +112,17 @@ describe("removing citation marks", () => {
     expect(stripPassageRefsOutsideCode("## [P1] Il teorema")).toBe("## Il teorema");
   });
 
+  it("takes the words of an aside that only points at passages with its marks, and leaves other brackets", () => {
+    const plain = (text: string) => linkCitations(text, () => false);
+    expect(plain("Ci sono altri appunti (per esempio [P5] e [P12]).")).toBe("Ci sono altri appunti.");
+    expect(linkCitations("Ci sono altri appunti (per esempio [P5] e [P12]).", () => true)).toBe(
+      "Ci sono altri appunti[](cite:p5)[](cite:p12).",
+    );
+    expect(plain("Vale (vedi [P1]) sempre.")).toBe("Vale sempre.");
+    expect(plain("Vale (vedi il grafico [P1]) sempre.")).toBe("Vale (vedi il grafico) sempre.");
+    expect(plain("Si scrive `f(vedi [P1])`.")).toBe("Si scrive `f(vedi [P1])`.");
+  });
+
   it("leaves a link whole when a mark in prose runs into it", () => {
     expect(linkCitations("Claim [P1], [P2](https://example.com).", () => true)).toBe("Claim[](cite:p1), [P2](https://example.com).");
     expect(stripPassageRefsOutsideCode("Claim [P1], [P2](https://example.com).")).toBe("Claim, [P2](https://example.com).");

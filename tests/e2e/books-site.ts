@@ -28,7 +28,7 @@ export function booksSite() {
   const books = [
     entry("fisica-1", "Fisica 1", "Fisica 1", [
       { title: "Moti", text: `## p1 | Velocità\nLa velocità media è lo spazio percorso diviso il tempo impiegato.\n\n## p2 | Altro\n${MARKUP}\n` },
-      { title: "Forze", text: "## p1 | Dinamica\nLa forza risultante è massa per accelerazione.\n" },
+      { title: "Forze", text: '## p1 | Dinamica\nLa forza risultante è massa per accelerazione.\n\n:::mistake{id="2.1" title="confondere $m$ e $P$"}\nLa massa non è il peso.\n:::\n\nPoi si passa ai vincoli.\n' },
     ]),
     entry("chimica", "Chimica di base", "Chimica", [{ title: "Atomi", text: "## p1 | Atomo\nL'atomo ha un nucleo.\n" }]),
   ];

@@ -422,3 +422,37 @@ test("Offline, no offer shows and nothing looks broken; the list says it could n
     await finish(run);
   }
 });
+
+test("A book's box is drawn with its name and title in the reader, for a book just added and for one stored with its marks", async () => {
+  test.setTimeout(120_000);
+  const run = await start();
+  const { page, userData } = run;
+  try {
+    const { sourceId } = await page.evaluate(() => window.pyxis.invoke("sources.importBook", { id: "fisica-1" }));
+    const chapter = page.locator(".source-viewer-chapter");
+    const read = async () => {
+      await page.reload();
+      await page.getByRole("button", { name: /Fisica 1/ }).first().click();
+      await page.getByRole("button", { name: "Capitolo successivo" }).click();
+      const box = chapter.locator("blockquote");
+      await expect(box).toHaveCount(1);
+      await expect(box.locator("strong")).toHaveText("Errore tipico:");
+      await expect(box.locator(".katex")).toHaveCount(2);
+      await expect(box).toContainText("La massa non è il peso.");
+      await expect(box).not.toContainText("vincoli");
+      await expect(chapter).toContainText("Poi si passa ai vincoli.");
+      await expect(chapter).not.toContainText(":::");
+    };
+    await read();
+    // A copy of the book added before Pyxis knew the boxes holds the book's own lines.
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10_000 });
+    const changed = db
+      .prepare("UPDATE passages SET text = ? WHERE source_id = ? AND text LIKE '%La massa non è il peso.%'")
+      .run('La forza.\n\n:::mistake{id="2.1" title="confondere $m$ e $P$"}\nLa massa non è il peso.\n:::\n\nPoi si passa ai vincoli.', sourceId);
+    db.close();
+    expect(changed.changes).toBe(1);
+    await read();
+  } finally {
+    await finish(run);
+  }
+});

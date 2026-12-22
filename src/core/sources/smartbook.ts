@@ -14,6 +14,7 @@ import { fileKindOf, isFileKind } from "../../shared/file-kind";
 import { MATERIAL_KINDS, type MaterialKind } from "../../shared/linked-folders";
 import type { PassageHit } from "./retrieve";
 import { suggestSourceRebuild } from "../plans/views";
+import { bookBoxes } from "../../shared/book-boxes";
 
 /**
  * Tool-call tags a book generator leaked into the text (`</markdown>`, `</invoke>`…). content-core's validator calls
@@ -89,7 +90,7 @@ export function parseSmartbook(bytes: Uint8Array): ParsedSmartbook {
   const paragraphs: ParsedSmartbook["paragraphs"] = [];
   for (const { chapter, parsed } of chapters) {
     for (const paragraph of parsed.paragraphs) {
-      const text = formulaMentions(withFormulas(paragraph.content, parsed.formulas), formulas);
+      const text = bookBoxes(formulaMentions(withFormulas(paragraph.content, parsed.formulas), formulas));
       if (text)
         for (const chunk of text.length > 2800
           ? chunkText(text)
@@ -111,8 +112,8 @@ export function parseSmartbook(bytes: Uint8Array): ParsedSmartbook {
     const kind = name === "esami.md" ? "esame" : "esercizio";
     for (const exercise of parseExercises(readText(raw), kind)) {
       exercises.push({
-        question: formulaMentions(exercise.question, formulas),
-        solution: exercise.solution == null ? null : formulaMentions(exercise.solution, formulas),
+        question: bookBoxes(formulaMentions(exercise.question, formulas)),
+        solution: exercise.solution == null ? null : bookBoxes(formulaMentions(exercise.solution, formulas)),
         chapter: exercise.chapter ?? null,
         id: exercise.id,
         kind,
@@ -231,7 +232,8 @@ export function addSmartbookVersion(
     ).run(documentId, sourceId, n, JSON.stringify({ chapters: config.chapters }), now);
     passages = insertBookPassages(db, sourceId, documentId, n, parsed, now);
 
-    // Only a citation whose exact text the new version no longer has goes out of date.
+    // Only a citation whose exact text the new version no longer has goes out of date. A passage stored before Pyxis knew
+    // the books' boxes still has their marks, which are no change of the book.
     const kept = new Set(parsed.paragraphs.map((paragraph) => paragraph.text));
     const markStale = db.prepare(`UPDATE item_passages SET stale = 1 WHERE passage_id = ?`);
     for (const cited of db
@@ -240,7 +242,7 @@ export function addSmartbookVersion(
          WHERE p.source_id = ? AND p.document_id != ?`,
       )
       .all(sourceId, documentId) as Array<{ id: string; text: string }>)
-      if (!kept.has(cited.text)) markStale.run(cited.id);
+      if (!kept.has(cited.text) && !kept.has(bookBoxes(cited.text))) markStale.run(cited.id);
 
     let bookId = source.bookId;
     if (bookId)

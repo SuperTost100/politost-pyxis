@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { errorParams, errorProvider } from "../../lib/engineErrorView";
 import { invoke } from "../../lib/ipc";
 import { useStillHere } from "../../lib/useStillHere";
+import { jobErrorEngine, jobErrorKey } from "../jobs/jobErrors";
 import { cancelsStoppedStart, drillQuizPath, drillStatus, readDrillRequest, stoppedTopic } from "./gapDrillRequest";
 
 /**
@@ -125,6 +126,15 @@ export function useGapDrill(planId: string, { replace = false }: { replace?: boo
     void start(request.begin);
   }, [requestedDrill]);
 
+  // A job that failed says why too: the tool can go missing or run out between the start and the writing.
+  const jobError = state === "failed" ? (drillRead.data?.error ?? "") : "";
+  const jobKey = jobError ? jobErrorKey(jobError) : "";
+  const failure =
+    failedTopic !== null
+      ? error
+      : jobKey.startsWith("engines.errors.")
+        ? { key: jobKey, provider: jobErrorEngine(jobError), params: {} }
+        : null;
   const stopped = stoppedTopic(failedTopic, jobStopped || readFailed, drill?.topicId ?? null);
   return {
     start,
@@ -132,8 +142,8 @@ export function useGapDrill(planId: string, { replace = false }: { replace?: boo
     preparing: preparing ? (drill?.topicId ?? null) : null,
     /** The topic whose drill stopped, with nothing to open. */
     stopped,
-    /** The AI tool's error that kept the drill from starting, or null when something else did. */
-    error: failedTopic === null ? null : error,
+    /** The AI tool's error that kept the drill from being ready, or null when something else did. */
+    error: failure,
     /** The drill's state could not be read, so it is not known to have stopped. */
     readFailed,
     /** Reads the drill again after a failed read; otherwise starts the stopped drill again. */
