@@ -462,8 +462,10 @@ function Answer({ id, item, planId }: { id: string; item: ResultItem; planId: st
   const right = item.mark === "correct";
   const waiting = item.mark === "grading" || item.mark === "queued" || item.mark === "ungraded";
   const showExpected = !right && !waiting && Boolean(item.expected);
-  // A written question can carry its model answer as the explanation too: shown above, it is not said twice.
-  const why = showExpected && item.explanation?.trim() === item.expected?.trim() ? undefined : item.explanation;
+  // A written question can carry its model answer as the explanation too: shown above, it is not said twice, unless it
+  // cites sources, whose row comes with it.
+  const repeated = item.explanation?.trim() === item.expected?.trim() && !/\[P\d/.test(item.explanation ?? "");
+  const why = showExpected && repeated ? undefined : item.explanation;
   const text = (value: string, written?: AnswerSource) =>
     written ? (
       <TypedAnswer text={value} source={written} />

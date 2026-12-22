@@ -2,7 +2,7 @@ import { z } from "zod";
 import { seededRandom, shuffleChoices } from "./choices";
 import { figureKind, type FigureKind } from "./figure-kinds";
 import { priceFormulas } from "./math-delimiters";
-import { inRanges, mapOutsideCode, notProseRanges } from "./outside-code";
+import { inRanges, notProseRanges } from "./outside-code";
 import { indentWidth, inListItem } from "./markdown-tree";
 
 /**
@@ -654,11 +654,16 @@ const MARK_ASIDE = new RegExp(
   String.raw`\(((?:(?:per|ad) esempio|es\.|vedi(?: anche)?|cfr\.?|see(?: also)?|for example|e\.g\.),?[ \t]+)?(${PASSAGE_MARK}(?:(?:[ \t]*[,;][ \t]*|[ \t]+)(?:(?:e|ed|o|and|or)[ \t]+)?${PASSAGE_MARK})*)\)`,
   "gi",
 );
-/** Leaves only the marks of such an aside, neighbours of the sentence they support. */
-export const unwrapMarkAsides = (text: string): string =>
-  text.replace(MARK_ASIDE, (all: string, lead: string | undefined, marks: string) =>
-    lead || /\][ \t,;]+[a-z]/i.test(marks) ? marks.replace(/\](?:[ \t,;]+(?:e|ed|o|and|or)?[ \t]*)\[/gi, "][") : all,
+/** Leaves only the marks of such an aside, neighbours of the sentence they support. Code, formulas and links stay. */
+export function unwrapMarkAsides(text: string): string {
+  if (text.search(MARK_ASIDE) === -1) return text;
+  const skip = notProseRanges(text);
+  return text.replace(MARK_ASIDE, (all: string, lead: string | undefined, marks: string, at: number) =>
+    !inRanges(skip, at) && (lead || /\][ \t,;]+[a-z]/i.test(marks))
+      ? marks.replace(/\](?:[ \t,;]+(?:e|ed|o|and|or)?[ \t]*)\[/gi, "][")
+      : all,
   );
+}
 
 /**
  * Replaces each run of neighbouring marks ("[P1], [P2]") with `render(run)`, and touches whitespace only next to a run. The
@@ -720,7 +725,7 @@ export function splitCitationGroups(markdown: string): string {
  * pyxis-* blocks are JSON that carries marks too.
  */
 export function stripPassageRefsOutsideCode(markdown: string): string {
-  return replaceMarkRuns(mapOutsideCode(markdown, unwrapMarkAsides), PASSAGE_REF, () => "");
+  return replaceMarkRuns(unwrapMarkAsides(markdown), PASSAGE_REF, () => "");
 }
 
 export type SmartSection = { title: string; start: number; end: number };

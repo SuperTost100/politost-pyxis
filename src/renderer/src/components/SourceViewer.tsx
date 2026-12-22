@@ -590,7 +590,7 @@ function TextView({
   }, [rows.data, markdownReady]);
   const own = plan.body.show === "text" ? plan.body.ownApp : null;
   const sheet = (
-    <div ref={holder} className="source-paper source-viewer-chapter">
+    <div ref={holder} className={`source-paper source-viewer-chapter${plan.unit === "chapter" ? " is-book" : ""}`}>
       {list.length === 0 && rows.isSuccess ? <p className="source-read-line">{t("sources.viewer.noReadText")}</p> : null}
       {list.map((row) => (
         <section

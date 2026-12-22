@@ -15,6 +15,9 @@ const THEOREMS: Record<string, string> = { proposition: "Proposizione", corollar
 
 const OPENING = /^:::([a-z]+)(?:\{(.*)\})?[ \t]*$/;
 const CLOSING = /^:::[ \t]*$/;
+const FENCE = /^\s*(`{3,}|~{3,})/;
+/** The line that ends a code block holds nothing but its fence. */
+const FENCE_END = /^\s*(`{3,}|~{3,})[ \t]*$/;
 const attribute = (values: string, name: string) => new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(values)?.[1]?.trim() ?? "";
 
 /**
@@ -36,19 +39,32 @@ export function bookBoxes(markdown: string): string {
   let fence = "";
   const quoted = () => open.includes(true);
   const put = (line: string) => out.push(quoted() ? (line === "" ? ">" : `> ${line}`) : line);
+  const blank = () => out.at(-1) === "" || out.at(-1) === ">";
+  // One blank line between blocks, whatever the marks taken away leave around them. Code keeps its own.
   const apart = () => {
-    if (out.length && out.at(-1) !== "" && out.at(-1) !== ">") put("");
+    if (out.length && !blank()) put("");
   };
   for (const line of markdown.split("\n")) {
-    // A code block may hold any line.
-    const ticks = /^\s*(`{3,}|~{3,})/.exec(line)?.[1] ?? "";
-    if (fence ? ticks.startsWith(fence) : ticks) fence = fence ? "" : ticks;
-    if (fence || ticks) {
+    // A code block may hold any line, one that looks like another opening fence included.
+    if (fence) {
+      if (FENCE_END.exec(line)?.[1]?.startsWith(fence)) fence = "";
       put(line);
       continue;
     }
+    fence = FENCE.exec(line)?.[1] ?? "";
+    if (fence) {
+      put(line);
+      continue;
+    }
+    if (line.trim() === "") {
+      apart();
+      continue;
+    }
     if (CLOSING.test(line)) {
-      if (open.pop() && !quoted()) out.push("");
+      if (open.pop() && !quoted()) {
+        if (blank()) out.pop();
+        apart();
+      }
       continue;
     }
     const opening = OPENING.exec(line);
@@ -69,5 +85,6 @@ export function bookBoxes(markdown: string): string {
       if (caption) put(`*${caption}*`);
     }
   }
-  return out.join("\n").replace(/\n{3,}/g, "\n\n").replace(/(?:\n>){2,}(?=\n)/g, "\n>").trim();
+  while (out.length && blank()) out.pop();
+  return out.join("\n");
 }

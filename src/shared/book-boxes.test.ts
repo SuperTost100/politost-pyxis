@@ -31,6 +31,9 @@ describe("a PoliTost book's boxes", () => {
     expect(bookBoxes(code)).toBe(code);
     expect(bookBoxes(':::image{src="a')).toBe(':::image{src="a');
     expect(bookBoxes("Usa a:::b come separatore.")).toBe("Usa a:::b come separatore.");
+    // Code that shows another fence, a mark and blank lines of its own, beside a real box.
+    const nested = "```md\n```text\n:::mistake\n\n\nend\n```";
+    expect(bookBoxes(`${nested}\n\n:::remark\nTesto.\n:::`)).toBe(`${nested}\n\n> **Osservazione**\n>\n> Testo.`);
     const once = bookBoxes(":::remark\nTesto.\n:::");
     expect(bookBoxes(once)).toBe(once);
   });

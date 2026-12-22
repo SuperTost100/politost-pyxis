@@ -63,7 +63,7 @@ function separateFromDisplayMath(markdown: string, known: KnownPassage): string 
 const runIds = (run: string) => [...splitCitationGroups(run).matchAll(/\[P(\d+)\]/g)].map(([, raw]) => Number(raw));
 
 export function linkCitations(markdown: string, known: KnownPassage): string {
-  return replaceMarkRuns(separateFromDisplayMath(mapOutsideCode(markdown, unwrapMarkAsides), known), PASSAGE_MARK, (run) =>
+  return replaceMarkRuns(separateFromDisplayMath(unwrapMarkAsides(markdown), known), PASSAGE_MARK, (run) =>
     runIds(run)
       .map((id) => (known(id) ? `[](cite:p${id})` : ""))
       .join(""),
