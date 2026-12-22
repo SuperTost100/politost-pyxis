@@ -423,6 +423,35 @@ test("Offline, no offer shows and nothing looks broken; the list says it could n
   }
 });
 
+test("A formula of several lines stays in the step of the list that mentions it, inside the reader's width", async () => {
+  test.setTimeout(120_000);
+  const run = await start();
+  const { page } = run;
+  try {
+    await page.evaluate(() => window.pyxis.invoke("sources.importBook", { id: "chimica" }));
+    await page.reload();
+    await page.getByRole("button", { name: /Chimica di base/ }).first().click();
+    const chapter = page.locator(".source-viewer-chapter");
+    const steps = chapter.locator("ol > li");
+    // The two formulas where the book states them, and the one of the second step.
+    await expect(chapter.locator(".katex-display")).toHaveCount(3);
+    for (const width of [1280, 960]) {
+      await page.setViewportSize({ width, height: 800 });
+      await animationsSettled(page);
+      await saveShot(page, `library-books/list-formula-${width}.png`);
+      const overflow = await page.locator(".source-view-page").evaluate((element) => element.scrollWidth - element.clientWidth);
+      expect(overflow, `${width} wide`).toBeLessThanOrEqual(1);
+    }
+    await expect(chapter.locator("ol")).toHaveCount(1);
+    await expect(steps).toHaveCount(3);
+    await expect(steps.nth(1).locator(".katex-display")).toBeVisible();
+    await expect(steps.nth(1)).toContainText("confronta");
+    await expect(steps.nth(2)).toContainText("Scrivi l'energia");
+  } finally {
+    await finish(run);
+  }
+});
+
 test("A book's box is drawn with its name and title in the reader, for a book just added and for one stored with its marks", async () => {
   test.setTimeout(120_000);
   const run = await start();

@@ -30,6 +30,10 @@
 .px-library-hit .small {
   color: var(--ink-muted);
 }
+/* A long formula breaks between its parts, as the words around it do. */
+.px-library-hit .px-mathtext-view .katex {
+  white-space: normal;
+}
 .px-library-embed {
   display: flex;
   flex-wrap: wrap;

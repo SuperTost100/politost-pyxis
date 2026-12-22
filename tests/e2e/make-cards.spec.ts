@@ -357,6 +357,7 @@ test("in the make-flashcards dialog a proposed face with a formula shows its pre
         cards: [
           { kind: "qa", front: "Quanto vale l'integrale per parti?", back: "$\\int u\\,dv = uv - \\int v\\,du$", passageId: "{{passage:0}}" },
           { kind: "qa", front: long, back: "Quando l'integrando è un prodotto.", passageId: "{{passage:0}}" },
+          { kind: "cloze", text: "Per parti $\\int u\\,dv = {{c1::uv}} - \\int v\\,du$.", extra: "Viene dalla derivata del prodotto.", passageId: "{{passage:0}}" },
         ],
       },
     }),
@@ -382,9 +383,17 @@ test("in the make-flashcards dialog a proposed face with a formula shows its pre
     const dialog = page.getByRole("dialog", { name: "Crea flashcard" });
     await dialog.getByRole("button", { name: "Crea flashcard" }).click();
     const cards = dialog.getByRole("list", { name: "Flashcard proposte" }).getByRole("listitem");
-    await expect(cards).toHaveCount(2);
+    await expect(cards).toHaveCount(3);
     await expect(cards.nth(0).locator(".px-formula-preview .katex")).toBeVisible();
     await expect(cards.nth(1).locator(".px-formula-preview")).toHaveCount(0);
+    // The word a cloze hides is boxed in its formula, as on the card once turned; the markup stays in the field.
+    const cloze = cards.nth(2);
+    await expect(cloze.getByRole("textbox", { name: "Fronte" })).toHaveValue(/\{\{c1::uv\}\}/);
+    await expect(cloze.locator('.px-formula-preview annotation[encoding="application/x-tex"]')).toHaveText("\\int u\\,dv = \\boxed{uv} - \\int v\\,du");
+    await expect(cloze.locator(".px-formula-preview")).not.toContainText("c1::");
+    await cloze.scrollIntoViewIfNeeded();
+    await animationsSettled(page);
+    await saveShot(page, "make-cards-cloze-formula.png", { animations: "disabled" });
 
     await animationsSettled(page);
     const field = cards.nth(1).getByRole("textbox", { name: "Fronte" });

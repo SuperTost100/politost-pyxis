@@ -15,6 +15,21 @@ export function mathSpans(text: string): Array<[number, number]> {
   return [...text.matchAll(MATH_SPAN)].map((m) => [m.index, m.index + m[0].length]);
 }
 
+/**
+ * A formula for a line of a list, such as a search result: its LaTeX on one line, without the comments that would then
+ * take in the rest of it, or null for one too tall for it, which takes several lines or holds a matrix. A dollar sign
+ * inside is escaped, and a lone backslash at the end goes, so the formula can go between two.
+ */
+export function lineFormula(latex: string): string | null {
+  if (/\\\\|\\begin\b/.test(latex)) return null;
+  return latex
+    .replace(/(?<!\\)%.*$/gm, "")
+    .replace(/\s+/g, " ")
+    .replace(/(?<!\\)\$/g, "\\$")
+    .trim()
+    .replace(/\s*\\$/, "");
+}
+
 /** A `$…$` or `$$…$$` pair with something between the dollars, spaces at its edges included, as the renderer draws it. */
 const DOLLAR_FORMULA = /\$(?=[^$]*\S)[^$]+\$/;
 
@@ -246,9 +261,7 @@ function convertEdits(text: string): Edit[] {
   for (const [open, close] of pairs) {
     const body = text.slice(open.at + 2, close.at);
     if (open.kind === "[") {
-      // The block's lines start as the container's do, so a formula in a quote or a list item stays in it.
-      const line = text.slice(text.lastIndexOf("\n", open.at - 1) + 1, open.at);
-      const lead = continuation(/^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d+[.)](?=[ \t])))*[ \t]*/.exec(line)![0]);
+      const lead = containerLead(text, open.at);
       edits.push({ from: open.at, to: close.at + 2, text: `\n${lead}$$\n${lead}${body.trim()}\n${lead}$$\n${lead}` });
       continue;
     }
@@ -431,6 +444,15 @@ const closesFence = (line: string, width: number) => (/^[ \t>]*(\$+)[ \t]*$/.exe
 
 /** What a line inside the container of `prefix` starts with: a quote mark stays, a list marker becomes the spaces it stands for. */
 const continuation = (prefix: string) => prefix.replace(/[-*+](?=[ \t])|\d+[.)](?=[ \t])/g, (marker) => " ".repeat(marker.length));
+
+/**
+ * What a new line put in `text` at `at` starts with to stay in the quote or list item the line of `at` is in, so a
+ * display formula written there doesn't end it.
+ */
+export function containerLead(text: string, at: number): string {
+  const line = text.slice(text.lastIndexOf("\n", at - 1) + 1, at);
+  return continuation(/^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d+[.)](?=[ \t])))*[ \t]*/.exec(line)![0]);
+}
 
 /**
  * The first `$$` block of `text` that remark-math reads differently from what its writer meant, as an edit. The block's

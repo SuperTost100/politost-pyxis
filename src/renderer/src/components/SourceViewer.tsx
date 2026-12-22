@@ -10,6 +10,7 @@ import { bookErrorKey } from "../lib/bookErrors";
 import { invoke } from "../lib/ipc";
 import { useSources } from "../lib/queries";
 import { localizeSection } from "../lib/sourcePlaces";
+import { fitWideFormulas } from "../lib/wideFormulas";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
@@ -585,6 +586,7 @@ function TextView({
     void client.invalidateQueries({ queryKey: ["book-preview", bookId] }).then(() => rows.refetch());
   }, [changed]);
   const list = rows.data ?? [];
+  useEffect(() => (holder.current ? fitWideFormulas(holder.current) : undefined), [rows.data, markdownReady]);
   useEffect(() => {
     holder.current?.querySelector(".is-current")?.scrollIntoView({ block: "center" });
   }, [rows.data, markdownReady]);

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { PNG } from "pngjs";
 import { launchPyxis, setUp } from "./app-under-test";
 import { expectNoAxeViolations } from "./axe";
 import { removeTestFolder } from "./cleanup";
@@ -691,6 +692,55 @@ async function shootWindow(app: ElectronApplication, name: string) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, Buffer.from(png, "base64"));
 }
+
+test("a right answer cut to one line ends at its ellipsis when the window changes width, with no piece of a formula after it", async () => {
+  test.setTimeout(120_000);
+  const { app, page, userData, done } = await launch();
+  try {
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    const [first, ...others] = questions;
+    const stem = "Se la successione $a_n$ converge e vale $\\lim_{n\\to\\infty} a_n = L$, quale di queste frasi è vera per ogni $n$ abbastanza grande?";
+    db.prepare("UPDATE items SET body_json=? WHERE id='i-quiz'").run(
+      JSON.stringify({ questions: [{ ...first, stem }, ...others], config: { count: 8, feedback: true, types: ["mcq"] }, complete: true }),
+    );
+    db.close();
+    await zoomWindow(app, page, 1280, 1);
+    // Ink is dark on light below, whatever theme the system has.
+    await page.evaluate(() => window.pyxis.setAppearance("light"));
+    await open(page);
+    const line = page.locator(".px-res-q.is-correct .px-res-q-line").first();
+    await expect(line.locator(".katex").first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await animationsSettled(page);
+    // The last thing drawn in the row is the ellipsis, three dots on one line of pixels, whatever the width cuts.
+    const endsInDots = async (name: string) => {
+      const png = PNG.sync.read(await line.screenshot());
+      const ink = (x: number, y: number) => Math.min(...png.data.subarray((y * png.width + x) * 4, (y * png.width + x) * 4 + 3)) < 170;
+      const inked = (x: number) => Array.from({ length: png.height }, (_, y) => y).filter((y) => ink(x, y));
+      let last = png.width - 1;
+      while (last > 0 && !inked(last).length) last -= 1;
+      const rows = [...inked(last), ...inked(last - 1)];
+      expect(Math.max(...rows) - Math.min(...rows), `${name}: the row ends in its ellipsis`).toBeLessThanOrEqual(2);
+    };
+    // The last widths bring back what the narrow ones hid.
+    for (const width of [1280, 1240, 1200, 1160, 1120, 1080, 1040, 1000, 980, 960, 1080, 1280]) {
+      await zoomWindow(app, page, width, 1);
+      await animationsSettled(page);
+      if (width === 960) await saveShot(page, "quiz-results/cut-formula-960.png");
+      await endsInDots(`${width} wide`);
+    }
+    await expect(line.locator(".katex-base").first()).toBeVisible();
+    await zoomWindow(app, page, 960, 1);
+    await page.reload();
+    await open(page);
+    await expect(line.locator(".katex").first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await animationsSettled(page);
+    await endsInDots("opened at 960");
+  } finally {
+    await done();
+  }
+});
 
 test("the summary goes over the questions when the page is narrow, from its own width", async () => {
   test.setTimeout(120_000);

@@ -1,4 +1,6 @@
 import type Database from "better-sqlite3";
+import { lineFormula, mathSpans } from "../../shared/math-delimiters";
+import { codeRanges } from "../../shared/outside-code";
 import { plainTitle } from "../../shared/spoken-math";
 import { visibleText } from "./visible";
 
@@ -65,16 +67,57 @@ function find(
   return first;
 }
 
+/** Where the formulas of a message are, in any of the delimiters the app draws. The dollar signs of code are not theirs. */
+function formulaSpans(message: string): Array<[number, number]> {
+  let text = message;
+  if (/[$\\]/.test(message))
+    for (const [from, to] of codeRanges(message))
+      text = text.slice(0, from) + text.slice(from, to).replace(/[^\n]/g, "x") + text.slice(to);
+  const dollars = mathSpans(text);
+  const others = [...text.matchAll(/\\\([^\n]+?\\\)|\\\[[\s\S]+?\\\]/g)]
+    .map((match): [number, number] => [match.index, match.index + match[0].length])
+    .filter(([start, end]) => !dollars.some(([from, to]) => start < to && from < end));
+  return [...dollars, ...others].sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * The words around the match on one line, its formulas between single dollar signs for the screen to draw. No formula is
+ * cut: a match inside one marks all of it, one at the edge is left out, and "…" stands for one too tall for the line.
+ * Any other dollar sign is escaped, so the screen does not take it for a formula's.
+ */
 function snippetOf(
   text: string,
-  at: { start: number; end: number },
+  found: { start: number; end: number },
 ): ChatSnippet {
-  const from = Math.max(0, at.start - CONTEXT);
-  const to = Math.min(text.length, at.end + CONTEXT);
-  const collapse = (part: string) => part.replace(/\s+/g, " ");
-  const before = `${from > 0 ? "…" : ""}${collapse(text.slice(from, at.start)).trimStart()}`;
-  const match = collapse(text.slice(at.start, at.end));
-  const after = `${collapse(text.slice(at.end, to)).trimEnd()}${to < text.length ? "…" : ""}`;
+  const formulas = formulaSpans(text);
+  const at = { ...found };
+  for (const [open, close] of formulas) {
+    if (open >= found.end || close <= found.start) continue;
+    at.start = Math.min(at.start, open);
+    at.end = Math.max(at.end, close);
+  }
+  let from = Math.max(0, at.start - CONTEXT);
+  let to = Math.min(text.length, at.end + CONTEXT);
+  for (const [open, close] of formulas) {
+    if (open < from && from < close) from = close;
+    if (open < to && to < close) to = open;
+  }
+  const words = (start: number, end: number) => text.slice(start, end).replace(/(?<!\\)\$/g, "\\$");
+  const line = (start: number, end: number) => {
+    let out = "";
+    let done = start;
+    for (const [open, close] of formulas) {
+      if (open < start || close > end) continue;
+      const width = text[open] === "$" && text[open + 1] !== "$" ? 1 : 2;
+      const latex = lineFormula(text.slice(open + width, close - width));
+      out += words(done, open) + (latex === null ? "…" : `$${latex}$`);
+      done = close;
+    }
+    return (out + words(done, end)).replace(/\s+/g, " ");
+  };
+  const before = `${from > 0 ? "…" : ""}${line(from, at.start).trimStart()}`;
+  const match = line(at.start, at.end);
+  const after = `${line(at.end, to).trimEnd()}${to < text.length ? "…" : ""}`;
   return {
     text: `${before}${match}${after}`,
     start: before.length,
