@@ -291,9 +291,12 @@ test("a stopped answer keeps its quiet tag under the text, and Continua sits lef
     const tag = reply.getByText("Interrotta");
     await expect(tag).toBeVisible();
     // The tag is under the text, and Continua is not beside it.
-    const text = await reply.locator(".px-msg-text").boundingBox();
-    const tagBox = await tag.boundingBox();
-    expect(tagBox!.y).toBeGreaterThan(text!.y + text!.height - 4);
+    // Both are measured in one frame: the chat may still be scrolling into place.
+    const { text, tagTop } = await tag.evaluate((node) => ({
+      text: node.closest(".px-msg")!.querySelector(".px-msg-text")!.getBoundingClientRect().toJSON() as DOMRect,
+      tagTop: node.getBoundingClientRect().top,
+    }));
+    expect(tagTop).toBeGreaterThan(text.y + text.height - 4);
     await expect(reply.getByRole("button", { name: "Continua" })).toHaveCount(0);
     // It is in the composer, immediately left of Invia, and not the primary.
     const continua = page.locator(".px-composer-bar").getByRole("button", { name: "Continua" });

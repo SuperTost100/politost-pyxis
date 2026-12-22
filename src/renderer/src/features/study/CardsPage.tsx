@@ -466,7 +466,7 @@ export function CardsPage() {
           ...current,
           { reviewId: state.reviewId, planId: cardPlanId, topicId: card.topicId!, rating },
         ]);
-      setLearning((current) => trackLearning(current, card.id, state.dueAt, Date.now()));
+      setLearning((current) => trackLearning(current, card.id, state, Date.now()));
       await refresh();
     } catch {
       setRatingError(true);
