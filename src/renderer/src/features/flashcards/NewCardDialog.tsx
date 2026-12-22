@@ -2,6 +2,7 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
+import { clozeAnswer } from "../../../../core/study/cloze";
 import { NEW_CARDS } from "@shared/limits";
 import type { RequestOutput } from "@shared/ipc";
 import { Button } from "../../components/Button";
@@ -985,7 +986,7 @@ function FaceField({
         onChange={(event) => onChange(event.target.value)}
       />
       <FieldError id={`${id}-error`} text={error} />
-      <FormulaPreview label={t("flashcards.new.preview")} value={value} />
+      <FormulaPreview label={t("flashcards.new.preview")} value={face === "front" ? clozeAnswer(value) : value} />
     </div>
   );
 }

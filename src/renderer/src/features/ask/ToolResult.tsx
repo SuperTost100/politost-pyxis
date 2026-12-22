@@ -9,6 +9,7 @@ import { ActivityNote, elapsedText } from "../../components/ActivityNote";
 import { InlineMarkdown } from "../../components/InlineMarkdown";
 import { invoke } from "../../lib/ipc";
 import { useEngineError } from "../../lib/engineError";
+import { frontText } from "../home/cardBrowserLogic";
 import { jobErrorEngine, jobErrorKey } from "../jobs/jobErrors";
 import { MapThumb } from "../maps/MapThumb";
 import { mapPath } from "../maps/mapPath";
@@ -317,7 +318,7 @@ function Flashcards({
       <ul className="px-toolres-fronts">
         {view.fronts.map((front, index) => (
           <li key={index} className="body px-toolres-front">
-            <InlineMarkdown>{front}</InlineMarkdown>
+            <InlineMarkdown>{frontText({ front })}</InlineMarkdown>
           </li>
         ))}
       </ul>
