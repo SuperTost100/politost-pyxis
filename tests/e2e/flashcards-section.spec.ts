@@ -194,3 +194,96 @@ test("after the last flashcard is removed, the Flashcard section still leads to 
     removeTestFolder(userData);
   }
 });
+
+test("with nothing due now, a flashcard that comes back later today is announced with its time, not as nothing to review today", async () => {
+  test.setTimeout(120_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-flashcards-later-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await expect(page).toHaveURL(/#\/ask$/);
+    await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
+    const midnight = new Date();
+    midnight.setHours(24, 0, 0, 0);
+    // Two hours from now, and still today when the test runs late in the evening.
+    const later = Math.min(Date.now() + 2 * 3_600_000, midnight.getTime() - 1000);
+    const time = new Intl.DateTimeFormat("it", { hour: "numeric", minute: "2-digit" }).format(later);
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10_000 });
+    const back = (card: string, dueAt: number) =>
+      db
+        .prepare("INSERT INTO card_reviews(id,card_id,rating,state_json,reviewed_at) VALUES(?,?,'again',?,?)")
+        .run(`r-${card}`, card, JSON.stringify({ intervalDays: 0, ease: 2.5, dueAt }), Date.now() - 60_000);
+    seedSubjects(db, [
+      { id: "phys", name: "Fisica 2", position: 0 },
+      { id: "chem", name: "Chimica", position: 1 },
+      { id: "math", name: "Analisi 1", position: 2 },
+    ]);
+    seedPlan(db, {
+      id: "p-phys",
+      subjectId: "phys",
+      title: "Fisica 2",
+      language: "it",
+      target: 0.75,
+      examAt: Date.now() + 10 * 86_400_000,
+      topics: [{ id: "t-gauss", title: "Legge di Gauss" }],
+    });
+    db.exec(`INSERT INTO cards(id,plan_id,topic_id,front,back,created_at) VALUES
+      ('p1','p-phys','t-gauss','Legge di Gauss?','Il flusso di E è la carica su ε₀.',10),
+      ('p2','p-phys','t-gauss','Che cos’è il flusso?','Un integrale di superficie.',11);
+      INSERT INTO cards(id,subject_id,front,back,created_at) VALUES
+      ('c1','chem','Numero atomico?','Protoni nel nucleo.',12),
+      ('m1','math','Che cos’è un limite?','Il valore a cui tende una funzione.',13);`);
+    back("p1", later);
+    back("p2", later + 500);
+    back("m1", midnight.getTime() + 9 * 3_600_000);
+    // Chimica's comes back while the page is open.
+    const soon = Date.now() + 12_000;
+    back("c1", soon);
+    db.close();
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole("navigation", { name: "Sezioni" }).getByRole("link", { name: "Flashcard", exact: true }).click();
+    const subject = (name: string) => page.getByRole("region", { name, exact: true });
+    await expect(subject("Fisica 2")).toContainText(`Niente da ripassare adesso, ma la prossima flashcard torna alle ${time}`);
+    await expect(subject("Chimica")).toContainText("Niente da ripassare adesso, ma la prossima flashcard torna alle");
+    // Tomorrow's is not today's.
+    await expect(subject("Analisi 1")).toContainText("Niente da ripassare oggi");
+    for (const width of [1280, 960])
+      for (const theme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate((look) => window.pyxis.setAppearance(look), theme);
+        await saveShot(page, `cards-later/flashcards-it-${theme}-${width}.png`, { animations: "disabled" });
+      }
+    // At its time the card is due, and the page counts it without being opened again.
+    await expect(subject("Chimica")).toContainText("1 flashcard · 1 da ripassare oggi", { timeout: 20_000 });
+    await expect(page.locator(".px-fc-band")).toContainText("Oggi ne hai 1 da ripassare, in 1 materia");
+
+    // The exam's page and its Ripasso say the same.
+    await page.evaluate(() => (location.hash = "/plans/p-phys"));
+    const aside = page.locator(".px-exam-aside");
+    await expect(aside).toContainText(`Nessuna da ripassare adesso, ma la prossima torna alle ${time}.`);
+    await aside.getByText("Nessuna da ripassare adesso").scrollIntoViewIfNeeded();
+    await saveShot(page, "cards-later/exam-it-dark-960.png", { animations: "disabled" });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await saveShot(page, "cards-later/exam-it-dark-1280.png", { animations: "disabled" });
+    await page.evaluate(() => (location.hash = "/plans/p-phys/review"));
+    await expect(page.getByText(`Adesso non hai flashcard da ripassare, ma la prossima torna alle ${time}.`)).toBeVisible();
+    await saveShot(page, "cards-later/review-it-dark-1280.png", { animations: "disabled" });
+
+    await page.evaluate(() => localStorage.setItem("pyxis.lang", "en"));
+    await page.reload();
+    await expect(page.getByText(`No flashcards are due now, but the next one comes back at ${time}.`)).toBeVisible();
+    await page.setViewportSize({ width: 960, height: 800 });
+    await saveShot(page, "cards-later/review-en-dark-960.png", { animations: "disabled" });
+    await page.evaluate(() => (location.hash = "/plans/p-phys"));
+    await expect(aside).toContainText(`None to review now, but the next one comes back at ${time}.`);
+    await page.evaluate(() => (location.hash = "/flashcards"));
+    await expect(subject("Fisica 2")).toContainText(`Nothing to review now, but the next flashcard comes back at ${time}`);
+    await expect(subject("Analisi 1")).toContainText("Nothing to review today");
+    await saveShot(page, "cards-later/flashcards-en-dark-960.png", { animations: "disabled" });
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
