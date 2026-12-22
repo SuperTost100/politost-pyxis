@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -8,6 +8,17 @@ import { removeTestFolder } from "./cleanup";
 import { seedPlan, seedSubjects } from "./seed";
 import { saveShot } from "./shots";
 import { clickSettled } from "./settled";
+
+/**
+ * Waits out the last two minutes of the local day, so a card dated later today is not due before the test has read it.
+ * Returns the midnight that ends the day.
+ */
+async function clearOfMidnight(): Promise<number> {
+  const midnight = () => new Date().setHours(24, 0, 0, 0);
+  const end = midnight();
+  if (end - Date.now() < 120_000) await expect.poll(() => Date.now(), { timeout: 130_000 }).toBeGreaterThanOrEqual(end);
+  return midnight();
+}
 
 test("the Flashcard section lists each subject's flashcards and starts every review from them, with no exam at all", async () => {
   test.setTimeout(120_000);
@@ -189,6 +200,168 @@ test("after the last flashcard is removed, the Flashcard section still leads to 
     await expect(removed).toBeVisible();
     await removed.getByRole("button", { name: /^Ripristina: Numero atomico\?/ }).click();
     await expect(page.getByRole("status")).toHaveText("Flashcard ripristinata.");
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("with nothing due now, a flashcard that comes back later today is announced with its time, not as nothing to review today", async () => {
+  test.setTimeout(250_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-flashcards-later-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await expect(page).toHaveURL(/#\/ask$/);
+    await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
+    const midnight = await clearOfMidnight();
+    // Two hours from now, and still today when the test runs late in the evening.
+    const later = Math.min(Date.now() + 2 * 3_600_000, midnight - 1000);
+    const time = new Intl.DateTimeFormat("it", { hour: "numeric", minute: "2-digit" }).format(later);
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10_000 });
+    const back = (card: string, dueAt: number) =>
+      db
+        .prepare("INSERT INTO card_reviews(id,card_id,rating,state_json,reviewed_at) VALUES(?,?,'again',?,?)")
+        .run(`r-${card}`, card, JSON.stringify({ intervalDays: 0, ease: 2.5, dueAt }), Date.now() - 60_000);
+    seedSubjects(db, [
+      { id: "phys", name: "Fisica 2", position: 0 },
+      { id: "chem", name: "Chimica", position: 1 },
+      { id: "math", name: "Analisi 1", position: 2 },
+    ]);
+    seedPlan(db, {
+      id: "p-phys",
+      subjectId: "phys",
+      title: "Fisica 2",
+      language: "it",
+      target: 0.75,
+      examAt: Date.now() + 10 * 86_400_000,
+      topics: [{ id: "t-gauss", title: "Legge di Gauss" }],
+    });
+    db.exec(`INSERT INTO cards(id,plan_id,topic_id,front,back,created_at) VALUES
+      ('p1','p-phys','t-gauss','Legge di Gauss?','Il flusso di E è la carica su ε₀.',10),
+      ('p2','p-phys','t-gauss','Che cos’è il flusso?','Un integrale di superficie.',11);
+      INSERT INTO cards(id,subject_id,front,back,created_at) VALUES
+      ('c1','chem','Numero atomico?','Protoni nel nucleo.',12),
+      ('m1','math','Che cos’è un limite?','Il valore a cui tende una funzione.',13);`);
+    back("p1", later);
+    back("p2", later + 500);
+    back("m1", midnight + 9 * 3_600_000);
+    // Chimica's comes back while the page is open.
+    const soon = Date.now() + 12_000;
+    back("c1", soon);
+    db.close();
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole("navigation", { name: "Sezioni" }).getByRole("link", { name: "Flashcard", exact: true }).click();
+    const subject = (name: string) => page.getByRole("region", { name, exact: true });
+    await expect(subject("Fisica 2")).toContainText(`Niente da ripassare adesso, ma la prossima flashcard torna alle ${time}`);
+    await expect(subject("Chimica")).toContainText("Niente da ripassare adesso, ma la prossima flashcard torna alle");
+    // Tomorrow's is not today's.
+    await expect(subject("Analisi 1")).toContainText("Niente da ripassare oggi");
+    for (const width of [1280, 960])
+      for (const theme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate((look) => window.pyxis.setAppearance(look), theme);
+        await saveShot(page, `cards-later/flashcards-it-${theme}-${width}.png`, { animations: "disabled" });
+      }
+    // At its time the card is due, and the page counts it without being opened again.
+    await expect(subject("Chimica")).toContainText("1 flashcard · 1 da ripassare oggi", { timeout: 20_000 });
+    await expect(page.locator(".px-fc-band")).toContainText("Oggi ne hai 1 da ripassare, in 1 materia");
+
+    // The exam's page and its Ripasso say the same.
+    await page.evaluate(() => (location.hash = "/plans/p-phys"));
+    const aside = page.locator(".px-exam-aside");
+    await expect(aside).toContainText(`Nessuna da ripassare adesso, ma la prossima torna alle ${time}.`);
+    await aside.getByText("Nessuna da ripassare adesso").scrollIntoViewIfNeeded();
+    await saveShot(page, "cards-later/exam-it-dark-960.png", { animations: "disabled" });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await saveShot(page, "cards-later/exam-it-dark-1280.png", { animations: "disabled" });
+    await page.evaluate(() => (location.hash = "/plans/p-phys/review"));
+    await expect(page.getByText(`Adesso non hai flashcard da ripassare, ma la prossima torna alle ${time}.`)).toBeVisible();
+    await saveShot(page, "cards-later/review-it-dark-1280.png", { animations: "disabled" });
+
+    await page.evaluate(() => localStorage.setItem("pyxis.lang", "en"));
+    await page.reload();
+    await expect(page.getByText(`No flashcards are due now, but the next one comes back at ${time}.`)).toBeVisible();
+    await page.setViewportSize({ width: 960, height: 800 });
+    await saveShot(page, "cards-later/review-en-dark-960.png", { animations: "disabled" });
+    await page.evaluate(() => (location.hash = "/plans/p-phys"));
+    await expect(aside).toContainText(`None to review now, but the next one comes back at ${time}.`);
+    await page.evaluate(() => (location.hash = "/flashcards"));
+    await expect(subject("Fisica 2")).toContainText(`Nothing to review now, but the next flashcard comes back at ${time}`);
+    await expect(subject("Analisi 1")).toContainText("Nothing to review today");
+    await saveShot(page, "cards-later/flashcards-en-dark-960.png", { animations: "disabled" });
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("a flashcard imported from Anki that comes back sooner moves the announced time", async () => {
+  test.setTimeout(250_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-flashcards-import-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await expect(page).toHaveURL(/#\/ask$/);
+    await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
+    const midnight = await clearOfMidnight();
+    // The end of the day, so the imported card, which comes back within minutes, is sooner.
+    const later = midnight - 1000;
+    const clock = (at: number) => new Intl.DateTimeFormat("it", { hour: "numeric", minute: "2-digit" }).format(at);
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10_000 });
+    seedSubjects(db, [{ id: "phys", name: "Fisica 2", position: 0 }]);
+    seedPlan(db, {
+      id: "p-phys",
+      subjectId: "phys",
+      title: "Fisica 2",
+      language: "it",
+      topics: [{ id: "t-flux", title: "Flusso" }, { id: "t-gauss", title: "Legge di Gauss" }],
+    });
+    db.exec(`INSERT INTO cards(id,plan_id,topic_id,front,back,created_at) VALUES
+      ('p1','p-phys','t-gauss','Legge di Gauss?','Il flusso di E è la carica su ε₀.',10);`);
+    db.prepare("INSERT INTO card_reviews(id,card_id,rating,state_json,reviewed_at) VALUES('r1','p1','good',?,?)").run(
+      JSON.stringify({ intervalDays: 0, ease: 2.5, dueAt: later }),
+      Date.now() - 5000,
+    );
+    db.close();
+
+    // The same flashcard as a package: importing it replays its one review, so the copy comes back after a learning step.
+    const saved = await page.evaluate(() =>
+      window.pyxis.invoke("study.anki", { planId: "p-phys", topicId: "t-gauss", history: true }),
+    );
+    const archive = join(userData, "Gauss.apkg");
+    writeFileSync(archive, Buffer.from((saved as { base64: string }).base64, "base64"));
+    await app.evaluate(({ dialog }, path) => {
+      delete process.env.PYXIS_E2E_FILE;
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+    }, archive);
+
+    await page.getByRole("navigation", { name: "Sezioni" }).getByRole("link", { name: "Flashcard", exact: true }).click();
+    const subject = page.getByRole("region", { name: "Fisica 2", exact: true });
+    await expect(subject).toContainText(`la prossima flashcard torna alle ${clock(later)}`);
+
+    await page.locator(".px-fc-head").getByRole("button", { name: "Altro sulle flashcard", exact: true }).click();
+    await clickSettled(page, page.getByRole("menuitem", { name: "Importa da Anki" }));
+    const importing = page.getByRole("dialog", { name: "Importa da Anki" });
+    await clickSettled(page, importing.getByRole("button", { name: "Scegli il file" }));
+    await clickSettled(page, importing.getByRole("button", { name: /^Importa 1 flashcard/i }));
+    await expect(importing.getByRole("status")).toContainText("1 Flashcard importata");
+    await expect(subject).toContainText("2 flashcard");
+
+    const read = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { readOnly: true, timeout: 10_000 });
+    const { dueAt } = read
+      .prepare(
+        `SELECT json_extract(r.state_json, '$.dueAt') AS dueAt FROM card_reviews r JOIN cards c ON c.id = r.card_id
+         WHERE c.topic_id = 't-flux'`,
+      )
+      .get() as { dueAt: number };
+    read.close();
+    expect(dueAt).toBeGreaterThan(Date.now());
+    expect(dueAt).toBeLessThan(later);
+    await expect(subject).toContainText(`la prossima flashcard torna alle ${clock(dueAt)}`);
   } finally {
     await app.close();
     removeTestFolder(userData);

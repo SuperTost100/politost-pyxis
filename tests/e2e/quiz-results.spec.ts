@@ -10,8 +10,9 @@ import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
 import type Database from "better-sqlite3";
 import { partMarkdown, seedOutline } from "../../src/core/study/test-parts";
+import { seedOutlineChat } from "./chat-look-seed";
 import { seedPlan, seedSource } from "./seed";
-import { animationsSettled } from "./settled";
+import { animationsSettled, atRest } from "./settled";
 import { SHOTS, saveShot } from "./shots";
 
 /** Eight questions on «Cinematica», handed in an hour ago: right, wrong, half right, "Non lo so" and one reported. */
@@ -237,6 +238,64 @@ test("results list every question in order, right ones folded in green, the othe
     // Its wrong answers can also be asked again on their own.
     await page.getByRole("button", { name: "Riprova le 4 domande non giuste" }).click();
     await expect(page).toHaveURL(/#\/plans\/p-fis\/review\?from=a-quiz$/);
+  } finally {
+    await done();
+  }
+});
+
+test("a page without the sidebar opens at its top each time, and Back returns to the place in the chat it was opened from", async () => {
+  test.setTimeout(120_000);
+  const { page, userData, done } = await launch();
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    try {
+      // A chat of several windows, with the card of the quiz handed in under its last reply but two.
+      seedOutlineChat(db, "long");
+      const resultId = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b71";
+      const { id, body } = db
+        .prepare("SELECT id, body FROM messages WHERE chat_id = 'long' AND role = 'assistant' ORDER BY created_at DESC LIMIT 1 OFFSET 2")
+        .get() as { id: string; body: string };
+      db.prepare("UPDATE messages SET body = ? WHERE id = ?").run(`${body}\n\n\`\`\`pyxis-tool\n${resultId}\n\`\`\``, id);
+      db.prepare("INSERT INTO chat_tool_results(id,chat_id,message_id,tool,data_json,created_at) VALUES(?,'long',?,'create_quiz',?,1)").run(
+        resultId,
+        id,
+        JSON.stringify({ planId: "p-fis", exam: "Fisica I", topic: "Cinematica", topicId: "t-kin", attemptId: "a-quiz", itemId: "i-quiz", count: 8 }),
+      );
+    } finally {
+      db.close();
+    }
+    await page.evaluate(() => {
+      location.hash = "/ask/long";
+    });
+    const top = () => page.evaluate(() => Math.round(document.scrollingElement!.scrollTop));
+    const openCard = page.getByRole("region", { name: "Quiz creato" }).getByRole("button", { name: "Apri" });
+    await expect(openCard).toBeVisible();
+    await animationsSettled(page);
+    // Scrolled up to the card with the wheel, as the student does, so the chat stops following its end.
+    await page.mouse.move(700, 300);
+    const end = await top();
+    await expect
+      .poll(async () => {
+        await page.mouse.wheel(0, -200);
+        return end - (await top());
+      })
+      .toBeGreaterThan(150);
+    await atRest(openCard);
+    await expect(openCard).toBeInViewport();
+    const place = Math.round((await openCard.boundingBox())!.y);
+    // The first visit loads the page's code; from the second on it is drawn at once. Both start at the top.
+    for (const visit of ["first", "second"]) {
+      expect(await top(), `the chat is scrolled before the ${visit} visit`).toBeGreaterThan(300);
+      await openCard.click();
+      await expect(rows(page)).toHaveCount(8);
+      expect(await top(), `${visit} visit`).toBe(0);
+      await expect(page.locator(".px-res-title")).toBeInViewport();
+      await saveShot(page, `quiz-results/opened-from-chat-${visit}.png`, { animations: "disabled" });
+      await page.goBack();
+      await expect(openCard).toBeVisible();
+      await expect.poll(async () => Math.abs((await openCard.boundingBox())!.y - place)).toBeLessThanOrEqual(2);
+    }
   } finally {
     await done();
   }

@@ -43,6 +43,7 @@ import { mapPath } from "../maps/mapPath";
 import { MapThumb } from "../maps/MapThumb";
 import { useSaveCalendar } from "../share/CalendarButton";
 import { ExportButton } from "../share/ExportButton";
+import { useBackToday } from "../study/useBackToday";
 import { setPlanArchived } from "./archivePlan";
 import { ActivityMaking } from "./ActivityMaking";
 import { madeFor, type MadeActivity } from "./making";
@@ -755,6 +756,9 @@ function ExamAside({
     ? subjects.data?.find((item) => item.name.toLocaleLowerCase() === plan.subject!.toLocaleLowerCase())?.id
     : undefined;
   const due = dueCards ?? 0;
+  const back = useBackToday({ planId }, dueCards === 0, ringsQuery.queryKey);
+  // The line keeps its height while the time is read.
+  const noneDue = back === undefined ? "\u00a0" : back ? t("examPage.cardsNoneNow", { time: back }) : t("examPage.cardsNoneDue");
   const entries =
     mistakes.data?.entries.filter((entry) => entry.planId === planId) ?? [];
   const mistakeTopics = [
@@ -822,7 +826,7 @@ function ExamAside({
                 {due > 0
                   ? t("examPage.cardsDue", { count: due })
                   : cards.data!.total > 0
-                    ? t("examPage.cardsNoneDue")
+                    ? noneDue
                     : t("examPage.cardsNone")}
               </p>
               <div className="px-exam-arow">

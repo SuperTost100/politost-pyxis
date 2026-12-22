@@ -9,6 +9,7 @@ import { invoke } from "../../lib/ipc";
 import { ActivityChoice, ActivityIntro, type ActivityFact } from "./ActivityIntro";
 import { ReviewProgress, useReviewSession } from "./ReviewProgress";
 import { cardOffer } from "./reviewOffer";
+import { useBackToday } from "./useBackToday";
 import { barLine } from "./barLines";
 import { StudyLayout } from "./StudyBar";
 import { usePlan, useRecommend } from "../../lib/queries";
@@ -97,7 +98,9 @@ export function ReviewPage() {
     queryFn: () => invoke("study.cards", { planId }),
     enabled: Boolean(planId),
   });
-  const offer = cardOffer(dueCards.isSuccess ? dueCards.data.length : undefined);
+  // With none due now, the time the next one comes back today is part of the answer, so both are said at once.
+  const backToday = useBackToday({ planId }, dueCards.data?.length === 0, ["review-due", planId]);
+  const offer = cardOffer(dueCards.isSuccess && backToday !== undefined ? dueCards.data.length : undefined);
   const due = dueCards.data?.length ?? 0;
   const gapTopics = guide.data?.topics.filter((topic) => topic.gaps > 0).length ?? 0;
   const questions = active ? active.progress.questionsTotal + active.progress.questionsPending : 0;
@@ -136,8 +139,11 @@ export function ReviewPage() {
           from && !active
             ? "cards.reviewIntroMistakes"
             : !active && offer.noneDue
-              ? "cards.reviewIntroNoCards"
+              ? backToday
+                ? "cards.reviewIntroNoneNow"
+                : "cards.reviewIntroNoCards"
               : "cards.reviewIntro",
+          { time: backToday },
         )}
         facts={facts}
         options={

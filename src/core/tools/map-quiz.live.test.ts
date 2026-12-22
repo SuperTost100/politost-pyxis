@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
@@ -26,7 +27,7 @@ import { setTools, stopToolServer } from "./server";
  *   npm test -- src/core/tools/map-quiz.live.test.ts
  *
  * Every task (chat, map, quiz) is pinned to that model, so no job moves to a stronger one. PYXIS_LIVE_SCENARIOS picks
- * scenarios by name; PYXIS_LIVE_RUNS repeats the map and the quiz. Each turn's reply, what its tools made and the map's
+ * scenarios by name; PYXIS_LIVE_RUNS repeats the map and the quizzes. Each turn's reply, what its tools made and the map's
  * concepts or the quiz's questions go to PYXIS_LIVE_OUT as JSON, for reading.
  */
 const live = process.env["PYXIS_LIVE_MAP_QUIZ"] === "1";
@@ -87,6 +88,20 @@ type Turn = {
   made: Made[];
   /** The kinds of the figures the model wrote, in order. */
   figures: string[];
+};
+
+/** Quizzes asked for with a number for each kind, as students say it, and the questions each must come to. */
+const COUNTED: Record<string, { ask: string; kinds: QuizResultView["kinds"] }> = {
+  "counts-each": { ask: "Fammi un quiz sulla dinamica con tre domande a scelta multipla e una vero o falso.", kinds: { mcq: 3, tf: 1 } },
+  "counts-rest": { ask: "Preparami un quiz di 8 domande sull'attrito: 2 aperte e il resto a crocette.", kinds: { mcq: 6, open: 2 } },
+  "counts-spoken": {
+    ask: "interrogami con un quiz su massa e peso, vorrei un paio di vero/falso, una da completare e una sola con risposta scritta",
+    kinds: { tf: 2, completion: 1, open: 1 },
+  },
+  "counts-english": {
+    ask: "Make me a quiz on Newton's laws: four multiple choice questions, one matching and two true or false.",
+    kinds: { mcq: 4, matching: 1, tf: 2 },
+  },
 };
 
 describe.skipIf(!live)("map and quiz tools, live", () => {
@@ -172,7 +187,8 @@ describe.skipIf(!live)("map and quiz tools, live", () => {
           null,
         ),
     };
-    const repeat = new Set(["map", "quiz"]);
+    for (const [name, { ask: text }] of Object.entries(COUNTED)) scenarios[name] = () => ask(text, "mech");
+    const repeat = new Set(["map", "quiz", ...Object.keys(COUNTED)]);
     const report: Array<{ scenario: string; run: number; turn: Turn }> = [];
     for (const [name, scenario] of Object.entries(scenarios)) {
       if (wanted && !wanted.includes(name)) continue;
@@ -192,11 +208,15 @@ describe.skipIf(!live)("map and quiz tools, live", () => {
     setToolRunner(undefined);
     expect(report.length).toBeGreaterThan(0);
     // The report is written whatever happened; the run passes only when each map and quiz asked for was made and
-    // finished, and the plain question and the figure made nothing.
+    // finished, with the asked number of questions of each kind, and the plain question and the figure made nothing.
     const wrong = report.flatMap(({ scenario, run, turn }) => {
       const made = turn.made.map((entry) => `${entry.tool}:${entry.view?.job ?? "?"}`);
-      const expected = scenario === "map" ? ["create_map:done"] : scenario === "quiz" ? ["create_quiz:done"] : [];
-      return JSON.stringify(made) === JSON.stringify(expected) ? [] : [`${scenario} ${run}: made ${JSON.stringify(made)}`];
+      const counted = COUNTED[scenario];
+      const expected = scenario === "map" ? ["create_map:done"] : scenario === "quiz" || counted ? ["create_quiz:done"] : [];
+      if (JSON.stringify(made) !== JSON.stringify(expected)) return [`${scenario} ${run}: made ${JSON.stringify(made)}`];
+      const view = turn.made[0]?.view;
+      const kinds = view?.tool === "create_quiz" ? view.kinds : {};
+      return counted && !isDeepStrictEqual(kinds, counted.kinds) ? [`${scenario} ${run}: ${JSON.stringify(kinds)}`] : [];
     });
     expect(wrong).toEqual([]);
   });
