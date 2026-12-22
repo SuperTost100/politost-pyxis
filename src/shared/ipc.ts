@@ -955,11 +955,18 @@ export const requests = {
   "logs.export": {
     input: z.object({ detailed: z.boolean() }),
     output: z.object({
+      /** Names this export for `logs.saved`. */
+      id: z.string(),
       filename: z.string().regex(/^[\w.-]{1,120}\.zip$/),
       base64: z.string(),
       detailedFiles: z.number().int().min(0),
       leftOut: z.number().int().min(0),
     }),
+  },
+  /** The export with this `logs.export` id is saved: the app log records it. Nothing is logged for one never saved. */
+  "logs.saved": {
+    input: z.object({ id: z.string().max(64) }),
+    output: z.void(),
   },
   "engines.overview": {
     input: z.object({}),
@@ -992,6 +999,8 @@ export const requests = {
         refusedModels: z.array(z.string()),
         /** When its usage limit resets, in milliseconds since the epoch. Null while it has requests left. */
         limitedUntil: z.number().nullable(),
+        /** The limit came without a reset, so `limitedUntil` is the wait Pyxis guessed, not a time to tell the student. */
+        limitGuessed: z.boolean().optional(),
         capabilities: z.object({
           effort: z.boolean(),
           fast: z.boolean(),

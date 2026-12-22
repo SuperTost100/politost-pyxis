@@ -40,6 +40,7 @@ import {
   isMissing,
   isSignedOut,
   limitedUntil,
+  limitIsGuess,
   markSignedOut,
   setOutdated,
   refineLimit,
@@ -651,6 +652,7 @@ export function engineHandlers(
         refusedModels: refusedModelsOf(row.id),
         // Out of requests until then: automatic tasks go to the next tool meanwhile.
         limitedUntil: limitedUntil(row.id) ?? null,
+        limitGuessed: limitIsGuess(row.id),
       }));
     },
     /**

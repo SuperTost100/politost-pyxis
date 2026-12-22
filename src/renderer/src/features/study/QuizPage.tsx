@@ -18,7 +18,7 @@ import { Download } from "lucide-react";
 import { MenuButton } from "../../components/ItemMenu";
 import { ExportButton } from "../share/ExportButton";
 import { errorDetails } from "../../lib/errorDetails";
-import { errorProvider, useEngineError } from "../../lib/engineError";
+import { errorParams, errorProvider, useEngineError } from "../../lib/engineError";
 import { useEngineNames } from "../../lib/useEngineNames";
 import { jobErrorEngine, jobErrorKey } from "../jobs/jobErrors";
 import { invoke } from "../../lib/ipc";
@@ -756,7 +756,7 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
         : "quiz.error";
   // A refused sign-in names its engine and offers its sign-in.
   const engineFailure = error
-    ? describeEngineError(errorKey, errorProvider(error))
+    ? describeEngineError(errorKey, errorProvider(error), errorParams(error))
     : undefined;
   // A mixed review counts its cards and questions as one queue, so the position and bar cover both.
   const wholeReview =

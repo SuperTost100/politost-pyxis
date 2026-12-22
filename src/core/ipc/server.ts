@@ -306,6 +306,7 @@ const routes = {
   "debug.set": ["jobs", "debugSet"],
   "logs.status": ["logs", "status", "bare"],
   "logs.export": ["logs", "export"],
+  "logs.saved": ["logs", "saved"],
   "engines.overview": ["engines", "overview", "bare"],
   "engines.acknowledge": ["engines", "acknowledge"],
   "engines.choice": ["engines", "choice", "bare"],

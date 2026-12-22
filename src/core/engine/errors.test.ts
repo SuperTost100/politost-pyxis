@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { benchEngine, clearBench } from "./bench";
 import { FunnelError } from "./funnel";
 import { IpcError } from "../../shared/ipc";
 import { engineIpcError, fallbackReason, translateEngineError } from "./errors";
@@ -32,6 +33,48 @@ describe("translateEngineError", () => {
     // A reply Pyxis cannot use, or a bug of its own, keeps its message.
     expect(translateEngineError(new FunnelError("The model returned an empty answer.", "cli-failed")).code).toBe("cli-failed");
     expect(engineIpcError(new Error("Cannot read properties of undefined"))).toBeInstanceOf(Error);
+  });
+
+  it("says when the requests of a tool out of them are back, as Settings reads it", () => {
+    const resetAt = new Date(Date.now() + 3 * 3_600_000);
+    const err = Object.assign(new Error("Individual quota reached."), {
+      code: "cli-failed",
+      limit: { kind: "quota", detail: "Individual quota reached.", resetAt: resetAt.toISOString() },
+    });
+    // Before the limit is marked nothing says when; once it is, the error carries the same reset Settings shows.
+    expect(engineIpcError(err, "antigravity")).toMatchObject({ code: "quota", params: { provider: "antigravity" } });
+    expect((engineIpcError(err, "antigravity") as IpcError).params.until).toBeUndefined();
+    benchEngine("antigravity", "limit", { resetAt: resetAt.toISOString() });
+    try {
+      const before = Date.now();
+      const error = engineIpcError(err, "antigravity") as IpcError;
+      expect(error).toMatchObject({
+        code: "quota",
+        messageKey: "engines.errors.quota",
+        params: { provider: "antigravity", until: resetAt.getTime() },
+        detail: "Individual quota reached.",
+      });
+      // When the error was made, so a tools list read later can replace its reset.
+      expect(error.params.at).toBeGreaterThanOrEqual(before);
+    } finally {
+      clearBench();
+    }
+  });
+
+  it("gives no reset for a limit that came without one: Pyxis's own wait is a guess, not a time to tell", () => {
+    const err = Object.assign(new Error("You've hit your usage limit."), {
+      code: "cli-failed",
+      limit: { kind: "quota", detail: "You've hit your usage limit." },
+    });
+    benchEngine("codex", "limit", undefined);
+    try {
+      const error = engineIpcError(err, "codex") as IpcError;
+      expect(error).toMatchObject({ code: "quota", params: { provider: "codex" } });
+      expect(error.params.until).toBeUndefined();
+      expect(typeof error.params.at).toBe("number");
+    } finally {
+      clearBench();
+    }
   });
 
   it("keeps funnel codes as message keys", () => {

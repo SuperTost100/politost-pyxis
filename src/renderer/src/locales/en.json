@@ -1582,6 +1582,9 @@
     "saved": "File saved",
     "failed": "Could not export this file. Try again.",
     "insideData": "The file can't be saved in Pyxis's own data folder. Choose another folder.",
+    "noPermission": "The system didn't let Pyxis write the file in that folder. Choose another one, for example one in Documents.",
+    "noSpace": "The disk ran out of free space, so the file was not saved. Free some space or choose another disk.",
+    "busy": "Another program is using that file. Close it and try again, or save it under another name.",
     "sourcesLeftOut_one": "File saved without the source file {{titles}}. It would make the exam too large to share. Whoever imports the exam can add it from their own copy.",
     "sourcesLeftOut_other": "File saved without {{count}} source files: {{titles}}. They would make the exam too large to share. Whoever imports the exam can add them from their own copies.",
     "description": {
@@ -2815,6 +2818,7 @@
     "lessonPartInvalid": "I couldn't write this part of the lesson. Try again.",
     "out": {
       "why": "{{tool}} is out of requests.",
+      "backUnknown": "It didn't say when they come back.",
       "back": {
         "today": "They are back at {{time}}.",
         "tomorrow": "They are back tomorrow at {{time}}.",
@@ -2832,6 +2836,7 @@
         "later": "Wait until {{day}}"
       },
       "waiting": "Starts again by itself when {{tool}}'s requests are back, {{when}}",
+      "waitingGuessed": "Tries again by itself {{when}}: {{tool}} didn't say when its requests come back.",
       "stopWaiting": "Stop waiting",
       "waitingRetired": "Starts again by itself {{when}}, on another tool: Pyxis no longer uses {{tool}}."
     },
@@ -3526,6 +3531,8 @@
       "aborted": "Cancelled.",
       "refused": "The key was refused. Check it.",
       "quota": "Usage limit reached. Try again later or pick another AI tool.",
+      "quotaNamed": "{{name}} is out of requests. Try again later or choose another tool.",
+      "quotaNamedUntil": "{{name}} is out of requests. {{back}}",
       "model-not-included": "Your subscription to this AI tool doesn't include the chosen model. Pick another one in Settings, AI tools.",
       "timeout": "The AI tool did not answer in time. Try again, or pick another AI tool.",
       "engine-missing": "No AI tool is connected, and Pyxis needs one to do this.",
@@ -3649,6 +3656,7 @@
     "signInTo": "Sign in to {{name}}",
     "connectTool": "Connect a tool",
     "chooseModel": "Choose another model",
+    "chooseTool": "Choose another tool",
     "notIncluded_one": "{{models}} isn't in your subscription",
     "notIncluded_other": "{{models}} aren't in your subscription",
     "debug": "Show technical details and debug",
@@ -3695,7 +3703,8 @@
     "limit": {
       "today": "Requests are back at {{time}}.",
       "tomorrow": "Requests are back tomorrow at {{time}}.",
-      "later": "Requests are back on {{day}}."
+      "later": "Requests are back on {{day}}.",
+      "unknown": "Requests come back later, but the tool didn't say when."
     },
     "testing": "Testing…",
     "disconnecting": "Signing out…",

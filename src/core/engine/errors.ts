@@ -1,4 +1,5 @@
 import { IpcError, isAbort } from "../../shared/ipc";
+import { limitedUntil, limitIsGuess } from "./bench";
 import { DISCLOSURE_REQUIRED } from "./disclosure";
 import { FunnelError, modelNotOffered } from "./funnel";
 
@@ -197,11 +198,16 @@ export function engineIpcError(err: unknown, provider?: string): unknown {
   }
   if (!isEngineFailure(err)) return err;
   const translated = translateEngineError(err, provider);
-  // The engine travels with the error, so a screen can name it and offer its sign-in.
+  // The engine travels with the error, so a screen can name it and offer its sign-in. A usage limit also carries when
+  // its requests are back, as Settings reads it, so the screen can say so without asking for every tool's state; but
+  // only a reset the provider gave, not the wait Pyxis guessed for one that came without it. `at` says when the error
+  // was made, so a tools list read after it wins over this reset.
+  const quota = provider && translated.code === "quota";
+  const until = quota && !limitIsGuess(provider) ? limitedUntil(provider) : undefined;
   return new IpcError(
     translated.code,
     translated.messageKey,
-    provider ? { provider } : {},
+    provider ? { provider, ...(quota ? { at: Date.now() } : {}), ...(until ? { until } : {}) } : {},
     err instanceof Error ? err.message : String(err),
   );
 }

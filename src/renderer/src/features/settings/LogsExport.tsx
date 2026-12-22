@@ -33,8 +33,10 @@ export function useLogsExport(onNote?: (note: Note) => void) {
       const out = await invoke("logs.export", { detailed });
       const saved = await window.pyxis.saveArtifactWhere({ filename: out.filename, base64: out.base64 });
       setAsking(false);
-      // The message names the folder the student picked, so they know where to find the file to attach.
+      // The message names the folder the student picked, so they know where to find the file to attach. The app log
+      // records the export only now that the file is on disk; a line it cannot write does not undo the saved file.
       if (saved) {
+        void invoke("logs.saved", { id: out.id }).catch(() => undefined);
         const where = t("logs.saved", { folder: saved.folder });
         tell({
           tone: "done",

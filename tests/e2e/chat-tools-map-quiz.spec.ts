@@ -251,7 +251,7 @@ test("an exam chat creates a quiz and a map in one answer: Ferma, a failed build
 
     // The failed map: a plain line with the job's reason and «Riprova».
     await expect(saved.getByText("La mappa non è stata creata.", { exact: false })).toBeVisible({ timeout: 30000 });
-    await expect(saved.getByText("Hai raggiunto il limite di utilizzo", { exact: false })).toBeVisible();
+    await expect(saved.getByText("Claude ha finito le richieste.", { exact: false })).toBeVisible();
     await shots(page, "map-failed");
     await saved.getByRole("button", { name: "Riprova" }).click();
     await expect(saved.getByRole("region", { name: "Mappa creata" })).toBeVisible({ timeout: 30000 });

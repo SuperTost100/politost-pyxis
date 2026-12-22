@@ -1582,6 +1582,9 @@
     "saved": "File salvato",
     "failed": "Impossibile esportare il file. Riprova.",
     "insideData": "Il file non si può salvare nella cartella dei dati di Pyxis. Scegli un'altra cartella.",
+    "noPermission": "Il sistema non ha permesso a Pyxis di scrivere il file in quella cartella. Scegline un'altra, per esempio una in Documenti.",
+    "noSpace": "Il disco ha finito lo spazio libero, quindi il file non è stato salvato. Libera un po' di spazio o scegli un altro disco.",
+    "busy": "Un altro programma sta usando quel file. Chiudilo e riprova, oppure salva con un altro nome.",
     "sourcesLeftOut_one": "File salvato senza il file della fonte {{titles}}. Renderebbe l'esame troppo grande da condividere. Chi importa l'esame può aggiungerlo dalla propria copia.",
     "sourcesLeftOut_other": "File salvato senza {{count}} file delle fonti: {{titles}}. Renderebbero l'esame troppo grande da condividere. Chi importa l'esame può aggiungerli dalle proprie copie.",
     "description": {
@@ -2815,6 +2818,7 @@
     "lessonPartInvalid": "Non sono riuscito a scrivere questa parte della lezione. Riprova.",
     "out": {
       "why": "{{tool}} ha finito le richieste.",
+      "backUnknown": "Non ha detto quando tornano.",
       "back": {
         "today": "Tornano alle {{time}}.",
         "tomorrow": "Tornano domani alle {{time}}.",
@@ -2832,6 +2836,7 @@
         "later": "Aspetta fino a {{day}}"
       },
       "waiting": "Riparte da sola quando tornano le richieste di {{tool}}, {{when}}",
+      "waitingGuessed": "Riprova da sola {{when}}: {{tool}} non ha detto quando tornano le richieste.",
       "stopWaiting": "Smetti di aspettare",
       "waitingRetired": "Riparto da sola {{when}}, con un altro strumento: Pyxis non usa più {{tool}}."
     },
@@ -3526,6 +3531,8 @@
       "aborted": "Annullato.",
       "refused": "La chiave è stata rifiutata. Controllala.",
       "quota": "Hai raggiunto il limite di utilizzo. Riprova più tardi o scegli un altro strumento.",
+      "quotaNamed": "{{name}} ha finito le richieste. Riprova più tardi o scegli un altro strumento.",
+      "quotaNamedUntil": "{{name}} ha finito le richieste. {{back}}",
       "model-not-included": "Il tuo abbonamento a questo strumento non include il modello scelto. Scegline un altro in Impostazioni, Strumenti AI.",
       "timeout": "Lo strumento non ha risposto in tempo. Riprova o scegli un altro strumento.",
       "engine-missing": "Nessuno strumento AI è collegato, e a Pyxis ne serve uno per farlo.",
@@ -3649,6 +3656,7 @@
     "signInTo": "Accedi a {{name}}",
     "connectTool": "Collega uno strumento",
     "chooseModel": "Scegli un altro modello",
+    "chooseTool": "Scegli un altro strumento",
     "notIncluded_one": "{{models}} non è nel tuo abbonamento",
     "notIncluded_other": "{{models}} non sono nel tuo abbonamento",
     "debug": "Mostra dettagli tecnici e debug",
@@ -3695,7 +3703,8 @@
     "limit": {
       "today": "Le richieste tornano alle {{time}}.",
       "tomorrow": "Le richieste tornano domani alle {{time}}.",
-      "later": "Le richieste tornano {{day}}."
+      "later": "Le richieste tornano {{day}}.",
+      "unknown": "Le richieste tornano più tardi, ma lo strumento non ha detto quando."
     },
     "testing": "Provo…",
     "disconnecting": "Scollego…",
