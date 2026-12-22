@@ -291,6 +291,7 @@ test("a stopped answer keeps its quiet tag under the text, and Continua sits lef
     const tag = reply.getByText("Interrotta");
     await expect(tag).toBeVisible();
     // The tag is under the text, and Continua is not beside it.
+    await expect(reply.locator(".px-msg-text")).toBeVisible();
     // Both are measured in one frame: the chat may still be scrolling into place.
     const { text, tagTop } = await tag.evaluate((node) => ({
       text: node.closest(".px-msg")!.querySelector(".px-msg-text")!.getBoundingClientRect().toJSON() as DOMRect,
