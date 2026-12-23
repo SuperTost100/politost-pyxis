@@ -36,6 +36,18 @@
     IntOp $R2 $R2 | $R3
     IntOp $R2 $R2 & 0x400 ; FILE_ATTRIBUTE_REPARSE_POINT
   ${endif}
+  ; The folder Pyxis opens is written in config.json, on the second of its three lines (saveWorkspacePath). After a move an
+  ; old database can be left here, and the folder in use can even be inside this one. The data counts as the one in use
+  ; only when that line ends with the default folder. One that can't be read gives no question.
+  StrCpy $R4 ""
+  ClearErrors
+  FileOpen $R3 "$APPDATA\politost-pyxis\config.json" r
+  ${ifNot} ${Errors}
+    FileRead $R3 $R4
+    FileRead $R3 $R4
+    FileClose $R3
+    StrCpy $R4 $R4 "" -29
+  ${endif}
   ${GetParameters} $R0
   ClearErrors
   ${GetOptions} $R0 "/S" $R1
@@ -44,6 +56,7 @@
   ; Data kept in another folder, moved there from Settings or through a link, is the student's own: it is left alone.
   ${andIf} ${FileExists} "$APPDATA\politost-pyxis\workspace\pyxis.db"
   ${andIf} $R2 = 0
+  ${andIf} $R4 == '\\politost-pyxis\\workspace"$\n'
     ${if} $LANGUAGE == 1040
       StrCpy $R1 "Vuoi eliminare anche i tuoi dati di studio?$\r$\n$\r$\nEsami, fonti, flashcard e chat sono in questo computer, nella cartella $APPDATA\politost-pyxis. Se li tieni, li ritrovi quando reinstalli Pyxis.$\r$\n$\r$\nLe copie di sicurezza, se le hai attivate, restano nella loro cartella (di solito Documenti\Pyxis backups).$\r$\n$\r$\nSì: elimina i dati. No: tienili."
     ${else}
@@ -59,9 +72,9 @@
   !insertmacro pyxisRemoveInstallerCopy
   ${if} $pyxisDeleteData == "yes"
     ; Not RMDir /r, which goes through a linked folder and deletes the files on its other side. rd removes only the link.
-    ; The path goes through a variable: written in the command, a % in it would be read as one.
+    ; The path goes through a variable: written in the command, a % in it would be read as one. /v:off does the same for "!".
     System::Call 'kernel32::SetEnvironmentVariable(t "PYXIS_DATA", t "$APPDATA\politost-pyxis")'
-    nsExec::Exec '"$SYSDIR\cmd.exe" /d /c rd /s /q "%PYXIS_DATA%"'
+    nsExec::Exec '"$SYSDIR\cmd.exe" /d /v:off /c rd /s /q "%PYXIS_DATA%"'
     Pop $R0
     ${if} ${FileExists} "$APPDATA\politost-pyxis\*.*"
       ${if} $LANGUAGE == 1040
