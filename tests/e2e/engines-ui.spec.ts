@@ -933,19 +933,29 @@ test("Settings: a tool signed in or out in a terminal while the page is open sho
     await page.evaluate(async () => {
       await window.pyxis.invoke("engines.acknowledge", { providers: ["claude"] });
       localStorage.setItem("pyxis.lang", "en");
+      localStorage.removeItem("pyxis.engines.advanced");
       location.hash = "/settings/engines";
     });
     await page.reload();
-    // Nothing is signed in: the page says so.
+    // Nothing is signed in: the page says so, and Advanced has one line in place of the nine menus.
     await expect(page.getByText("No tool is connected. Connect one below to start.")).toBeVisible({ timeout: 30000 });
+    const noModels = page.locator(".engines-nomodel");
+    const kinds = page.locator(".engines-feature-row");
+    await expect(noModels).toBeVisible();
+    await expect(kinds).toHaveCount(0);
+    await saveShot(page, "engines-no-models-en.png", { fullPage: true });
     // The student signs in from a terminal. The window never loses focus and nothing is clicked.
     writeFileSync(signedIn, "");
     await expect(tool(page, "claude")).toBeVisible({ timeout: 45000 });
     await expect(tool(page, "claude").locator(".engines-tool-state")).toHaveText("Connected");
+    await expect(kinds).toHaveCount(9);
+    await expect(noModels).toHaveCount(0);
     // And out again: the row leaves the list on its own.
     rmSync(signedIn);
     await expect(page.locator(".engines-tools .engines-tool")).toHaveCount(0, { timeout: 45000 });
     await expect(page.getByText("No tool is connected. Connect one below to start.")).toBeVisible();
+    await expect(noModels).toBeVisible();
+    await expect(kinds).toHaveCount(0);
   } finally {
     await app?.close();
     removeTestFolder(userData);

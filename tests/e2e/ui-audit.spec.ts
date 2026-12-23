@@ -72,6 +72,12 @@ const routes = [
   // the student picking the engines.
   ["onboarding-engines", "/onboarding"],
   ["onboarding-engines-chosen", "/onboarding"],
+  // Connecting a tool in setup step 2: the sign-in, one that failed, Gemini's written steps, and the tool connected with
+  // its notice still to confirm. The install's states need a computer without the tool, which `onboarding.spec.ts` has.
+  ["onboarding-ai-signing-in", "/onboarding"],
+  ["onboarding-ai-sign-in-failed", "/onboarding"],
+  ["onboarding-ai-gemini", "/onboarding"],
+  ["onboarding-ai-connected", "/onboarding"],
   // Setup step 3: how the material is kept, where the folder is, and the subjects found in a linked study folder.
   ["onboarding-material", "/onboarding"],
   ["onboarding-material-folder", "/onboarding"],
@@ -146,8 +152,8 @@ const routes = [
     "about",
     "diagnostics",
   ].map((section) => [`settings-${section}`, `/settings/${section}`] as const),
-  // AI tools with two tools connected and put in order, the first of them out of requests; with the model of each task
-  // open under Advanced; then in debug mode (the week's tokens).
+  // AI tools with two tools connected and put in order, the first of them out of requests; with two tools connected and the
+  // model of each task open under Advanced; then in debug mode (the week's tokens).
   ["settings-engines-listed", "/settings/engines"],
   ["settings-engines-advanced", "/settings/engines"],
   ["settings-engines-debug", "/settings/engines"],
@@ -1904,7 +1910,8 @@ function prepareBackupState(name: string) {
 /**
  * Stand-in CLIs for the whole audit. Claude Code and Antigravity report a sign-in only while the `on` file exists, so
  * every state but setup step 2 sees installed engines that are signed out. Antigravity's provider refuses every call
- * and Codex is always signed out. No model is ever called.
+ * and Codex is always signed out. No model is ever called. Claude's sign-in waits while the `hold` file exists and
+ * always ends in a failure, so one left behind changes nothing for the states after it.
  */
 let auditEngines = "";
 function fakeEngines(): Record<string, string> {
@@ -1913,6 +1920,7 @@ function fakeEngines(): Record<string, string> {
   if (process.platform === "win32") return {};
   const on = join(auditEngines, "on");
   const limit = join(auditEngines, "limit");
+  const hold = join(auditEngines, "hold");
   const fake = (name: string, body: string) => {
     const path = join(auditEngines, name);
     writeFileSync(path, `#!/bin/sh\n${body}\n`);
@@ -1923,7 +1931,13 @@ function fakeEngines(): Record<string, string> {
     CLI_FUNNEL_NO_SHELL_PATH: "1",
     CLI_FUNNEL_CLAUDE_BIN: fake(
       "claude",
-      `case "$1" in --version) echo "2.1.0";; auth) if [ -f "${on}" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai"}'; else echo '{"loggedIn":false}'; fi;; *) exit 1;; esac`,
+      `if [ "$1 $2" = "auth login" ]; then
+  echo "Opening https://claude.ai/oauth/authorize?code=true"
+  echo "Paste code here if prompted >"
+  while [ -f "${hold}" ]; do sleep 0.2; done
+  exit 1
+fi
+case "$1" in --version) echo "2.1.0";; auth) if [ -f "${on}" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai"}'; else echo '{"loggedIn":false}'; fi;; *) exit 1;; esac`,
     ),
     CLI_FUNNEL_CODEX_BIN: fake(
       "codex",
@@ -1943,6 +1957,7 @@ esac`,
 /** The states of AI tools that show connected tools. */
 const CONNECTED_TOOLS = [
   "settings-engines-listed",
+  "settings-engines-advanced",
   "engine-details",
   "engine-menu",
   "jobs-out-of-requests",
@@ -1983,9 +1998,13 @@ function seedLostImport(db: DatabaseSync, name: string) {
 function prepareEngines(name: string) {
   const on = join(auditEngines, "on");
   const limit = join(auditEngines, "limit");
-  const engines = name.startsWith("onboarding-engines") || CONNECTED_TOOLS.includes(name);
+  const engines =
+    name.startsWith("onboarding-engines") || name === "onboarding-ai-connected" || CONNECTED_TOOLS.includes(name);
   if (engines) writeFileSync(on, "");
   else rmSync(on, { force: true });
+  const hold = join(auditEngines, "hold");
+  if (name === "onboarding-ai-signing-in") writeFileSync(hold, "");
+  else rmSync(hold, { force: true });
   if (name === "settings-engines-listed" || name.startsWith("jobs-out") || name === "jobs-waiting") writeFileSync(limit, "");
   else rmSync(limit, { force: true });
   withDb((db) => {
@@ -3375,7 +3394,7 @@ async function openState(page: Page, name: string) {
       const title = page.getByRole("heading", { level: 1 });
       await page.getByRole("button", { name: both("Continua", "Continue") }).click();
       // The engines are signed out here, so the AI step's footer says it is done later.
-      await page.getByRole("button", { name: /^(Lo faccio dopo|Continua|I'll do it later|Continue)$/ }).click();
+      await page.getByRole("button", { name: both("Lo faccio dopo", "I'll do it later") }).click();
       await expect(title).toHaveText(/^(Dove tieni il materiale di studio\?|Where do you keep your study material\?)$/);
       if (name === "onboarding-material") break;
       await page
@@ -3405,14 +3424,10 @@ async function openState(page: Page, name: string) {
         .getByRole("button", { name: both("Continua", "Continue") })
         .click();
       if (process.platform === "win32") break;
-      const cards = page
-        .getByRole("list", {
-          name: both("Le AI che Pyxis può usare", "The AIs Pyxis can use"),
-        })
-        .getByRole("listitem");
-      await expect(cards).toHaveCount(3, { timeout: 30000 });
-      const gemini = cards.filter({ hasText: "Gemini" });
-      // Gemini's provider refuses a call, so its card reads as an expired sign-in.
+      const rows = page.locator(".px-ai-row");
+      await expect(rows).toHaveCount(3, { timeout: 30000 });
+      const gemini = rows.filter({ hasText: "Gemini" });
+      // Gemini's provider refuses a call, so its row reads as an expired sign-in.
       await page.evaluate(async () => {
         await window.pyxis.invoke("engines.acknowledge", {
           providers: ["claude", "antigravity"],
@@ -3431,11 +3446,45 @@ async function openState(page: Page, name: string) {
         ).toBeChecked();
       break;
     }
-    // The plain page: no tool is signed in, so each waits under "Da collegare", and Advanced is open as it starts.
+    case "onboarding-ai-signing-in":
+    case "onboarding-ai-sign-in-failed":
+    case "onboarding-ai-gemini":
+    case "onboarding-ai-connected": {
+      // The state before this one may have left the tools as this one must not find them, and the list is read again
+      // when the step opens.
+      if (name === "onboarding-ai-connected" && process.platform !== "win32") await signInAgain(page);
+      await page.getByRole("button", { name: both("Continua", "Continue") }).click();
+      const rows = page.locator(".px-ai-row");
+      await expect(rows).toHaveCount(3, { timeout: 30000 });
+      // Windows has no stand-ins: it shows the step with no tool each time.
+      if (process.platform === "win32") break;
+      await expect(page.getByRole("button", { name: both("Continua", "Continue") })).toBeDisabled();
+      const claude = rows.filter({ has: page.getByRole("heading", { name: "Claude", exact: true }) });
+      if (name === "onboarding-ai-connected") {
+        await expect(claude.locator(".px-ai-state")).toHaveText(both("Collegato", "Connected"), { timeout: 30000 });
+        await expect(page.getByRole("button", { name: both("Ho capito", "I understand") })).toBeVisible();
+        break;
+      }
+      if (name === "onboarding-ai-gemini") {
+        await rows.filter({ hasText: "Gemini" }).locator(".px-ai-connect").click();
+        await expect(page.locator(".px-ai-howto li")).toHaveCount(4);
+        break;
+      }
+      // Claude is installed and signed out, so its row is already open on the sign-in.
+      await claude.getByRole("button", { name: both("Accedi con Claude", "Sign in with Claude") }).click();
+      await expect(
+        page.locator(name === "onboarding-ai-signing-in" ? ".px-ai-code input" : ".px-ai-step.is-failed"),
+      ).toBeVisible({ timeout: 30000 });
+      break;
+    }
+    // The plain page: no tool is signed in, so each waits under "Da collegare", and Advanced, open as it starts, has one
+    // line in place of the menus.
     case "settings-engines":
       await openAdvancedEngines(page);
       await expect(page.getByRole("region", { name: both("Da collegare", "To connect") })).toBeVisible();
       await expect(page.locator(".engines-section")).toBeVisible();
+      await expect(page.locator(".engines-nomodel")).toBeVisible();
+      await expect(page.locator(".engines-feature-row")).toHaveCount(0);
       break;
     // Two tools in the student's order, each with its place. Gemini, the first, answers a call with a usage limit, so
     // its row says it is out of requests and when they are back.
@@ -3452,6 +3501,8 @@ async function openState(page: Page, name: string) {
     }
     case "settings-engines-advanced":
       await openAdvancedEngines(page);
+      if (process.platform === "win32") break;
+      await connectedTools(page);
       await expect(page.locator(".engines-feature-row")).toHaveCount(9);
       await expect(page.locator(".engines-feature-row").first()).toBeVisible();
       break;

@@ -120,6 +120,9 @@ function useEngineSignIn(provider: InstallableProvider, done: () => void) {
     setWaiting(true);
     setFailed(false);
     setDetail("");
+    // A code typed for an earlier attempt is no use to this one.
+    setCodeFor(null);
+    setCode("");
     setStatus(t("engines.waitingSignIn"));
     return invoke("engines.login", { provider }).then(
       (event) => {
@@ -148,9 +151,14 @@ function useEngineSignIn(provider: InstallableProvider, done: () => void) {
       className="px-form-inline"
       onSubmit={(event) => {
         event.preventDefault();
-        void invoke("engines.sendCode", { provider: codeFor, code }).catch(() =>
-          setFailed(true),
-        );
+        const mine = attempt.current;
+        void invoke("engines.sendCode", { provider: codeFor, code }).catch(() => {
+          // The sign-in may have ended or been cancelled meanwhile, and then this one is over already.
+          if (attempt.current !== mine || !pending.current) return;
+          stopWaiting();
+          setStatus(null);
+          setFailed(true);
+        });
         setCodeFor(null);
         setCode("");
         setStatus(t("engines.waitingSignIn"));
@@ -265,13 +273,15 @@ function SetupStep({
  * The install and sign-in state of one CLI engine, for a screen that lays them out itself: `ProviderSetup` below, and
  * the AI step of first setup. The install runs the vendor's own script; sign-in starts by itself once the install
  * finishes, except for Antigravity, which needs the student in a terminal. `name` replaces the engine's own name in
- * the copy, as first setup names the tools after the account the student has.
+ * the copy, as first setup names the tools after the account the student has. `onInstalled` runs when an install ends
+ * well and says whether to go on to the sign-in: a screen that has moved on to another tool answers no.
  */
 export function useProviderSetup(
   provider: InstallableProvider,
   row: Engine | undefined,
   onChanged: () => void,
   name = row?.name ?? TOOL_NAMES[provider]!,
+  onInstalled: () => boolean = () => true,
 ) {
   const { t } = useTranslation();
   const { vendor, account } = makers[provider];
@@ -279,8 +289,9 @@ export function useProviderSetup(
   const signedIn = installed && !!row?.loggedIn;
   const signIn = useEngineSignIn(provider, onChanged);
   const install = useInstall(provider, () => {
+    const goOn = onInstalled();
     onChanged();
-    if (provider !== "antigravity") void signIn.start();
+    if (goOn && provider !== "antigravity") void signIn.start();
   });
   const [terminalNote, setTerminalNote] = useState<string | null>(null);
   const terminalSignIn = provider === "antigravity";
