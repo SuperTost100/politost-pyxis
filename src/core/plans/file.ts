@@ -886,11 +886,12 @@ function exportLessons(
 }
 
 /**
- * The maps that belong to the exam: those of its topics, and of the maps made for its whole subject the ones that cite
- * at least one passage of the exam's study material, or all of them when the subject has no other exam. An imported exam
- * has no subject, so a subject's map travels on the topic that shares most of its passages (the first active topic when
- * none does): the imported exam shows it there, in an older app too. It cites only the exam's own material, so no file
- * of another exam or of the student's comes along. What the student asked for when the map was made stays out.
+ * The maps that belong to the exam: those of its topics, and of the maps made for its whole subject the ones made
+ * from the exam's study material alone. What a map says comes from all it cites, so one that also cites another exam's
+ * material, or a file the exam does not use, would show it to whoever gets the file. One with no sources goes when the
+ * subject has no other exam it could be about. An imported exam has no subject, so a subject's map travels on the topic
+ * that shares most of its passages (the first active topic when none does): the imported exam shows it there, in an older
+ * app too. What the student asked for when the map was made stays out.
  */
 function exportMaps(
   db: Database.Database,
@@ -906,15 +907,15 @@ function exportMaps(
     const passage = stored.get(id) as { source_id: string | null } | undefined;
     return passage?.source_id != null && material.has(passage.source_id);
   };
-  const entry = (map: StoredMap, keep: (passageId: string) => boolean) => {
+  const entry = (map: StoredMap) => {
     const cited = <T extends Pick<ConceptGraph, "nodes">>(part: T): T => ({
       ...part,
-      nodes: part.nodes.map((node) => (node.sources ? { ...node, sources: node.sources.filter(keep) } : node)),
+      nodes: part.nodes.map((node) => (node.sources ? { ...node, sources: node.sources.filter(exists) } : node)),
     });
     return {
       id: map.id,
       title: map.title,
-      passageIds: map.passageIds.filter(keep),
+      passageIds: map.passageIds.filter(exists),
       graph: {
         ...cited(map.graph),
         undo: map.graph.undo ? cited(map.graph.undo) : null,
@@ -932,7 +933,7 @@ function exportMaps(
     // The map of a topic deleted since shows nowhere, here or in the imported exam.
     const topic = row.topic_id == null ? undefined : topicIndex.get(row.topic_id);
     if (topic === undefined) return [];
-    return [{ id: row.id, topic, entries: parseCollection(row).maps.map((map) => entry(map, exists)) }];
+    return [{ id: row.id, topic, entries: parseCollection(row).maps.map(entry) }];
   });
   const subject = db
     .prepare(
@@ -950,14 +951,16 @@ function exportMaps(
   }));
   if (!topics.length) return maps;
   for (const map of parseCollection(subject).maps) {
-    const cited = new Set([...map.passageIds, ...map.graph.nodes.flatMap((node) => node.sources ?? [])].filter(ofExam));
-    if (subject.shared && cited.size === 0) continue;
+    const { nodes, undo, redo } = map.graph;
+    const drawn = [...nodes, ...(undo?.nodes ?? []), ...(redo?.nodes ?? [])];
+    const cited = new Set([...map.passageIds, ...drawn.flatMap((node) => node.sources ?? [])].filter(exists));
+    if (![...cited].every(ofExam) || (subject.shared && cited.size === 0)) continue;
     const shared = topics.map((topic) => [...cited].filter((id) => topic.passages.has(id)).length);
     const topic = topics[shared.indexOf(Math.max(...shared))]!.index;
     // A topic keeps all its maps in one row, the only one its page reads.
     const row = maps.find((one) => one.topic === topic);
-    if (row) row.entries.push(entry(map, ofExam));
-    else maps.push({ id: uuidv7(), topic, entries: [entry(map, ofExam)] });
+    if (row) row.entries.push(entry(map));
+    else maps.push({ id: uuidv7(), topic, entries: [entry(map)] });
   }
   return maps;
 }

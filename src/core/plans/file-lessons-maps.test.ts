@@ -273,21 +273,24 @@ describe("a shared exam carries its maps", () => {
     ]);
   });
 
-  it("leaves out a subject's map that cites none of this exam's material when the subject has another exam", () => {
+  it("leaves out a subject's map made from anything but this exam's material, and one with no sources when the subject has another exam", () => {
     const db = workspace();
     source(db, "libro2", "Fisica 2", ["Il campo elettrico."]);
     storeMap(db, { subjectId: "fisica" }, map("m1", "Vettori", ["libro-1"]));
     storeMap(db, { subjectId: "fisica" }, map("m2", "Campi", ["libro2-1"]));
     storeMap(db, { subjectId: "fisica" }, map("m3", "Senza fonti", []));
     storeMap(db, { subjectId: "fisica" }, map("m4", "Tutta la fisica", ["libro-1", "libro2-1"]));
-    // The only exam of the subject: every map of the subject is about it.
+    const before = map("m5", "Forze", ["libro-3"]);
+    // Its labels came from the other book until the student changed the map, and the undo still holds them.
+    before.graph.undo = { ...map("m6", "Campi di prima", ["libro2-1"]).graph };
+    storeMap(db, { subjectId: "fisica" }, before);
     const titles = (file: PlanFile) => (file.maps ?? []).flatMap((row) => row.entries.map((entry) => entry.title)).sort();
-    expect(titles(copy(db))).toEqual(["Campi", "Senza fonti", "Tutta la fisica", "Vettori"]);
+    expect(titles(copy(db))).toEqual(["Senza fonti", "Vettori"]);
     exam(db, "e2", "Fisica 2", ["libro2"], { u1: ["libro2-1"] });
     const file = copy(db);
-    expect(titles(file)).toEqual(["Tutta la fisica", "Vettori"]);
-    // A map across two exams comes without the other exam's text.
-    expect(JSON.stringify(file)).not.toContain("Il campo elettrico");
+    expect(titles(file)).toEqual(["Vettori"]);
+    // What a map says comes from all it was made from, so nothing of one across two exams is in the file.
+    for (const foreign of ["Il campo elettrico", "Tutta la fisica", "Campi"]) expect(JSON.stringify(file)).not.toContain(foreign);
     imported(file);
   });
 
@@ -296,10 +299,10 @@ describe("a shared exam carries its maps", () => {
     source(db, "note", "Appunti personali", ["appunti-privati"], "fisica");
     lesson(db, "e1", "t2", complete);
     storeMap(db, { planId: "e1", topicId: "t1" }, map("m0", "Lavoro", ["libro-4"]));
-    storeMap(db, { subjectId: "fisica" }, map("m1", "Vettori", ["libro-1", "note-1"]));
+    storeMap(db, { subjectId: "fisica" }, map("m1", "Diario di bordo", ["libro-1", "note-1"]));
     for (const options of [{}, { progress: true }, { embed: true }]) {
       const text = JSON.stringify(exportPlan(db, "e1", options));
-      for (const secret of PRIVATE) expect(text).not.toContain(secret);
+      for (const secret of [...PRIVATE, "Diario di bordo"]) expect(text).not.toContain(secret);
     }
   });
 
