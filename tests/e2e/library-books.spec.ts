@@ -465,7 +465,7 @@ test("A book's box is drawn with its name and title in the reader, for a book ju
       await page.getByRole("button", { name: "Capitolo successivo" }).click();
       const box = chapter.locator("blockquote");
       await expect(box).toHaveCount(1);
-      await expect(box.locator("strong")).toHaveText("Errore tipico:");
+      await expect(box.locator("strong")).toHaveText("Errore tipico 2.1");
       await expect(box.locator(".katex")).toHaveCount(2);
       await expect(box).toContainText("La massa non è il peso.");
       await expect(box).not.toContainText("vincoli");
