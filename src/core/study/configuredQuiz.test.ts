@@ -670,7 +670,7 @@ it("asks again when an option or the feedback points at another option by place"
 describe("the check of a quiz", () => {
   type Fault = { q: number; error: string; verdict: string; explanation: string };
   /** Builds a quiz of ten true-or-false questions as the job does, with `faults` as the check's reply. */
-  async function build(faults: Fault[] | Error, change: Partial<ReturnType<typeof prepareQuiz>> = {}) {
+  async function build(faults: Fault[] | Error, change: Partial<ReturnType<typeof prepareQuiz>> = {}, writer = "claude") {
     const db = fixture();
     const snapshot = { ...prepareQuiz(db, { planId: "plan", topicId: "topic", count: 10, types: ["tf"] }), ...change };
     const asked: string[] = [];
@@ -683,17 +683,20 @@ describe("the check of a quiz", () => {
           if (faults instanceof Error) throw faults;
           return reply({ faults });
         }
-        const { count } = JSON.parse(input.prompt) as { count: number };
-        asked.push(`write ${count}`);
-        return reply({
-          questions: Array.from({ length: count }, () => ({
-            kind: "tf",
-            stem: `Claim ${++written}`,
-            explanation: "As written.",
-            correct: true,
-            passageIds: ["p"],
-          })),
-        });
+        const { count, rejectedQuestions } = JSON.parse(input.prompt) as { count: number; rejectedQuestions?: string[] };
+        asked.push(`write ${count}${rejectedQuestions ? `, not ${rejectedQuestions.join()}` : ""}`);
+        return {
+          ...reply({
+            questions: Array.from({ length: count }, () => ({
+              kind: "tf",
+              stem: `Claim ${++written}`,
+              explanation: "As written.",
+              correct: true,
+              passageIds: ["p"],
+            })),
+          }),
+          provider: writer,
+        };
       },
       undefined,
       undefined,
@@ -717,7 +720,7 @@ describe("the check of a quiz", () => {
       { checker },
     );
     // The strongest engine reads all ten at the lowest effort, and the question that replaces the struck one is not read.
-    expect(asked).toEqual(["write 2", "write 8", "check 10 on strong-model at low", "write 1"]);
+    expect(asked).toEqual(["write 2", "write 8", "check 10 on strong-model at low", "write 1, not Claim 4"]);
     // The first two were already on screen: the second stays, though the check would strike it.
     expect(questions.map((question) => question.stem)).toEqual([1, 2, 3, 5, 6, 7, 8, 9, 10, 11].map((n) => `Claim ${n}`));
     expect(questions[0]!.explanation).toBe("Put right.");
@@ -747,6 +750,8 @@ describe("the check of a quiz", () => {
   });
   it("runs only where the model file asks for it", async () => {
     expect((await build([], { checker: undefined })).asked).toEqual(["write 2", "write 8"]);
+    // Claude ran out and another tool wrote the quiz.
+    expect((await build([], { checker }, "codex")).asked).toEqual(["write 2", "write 8"]);
     const db = fixture();
     const writer = { provider: "claude" as const, model: "m" };
     expect(checkerFor(db, writer)?.provider).toBe("claude");
@@ -798,6 +803,12 @@ it("asks again when two matching pairs have the same right item", async () => {
     reply({ questions: [(calls++, matching(["$f(x)$", "$f(y)$", "watt"]))] }),
   );
   expect(calls).toBe(1);
+  // So are brackets after a space, when they stand in a formula.
+  calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["matching"] }, async () =>
+    reply({ questions: [(calls++, matching(["$2$", "$2 (x+1)$", "watt"]))] }),
+  );
+  expect(calls).toBe(1);
   // Two remarks that tell two items apart are part of them.
   calls = 0;
   await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["matching"] }, async () =>
@@ -825,10 +836,12 @@ it("asks again when a field holds only a passage mark, which would leave it empt
   const db = fixture();
   let calls = 0;
   await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["completion"] }, async () => {
-    const accepted = calls++ === 0 ? ["[P1]"] : ["displacement"];
-    return reply({ questions: [{ kind: "completion", stem: "Velocity is {{1}} per time.", accepted, explanation: "By definition.", passageIds: ["p"] }] });
+    calls++;
+    const accepted = calls === 1 ? ["[P1]"] : ["displacement"];
+    const stem = calls === 2 ? "[P1]" : "Velocity is {{1}} per time.";
+    return reply({ questions: [{ kind: "completion", stem, accepted, explanation: "By definition.", passageIds: ["p"] }] });
   });
-  expect(calls).toBe(2);
+  expect(calls).toBe(3);
   db.close();
 });
 

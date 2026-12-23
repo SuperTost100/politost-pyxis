@@ -132,7 +132,13 @@ async function build(
     }),
   });
   signal?.throwIfAborted();
-  const value = withoutPassageMarks(result.data as z.infer<typeof schema>);
+  // Only prose loses its marks: in a step's formula, brackets are mathematics.
+  const value = {
+    exercises: (result.data as z.infer<typeof schema>).exercises.map((item) => ({
+      ...withoutPassageMarks(item),
+      steps: item.steps.map((step) => ({ ...step, text: withoutPassageMarks(step.text) })),
+    })),
+  };
   for (const item of value.exercises) item.sources = item.sources.map((id) => labels.get(id) ?? id);
   db.transaction(() => {
     // A resumed job whose save already landed must not duplicate it.

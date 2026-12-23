@@ -574,15 +574,18 @@ export async function generateQuiz(
       });
     }
     // Only a quiz built in batches is checked, once. The first questions are what the student is waiting for, so they are
-    // shown before the check, which can still put their explanations right.
+    // shown before the check, which can still put their explanations right. A tool the writer fell back to is not checked.
     let struck = new Set<string>();
-    if (snapshot.checker && firstBatch > 0 && questions.length && !short && !checked) {
+    if (snapshot.checker && lowEffortOn(result.provider, "quiz-check") && firstBatch > 0 && questions.length && !short && !checked) {
       checked = true;
       struck = await checkQuestions([...questions, ...written], snapshot.checker, plan.language, run, signal);
     }
     for (const question of written)
-      if (struck.has(question.id) && dropped < QUESTION_DROPS) dropped++;
-      else questions.push(question);
+      if (struck.has(question.id) && dropped < QUESTION_DROPS) {
+        dropped++;
+        // The question that replaces it is not checked, so it must not be the same one.
+        (snapshot.rejected ??= []).push(question.stem);
+      } else questions.push(question);
     if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
     onBatch?.();
   }
@@ -607,7 +610,7 @@ type Reply = z.infer<typeof questionSchema>;
 function readReply(reply: Reply): Reply {
   const { passageIds, ...text } = reply;
   const question = { ...withoutPassageMarks(text), passageIds } as Reply;
-  return question.kind === "completion" && !/\{\{\d+\}\}/.test(question.stem)
+  return question.kind === "completion" && question.stem.trim() && !/\{\{\d+\}\}/.test(question.stem)
     ? { ...question, stem: `${question.stem} {{1}}` }
     : question;
 }
@@ -735,7 +738,7 @@ const outsideMath = (text: string, fold: (prose: string) => string): string =>
  */
 function sameItem(items: string[]): boolean {
   const folded = items.map((item) => outsideMath(item, foldText).trim());
-  const bare = folded.map((item) => item.replace(/\s+\([^()]*\)/g, "").trim());
+  const bare = folded.map((item) => outsideMath(item, (prose) => prose.replace(/\s+\([^()]*\)/g, "")).trim());
   return folded.some((item, i) => folded.some((other, j) => i !== j && (item === other || item === bare[j])));
 }
 
