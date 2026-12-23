@@ -59,6 +59,14 @@ const generatedSchema = z.object({
     .max(5),
 });
 
+/** The reply as the student will see it. Only prose loses its marks: in a step's formula, brackets are mathematics. */
+const withoutMarks = ({ exercises }: z.infer<typeof generatedSchema>) => ({
+  exercises: exercises.map((item) => ({
+    ...withoutPassageMarks(item),
+    steps: item.steps.map((step) => ({ ...step, text: withoutPassageMarks(step.text) })),
+  })),
+});
+
 function system(params: Params): string {
   return [
     `${systemPrompt("exercise.generate", { contentLanguage: params.language })}\nReader education level: ${params.education}.`,
@@ -114,6 +122,8 @@ async function build(
   const labels = passageLabels(params.passages);
   const ids = new Set([...labels.keys(), ...params.passages.map((passage) => passage.id)]);
   const schema = generatedSchema.superRefine((value, ctx) => {
+    if (!generatedSchema.safeParse(withoutMarks(value)).success)
+      ctx.addIssue({ code: "custom", message: "A field holds only a passage mark" });
     if (value.exercises.some((item) => item.sources.some((id) => !ids.has(id))))
       ctx.addIssue({ code: "custom", message: "Unknown passage ID" });
   });
@@ -132,13 +142,7 @@ async function build(
     }),
   });
   signal?.throwIfAborted();
-  // Only prose loses its marks: in a step's formula, brackets are mathematics.
-  const value = {
-    exercises: (result.data as z.infer<typeof schema>).exercises.map((item) => ({
-      ...withoutPassageMarks(item),
-      steps: item.steps.map((step) => ({ ...step, text: withoutPassageMarks(step.text) })),
-    })),
-  };
+  const value = withoutMarks(result.data as z.infer<typeof schema>);
   for (const item of value.exercises) item.sources = item.sources.map((id) => labels.get(id) ?? id);
   db.transaction(() => {
     // A resumed job whose save already landed must not duplicate it.

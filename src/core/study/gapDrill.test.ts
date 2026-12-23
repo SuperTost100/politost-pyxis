@@ -108,18 +108,26 @@ describe("knowledge gap misconceptions and drill", () => {
 
   it("builds a drill that targets the misses, links it to the gap and starts an attempt", async () => {
     const db = fixture();
+    for (let i = 2; i <= 12; i++) {
+      db.prepare("INSERT INTO passages (id, source_id, document_id, text, created_at) VALUES (?, 'src', 'doc', 'More.', 1)").run(`p${i}`);
+      db.prepare("INSERT INTO topic_passages (topic_id, passage_id) VALUES ('topic', ?)").run(`p${i}`);
+    }
     const systems: string[] = [];
+    const read: number[] = [];
     const run: GenerateInput["run"] = async (input) => {
       if (isExplanation(input.prompt)) return explanationReply;
       systems.push(input.system ?? "");
-      const { count, questionKinds } = JSON.parse(input.prompt) as {
+      const { count, questionKinds, passages } = JSON.parse(input.prompt) as {
         count: number;
         questionKinds: string[];
+        passages: unknown[];
       };
+      read.push(passages.length);
       const structured = {
         questions: Array.from({ length: count }, (_, i) => ({
           kind: questionKinds[i],
-          stem: `Drill statement ${systems.length}-${i}${questionKinds[i] === "completion" ? " {{1}}" : ""}`,
+          // The first call's blank gives its answer away, so it is left out and another is asked for.
+          stem: `Drill statement ${systems.length}-${i}${questionKinds[i] === "completion" ? `${systems.length === 1 ? " on a vector" : ""} {{1}}` : ""}`,
           explanation: "A vector has a direction.",
           passageIds: ["p"],
           ...(questionKinds[i] === "mcq"
@@ -149,6 +157,9 @@ describe("knowledge gap misconceptions and drill", () => {
       true,
     );
     expect(systems[0]).toContain("Velocity is a scalar.");
+    // Every call reads the passages behind the mistake, also those after the first.
+    expect(read.length).toBeGreaterThan(1);
+    expect(new Set(read)).toEqual(new Set([12]));
     const item = db
       .prepare(
         "SELECT i.id, i.prompt_template, i.body_json FROM gap_items g JOIN items i ON i.id = g.item_id WHERE g.gap_id = 'gap'",

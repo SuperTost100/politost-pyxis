@@ -925,7 +925,8 @@ it("leaves out a blank whose answer is in its stem and asks for another, but kee
     explanation: "Velocity has a direction.",
     passageIds: ["p"],
   });
-  const given = blank("Velocity, the displacement per time, is called {{1}}.");
+  // The answer stands inside another word before it stands alone.
+  const given = blank("Hypervelocity is a high velocity, and displacement per time is {{1}}.");
   const db = fixture();
   const asked: number[] = [];
   const quiz = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 2, types: ["completion"] }, async (input) => {

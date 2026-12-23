@@ -698,10 +698,11 @@ function givesAway(stem: string, answer: string): boolean {
   const word = foldText(answer).trim();
   if (word.length < 4 || !/^[\p{L}' -]+$/u.test(word)) return false;
   const text = foldText(stem.replace(/\{\{\d+\}\}/g, " "));
-  const at = text.indexOf(word);
-  if (at < 0) return false;
   const edge = (char: string | undefined) => !char || !/[\p{L}\p{N}]/u.test(char);
-  return edge(text[at - 1]) && edge(text[at + word.length]);
+  // The word can stand inside another one first: "anticodon" before "codon".
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1))
+    if (edge(text[at - 1]) && edge(text[at + word.length])) return true;
+  return false;
 }
 
 /**
