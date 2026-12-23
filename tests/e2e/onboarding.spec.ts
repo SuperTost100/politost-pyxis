@@ -5,7 +5,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchPyxis } from "./app-under-test";
@@ -93,6 +93,11 @@ echo "Done: $1 2.1.0"
     env: { PYXIS_E2E_INSTALLER: installer },
     set: (name: Switch) => writeFileSync(file(name), ""),
     clear: (name: Switch) => rmSync(file(name), { force: true }),
+    /** Puts Claude in place without Pyxis, as a student does from the vendor's page. */
+    installByHand: () => {
+      mkdirSync(join(bin, ".local/bin"), { recursive: true });
+      copyFileSync(staged, join(bin, ".local/bin/claude"));
+    },
   };
 }
 
@@ -774,6 +779,56 @@ test("First setup: Gemini's sign-in keeps its written steps, and an install left
     await expect(steps(page, "Claude")).toHaveCount(0);
     await expect(button(aiRow(page, "Claude"), "Accedi a Claude")).toBeVisible();
     await expect(gemini).toBeVisible();
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+    rmSync(bin, { recursive: true, force: true });
+  }
+});
+
+test("First setup: cancelling one tool's install leaves another's sign-in alone, and a tool installed by hand after a failure can be signed in to", async () => {
+  test.skip(process.platform === "win32", "the stand-ins are shell scripts");
+  test.setTimeout(180000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-onb-cancel-"));
+  const { bin, env } = fakeBins({ claude: null, codex: false });
+  // ChatGPT is installed and signed out, and its sign-in waits for the browser.
+  writeFileSync(
+    join(bin, "codex"),
+    `#!/bin/sh\ncase "$1 $2" in --version*) echo "codex-cli 0.150.0";; "login status") echo "Not logged in"; exit 1;; login*) exec sleep 60;; *) exit 1;; esac\n`,
+  );
+  // Gemini is connected: with no tool ready, the signed-out one would be picked again by itself.
+  const agy = join(bin, "agy");
+  writeFileSync(
+    agy,
+    `#!/bin/sh\ncase "$1" in --version) echo "1.5.13";; models) printf 'gemini-3.8-flash\\tGemini 3.8 Flash\\n';; *) exit 1;; esac\n`,
+  );
+  chmodSync(agy, 0o755);
+  const held = heldTool(bin);
+  held.set("install.hold");
+  held.set("install.fail");
+  const app = await launch(userData, { ...env, ...held.env, CLI_FUNNEL_AGY_BIN: agy, GEMINI_API_KEY: "test-key" });
+  try {
+    const page = await app.firstWindow();
+    await button(page, "Continua").click();
+    await button(aiRow(page, "Claude"), "Collega anche questa: Claude").click({ timeout: 30000 });
+    await expect(aiState(page, "Claude")).toHaveText("Installazione in corso");
+    await button(aiRow(page, "ChatGPT"), "Accedi a ChatGPT").click();
+    await expect(aiState(page, "ChatGPT")).toHaveText("Accesso in corso");
+    await button(steps(page, "Claude"), "Annulla").click();
+    await expect(steps(page, "Claude")).toHaveCount(0);
+    await expect(aiState(page, "ChatGPT")).toHaveText("Accesso in corso");
+    await expect(steps(page, "ChatGPT")).toBeVisible();
+
+    // The install fails, and the student follows the hint: the vendor's page, then back here.
+    held.clear("install.hold");
+    await button(aiRow(page, "Claude"), "Collega anche questa: Claude").click();
+    await expect(aiState(page, "Claude")).toHaveText("Non installato");
+    held.installByHand();
+    // Coming back to the window reads the tools again.
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await expect(steps(page, "Claude").getByText("Claude è installato")).toBeVisible({ timeout: 40000 });
+    await expect(steps(page, "Claude").getByRole("alert")).toHaveCount(0);
+    await expect(button(steps(page, "Claude"), "Accedi con Claude")).toBeVisible();
   } finally {
     await app.close();
     removeTestFolder(userData);

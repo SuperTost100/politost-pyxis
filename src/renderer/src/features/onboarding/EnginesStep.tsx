@@ -213,7 +213,10 @@ export function EnginesStep({
                   primary={pickPrimary}
                   readAt={overview.dataUpdatedAt}
                   onPick={() => setPicked(tool.engine)}
-                  onClose={() => setPicked(null)}
+                  onClose={() =>
+                    // Only this row: another one may be signing in.
+                    setPicked((now) => (now === tool.engine ? null : now))
+                  }
                   onPlans={openOffers}
                   onChanged={refresh}
                 />
