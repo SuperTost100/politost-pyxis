@@ -249,12 +249,12 @@ export function prepareQuiz(
   if (config.scope === "page" && !allPassages.length)
     throw new Error("page-empty");
   // A quiz across the exam on one subject matter reads the passages that name it, when some do, rather than a sample of
-  // the whole exam that may hold none of them. When they hold little text, such as a title and the line under it, the
-  // rest follows them, or every question would be about that line.
+  // the whole exam that may hold none of them. In a quiz on a file they may hold little text, such as its title and the
+  // line under it: the rest of the file then follows them, or every question would be about that line.
   if (focus && config.scope === "plan") {
     const named = mentioning(allPassages, withoutNames(focus, wholeNames(db, input.planId, input.sourceIds)));
     const chars = named.reduce((sum, passage) => sum + passage.text.length, 0);
-    const rest = named.length && chars < THIN_CHARS ? allPassages.filter((passage) => !named.includes(passage)) : [];
+    const rest = files && named.length && chars < THIN_CHARS ? allPassages.filter((passage) => !named.includes(passage)) : [];
     if (named.length) allPassages.splice(0, allPassages.length, ...named, ...rest);
   }
   const count = Math.min(80, allPassages.length);
@@ -296,7 +296,7 @@ export function prepareQuiz(
   };
 }
 
-/** Less text than about one full passage is too little to write a quiz from. */
+/** Less text than about one full passage is too little to write a quiz on a file from. */
 const THIN_CHARS = 1_400;
 
 const wordsOf = (text: string) => foldText(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
