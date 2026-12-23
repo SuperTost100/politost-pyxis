@@ -158,6 +158,33 @@ html[data-platform="darwin"] .px-studybar {
   }
 }
 
+/* In the narrowest windows the title comes first: the way back is its arrow, with the place's name as the tooltip, and a
+   long title takes a second line before it is cut. */
+@media (max-width: 760px) {
+  .px-studybar .px-back.is-bar {
+    padding: 0 8px;
+  }
+
+  .px-studybar .px-back-text {
+    display: none;
+  }
+
+  .px-studybar-title h1,
+  .px-studybar-title b {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.2;
+    text-wrap: pretty;
+    white-space: normal;
+  }
+
+  .px-studybar-title p,
+  .px-studybar-title-line {
+    line-height: 1.2;
+  }
+}
+
 /* The progress line sits under the bar, inside it so it belongs to the banner. */
 .px-studybar:has(.px-studybar-progress) {
   margin-bottom: 2px;

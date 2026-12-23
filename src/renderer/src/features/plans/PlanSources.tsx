@@ -15,6 +15,7 @@ import { SourceRow } from "../../components/SourceRow";
 import { errorDetails } from "../../lib/errorDetails";
 import { invoke } from "../../lib/ipc";
 import { sourcesQuery, usePlan } from "../../lib/queries";
+import { useSourceNames } from "../../lib/sourceNames";
 import { refreshPlan } from "../../lib/refreshPlan";
 import { AttachSourcesDialog } from "./AttachSourcesDialog";
 import { PastPapers } from "./PastPapers";
@@ -33,6 +34,7 @@ export function PlanSources({ planId }: { planId: string }) {
   const back = usePlace({ parent: plan.data ? { name: { text: plan.data.title } } : undefined });
   // The rows show each file's size, which the library holds.
   const library = useQuery(sourcesQuery);
+  const names = useSourceNames({ also: plan.data?.sources });
   const [pickerOpen, setPickerOpen] = useState(false);
   const [detailSourceId, setDetailSourceId] = useState<string | null>(null);
   const [rebuildOpen, setRebuildOpen] = useState(false);
@@ -102,7 +104,7 @@ export function PlanSources({ planId }: { planId: string }) {
                 const askRemove = () =>
                   void confirm({
                     title: t("planOverview.removeSourceTitle", {
-                      title: source.title,
+                      title: names.name(source),
                     }),
                     body: t("planOverview.removeSourceHelp"),
                     // The file stays in the Library, so the button keeps its own verb.
@@ -122,6 +124,7 @@ export function PlanSources({ planId }: { planId: string }) {
                     key={source.id}
                     source={{
                       ...source,
+                      beyondType: names.beyondType(source.id),
                       bytes: library.data?.find((item) => item.id === source.id)
                         ?.bytes,
                     }}

@@ -11,7 +11,7 @@ import { radialFixtures, storedGraph } from "../fixtures/maps";
 
 /**
  * Every page of the shell sits in the same column: its back control, title, first line and page menu land on the same x
- * on every page, at 1280 and at 960, with the sidebar open and folded, and with large text.
+ * on every page, at 1280, at 960 and at 640, with the sidebar open and folded, and with large text.
  */
 
 type Seen = {
@@ -168,6 +168,7 @@ const SETUPS: Setup[] = [
   // Below 1100 px the sidebar folds by itself, so 960 has no open one.
   { name: "960 folded", width: 960, fold: true, large: false },
   { name: "960 folded, large text", width: 960, fold: true, large: true },
+  { name: "640 folded", width: 640, fold: true, large: false },
 ];
 
 /** Opens each page in every setup of a fresh app, seeded by `fill`, and returns what does not hold. Pictures keep `label` in their names. */
@@ -211,7 +212,9 @@ async function checkPages(label: string, pages: Array<[string, string, string]>,
             buffer: Buffer.from(REVIEWED_FILE),
           });
         }
-        await expect(page.locator("main h1:visible").first()).toHaveText(heading);
+        // Below 960 px Settings opens on the list of its pages instead of the first one.
+        const title = route === "/settings" && setup.width < 960 ? "Impostazioni" : heading;
+        await expect(page.locator("main h1:visible").first()).toHaveText(title);
         // The page's own data is in: a skeleton has the page's width, but its head is not yet whole.
         await expect(page.locator("main .px-skeleton")).toHaveCount(0);
         if (name.startsWith("Mappa,")) await expect(page.locator(".react-flow__node").first()).toBeVisible();

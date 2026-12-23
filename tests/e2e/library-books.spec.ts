@@ -452,6 +452,47 @@ test("A formula of several lines stays in the step of the list that mentions it,
   }
 });
 
+test("A book opened while it is still being read says so, and shows its text once the read ends", async () => {
+  test.setTimeout(120_000);
+  const run = await start();
+  const { page, userData } = run;
+  try {
+    const { sourceId } = await page.evaluate(() => window.pyxis.invoke("sources.importBook", { id: "chimica" }));
+    const ready = async (id: string) => (await books(page)).find((book) => book.id === id)?.status;
+    await expect.poll(() => ready(sourceId), { timeout: 30_000 }).toBe("ready");
+    // The book as it is midway through its read: listed, with no text yet.
+    const inDb = (work: (db: DatabaseSync) => void) => {
+      const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10_000 });
+      try {
+        work(db);
+      } finally {
+        db.close();
+      }
+    };
+    inDb((db) => {
+      db.prepare("UPDATE passages SET locator_json = json_set(locator_json, '$.chapter', 99) WHERE source_id = ?").run(sourceId);
+      db.prepare("UPDATE sources SET status = 'extracting' WHERE id = ?").run(sourceId);
+    });
+    await page.reload();
+    await page.getByRole("button", { name: /Chimica di base/ }).first().click();
+    const panel = reader(page, "Chimica di base");
+    await expect(panel.getByText("Sto ancora leggendo il file")).toBeVisible();
+    await animationsSettled(page);
+    await saveShot(page, "library-books/still-reading.png");
+    await expect(panel.getByText("Non ho letto testo qui.")).toHaveCount(0);
+    // The read ends. Another book's import stands in for the job that says so.
+    inDb((db) => {
+      db.prepare("UPDATE passages SET locator_json = json_set(locator_json, '$.chapter', 1) WHERE source_id = ?").run(sourceId);
+      db.prepare("UPDATE sources SET status = 'ready' WHERE id = ?").run(sourceId);
+    });
+    await page.evaluate(() => window.pyxis.invoke("sources.importBook", { id: "fisica-1" }));
+    await expect(panel.getByText("L'atomo ha un nucleo.")).toBeVisible();
+    await expect(panel.getByText("Sto ancora leggendo il file")).toHaveCount(0);
+  } finally {
+    await finish(run);
+  }
+});
+
 test("A book's box is drawn with its name and title in the reader, for a book just added and for one stored with its marks", async () => {
   test.setTimeout(120_000);
   const run = await start();

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useSourceNames } from "../lib/sourceNames";
 import { clozeAnswer, isCloze } from "../../../core/study/cloze";
 import { CitationChip } from "./CitationChip";
 import { FormulaPreview } from "./FormulaPreview";
@@ -16,7 +17,7 @@ export type ProposedRow = {
   front: string;
   back: string;
   passageId: string | null;
-  source?: { title: string; page: number | null } | null;
+  source?: { sourceId?: string; title: string; page: number | null } | null;
 };
 
 const EXIT_MS = 420;
@@ -47,6 +48,7 @@ export function ProposedCards({
   onEmptied?: () => void;
 }) {
   const { t } = useTranslation();
+  const names = useSourceNames({ enabled: rows.some((row) => row.source) });
   const list = useRef<HTMLOListElement>(null);
   // Cards that left `rows` and are still fading out, with the number each had.
   const [leaving, setLeaving] = useState<Array<{ row: ProposedRow; n: number }>>([]);
@@ -71,10 +73,11 @@ export function ProposedCards({
   if (!shown.length) return null;
 
   const card = (row: ProposedRow, n: number, gone: boolean): ReactNode => {
-    const label = row.source
+    const from = row.source ? names.name({ id: row.source.sourceId, title: row.source.title }) : null;
+    const label = row.source && from
       ? row.source.page === null
-        ? row.source.title
-        : t("flashcards.sourcePage", { title: row.source.title, page: row.source.page })
+        ? from
+        : t("flashcards.sourcePage", { title: from, page: row.source.page })
       : t("makeCards.source");
     return (
       <>

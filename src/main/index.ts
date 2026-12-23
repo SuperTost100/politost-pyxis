@@ -688,7 +688,8 @@ function createWindow(route?: string): void {
   const theme = resolvedTheme();
   mainWindow = new BrowserWindow({
     ...bounds,
-    minWidth: 960,
+    // Half of a 1280 px screen, so Pyxis fits beside another window.
+    minWidth: 640,
     minHeight: 640,
     show: false,
     backgroundColor: theme === "dark" ? "#0d1015" : "#f5f4ef",

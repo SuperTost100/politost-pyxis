@@ -27,6 +27,18 @@ describe("spokenText", () => {
     expect(spokenText("$\\textbf{b}$ e $\\dots x$")).toBe("b e … x");
   });
 
+  it("reads a fraction whose parts have braces of their own", () => {
+    expect(spokenText("$\\frac{v^{2}}{2}$ e $\\sqrt{x_{0}}$")).toBe("v^2/2 e √x_0");
+  });
+
+  it("keeps the brackets a written fraction, root or exponent needs to stay the same formula", () => {
+    expect(spokenText("$f'(c)=\\frac{f(b)-f(a)}{b-a}$", true)).toBe("f'(c)=(f(b)-f(a))/(b-a)");
+    expect(spokenText("$\\frac{[C]^x}{[A]^2[B]}$ e $\\frac{1}{2\\pi}$", true)).toBe("[C]^x/([A]²[B]) e 1/(2 π)");
+    expect(spokenText("$5x^{1/3}$ e $\\sqrt{x+1}$ e $\\frac{v^{2}}{2}$", true)).toBe("5x^(1/3) e √(x+1) e v²/2");
+    expect(spokenText("$\\frac{\\partial f}{\\partial x}$ e $\\frac{dx}{dt}$ e $\\frac12 x$", true)).toBe("∂ f/ ∂ x e dx/dt e 1/2 x");
+    expect(spokenText("$\\frac{a}{b}^{2}$ e $e^{kx}$ e $v_{eq}$ e $\\frac{x}{2}_0$", true)).toBe("(a/b)² e e^(kx) e v_eq e (x/2)₀");
+  });
+
   it("does not glue a command to the accented letter after it, or leave a space before an index", () => {
     expect(spokenText("$\\vec a\\cdot\\vec b$")).toBe("a · b");
     expect(spokenText("$\\vec{a}\\cdot\\vec{b}$")).toBe("a · b");

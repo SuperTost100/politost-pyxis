@@ -75,12 +75,13 @@ export function UnsortedGroup({
 
 /** A file's subject, chosen by the student: the subjects they have, then "Nuova materia…". Choosing moves the file. */
 export function SubjectPicker({
-  source,
+  name,
   subjects,
   onPick,
   onNewSubject,
 }: {
-  source: LibrarySource;
+  /** The file as the list names it. */
+  name: string;
   subjects: Subject[];
   onPick: (subjectId: string) => void;
   /** Opens the dialog that names a new subject for this source. */
@@ -90,7 +91,7 @@ export function SubjectPicker({
   return (
     <select
       className="px-ctl-field px-library-picker"
-      aria-label={t("sources.sort.chooseFor", { title: source.title })}
+      aria-label={t("sources.sort.chooseFor", { title: name })}
       value=""
       onChange={(event) => {
         const value = event.target.value;

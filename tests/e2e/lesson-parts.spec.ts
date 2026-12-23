@@ -310,6 +310,20 @@ test("a topic never read: Pyxis plans its parts, writes part 1 and one part ahea
     await animationsSettled(page);
     await expectNoAxeViolations(page);
     await saveShot(page, "lesson-parts/popover-it-light-960.png");
+    // The smallest window shows the whole title, on two lines if it needs them. The level and the way back are icons
+    // there and keep their names.
+    await page.setViewportSize({ width: 640, height: 640 });
+    const barTitle = page.locator(".px-studybar-title b");
+    await expect(barTitle).toBeVisible();
+    expect(
+      await barTitle.evaluate((title) => title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight),
+      "the lesson's title is whole at 640 px",
+    ).toBe(true);
+    expect((await page.locator(".px-studybar-title").boundingBox())!.height).toBeLessThanOrEqual(56);
+    await expect(page.getByRole("button", { name: /^Livello / })).toHaveAttribute("title", /^Livello /);
+    await expect(page.locator(".px-back.is-bar")).toHaveAccessibleName(/^Torna a /);
+    await saveShot(page, "lesson-parts/popover-it-light-640.png");
+    await page.setViewportSize({ width: 960, height: 640 });
     await popover.getByRole("link", { name: /Compatti|Limitati/ }).click();
     await expect(popover).toHaveCount(0);
     await expect(page).toHaveURL(/\?part=4$/);

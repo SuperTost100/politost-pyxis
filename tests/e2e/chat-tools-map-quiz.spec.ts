@@ -27,7 +27,7 @@ const MAP = (() => {
     nodes.push({ id: `b${b}`, label: branch, parent: "root", sources: ["{{passage:0}}"] });
     leaves.forEach((leaf, l) => nodes.push({ id: `b${b}l${l}`, label: leaf, parent: `b${b}`, sources: ["{{passage:0}}"] }));
   });
-  return { result: { kind: "map", nodes, edges: [] } };
+  return { result: { kind: "map", concepts: [], nodes, edges: [] } };
 })();
 
 /** Five questions in the order a quiz of every kind asks them: two in the first call, three in the second. */

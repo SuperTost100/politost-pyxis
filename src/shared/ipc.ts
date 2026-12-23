@@ -98,7 +98,7 @@ const proposedCardSchema = z.object({
   back: z.string().max(NEW_CARDS.face),
   passageId: z.string().nullable(),
   // Where the passage comes from, for the chip that names it; a reply carries it, saving does not read it.
-  source: z.object({ title: z.string(), page: z.number().int().nullable() }).nullish(),
+  source: z.object({ sourceId: z.string().optional(), title: z.string(), page: z.number().int().nullable() }).nullish(),
 });
 
 /** One mixed review: its remaining cards and one progress count over cards plus questions (LES-13). */
@@ -2549,6 +2549,8 @@ export const requests = {
             kind: z.string(),
             status: z.string(),
             sections: z.number().int().nonnegative(),
+            pages: z.number().int().positive().nullable(),
+            addedAt: z.number(),
           }),
         ),
       })
@@ -3296,6 +3298,8 @@ export const requests = {
         kindChosen: z.boolean(),
         /** The number of the last page the read found, when the file has pages. */
         pages: z.number().int().positive().nullable(),
+        /** When the file was added, which tells apart two files with the same title, type and length. */
+        addedAt: z.number(),
       }),
     ),
   },
@@ -3311,8 +3315,70 @@ export const requests = {
       batch: z.object({ id: z.string().min(1).max(64), folder: z.string().max(255).optional() }).optional(),
       /** Added from the Library page: Pyxis chooses its subject once the add is over (`sources.sortSubjects`). */
       sort: z.boolean().optional(),
+      /** The file's id from `sources.importBegin`, ticked off once it is in. */
+      file: z.string().optional(),
     }),
     output: importResultSchema,
+  },
+  /**
+   * Records the files an import is about to add, one by one, so the ones a shutdown leaves out can be offered at the next
+   * start. The ids answer in the order of `paths`; null for a path the student did not pick, which is not recorded.
+   */
+  "sources.importBegin": {
+    input: z.object({
+      id: z.string().min(1).max(64),
+      paths: z.array(z.string()).min(1),
+      folder: z.string().max(255).optional(),
+      sort: z.boolean().optional(),
+    }),
+    output: z.object({ files: z.array(z.string().nullable()) }),
+  },
+  /** Ticks off a recorded file that is already in the Library, or that failed for its own reasons (a message key). */
+  "sources.importSettle": {
+    input: z.union([
+      z.object({ file: z.string(), sourceId: z.string() }),
+      z.object({ file: z.string(), error: z.string().max(200) }),
+    ]),
+    output: z.object({ ok: z.literal(true) }),
+  },
+  /** Drops the record of imports that ended while the app was open, or whose lost files the student does not want. */
+  "sources.importForget": {
+    input: z.object({ ids: z.array(z.string()).min(1) }),
+    output: z.object({ ok: z.literal(true) }),
+  },
+  /** Moves the offer of these imports' lost files from the first screen to Attività. */
+  "sources.importsAside": {
+    input: z.object({ ids: z.array(z.string()).min(1) }),
+    output: z.object({ ok: z.literal(true) }),
+  },
+  /**
+   * The imports on record: the ones a shutdown cut short, and any running now, which the page that runs them leaves out.
+   * `waiting` are the files missing from the Library; `bytes` is null for one no longer where it was picked.
+   */
+  "sources.lostImports": {
+    input: z.object({}),
+    output: z.array(
+      z.object({
+        id: z.string(),
+        /** The student moved the offer to Attività. */
+        later: z.boolean(),
+        /** Added from the Library page, so Pyxis chooses the subjects. */
+        sort: z.boolean(),
+        total: z.number().int(),
+        waiting: z.array(z.object({ id: z.string(), name: z.string(), bytes: z.number().nullable() })),
+        /** `reused`: the same file was in the Library before this import, so its subject is not this import's to choose. */
+        added: z.array(z.object({ name: z.string(), sourceId: z.string(), reused: z.boolean() })),
+        failed: z.array(z.object({ name: z.string(), key: z.string() })),
+      }),
+    ),
+  },
+  /**
+   * Adds one lost file again. It is named by its id in the record, never by a path, and core reads the path it recorded
+   * when the student picked the file. Null when the file is not on record any more.
+   */
+  "sources.importLost": {
+    input: z.object({ file: z.string() }),
+    output: z.object({ sourceId: z.string(), existing: z.boolean() }).nullable(),
   },
   /** Chooses the subjects of files the Library just added, as one background job. Null when none is left to sort. */
   "sources.sortSubjects": {
@@ -3555,6 +3621,8 @@ export const requests = {
               sourceTitle: z.string().optional(),
               subject: z.string().nullable().optional(),
               attached: z.boolean().optional(),
+              /** An attached file's type, length and date, which the Library's list does not give: they tell it from a file with the same title. */
+              file: z.object({ kind: z.string(), pages: z.number().int().positive().nullable(), addedAt: z.number() }).optional(),
               /** The version of the file the passage was read from. */
               version: z.number().optional(),
             }),

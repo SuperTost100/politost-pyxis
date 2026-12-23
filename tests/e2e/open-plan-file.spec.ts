@@ -448,6 +448,7 @@ test("an original that is not in the file waits for a choice, and a library copy
     await page.getByTitle("Cerca il file su questo computer").click();
     const add = review.getByRole("button", { name: "Aggiungi ai miei esami", exact: true });
     await expect(add).toBeDisabled();
+    await expect(add).toHaveAccessibleDescription(/^Scegli il file delle fonti che cerchi sul computer/);
     const pick = async (content: string) => {
       const chooser = page.waitForEvent("filechooser");
       await source.getByRole("button", { name: "Scegli il file" }).click();

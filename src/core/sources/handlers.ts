@@ -64,6 +64,15 @@ import {
 import { runSourceWorker } from "./worker-client";
 import { existingSourceFor, isDuplicateBlob, qualityFlags } from "./quality";
 import {
+  beginImport,
+  forgetImports,
+  lostFile,
+  lostImports,
+  setImportsAside,
+  settleImport,
+  type PickedFile,
+} from "./lost-imports";
+import {
   downloadBook,
   fetchCatalog,
   httpsTransport,
@@ -579,17 +588,80 @@ export function sourceHandlers(
         };
       });
     },
-    async importFile(input: { path: string; batch?: { id: string; folder?: string }; sort?: boolean }) {
+    async importFile(input: {
+      path: string;
+      batch?: { id: string; folder?: string };
+      sort?: boolean;
+      /** The file's id in the record of its import (`importBegin`), ticked off as the source is stored. */
+      file?: string;
+    }) {
       try {
         await assertLocalOcrReady(db, workspace, extname(input.path).toLowerCase());
-        const added = await enqueueSourceFile(db, workspace, runner, input.path, undefined, input.batch);
-        if (input.sort) markForSorting(db, added.sourceId);
-        return added;
+        return await enqueueSourceFile(db, workspace, runner, input.path, undefined, input.batch, undefined, (sourceId) => {
+          if (input.sort) markForSorting(db, sourceId);
+          if (input.file) settleImport(db, input.file, { sourceId });
+        });
       } catch (err) {
         const same = sameSource(err);
-        if (same) return same;
+        if (same) {
+          if (input.file) settleImport(db, input.file, { sourceId: same.sourceId });
+          return same;
+        }
         sourceError(err);
       }
+    },
+    /**
+     * Records the files of an import before the first is added, so a shutdown in the middle can be told at the next
+     * start (`lost-imports.ts`). The paths passed the file grants at the IPC boundary; a null one did not, and has no
+     * place in the record. The ids answer in the same order.
+     */
+    importBegin(input: { id: string; folder?: string; sort?: boolean; files: Array<PickedFile | null> }) {
+      const known = input.files.filter((file) => file !== null);
+      const ids = known.length ? beginImport(db, input, known) : [];
+      let next = 0;
+      return { files: input.files.map((file) => (file ? ids[next++]! : null)) };
+    },
+    /** Ticks off a file `sources.import` did not: one already in the Library, or one that failed for its own reasons. */
+    importSettle(input: { file: string; sourceId: string } | { file: string; error: string }) {
+      settleImport(db, input.file, input);
+      return { ok: true as const };
+    },
+    /** The imports ended with the app open, or the student closed the offer: nothing of them is offered again. */
+    importForget(input: { ids: string[] }) {
+      forgetImports(db, input.ids);
+      return { ok: true as const };
+    },
+    importsAside(input: { ids: string[] }) {
+      setImportsAside(db, input.ids);
+      return { ok: true as const };
+    },
+    lostImports() {
+      return lostImports(db);
+    },
+    /** The recorded path of a file an import lost, for the IPC boundary to check and read. Null once it is settled. */
+    lostFile(fileId: string): PickedFile | null {
+      return lostFile(db, fileId);
+    },
+    /**
+     * Adds a file an interrupted import lost, with what was chosen for that import: its folder's name in Attività and
+     * whether Pyxis picks the subject. `path` is the copy the IPC boundary made of the recorded file. A file that is a
+     * source already is used as it is, and comes into the Library if a chat or a plan kept it out. Null when the file is
+     * not on record any more.
+     */
+    async importLost(input: { file: string; path: string }, signal?: AbortSignal) {
+      const lost = lostFile(db, input.file);
+      if (!lost) return null;
+      const seen = await this.preview({ path: input.path }, signal);
+      if (seen.existingSourceId) {
+        const sourceId = seen.existingSourceId;
+        db.transaction(() => {
+          promoteSource(db, sourceId);
+          settleImport(db, input.file, { sourceId });
+        })();
+        return { sourceId, existing: true as const };
+      }
+      const added = await this.importFile({ ...input, batch: lost.batch, sort: lost.sort });
+      return { sourceId: added.sourceId, existing: "existing" in added };
     },
     paste(input: { title: string; text: string; sort?: boolean }) {
       try {
