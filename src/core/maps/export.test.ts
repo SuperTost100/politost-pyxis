@@ -114,6 +114,15 @@ describe("mapSvg", () => {
     }
   });
 
+  it("writes a formula in a label as text, not as LaTeX source", () => {
+    const svg = mapSvg("Medie", {
+      ...graph,
+      nodes: graph.nodes.map((item) => (item.id === "rate" ? { ...item, label: "$\\frac{f(b)-f(a)}{b-a}$ e $\\eta_1$" } : item)),
+    });
+    expect(svg).toContain("(f(b)-f(a))/(b-a) e η₁<");
+    expect(svg).not.toContain("frac");
+  });
+
   it("keeps a dragged node where it was dropped and lays out the rest left to right", () => {
     const pinned = {
       ...graph,
