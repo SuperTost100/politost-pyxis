@@ -28,8 +28,11 @@ const ATOM = [
   "",
 ].join("\n");
 
-/** A folder laid out like books.politost.it: Fisica 1 (about a subject the student has) and Chimica (about none). */
-export function booksSite() {
+/**
+ * A folder laid out like books.politost.it: Fisica 1 (about a subject the student has) and Chimica (about none).
+ * `chapters` takes the place of Fisica 1's own.
+ */
+export function booksSite(chapters?: Array<{ title: string; text: string }>) {
   const dir = mkdtempSync(join(tmpdir(), "pyxis-library-books-site-"));
   mkdirSync(join(dir, "books"));
   const entry = (id: string, title: string, subject: string, chapters: Array<{ title: string; text: string }>) => {
@@ -48,7 +51,7 @@ export function booksSite() {
     };
   };
   const books = [
-    entry("fisica-1", "Fisica 1", "Fisica 1", [
+    entry("fisica-1", "Fisica 1", "Fisica 1", chapters ?? [
       { title: "Moti", text: `## p1 | Velocità\nLa velocità media è lo spazio percorso diviso il tempo impiegato.\n\n## p2 | Altro\n${MARKUP}\n` },
       { title: "Forze", text: '## p1 | Dinamica\nLa forza risultante è massa per accelerazione.\n\n:::mistake{id="2.1" title="confondere $m$ e $P$"}\nLa massa non è il peso.\n:::\n\nPoi si passa ai vincoli.\n' },
     ]),

@@ -5,9 +5,11 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markd
 import { checkQuery, textClaims } from "../lib/mathChecks";
 import { citedPassage, type KnownPassage } from "../markdown/citations";
 import { KnownPassages } from "../markdown/knownPassages";
+import { rehypeBoxes } from "../markdown/boxes";
 import { rehypeMarks } from "../markdown/marks";
 import { rehypePlugins, remarkPlugins } from "../markdown/plugins";
 import { markdownSource } from "../markdown/source";
+import { BoxHead } from "./BookBox";
 import { CheckBadge } from "./CheckBadge";
 import { PythonBlock, RunnablePython } from "./PythonBlock";
 import { Figure } from "./Figure";
@@ -20,8 +22,8 @@ import "./MarkdownView.css";
 
 export type { KnownPassage };
 
-/** After KaTeX: each check beside its step, and paragraphs of nothing but marks hidden. */
-const viewRehypePlugins = [...rehypePlugins, rehypeMarks];
+/** After KaTeX: a book's boxes, each check beside its step, and paragraphs of nothing but marks hidden. */
+const viewRehypePlugins = [...rehypePlugins, rehypeBoxes, rehypeMarks];
 
 const urlTransform = (url: string) =>
   /^(?:cite:p|mathcheck:)\d+$/.test(url) || HELD_MATH.test(url) ? url : defaultUrlTransform(url);
@@ -77,6 +79,8 @@ const components: Components = {
       </a>
     );
   },
+  // The first line of a book's box (`rehypeBoxes`); Markdown itself has no `header`.
+  header: BoxHead,
   // The checks of one step (`rehypeMarks`): its failures each say so, and its passes share one mark.
   div: function Div({ node, children: divChildren, ...rest }) {
     const classes = node?.properties?.["className"];
