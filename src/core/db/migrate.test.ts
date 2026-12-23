@@ -34,7 +34,7 @@ function undoAfter16(db: Database.Database) {
   for (const name of added.filter((name) => !before.includes(name))) db.exec(`DROP INDEX ${name}`);
 }
 
-/** Removes what migrations 32 to 42 add, so a test can rewind the version past them. */
+/** Removes what migrations 32 to 43 add, so a test can rewind the version past them. */
 function undoLessonParts(db: Database.Database) {
   db.exec("DROP TABLE import_files; DROP TABLE import_batches;");
   db.exec("ALTER TABLE messages DROP COLUMN results; DROP TABLE chat_question_answers;");
@@ -1234,8 +1234,11 @@ describe("the files an import still has to add (migration 42)", () => {
     const { db, file } = workspaceAt(41);
     seedCards(db);
     const before = snapshot(db);
+    // `lesson_outlines` is left out because migration 43 adds a column to it.
     const tables = (from: Database.Database) =>
-      from.prepare("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'import_%' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
+      from
+        .prepare("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'import_%' AND name NOT LIKE 'sqlite_%' AND name <> 'lesson_outlines' ORDER BY name")
+        .all();
     const schema = tables(db);
     db.close();
     const again = openDatabase(file);
