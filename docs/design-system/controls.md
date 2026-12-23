@@ -152,7 +152,7 @@ A menu names what it deletes, and the confirmation repeats the words on its butt
 | A menu item              | "Elimina" plus the thing, with "…" when a confirmation follows, in soft red after a hairline | "Elimina la chat…", "Elimina il file…", "Elimina la flashcard…"      |
 | The confirming button    | The same words without "…", as `danger-solid`, never "Elimina" alone or "Elimina per sempre" | "Elimina la chat", "Elimina l'esame"                                 |
 | The title                | A question that names the thing                                                              | "Eliminare «Fisica 1»?"                                              |
-| The body                 | What is lost and what stays                                                                  | "Le fonti della tua Libreria restano."                                   |
+| The body                 | What is lost and what stays                                                                  | "Le fonti della tua Libreria restano."                               |
 | Nothing is deleted       | The action keeps its own verb, as the thing stays elsewhere                                  | "Scollega…", "Rimuovi dall'esame"                                    |
 | An item with no question | No "…": an action Pyxis can undo runs at once                                                | "Elimina la flashcard" on a card Pyxis wrote, which Undo brings back |
 
