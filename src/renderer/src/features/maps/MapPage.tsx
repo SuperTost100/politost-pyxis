@@ -1321,11 +1321,16 @@ export function MapPage() {
       try {
         // The capture takes what the window shows, and a frame callback comes before its frame is drawn: on a slow
         // machine the picture still had the menu and the tools. An opacity animation is ready once its first frame is
-        // on screen, and with it everything the page changed before. Its delay outlasts the wait, so it never changes a
-        // pixel: without it the picture could hold the canvas a touch see-through.
-        const drawn = element.animate({ opacity: [0.999, 1] }, { duration: 1000, delay: 60_000 });
-        await drawn.ready;
-        drawn.cancel();
+        // on screen, and with it everything the page changed before. It runs on an empty element of its own, as an
+        // animated canvas is drawn differently: a touch see-through, and on Windows with its text smoothed in grey.
+        const mark = document.createElement("div");
+        mark.style.cssText = "position: fixed; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none";
+        document.body.append(mark);
+        try {
+          await mark.animate({ opacity: [0.999, 1] }, { duration: 1000 }).ready;
+        } finally {
+          mark.remove();
+        }
         await frame();
         const box = element.getBoundingClientRect();
         png = await window.pyxis.captureView({ x: box.x, y: box.y, width: box.width, height: box.height });

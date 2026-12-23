@@ -348,24 +348,24 @@ async function start() {
 /** Picks Esporta > Solo quello che vedi and returns the saved picture, in base64. */
 async function exportView(page: Page, saved: string) {
   rmSync(saved, { force: true });
-  // How see-through the canvas is in each frame of the export: a canvas that fades leaves its fade in the picture, one
-  // colour level off on an Intel Mac.
+  // Whether the canvas itself is animated while the export waits for its frame. The picture can hold it so: its colours
+  // were one level off on an Intel Mac, and its text was smoothed in grey on Windows. The observer runs as soon as the
+  // export has marked the canvas and started to wait.
   await page.evaluate(() => {
     const canvas = document.querySelector(".px-map-canvas")!;
-    const seen = new Set<string>();
-    Object.assign(window, { exportOpacity: seen });
-    const look = () => {
-      if (canvas.hasAttribute("data-exporting")) seen.add(getComputedStyle(canvas).opacity);
-      if (!document.querySelector(".ant-message-notice")) requestAnimationFrame(look);
-    };
-    look();
+    const seen: string[] = [];
+    Object.assign(window, { exportCanvas: seen });
+    new MutationObserver((_, observer) => {
+      seen.push(canvas.getAnimations().length ? "animated" : "still");
+      observer.disconnect();
+    }).observe(canvas, { attributeFilter: ["data-exporting"] });
   });
   await page.locator(".px-map-actions").getByRole("button", { name: "Altro", exact: true }).click();
   await clickSettled(page, page.getByRole("menuitem", { name: "Esporta" }));
   await clickSettled(page, page.getByRole("menuitem", { name: "Solo quello che vedi" }));
   await expect(page.getByText("File salvato")).toBeVisible();
   expect(existsSync(saved)).toBe(true);
-  expect(await page.evaluate(() => [...(window as unknown as { exportOpacity: Set<string> }).exportOpacity])).toEqual(["1"]);
+  expect(await page.evaluate(() => (window as unknown as { exportCanvas: string[] }).exportCanvas)).toEqual(["still"]);
   return readFileSync(saved).toString("base64");
 }
 
