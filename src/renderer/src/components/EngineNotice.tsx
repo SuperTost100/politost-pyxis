@@ -184,7 +184,7 @@ export function EngineNoticePanel({
     <>
       <p>{t("engines.notice.leaves")}</p>
       <ul className="engine-notice-what">
-        {(["text", "passages", "attachments", "flashcards", "results"] as const).map(
+        {(["text", "passages", "attachments", "flashcards", "results", "answers", "profile"] as const).map(
           (item) => (
             <li key={item}>{t(`engines.notice.what.${item}`)}</li>
           ),
