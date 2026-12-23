@@ -48,7 +48,7 @@ describe("whether there are models to choose for each kind of work", () => {
   });
 
   it("keeps the choices of a tool whose sign-in expired", () => {
-    expect(hasModelsToChoose([none, cli({ refused: true })])).toBe(true);
+    expect(hasModelsToChoose([none, cli({ loggedIn: false, refused: true })])).toBe(true);
   });
 
   it("does not count a tool too old to run or one this build does not offer", () => {
