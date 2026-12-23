@@ -3869,6 +3869,12 @@ async function openState(page: Page, name: string) {
     }
     case "ask-outline": {
       const outline = page.getByRole("navigation", { name: both("Indice della conversazione", "Conversation outline") });
+      // The smallest window has no margin beside the answers for it.
+      if (page.viewportSize()!.width < 760) {
+        await expect(page.locator(".px-msg-text").last()).toBeVisible();
+        await expect(outline).toHaveCount(0);
+        break;
+      }
       await expect(outline).toBeVisible();
       const box = await outline.boundingBox();
       const pane = await page.locator(".ask-page").boundingBox();
@@ -5205,6 +5211,9 @@ async function openState(page: Page, name: string) {
       break;
     }
     case "map-radial-film":
+      // It opens on its main branches; "Apri tutto" shows all of it, with the line in the corner that leads back.
+      await expect(page.locator(".react-flow__node")).toHaveCount(1 + radialFixtures.filmHistory.nodes.filter((node) => node.parent === "root").length);
+      await page.getByRole("button", { name: both("Apri tutto", "Open all") }).click();
       await expect(page.locator(".react-flow__node")).toHaveCount(radialFixtures.filmHistory.nodes.length);
       await expect(page.getByRole("radio", { name: both("Radiale", "Radial") })).toHaveAttribute("aria-checked", "true");
       break;
@@ -6446,7 +6455,7 @@ async function walk(slice: typeof auditRoutes) {
   try {
     for (const language of ["it", "en"] as const)
       for (const theme of ["dark", "light"] as const)
-        for (const width of [1280, 960]) {
+        for (const width of [1280, 960, 640]) {
           if (
             process.env.PYXIS_UI_COMBO &&
             process.env.PYXIS_UI_COMBO !== `${language}-${theme}-${width}`
@@ -6729,7 +6738,7 @@ async function walk(slice: typeof auditRoutes) {
 
 // A part gets the share of the old 25 minutes for the whole walk that its states are of the list, at least two minutes.
 const STATES_PER_PART = 80;
-const combos = process.env.PYXIS_UI_COMBO ? 1 : 8;
+const combos = process.env.PYXIS_UI_COMBO ? 1 : 12;
 const parts = Math.max(1, Math.ceil(auditRoutes.length / STATES_PER_PART));
 for (let part = 0; part < parts; part += 1) {
   const slice = auditRoutes.slice(

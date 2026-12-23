@@ -94,7 +94,7 @@ export function StudyBar({
             onClick={titleMenu.onToggle}
           >
             <span className="px-studybar-title-text">
-              <b>{title}</b>
+              <b title={title}>{title}</b>
               {subtitle ? <span className="px-studybar-title-line">{subtitle}</span> : null}
             </span>
             <ChevronDown size={14} strokeWidth={1.75} aria-hidden className={titleMenu.open ? "is-open" : undefined} />
@@ -104,7 +104,7 @@ export function StudyBar({
         <div className="px-studybar-title">
           {/* On a reading screen the page's own heading names it, so only the bar's copy of the title is hidden; the
               line under it is the one place that names the exam. */}
-          {heading ? <h1>{title}</h1> : <b aria-hidden>{title}</b>}
+          {heading ? <h1 title={title}>{title}</h1> : <b aria-hidden title={title}>{title}</b>}
           {subtitle ? <p>{subtitle}</p> : null}
         </div>
       )}

@@ -68,6 +68,17 @@
   min-width: 72px;
   max-width: 340px;
 }
+.px-map-title-row .px-map-switch > span {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+/* The title gives way only once the switcher is down to a few letters. */
+@container map-head (max-width: 560px) {
+  .px-map-title-row .px-map-switch {
+    flex-shrink: 8;
+  }
+}
 .px-map-actions {
   display: flex;
   align-items: center;
@@ -83,6 +94,17 @@
   }
   .px-map-cards-short {
     display: inline;
+  }
+}
+/* In the narrowest window the flashcard button is its icon, with its name as the tooltip, so the title keeps its room. */
+@container map-head (max-width: 560px) {
+  .px-map-cards-short {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 /* The exam link, a dot and the hint on one line under the head, with the dot only between two parts. */
@@ -211,6 +233,52 @@
   background: var(--border);
 }
 
+/* The levels line, at the canvas's top-left corner: how much of the map shows, and the button that changes it. It lies on
+   a band of the canvas's own colour, for a map that is scrolled under it. */
+.px-map-levels {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: var(--space-3) var(--space-4) 10px;
+  background: linear-gradient(var(--map-canvas) 80%, transparent);
+  /* Only the button takes the pointer: the band can be dragged and right-clicked like the canvas under it. */
+  pointer-events: none;
+  color: var(--ink-muted);
+  font: 500 calc(12.5px * var(--text-scale, 1)) / 1.3 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  animation: px-map-swap 0.18s var(--map-ease);
+}
+.px-map-levels button {
+  flex: none;
+  pointer-events: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--primary-text);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.px-map-levels button:hover {
+  color: var(--ink);
+}
+.px-map-levels button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+/* Until its opening view is worked out, a map is laid out to be measured and not seen. React Flow writes "visible" on
+   each concept it has measured, here and under a narrow window's source panel, so hiding them has to win over it. */
+.px-map-canvas.is-opening :is(.react-flow, .react-flow__node) {
+  visibility: hidden !important;
+}
+
 /* Concepts: compact pills, the root in the display face, the selected one in the accent's soft colour. */
 .px-concept-node {
   position: relative;
@@ -223,6 +291,12 @@
   box-shadow: var(--map-node-shadow);
   color: var(--ink);
   transition: background-color 0.15s ease-out;
+}
+/* In a window half a small screen wide, two columns of concepts fit side by side only if a label wraps sooner. */
+@media (max-width: 760px) {
+  .px-concept-node {
+    max-width: 176px;
+  }
 }
 .px-concept-node .px-markdown {
   font: 500 calc(14px * var(--text-scale, 1)) / 1.35 var(--font-sans);
@@ -263,7 +337,8 @@
 .px-concept-fold {
   position: absolute;
   top: 50%;
-  right: -30px;
+  /* Beside the concept however many digits the count has, so it never covers the label. */
+  left: calc(100% + 6px);
   transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
@@ -279,10 +354,7 @@
   font: 500 12px/1 var(--font-mono);
   cursor: pointer;
 }
-/* In the radial layout the button sits where the node's links leave it, placed by the node. */
-.px-concept-fold.is-radial {
-  right: auto;
-}
+/* In the radial layout the node places the button, where its links leave it. */
 .px-concept-fold:hover {
   color: var(--ink);
   background: var(--surface-raised);
@@ -310,7 +382,7 @@
 }
 /* The picture of the view (Esporta, Solo quello che vedi) leaves out what only works the page: the tools strip, the fold
    buttons and the dots a link is drawn from. The links, the concepts and their selection stay as drawn. */
-.px-map-canvas[data-exporting] :is(.px-map-strip, .px-concept-fold, .react-flow__handle) {
+.px-map-canvas[data-exporting] :is(.px-map-strip, .px-map-levels, .px-concept-fold, .react-flow__handle) {
   visibility: hidden;
 }
 .px-map-canvas .react-flow__edge-path {
@@ -527,6 +599,7 @@
 @media (prefers-reduced-motion: reduce) {
   .px-map-palette,
   .px-map-node,
+  .px-map-levels,
   .px-map-change {
     animation: px-map-fade 0.12s ease-out;
   }
@@ -618,6 +691,41 @@
   }
   .px-map-source.is-open .px-map-source-panel {
     opacity: 1;
+  }
+}
+/* A narrow window has no room for both: the panel slides over the card, as wide as it, and the card waits under it. */
+@media (max-width: 760px) {
+  .px-map-body {
+    position: relative;
+    container-type: inline-size;
+  }
+  .px-map-source {
+    --source-width: 100cqw;
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 6;
+  }
+  .px-map-source.is-open {
+    width: var(--source-width);
+  }
+  .px-map-source-panel {
+    margin-left: 0;
+  }
+  .px-map-body:has(> .px-map-source.is-open) > .px-map-card {
+    visibility: hidden;
+    transition: visibility 0s linear 240ms;
+  }
+  .px-map-body:has(> .px-map-source.is-open):not(:has(.px-map-canvas[data-exporting])) .react-flow__node {
+    visibility: hidden !important;
+    transition: visibility 0s linear 240ms;
+  }
+  /* "Solo quello che vedi" takes the map, so the panel steps aside for the frames the picture needs. */
+  .px-map-body:has(.px-map-canvas[data-exporting]) > .px-map-card {
+    visibility: visible;
+    transition: none;
+  }
+  .px-map-body:has(.px-map-canvas[data-exporting]) > .px-map-source {
+    visibility: hidden;
   }
 }
 /* A card narrowed by the source panel puts the concept's tools on their own line, so its sources and Chiedi keep their

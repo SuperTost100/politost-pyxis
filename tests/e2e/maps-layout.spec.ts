@@ -119,6 +119,8 @@ test("MAP-05 large map: left-to-right layout, folding, quiet cross-links", async
     const page = await app.firstWindow();
     // Hidden windows on Windows and Linux can stall CSS/JS motion mid-way (stuck modal leave, half-faded colors); the app honors this setting.
     await page.emulateMedia({ reducedMotion: "reduce" });
+    // How many levels a map opens with follows the window's size.
+    await page.setViewportSize({ width: 1280, height: 800 });
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.getByRole("button", { name: "Salta" }).click();
@@ -214,6 +216,14 @@ test("MAP-05 large map: left-to-right layout, folding, quiet cross-links", async
         return settled;
       })
       .toBe(true);
+    // It opens at a readable zoom, never bigger than its own size, with the levels that fit; "Apri tutto" shows the rest.
+    const zoom = (await view()).zoom;
+    expect(zoom).toBeGreaterThanOrEqual(0.85 - 0.001);
+    expect(zoom).toBeLessThanOrEqual(1);
+    const opening = (await boxes()).length;
+    expect(opening).toBeLessThan(total);
+    await openAll(page);
+    await expect(page.locator(".react-flow__node")).toHaveCount(total);
     const opened = await view();
     // Under the title: the exam's icon and link, a dot, then the hint, all centred on one line.
     const line = page.locator(".px-map-sub");
@@ -226,13 +236,12 @@ test("MAP-05 large map: left-to-right layout, folding, quiet cross-links", async
     );
     expect(middles).toHaveLength(4);
     expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(1);
-    expect(opened.zoom).toBeGreaterThanOrEqual(0.6 - 0.001);
     const placed = await boxes();
     const root = placed.find((box) => box.id === "n0")!;
     // Root on the left, every depth column to the right of it.
     for (const box of placed)
       if (box.id !== "n0") expect(box.x).toBeGreaterThan(root.x + root.w);
-    // Real gaps: no two nodes touch, columns are at least 120px apart at zoom 1.
+    // Real gaps: no two nodes touch, and the columns of a map too big for its canvas are at least 60px apart at zoom 1.
     for (const a of placed)
       for (const b of placed) {
         if (a.id >= b.id) continue;
@@ -247,15 +256,13 @@ test("MAP-05 large map: left-to-right layout, folding, quiet cross-links", async
           ...placed.filter((b) => b.x < a.x - 1).map((b) => a.x - (b.x + b.w)),
         ),
       );
-    expect(Math.min(...gaps) / opened.zoom).toBeGreaterThanOrEqual(120);
+    expect(Math.min(...gaps) / opened.zoom).toBeGreaterThanOrEqual(60 - 0.5);
     const text = page.locator(".px-concept-node .px-markdown").first();
     expect(
       await text.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
     ).toBeGreaterThanOrEqual(14);
     // Tree edges carry no label; cross-links stay quiet until an end is selected.
-    // Past 25 nodes the deep branches open folded, so some link ends are out of sight.
-    if (total <= 25)
-      await expect(page.locator(".px-cross-edge")).toHaveCount(links.length);
+    await expect(page.locator(".px-cross-edge")).toHaveCount(links.length);
     await expect(page.locator(".px-cross-label")).toHaveCount(0);
     await page.locator('.react-flow__node[data-id="n2"]').focus();
     await expect(page.locator(".px-cross-label")).toHaveText(
@@ -364,7 +371,7 @@ test("MAP-05 large map: left-to-right layout, folding, quiet cross-links", async
     for (const [id, spots] of grown) {
       expect(away(spots[0]!, tucked(unfolded, spots[0]!)), `${id} grows out of n1`).toBeLessThan(24);
       expect(spots[0]!.o, `${id} fades in`).toBeLessThan(1);
-      expect(away(spots.at(-1)!, tucked(unfolded, spots.at(-1)!)), `${id} ends farther out`).toBeGreaterThan(100);
+      expect(away(spots.at(-1)!, tucked(unfolded, spots.at(-1)!)), `${id} ends a column farther out`).toBeGreaterThan(60 - 0.5);
     }
     checkMotion(unfolded);
     // Folding with a real click, as a person does, with the pointer over n1 as its siblings slide. Each node of the
@@ -421,8 +428,7 @@ test("MAP-05 large map: left-to-right layout, folding, quiet cross-links", async
         { language, theme },
       );
       await page.reload();
-      await page.setViewportSize({ width: 1280, height: 800 });
-      await expect(page.locator(".react-flow__node")).toHaveCount(before);
+      await expect(page.locator(".react-flow__node")).toHaveCount(opening);
       await animationsSettled(page);
       await saveShot(page, `map-large-${total}-${language}-${theme}-1280.png`);
       await expectNoAxeViolations(page);
@@ -468,6 +474,26 @@ async function mapAtRest(page: Page) {
     })
     .toBe(true);
 }
+/** Opens every branch from the line in the canvas's corner, which shows the whole map. */
+async function openAll(page: Page) {
+  await page.locator(".px-map-levels").getByRole("button", { name: /^(Apri tutto|Open all)$/ }).click();
+  await mapAtRest(page);
+}
+/** The concepts and fold buttons not wholly inside the canvas, or under its tools. */
+async function outOfSight(page: Page) {
+  return page.locator(".px-map-canvas").evaluate((element) => {
+    const canvas = element.getBoundingClientRect();
+    // The line about the levels is there only on a map with some closed.
+    const tools = [...element.querySelectorAll(".px-map-strip, .px-map-levels")].map((tool) => tool.getBoundingClientRect());
+    return [...element.querySelectorAll<HTMLElement>(".react-flow__node, .px-concept-fold")]
+      .filter((item) => {
+        const box = item.getBoundingClientRect();
+        const cut = box.left < canvas.left || box.top < canvas.top || box.right > canvas.right || box.bottom > canvas.bottom;
+        return cut || tools.some((tool) => box.right > tool.left && box.left < tool.right && box.bottom > tool.top && box.top < tool.bottom);
+      })
+      .map((item) => item.closest<HTMLElement>(".react-flow__node")!.dataset.id);
+  });
+}
 const viewZoom = (page: Page) =>
   page.locator(".react-flow__viewport").evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
 
@@ -511,10 +537,20 @@ test("MAP-11 radial layout: no overlaps, readable fit, folding, switch back and 
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await open("filmHistory");
-    await expect(page.locator(".react-flow__node")).toHaveCount(radialFixtures.filmHistory.nodes.length);
+    const branches = radialFixtures.filmHistory.nodes.filter((node) => node.parent === "root");
+    await expect(page.locator(".react-flow__node")).toHaveCount(1 + branches.length);
     await layout("Radiale").click();
     await expect(layout("Radiale")).toHaveAttribute("aria-checked", "true");
     await mapAtRest(page);
+    // Labels stay readable: the view never opens below the smallest zoom, so 14 px text shows at 11 px or more.
+    await expect(page.locator(".react-flow__node")).toHaveCount(1 + branches.length);
+    expect(await overlapping(page)).toEqual([]);
+    expect(await viewZoom(page)).toBeGreaterThanOrEqual(0.85 - 1e-3);
+    const text = page.locator('.react-flow__node[data-id="b2"] .px-markdown');
+    const fontSize = await text.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    expect(fontSize * (await viewZoom(page))).toBeGreaterThanOrEqual(11);
+    await openAll(page);
+    await expect(page.locator(".react-flow__node")).toHaveCount(radialFixtures.filmHistory.nodes.length);
     expect(await overlapping(page)).toEqual([]);
     // The root in the middle of the canvas, every main branch around it.
     const canvas = (await page.locator(".px-map-canvas").boundingBox())!;
@@ -522,11 +558,6 @@ test("MAP-11 radial layout: no overlaps, readable fit, folding, switch back and 
     const root = placed.find((box) => box.id === "root")!;
     expect(Math.abs(root.x + root.w / 2 - (canvas.x + canvas.width / 2))).toBeLessThan(canvas.width / 4);
     expect(Math.abs(root.y + root.h / 2 - (canvas.y + canvas.height / 2))).toBeLessThan(canvas.height / 4);
-    // Labels stay readable: the view never opens below the tree's minimum zoom, so 14 px text shows at 11 px or more.
-    expect(await viewZoom(page)).toBeGreaterThanOrEqual(0.85 - 1e-3);
-    const text = page.locator('.react-flow__node[data-id="b2a"] .px-markdown');
-    const fontSize = await text.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-    expect(fontSize * (await viewZoom(page))).toBeGreaterThanOrEqual(11);
     // Links outside the hierarchy show only while an end is selected, with their label.
     await expect(page.locator(".px-cross-edge")).toHaveCount(0);
     await page.locator('.react-flow__node[data-id="b3"]').focus();
@@ -667,16 +698,16 @@ test("MAP-13 Adatta la mappa brings the whole large map into the window, radial 
         await page.reload();
         await expect(page.locator(".react-flow__node").first()).toBeVisible();
         await mapAtRest(page);
-        await expect(page.locator(".react-flow__node"), where).toHaveCount(radialFixtures.filmHistory.nodes.length);
         const outside = async () => {
           const canvas = (await page.locator(".px-map-canvas").boundingBox())!;
           return (await conceptBoxes(page))
             .filter((box) => box.x < canvas.x || box.y < canvas.y || box.x + box.w > canvas.x + canvas.width || box.y + box.h > canvas.y + canvas.height)
             .map((box) => box.id);
         };
-        // The page opens at a readable zoom, which cuts this map: the button must change that.
+        // The page opens at a readable zoom, with the branches closed. With all of them open the map needs far less.
         const before = await viewZoom(page);
-        expect(await outside(), `${where} opens with part of the map out of the window`).not.toEqual([]);
+        await openAll(page);
+        await expect(page.locator(".react-flow__node"), where).toHaveCount(radialFixtures.filmHistory.nodes.length);
         await fit.click();
         await mapAtRest(page);
         expect(await outside(), `${where} after Adatta la mappa`).toEqual([]);
@@ -697,6 +728,171 @@ test("MAP-13 Adatta la mappa brings the whole large map into the window, radial 
       }
     }
   } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("MAP-14 a map opens whole and centred at every window size, says how many levels show, and saves nothing", async () => {
+  test.setTimeout(180_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-map-opening-"));
+  let db: DatabaseSync | undefined;
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
+    // A small map that fits any window, and one of 41 concepts on three levels.
+    const small = {
+      title: "Dinamica",
+      nodes: [
+        { id: "root", parent: null, label: "Dinamica" },
+        { id: "m", parent: "root", label: "Massa $m$" },
+        { id: "f", parent: "root", label: "Forza $F = ma$" },
+        { id: "f1", parent: "f", label: "Attrito" },
+        { id: "f2", parent: "f", label: "Peso" },
+      ],
+      links: [],
+    };
+    const big = {
+      title: "Meccanica",
+      nodes: [
+        { id: "root", parent: null as string | null, label: "Meccanica" },
+        ...["Cinematica", "Dinamica", "Energia", "Urti"].flatMap((label, a) => [
+          { id: `a${a}`, parent: "root", label },
+          ...[0, 1, 2].flatMap((b) => [
+            { id: `a${a}b${b}`, parent: `a${a}`, label: `Legge ${b + 1}` },
+            ...[0, 1].map((c) => ({ id: `a${a}b${b}c${c}`, parent: `a${a}b${b}`, label: `Esempio ${c + 1} della legge ${b + 1}` })),
+          ]),
+        ]),
+      ],
+      links: [],
+    };
+    db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    seedSubjects(db, [{ id: "phys", name: "Fisica" }]);
+    db.prepare("INSERT INTO maps(id,subject_id,graph_json,grounding,created_at) VALUES('row-phys','phys',?,'general',1)").run(
+      JSON.stringify({
+        version: 1,
+        maps: Object.entries({ small, big }).map(([id, map]) => ({ id, title: map.title, passageIds: [], grounding: "general", graph: storedGraph(map) })),
+      }),
+    );
+    const stored = () => (db!.prepare("SELECT graph_json FROM maps WHERE id = 'row-phys'").get() as { graph_json: string }).graph_json;
+    const saved = stored();
+    const open = async (id: string) => {
+      await page.evaluate((id) => {
+        location.hash = `/maps/phys?from=maps&map=${id}`;
+      }, id);
+      await page.reload();
+      await expect(page.locator(".react-flow__node").first()).toBeVisible();
+      await mapAtRest(page);
+    };
+    const nodes = page.locator(".react-flow__node");
+    const line = page.locator(".px-map-levels");
+    const fold = (id: string) => page.locator(`.react-flow__node[data-id="${id}"] .px-concept-fold`);
+    for (const [width, height] of [
+      [640, 640],
+      [960, 640],
+      [1280, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const where = `${width}x${height}`;
+      // The small map is whole, at most at its own size, and has no line in the corner.
+      await open("small");
+      await expect(nodes, where).toHaveCount(small.nodes.length);
+      await expect(line, where).toHaveCount(0);
+      expect(await outOfSight(page), where).toEqual([]);
+      expect(await viewZoom(page), where).toBeLessThanOrEqual(1);
+      const canvas = (await page.locator(".px-map-canvas").boundingBox())!;
+      const boxes = await conceptBoxes(page);
+      const middle = (Math.min(...boxes.map((box) => box.x)) + Math.max(...boxes.map((box) => box.x + box.w))) / 2;
+      expect(Math.abs(middle - (canvas.x + canvas.width / 2)), `${where}: centred`).toBeLessThan(2);
+
+      // The big one closes its deepest levels until it fits at a readable zoom, and says so.
+      await open("big");
+      await expect(nodes, where).toHaveCount(5);
+      await expect(line, where).toHaveText("Mostro 1 livello su 3 · 41 concettiApri tutto");
+      await expect(fold("a0"), where).toHaveText("9");
+      expect(await outOfSight(page), where).toEqual([]);
+      expect(await viewZoom(page), where).toBeGreaterThanOrEqual(0.85 - 1e-3);
+      expect(await viewZoom(page), where).toBeLessThanOrEqual(1);
+      await saveShot(page, `maps-opening/big-${where}.png`);
+    }
+
+    // Opening one branch leaves the others closed.
+    await fold("a1").click();
+    await expect(fold("a1")).toHaveAttribute("aria-expanded", "true");
+    await mapAtRest(page);
+    await expect(nodes).toHaveCount(8);
+    for (const id of ["a0", "a2", "a3", "a1b0"]) await expect(fold(id)).toHaveAttribute("aria-expanded", "false");
+    await expect(line).toBeVisible();
+
+    // "Apri tutto" shows all of it at the zoom that takes, and the same line leads back to the readable view.
+    await openAll(page);
+    await expect(nodes).toHaveCount(big.nodes.length);
+    await expect(line).toHaveText(/^41 concetti, zoom \d+%Torna alla vista leggibile$/);
+    expect(await outOfSight(page)).toEqual([]);
+    await line.getByRole("button", { name: "Torna alla vista leggibile" }).click();
+    await mapAtRest(page);
+    await expect(nodes).toHaveCount(5);
+    expect(await outOfSight(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+
+    // Another map opened from there has an opening view of its own, and so does the first one on the way back.
+    await openAll(page);
+    for (const [id, count, levels] of [["small", small.nodes.length, []], ["big", 5, [/^Mostro 1 livello su 3/]]] as const) {
+      await page.evaluate((id) => {
+        location.hash = `/maps/phys?from=maps&map=${id}`;
+      }, id);
+      await expect(line, id).toHaveText([...levels]);
+      await expect(nodes, id).toHaveCount(count);
+      await mapAtRest(page);
+      await expect(nodes.first(), id).toBeVisible();
+      expect(await outOfSight(page), id).toEqual([]);
+    }
+
+    // A concept the keyboard reaches comes out from under the line in the corner, where dragging the canvas had left it.
+    const first = page.locator('.react-flow__node[data-id="a0"]');
+    const canvas = (await page.locator(".px-map-canvas").boundingBox())!;
+    const hidden = (await first.boundingBox())!.y - canvas.y - 4;
+    await page.mouse.move(canvas.x + 20, canvas.y + canvas.height - 40);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + 20, canvas.y + canvas.height - 40 - hidden, { steps: 8 });
+    await page.mouse.up();
+    expect((await first.boundingBox())!.y - canvas.y).toBeLessThan(20);
+    await page.locator('.react-flow__node[data-id="root"]').focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(first).toBeFocused();
+    await expect.poll(async () => (await first.boundingBox())!.y - canvas.y).toBeGreaterThanOrEqual(40);
+
+    // It was only the view: the map in the database is the one that was there.
+    expect(stored()).toBe(saved);
+
+    // While the opening view is worked out nothing shows, the concepts included.
+    const opening = await page.locator(".px-map-canvas").evaluate((element) => {
+      element.classList.add("is-opening");
+      const seen = getComputedStyle(element.querySelector(".react-flow__node")!).visibility;
+      element.classList.remove("is-opening");
+      return seen;
+    });
+    expect(opening).toBe("hidden");
+
+    // The line in the corner goes with the last closed branch, also when the branch itself is deleted.
+    await openAll(page);
+    await fold("a0").click();
+    await mapAtRest(page);
+    await expect(line).toHaveText(/^Mostro/);
+    await page.locator('.react-flow__node[data-id="a0"]').focus();
+    await page.keyboard.press("Delete");
+    await expect(nodes).toHaveCount(big.nodes.length - 10);
+    await expect(line).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    if (db?.isOpen) db.close();
     await app.close();
     removeTestFolder(userData);
   }
