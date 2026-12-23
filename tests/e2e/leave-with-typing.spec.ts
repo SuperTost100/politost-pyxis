@@ -97,7 +97,7 @@ test("an answer typed on the exercises page is asked about by every way out, and
       // The question comes with what would be lost, and staying keeps the page and the answer as they were.
       await expect(leave).toBeVisible();
       await expect(leave).toContainText("La risposta che hai scritto andrà persa.");
-      await leave.getByRole("button", { name: "Resta qui" }).click();
+      await clickSettled(page, leave.getByRole("button", { name: "Resta qui" }));
       await expect(leave).toHaveCount(0);
       await expect(page).toHaveURL(practice);
       await expect(answer).toContainText("F = 6 N");
@@ -249,7 +249,7 @@ test("a half-filled new exam and a guided exam are asked about by every way out,
       await way();
       await expect(leave).toBeVisible();
       await expect(leave).toContainText("Quello che hai scritto o scelto per questo esame andrà perso.");
-      await leave.getByRole("button", { name: "Resta qui" }).click();
+      await clickSettled(page, leave.getByRole("button", { name: "Resta qui" }));
       await expect(leave).toHaveCount(0);
       await expect(page).toHaveURL(/#\/plans\/new$/);
       await expect(name).toHaveValue("Fisica generale");
@@ -289,7 +289,7 @@ test("a half-filled new exam and a guided exam are asked about by every way out,
       await way();
       await expect(leave).toBeVisible();
       await expect(leave).toContainText("Le risposte che hai dato andranno perse.");
-      await leave.getByRole("button", { name: "Resta qui" }).click();
+      await clickSettled(page, leave.getByRole("button", { name: "Resta qui" }));
       await expect(leave).toHaveCount(0);
       await expect(page).toHaveURL(/#\/plans\/new\/guided$/);
     }
@@ -300,7 +300,7 @@ test("a half-filled new exam and a guided exam are asked about by every way out,
     await connect.click();
     await expect(leave).toBeVisible();
     await expect(leave).toContainText("Le risposte che hai dato andranno perse.");
-    await leave.getByRole("button", { name: "Resta qui" }).click();
+    await clickSettled(page, leave.getByRole("button", { name: "Resta qui" }));
     await expect(page).toHaveURL(/#\/plans\/new\/guided$/);
     await control("Nuovo esame").click();
     await clickSettled(page, leave.getByRole("button", { name: "Esci senza salvare" }));
