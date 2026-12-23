@@ -98,6 +98,30 @@ function Recipients({ engines }: { engines: readonly NoticeEngine[] }) {
   );
 }
 
+/**
+ * What happens until the student confirms. A tool never confirmed gets nothing; one confirmed with an earlier version
+ * of the notice keeps working. `others` says that some tools outside `engines` work already.
+ */
+function UntilConfirmed({
+  engines,
+  others = false,
+  className,
+}: {
+  engines: readonly NoticeEngine[];
+  others?: boolean;
+  className?: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const blocked = engines.filter((engine) => !engine.acknowledged);
+  if (!blocked.length) return <p className={className}>{t("engines.notice.works")}</p>;
+  if (!others && blocked.length === engines.length) return <p className={className}>{t("engines.notice.waits")}</p>;
+  const names = new Intl.ListFormat(i18n.language.startsWith("it") ? "it" : "en-GB", {
+    style: "long",
+    type: "conjunction",
+  }).format(blocked.map((engine) => engine.name));
+  return <p className={className}>{t("engines.notice.waitsNamed", { count: blocked.length, names })}</p>;
+}
+
 /** One panel for all engines: what leaves the computer, and where each engine sends it. */
 function EngineNoticeBody({
   engines,
@@ -111,6 +135,7 @@ function EngineNoticeBody({
     <>
       <p className="body">{t("engines.notice.intro")}</p>
       <Recipients engines={engines} />
+      <UntilConfirmed engines={engines} className="body" />
       {failed ? <p role="alert">{t("engines.disclosureFailed")}</p> : null}
     </>
   );
@@ -129,7 +154,7 @@ export function EngineNoticePanel({
   waiting: readonly NoticeEngine[];
   confirmed: readonly NoticeEngine[];
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [reading, setReading] = useState(false);
   const root = useRef<HTMLElement>(null);
   const again = useRef(false);
@@ -205,17 +230,7 @@ export function EngineNoticePanel({
           {asks ? (
             <div className="engine-notice-ask">
               <Recipients engines={waiting} />
-              <p>
-                {confirmed.length
-                  ? t("engines.notice.waitsNamed", {
-                      count: waiting.length,
-                      names: new Intl.ListFormat(
-                        i18n.language.startsWith("it") ? "it" : "en-GB",
-                        { style: "long", type: "conjunction" },
-                      ).format(waiting.map((engine) => engine.name)),
-                    })
-                  : t("engines.notice.waits")}
-              </p>
+              <UntilConfirmed engines={waiting} others={confirmed.length > 0} />
               {failed ? (
                 <p role="alert">{t("engines.disclosureFailed")}</p>
               ) : null}

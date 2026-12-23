@@ -3583,7 +3583,7 @@
     "acknowledge": "Ho capito",
     "notice": {
       "title": "Cosa esce da questo computer",
-      "intro": "Quando usi uno strumento AI, escono da questo computer il testo, i brani estratti e gli allegati. Escono anche le tue flashcard, quando ne scrive di nuove o chiedi di quelle che hai, e i voti dei quiz e lo stato degli argomenti di un esame, quando chiedi dei tuoi risultati. Pyxis non invia niente finché non confermi.",
+      "intro": "Quando usi uno strumento AI, escono da questo computer il testo, i brani estratti e gli allegati. Escono anche le tue flashcard, quando ne scrive di nuove o chiedi di quelle che hai, e i voti dei quiz e lo stato degli argomenti di un esame, quando chiedi dei tuoi risultati.",
       "item": "{{name}} li invia a {{vendor}}.",
       "item_vowel": "{{name}} li invia ad {{vendor}}.",
       "later": "Non ora",
@@ -3597,6 +3597,7 @@
       },
       "nothingYet": "Adesso non invio nulla a nessun modello: prima di usare l'AI ti chiedo conferma.",
       "waits": "Pyxis non invia niente finché non confermi.",
+      "works": "Avevi confermato una versione precedente di questo avviso, quindi i tuoi strumenti AI continuano a funzionare anche se non confermi questa.",
       "waitsNamed_one": "{{names}} non riceve niente finché non confermi.",
       "waitsNamed_other": "{{names}} non ricevono niente finché non confermi.",
       "confirmed": "Hai confermato cosa esce da questo computer.",

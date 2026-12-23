@@ -3583,7 +3583,7 @@
     "acknowledge": "I understand",
     "notice": {
       "title": "What leaves this computer",
-      "intro": "When you use an AI tool, the text, the retrieved passages and the attachments leave this computer. So do your flashcards, when it writes new ones or you ask about them, and the quiz grades and topic states of an exam, when you ask about your results. Pyxis sends nothing until you confirm.",
+      "intro": "When you use an AI tool, the text, the retrieved passages and the attachments leave this computer. So do your flashcards, when it writes new ones or you ask about them, and the quiz grades and topic states of an exam, when you ask about your results.",
       "item": "{{name}} sends them to {{vendor}}.",
       "item_vowel": "{{name}} sends them to {{vendor}}.",
       "later": "Not now",
@@ -3597,6 +3597,7 @@
       },
       "nothingYet": "Right now I send nothing to any model: I ask you to confirm before using the AI.",
       "waits": "Pyxis sends nothing until you confirm.",
+      "works": "You confirmed an earlier version of this notice, so your AI tools keep working even if you don’t confirm this one.",
       "waitsNamed_one": "{{names}} gets nothing until you confirm.",
       "waitsNamed_other": "{{names}} get nothing until you confirm.",
       "confirmed": "You confirmed what leaves this computer.",
