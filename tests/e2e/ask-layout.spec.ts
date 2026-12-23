@@ -452,6 +452,39 @@ test("Ask: a layout shift above the end of the chat is not the student scrolling
   }
 });
 
+test("Ask: a formula wider than the narrowest window is reached with Tab and scrolled with the arrow keys", async () => {
+  test.setTimeout(120000);
+  const wide = Array.from({ length: 8 }, (_, i) => `a_{${i + 1}}x^{${i + 1}}`).join("+");
+  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY: `Il polinomio è:\n\n$$\nP(x)=${wide}\n$$\n\nE la sua derivata:\n\n$$\nP'(x)\n$$` });
+  try {
+    seed(userData);
+    await page.setViewportSize({ width: 640, height: 640 });
+    await page.evaluate(() => {
+      location.hash = "/ask";
+    });
+    await page.reload();
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Scrivi il polinomio");
+    await box.press("Enter");
+    await expect(page.getByRole("button", { name: "Interrompi" })).toHaveCount(0, { timeout: 90000 });
+    const formulas = page.locator(".px-msg .katex-display");
+    await expect(formulas).toHaveCount(2);
+    // Only the one that scrolls is a stop.
+    await expect(formulas.first()).toHaveAttribute("tabindex", "0");
+    await expect(formulas.last()).not.toHaveAttribute("tabindex");
+    await formulas.first().focus();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => formulas.first().evaluate((formula) => formula.scrollLeft)).toBeGreaterThan(0);
+    // In a window with room for it, it is no stop any more.
+    await page.setViewportSize({ width: 1600, height: 800 });
+    await expect.poll(() => formulas.first().evaluate((formula) => formula.scrollWidth - formula.clientWidth)).toBeLessThanOrEqual(0);
+    await expect(formulas.first()).not.toHaveAttribute("tabindex");
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
 test("Ask: a student who scrolled up is not pulled back down by new content", async () => {
   test.setTimeout(120000);
   const { app, page, userData } = await launch({ PYXIS_E2E_REPLY: LONG_REPLY });

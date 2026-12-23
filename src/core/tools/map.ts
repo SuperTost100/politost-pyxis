@@ -8,7 +8,8 @@ import { GIVEN_UP } from "../jobs/runner";
 import { startChatMap } from "../maps/generate";
 import { mapShape } from "../maps/library";
 import { deleteMap, readStoredMap, storeMap, type StoredMap } from "../maps/store";
-import { askForSubject, filedSubject, guessedNote } from "./flashcards";
+import { filePassages } from "../maps/subject-sources";
+import { askForSubject, filedSubject, guessedNote, looseNames } from "./flashcards";
 import { goOnWithJob, hideJob, jobRow, jobState, showJob, stopJob, toolRunner } from "./jobs";
 import type { FilePlace, Tool, ToolTurn } from "./server";
 
@@ -94,12 +95,14 @@ export function mapTool(db: Database.Database): Tool {
       if (!subject)
         return {
           declined: true,
-          text: askForSubject(db, "the map", filed.candidates),
+          text: askForSubject(db, "the map", filed.candidates, filed.loose),
         };
       turn.tally.maps = 1;
       const topic = asTitle(args.topic);
+      // A subject the student named for a book that has none: the map goes there, and is still a map of the book.
+      const book = filed.loose?.length ? filePassages(db, filed.loose.map((file) => file.id), topic) : [];
       const resultId = db.transaction(() => {
-        const { jobId, mapId } = startChatMap(db, toolRunner(), subject.id, topic);
+        const { jobId, mapId } = startChatMap(db, toolRunner(), subject.id, topic, book);
         const id = uuidv7();
         const data: MapData = { jobId, subjectId: subject.id, subject: subject.name, topic, mapId, ...filedSubject(filed, subject.name) };
         db.prepare(
@@ -109,7 +112,7 @@ export function mapTool(db: Database.Database): Tool {
         return id;
       })();
       return {
-        text: `Pyxis started building the concept map "${topic}" in Mappe, under ${subject.name}. The student sees it as a card at work and then finished. The card appears in your answer where you made the call, so never say where it is on the page: words such as below or above are often wrong. Write one short sentence that is true whatever the build comes to: ready, still at work or failed, such as that its card follows the map and opens it once it is ready. Do not say that the map is ready or made, or that they can open it now: the build can still fail, and only its card shows how it ended. Mention nothing else about it: never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.${guessedNote(filed, "the map")}`,
+        text: `Pyxis started building the concept map "${topic}" in Mappe, under ${subject.name}.${book.length ? ` It reads ${looseNames(filed.loose!)}, since ${subject.name} has no material closer to this.` : ""} The student sees it as a card at work and then finished. The card appears in your answer where you made the call, so never say where it is on the page: words such as below or above are often wrong. Write one short sentence that is true whatever the build comes to: ready, still at work or failed, such as that its card follows the map and opens it once it is ready. Do not say that the map is ready or made, that it is or was put in ${subject.name}, or that they can open it now: the build can still fail, and only its card shows how it ended. To name the subject, say that the map will be in ${subject.name} once it is ready. Mention nothing else about it: never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.${guessedNote(filed, "the map", true)}`,
         shown: { resultId },
       };
     },

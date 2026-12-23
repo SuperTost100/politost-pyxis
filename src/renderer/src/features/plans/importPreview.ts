@@ -79,13 +79,15 @@ export function importFailure(error: unknown): { reason: PlanFileReason; without
 
 function previewPath(file: PlanFile): PreviewTopic[] {
   const items = file.items ?? [];
+  const inParts = new Set((file.lessons ?? []).map((lesson) => lesson.topic));
   return file.topics
     .map((topic, index) => ({ topic, index }))
     .filter(({ topic }) => !topic.archived)
     .sort((a, b) => a.topic.position - b.topic.position || a.index - b.index)
     .map(({ topic, index }) => ({
       title: topic.title,
-      lessons: items.filter((item) => item.kind === "lesson" && item.topic === index).length,
+      lessons:
+        items.filter((item) => item.kind === "lesson" && item.topic === index).length + (inParts.has(index) ? 1 : 0),
       quizzes: items.filter((item) => item.kind === "quiz" && item.topic === index).length,
       cards: file.cards.filter((card) => card.topic === index).length,
       maps: (file.maps ?? [])
@@ -133,14 +135,19 @@ export function previewPlan(
     language: file.language,
     counts: {
       topics: file.topics.length,
-      lessons: items.filter((item) => item.kind === "lesson").length,
+      // A lesson in parts counts once, however many parts it has.
+      lessons: items.filter((item) => item.kind === "lesson").length + (file.lessons ?? []).length,
       quizzes: items.filter((item) => item.kind === "quiz").length,
       cards: file.cards.length,
       maps: (file.maps ?? []).reduce((sum, map) => sum + map.entries.length, 0),
       exercises: (file.exercises ?? []).length,
     },
-    // A card's schedule is kept by the import whether or not the file lists progress, so it is progress that comes.
-    progress: (file.progress ?? []).length > 0 || file.cards.some((card) => card.schedule !== undefined),
+    // A card's schedule and a part read or answered are kept by the import whether or not the file lists progress, so
+    // each is progress that comes.
+    progress:
+      (file.progress ?? []).length > 0 ||
+      file.cards.some((card) => card.schedule !== undefined) ||
+      (file.lessons ?? []).some((lesson) => lesson.parts.some((part) => part.doneAt !== undefined || part.answers?.length)),
     generalTopics: file.topics.filter(
       (topic) => !topic.archived && topic.grounding === "general",
     ).length,

@@ -23,6 +23,31 @@ export type Segment = {
 
 const sectionOf = (row: SegmentRow) => row.section_path ?? "Material";
 
+/** Longest sample of one segment. */
+const SAMPLE_CHARS = 600;
+
+/** A fenced block of code up to its closing fence or the end of the text, or else a Markdown heading line. */
+const FENCE_OR_HEADING = /^(`{3,}|~{3,})[\s\S]*?(?:^\1|(?![\s\S]))|^#{1,6} .*$/gm;
+
+/**
+ * A passage's text without its Markdown heading lines, which the segment's label already gives. A line that starts with
+ * `#` in a block of code is a comment and stays.
+ */
+function bodyText(text: string): string {
+  return text.replace(FENCE_OR_HEADING, (match, fence?: string) => (fence ? match : "")).trim();
+}
+
+/**
+ * What the model reads of a segment: the opening of its first passages rather than all of the first one, so a long
+ * section shows what it goes on to, and a passage that is only a heading takes no room.
+ */
+function sampleOf(group: SegmentRow[]): string {
+  const texts = group.map((row) => bodyText(row.text)).filter(Boolean).slice(0, 4);
+  if (!texts.length) return group[0]?.text.trim().slice(0, SAMPLE_CHARS) ?? "";
+  const each = Math.floor(SAMPLE_CHARS / texts.length);
+  return texts.map((text) => text.slice(0, each).trim()).join(" … ");
+}
+
 function chunk<T>(items: T[], parts: number): T[][] {
   const size = Math.ceil(items.length / parts);
   return Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
@@ -51,7 +76,7 @@ export function buildSegments(
       sourceId,
       label,
       passageIds: group.map((row) => row.id),
-      sample: group[0]?.text ?? "",
+      sample: sampleOf(group),
       packed,
     });
   for (const [sourceId, list] of bySource) {

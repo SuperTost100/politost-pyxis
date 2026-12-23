@@ -147,7 +147,7 @@ test("an edit of flashcards shows the text now and after, changes nothing until 
     await shots(page, "pending", (language) =>
       page.getByRole("region", { name: language === "it" ? "Da confermare: Modificare 2 flashcard" : "To confirm: Edit 2 flashcards" }),
     );
-    // The narrowest window Pyxis allows, for the review of the layout.
+    // A narrow window, for the review of the layout.
     await page.setViewportSize({ width: 960, height: 800 });
     await saveShot(card(), "chat-card-edit/pending-it-light-960-card.png", { animations: "disabled" });
 

@@ -4,6 +4,9 @@ import { openDatabase } from "../db/connection";
 import { removeSubject, renameSubject } from "../plans/subjects";
 import type { EngineResult } from "../engine/funnel";
 import { askedSubject, guessSubject, pickSubject, settledSubject, type SubjectVote } from "./subject";
+import { createRunner } from "../jobs/runner";
+import { registerMapJobs } from "../maps/generate";
+import { setToolRunner } from "../tools/jobs";
 import { chatToolList } from "../tools/registry";
 import { setTools, stopToolServer } from "../tools/server";
 import { askTurn, chatSubject, chatSubjectBy, readChat, setChatSubject } from "./turn";
@@ -723,6 +726,203 @@ describe("a chat's subject", () => {
       "La carbonara si fa con guanciale, uova, pecorino e pepe. Si cuoce la pasta, si rosola il guanciale e si manteca fuori dal fuoco.",
     );
     expect(answered).toMatchObject({ grounding: "general", searched: { found: false, where: "library" } });
+    db.close();
+  });
+});
+
+describe("a chat about a book without a subject, with another subject in the Library", () => {
+  const energy = [
+    "Teorema dell'energia cinetica: il lavoro della forza risultante è la variazione di energia cinetica.",
+    "Lo spazio di frenata segue dal teorema dell'energia cinetica.",
+    "La potenza è il lavoro nell'unità di tempo.",
+  ];
+  const fields = [
+    "Un esempio numerico breve del teorema della funzione implicita.",
+    "Il teorema di Fubini: un breve esempio numerico.",
+    "Ogni riga della matrice jacobiana: una sola riga per componente.",
+    "Una sola riga basta per una funzione scalare.",
+    "Formula finale in coordinate polari: solo la formula.",
+    "La formula finale del lavoro usa solo il potenziale.",
+    "I campi conservativi hanno un potenziale.",
+    "Il lavoro dei campi conservativi su una curva chiusa è nullo.",
+  ];
+  const books = () =>
+    library([
+      { id: "fis", subject: null, texts: energy },
+      { id: "an", subject: "Analisi 2", texts: fields },
+    ]);
+  const statement = "Enunciato del teorema dell'energia cinetica";
+
+  /** Asks and lets the model call one tool, returning what the tool answered. */
+  const askTool = async (db: Database.Database, text: string, name: string, args: unknown, chatId?: string) => {
+    let answer = "";
+    const result = await askTurn(db, {
+      chatId,
+      text,
+      embed: null,
+      python: null,
+      run: async (call): Promise<EngineResult> => {
+        const response = await fetch(call.tools!.url, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${call.tools!.token}` },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+        });
+        answer = ((await response.json()) as { result: { content: Array<{ text: string }> } }).result.content[0]!.text;
+        return { text: "Fatto.", model: "m", provider: "claude", inputTokens: 1 };
+      },
+    });
+    return { chatId: result.chatId, answer };
+  };
+  const withJobs = (db: Database.Database) => {
+    const runner = createRunner(db, () => undefined);
+    // The build is started and never answered: what it was given to read is what these tests look at.
+    registerMapJobs(db, runner, () => new Promise(() => undefined));
+    setToolRunner(runner);
+    setTools(chatToolList(db, true));
+  };
+  const mapJobs = (db: Database.Database) =>
+    (db.prepare("SELECT params_json FROM jobs WHERE kind = 'map-build'").pluck().all() as string[]).map((row) => {
+      const params = JSON.parse(row) as { input: { subjectId: string }; parts: Array<{ passages: Array<{ id: string }> }> };
+      return { subject: params.input.subjectId, files: [...new Set(params.parts.flatMap((part) => part.passages.map((one) => one.id.split("-")[0])))] };
+    });
+
+  afterEach(async () => {
+    setToolRunner(undefined);
+    await stopToolServer();
+  });
+
+  it("stays on the book when a follow-up names no topic of its own, and searches what the conversation is about", async () => {
+    const db = books();
+    const { chatId } = await ask(db, statement);
+    for (const text of ["Fammi un esempio numerico breve del teorema", "Riassumi in una sola riga", "Dammi solo la formula finale", "Sì, grazie"]) {
+      const next = await ask(db, text, chatId);
+      expect(next.prompt, text).toContain("energia cinetica: il lavoro");
+      expect(next.prompt, text).not.toContain("jacobiana");
+      expect(next.reply.citations[0]?.sourceTitle, text).toBe("File fis");
+      expect(chatSubject(db, chatId), text).toBeNull();
+    }
+    db.close();
+  });
+
+  it("stays on the file a message brought, when that message named no topic and neither does the next", async () => {
+    const db = books();
+    const { chatId } = await ask(db, statement);
+    // "Riassumi questo", with a file, answered from it.
+    const at = Date.now() + 1_000;
+    db.prepare("INSERT INTO sources (id, kind, title, library, status, created_at, updated_at) VALUES ('att', 'md', 'Allegato', 0, 'ready', 1, 1)").run();
+    db.prepare("INSERT INTO source_documents (id, source_id, version, tree_json, created_at) VALUES ('att-doc', 'att', 1, '{}', 1)").run();
+    db.prepare("INSERT INTO passages (id, source_id, document_id, text, created_at) VALUES ('att-1', 'att', 'att-doc', 'La derivata del logaritmo è il reciproco.', 1)").run();
+    db.prepare("UPDATE chats SET scope_json = '[\"att\"]' WHERE id = ?").run(chatId);
+    db.prepare("INSERT INTO messages (id, chat_id, role, body, created_at) VALUES ('q-att', ?, 'user', 'Riassumi questo', ?)").run(chatId, at);
+    db.prepare(
+      "INSERT INTO attachments (id, message_id, blob_sha, mime, created_at, name, kind, size, source_id) VALUES ('a-att', 'q-att', 'sha', 'text/markdown', 1, 'Allegato.md', 'document', 1, 'att')",
+    ).run();
+    db.prepare("INSERT INTO messages (id, chat_id, role, body, created_at) VALUES ('r-att', ?, 'assistant', 'La derivata del logaritmo [P1].', ?)").run(chatId, at + 1);
+    db.prepare("INSERT INTO message_passages (message_id, passage_id, label) VALUES ('r-att', 'att-1', 'P1')").run();
+    const next = await ask(db, "Riassumi in una sola riga", chatId);
+    expect(next.reply.citations.map((cite) => cite.sourceTitle)).toEqual(["Allegato"]);
+    db.close();
+  });
+
+  it("is not moved to a subject by the first weak match, and follows a real change of topic there and on", async () => {
+    const db = books();
+    const { chatId } = await ask(db, statement);
+    // Words of the question that two passages of the other book share are too little to file the chat under its subject.
+    await ask(db, "E se il potenziale raddoppia nel lavoro?", chatId);
+    expect(chatSubject(db, chatId)).toBeNull();
+    const changed = await ask(db, "Ora parliamo di campi conservativi", chatId);
+    expect(changed.prompt).toContain("I campi conservativi hanno un potenziale");
+    expect(changed.reply.citations[0]?.subject).toBe("Analisi 2");
+    // The next question stays on the new topic, and by now the chat is about that subject.
+    const next = await ask(db, "Fammi un esempio breve", chatId);
+    expect(next.prompt).toContain("I campi conservativi hanno un potenziale");
+    expect(next.prompt).not.toContain("funzione implicita");
+    expect(chatSubject(db, chatId)).toBe("Analisi 2");
+    db.close();
+  });
+
+  it("keeps a chat with a subject on it for a follow-up that only another subject's words match", async () => {
+    const db = library([
+      { id: "fis", subject: "Fisica 1", texts: energy },
+      { id: "an", subject: "Analisi 2", texts: fields },
+    ]);
+    const { chatId } = await ask(db, statement);
+    expect(chatSubject(db, chatId)).toBe("Fisica 1");
+    const next = await ask(db, "Riassumi in una sola riga", chatId);
+    expect(next.prompt).toContain("energia cinetica");
+    expect(next.prompt).not.toContain("jacobiana");
+    expect(next.reply.grounding).toBe("sources");
+    db.close();
+  });
+
+  it("asks which subject a map of the book goes in, never taking the only subject there is, and then maps the book there", async () => {
+    const db = books();
+    db.prepare("UPDATE sources SET title = 'Fisica 1: meccanica' WHERE id = 'fis'").run();
+    withJobs(db);
+    // The book's title in the student's words, though none of its passages has them.
+    const asked = await askTool(db, "Fammi una mappa del libro Fisica 1: meccanica", "create_map", { topic: "Fisica 1: tutti i capitoli" });
+    expect(asked.answer).toMatch(/nothing was created/);
+    expect(asked.answer).toContain("Fisica 1: meccanica");
+    expect(asked.answer).toContain("naming Analisi 2");
+    expect(mapJobs(db)).toEqual([]);
+    expect(chatSubject(db, asked.chatId)).toBeNull();
+    // The student names a subject: the map goes there, and it is still a map of the book.
+    const named = await askTool(db, "Analisi 2", "create_map", { topic: "Energia cinetica e potenza" }, asked.chatId);
+    expect(named.answer).toMatch(/started building/);
+    expect(named.answer).toContain("Fisica 1: meccanica");
+    expect(mapJobs(db)).toEqual([{ subject: "s-1", files: ["fis"] }]);
+    db.close();
+  });
+
+  it("asks for a map, cards and a quiz on what the chat was about, and files none of them in the other subject", async () => {
+    const db = books();
+    withJobs(db);
+    const { chatId } = await ask(db, statement);
+    const map = await askTool(db, "Fammi una mappa su questo argomento", "create_map", { topic: "Teorema dell'energia cinetica" }, chatId);
+    const cards = await askTool(db, "Fammi una flashcard", "create_flashcards", { cards: [{ front: "Che cosa dice?", back: "Lavoro uguale variazione." }] }, chatId);
+    for (const { answer } of [map, cards]) expect(answer).toMatch(/nothing was created.*Ask the student in one short question which subject/);
+    // A quiz is written from an exam's material, so naming a subject would not help: the student hears why.
+    const quiz = await askTool(db, "Fammi un quiz", "create_quiz", { topic: "Energia cinetica" }, chatId);
+    expect(quiz.answer).toMatch(/File fis.*no quiz was created/);
+    expect(db.prepare("SELECT (SELECT count(*) FROM jobs) + (SELECT count(*) FROM cards)").pluck().get()).toBe(0);
+    expect(chatSubject(db, chatId)).toBeNull();
+    db.close();
+  });
+
+  it("still files in a subject that covers the topic, though the loose book mentions one of its words", async () => {
+    const db = books();
+    withJobs(db);
+    const { answer } = await askTool(db, "Fammi una mappa sul potenziale dei campi conservativi", "create_map", { topic: "Lavoro dei campi conservativi" });
+    expect(answer).toMatch(/started building/);
+    expect(mapJobs(db)).toEqual([{ subject: "s-1", files: ["an"] }]);
+    db.close();
+  });
+});
+
+describe("an exam still being built", () => {
+  const building = (state: string) => {
+    const db = library([{ id: "cal", subject: "Fisica tecnica", texts: ["La conduzione del calore segue la legge di Fourier.", "La convezione del calore."] }]);
+    db.prepare("INSERT INTO plans (id, subject_id, title, status, created_at, updated_at) VALUES ('exam', 's-1', 'Esame di calore', 'building', 1, 1)").run();
+    db.prepare("INSERT INTO jobs (id, kind, state, params_json, created_at, updated_at) VALUES ('job', 'plan-build', ?, '{\"planId\":\"exam\"}', 1, 1)").run(state);
+    return db;
+  };
+
+  it("is in the chat's context block, in a chat of its subject and in one without, until it is ready", async () => {
+    const db = building("running");
+    const first = await ask(db, "A che punto è il mio esame?");
+    expect(first.prompt).toContain("Exam still being built: Esame di calore (Fisica tecnica).");
+    const inSubject = await ask(db, "La conduzione del calore, in Fisica tecnica");
+    expect(inSubject.prompt).toContain("Exam still being built: Esame di calore (Fisica tecnica).");
+    db.prepare("UPDATE plans SET status = 'ready'").run();
+    expect((await ask(db, "A che punto è il mio esame?", inSubject.chatId)).prompt).not.toContain("being built");
+    db.close();
+  });
+
+  it("is said to have stopped when its build failed", async () => {
+    const db = building("failed");
+    const { prompt } = await ask(db, "A che punto è il mio esame?");
+    expect(prompt).toContain("Exam whose building stopped before it was ready: Esame di calore (Fisica tecnica).");
+    expect(prompt).not.toContain("still being built");
     db.close();
   });
 });

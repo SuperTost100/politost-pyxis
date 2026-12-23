@@ -117,6 +117,19 @@ describe("read_progress", () => {
     expect(progress.exams[0]!.quizzes).toEqual([{ date: "2026-11-10", kind: "quiz", topic: "Atomi", grade: 28.5 }]);
   });
 
+  it("says an exam is still being built, or that its building stopped", () => {
+    const db = fixture();
+    db.prepare("INSERT INTO plans (id, subject_id, title, status, created_at, updated_at) VALUES ('new', 'phys', 'Termodinamica', 'building', 1, 1)").run();
+    const job = db.prepare("INSERT INTO jobs (id, kind, state, params_json, created_at, updated_at) VALUES (?, 'plan-build', ?, '{\"planId\":\"new\"}', ?, 1)");
+    job.run("one", "running", 1);
+    const read = () => readProgress(db, { planId: "new", subject: null })!.exams[0]!;
+    expect(read().state).toMatch(/still being built/);
+    job.run("two", "failed", 2);
+    expect(read().state).toMatch(/building stopped/);
+    expect(readProgress(db, { planId: "mech", subject: null })!.exams[0]).not.toHaveProperty("state");
+    db.close();
+  });
+
   it("says an exam without quizzes has none, and never invents a topic state", () => {
     const db = fixture();
     db.prepare("INSERT INTO plans (id, subject_id, title, status, created_at, updated_at) VALUES ('empty', 'phys', 'Termodinamica', 'ready', 1, 1)").run();

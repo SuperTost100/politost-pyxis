@@ -708,6 +708,7 @@
       "noReadText": "I read no text here.",
       "ownApp": "This is the text I read from the file. Its layout and figures are in its own app.",
       "ownAppSlides": "This is the text I read from the slides. Open the file to see the slides themselves.",
+      "unreadFormula": "Where you see {{mark}}, the file has a formula I couldn't read.",
       "missingTitle": "I can't find this file any more",
       "missingBody": "It was moved, renamed or deleted from its folder. Put it back and I'll find it by myself.",
       "missingStoredTitle": "The copy kept in Pyxis is gone",
@@ -1400,6 +1401,14 @@
     "expand_one": "Show {{count}} hidden node",
     "expand_other": "Show {{count}} hidden nodes",
     "collapse": "Hide branch",
+    "levels_zero": "Showing only the centre of the map",
+    "levels_one": "Showing {{count}} level of {{total}}",
+    "levels_other": "Showing {{count}} levels of {{total}}",
+    "concepts_one": "{{count}} concept",
+    "concepts_other": "{{count}} concepts",
+    "conceptsAt": "{{concepts}} at {{zoom}}%",
+    "openAll": "Open all",
+    "readable": "Back to the readable view",
     "export": "Export",
     "exporting": "Exporting…",
     "openExam": "Open the exam {{title}}",
@@ -1654,7 +1663,7 @@
       "markdown": "Editable text with formulas and source references.",
       "anki": "A deck for Anki with basic and cloze flashcards.",
       "csv": "Flashcards in a CSV file for Anki or a spreadsheet.",
-      "pyxis": "Topics, lessons, questions, flashcards and maps in an exam you can import into Pyxis."
+      "pyxis": "Topics, fully written lessons, questions, flashcards and maps in an exam you can import into Pyxis."
     }
   },
   "pastPapers": {

@@ -7,6 +7,7 @@ import { dayKey, startOfDay } from "../../shared/local-day";
 import { PLAN_TITLE_MAX } from "../../shared/plan-file";
 import { activityOf } from "../jobs/activity";
 import { enqueuePlan } from "../plans/jobs";
+import { buildingExams, buildingText } from "./buildingExams";
 import { jobRow, jobState, toolRunner } from "./jobs";
 import { AFTER_PROPOSAL, plainName, PROPOSAL_REPLY, propose, registerProposalKind, type ProposalContext, type ProposalKind } from "./proposals";
 import type { Tool } from "./server";
@@ -115,10 +116,13 @@ function resolve(db: Database.Database, args: ExamRequest, ctx: Omit<ProposalCon
   // The name is checked as it would be saved, without the controls a card strips.
   const title = plainName(args.title).replace(/\s+/g, " ").trim();
   if (title.length < 2) return { refused: "The exam needs a name of at least two characters, so nothing was proposed." };
-  if (sameExam(db, title))
+  const same = sameExam(db, title);
+  if (same) {
+    const building = buildingText(buildingExams(db, { planId: same, subject: null }));
     return {
-      refused: `The student already has an exam called "${args.title}" in Pyxis, so nothing was proposed. Tell them in one sentence; you can offer to change its path instead.`,
+      refused: `The student already has an exam called "${args.title}" in Pyxis, so nothing was proposed. ${building ? `${building} Tell them in one sentence.` : "Tell them in one sentence; you can offer to change its path instead."}`,
     };
+  }
   let date: number | null = null;
   if (args.exam_date) {
     date = noonOf(args.exam_date);
@@ -208,7 +212,7 @@ export function proposeExamTool(db: Database.Database): Tool {
       const { subject, date } = proposal;
       const material = proposal.sources.length
         ? `built from ${proposal.sources.length} source${proposal.sources.length === 1 ? "" : "s"} of the student's Library on ${subject}`
-        : `with no material: the Library has nothing on ${subject}, so the student can choose sources or build the path with a few questions from the card`;
+        : `with no material: the Library has no file under the subject ${subject}, so the student can choose sources or build the path with a few questions from the card`;
       return {
         text: `Shown to the student as a draft to confirm: the exam "${proposal.title}"${date === null ? "" : ` on ${dayKey(date)}`}, ${material}. It does not exist yet, and nothing has changed. ${PROPOSAL_REPLY}`,
         shown: { resultId },

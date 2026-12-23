@@ -39,7 +39,7 @@ Paste it into the pull request and tick each line against the screenshots. A lin
 
 ### Proof
 
-- [ ] Screenshots at 1280 and 960, light and dark, Italian and English, read before merging. The route audit covers the states it lists; anything else gets a look by hand.
+- [ ] Screenshots at 1280, 960 and 640, light and dark, Italian and English, read before merging. The route audit covers the states it lists; anything else gets a look by hand.
 - [ ] Keyboard: every control reachable, focus visible, Escape closes and focus goes back to the trigger.
 ```
 
