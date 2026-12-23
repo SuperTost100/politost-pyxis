@@ -163,11 +163,21 @@ test("Each exam's card has a menu on its dots, a right-click and the keyboard, a
     await pick(page, dots(page, "Chimica generale"), "Elimina l'esame…");
     await clickSettled(page, ask.getByRole("button", { name: "Archivia invece" }));
     await expect(archivedList(page).getByRole("link", { name: /Chimica generale/ })).toBeVisible();
+    await expect(dots(page, "Chimica generale"), "the focus follows the card once the dialog has closed").toBeFocused();
     await pick(page, dots(page, "Inglese"), "Elimina l'esame…");
     await clickSettled(page, page.getByRole("dialog").getByRole("button", { name: "Elimina l'esame", exact: true }));
     await expect(list(page).getByRole("link")).toHaveCount(1);
     await expect(dots(page, "Fisica 1"), "the focus goes to the card beside it").toBeFocused();
     expect(db.prepare("SELECT id FROM plans WHERE id IN ('far','none') ORDER BY id").all()).toEqual([{ id: "far" }]);
+
+    // An exam still being built can't be archived, so its question doesn't offer it.
+    db.prepare("UPDATE plans SET status = 'building' WHERE id = 'near'").run();
+    await page.reload();
+    await pick(page, dots(page, "Fisica 1"), "Elimina l'esame…");
+    const building = page.getByRole("dialog", { name: /^Eliminare .*Fisica 1/ });
+    await expect(building.getByRole("button", { name: "Elimina l'esame", exact: true })).toBeVisible();
+    await expect(building.getByRole("button", { name: "Archivia invece" })).toHaveCount(0);
+    await expect(building).not.toContainText(/archivi/i);
   } finally {
     if (db?.isOpen) db.close();
     await app.close();

@@ -730,6 +730,7 @@
     "noMatch": "No source matches this filter.",
     "sectionCount_one": "{{count}} section",
     "sectionCount_other": "{{count}} sections",
+    "twinNumber": "no. {{number}}",
     "pages_one": "{{count}} page",
     "pages_other": "{{count}} pages",
     "usedIn_one": "used in {{count}} exam",

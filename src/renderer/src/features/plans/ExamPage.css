@@ -328,6 +328,9 @@
 .px-exam-cov:hover {
   background: var(--surface-raised);
 }
+.px-exam-cov-caption {
+  min-width: 0;
+}
 .px-exam-cov-title {
   display: -webkit-box;
   overflow: hidden;

@@ -103,13 +103,13 @@ function ActionRow({ title, help, children }: { title: string; help: string; chi
  */
 export function ExamSettingsPage() {
   const { t, i18n } = useTranslation();
-  const names = useSourceNames();
   const grade = useGradeScale();
   const { planId = "" } = useParams();
   const navigate = useNavigate();
   const client = useQueryClient();
   const { message } = App.useApp();
   const plan = usePlan(planId);
+  const names = useSourceNames({ also: plan.data?.sources });
   const planner = useQuery(plannerQuery);
   const engineNames = useEngineNames();
   const features = useQuery(engineFeaturesQuery);
@@ -244,7 +244,7 @@ export function ExamSettingsPage() {
   function askDelete() {
     if (!data) return;
     setError(false);
-    void askDeleteExam({ id: planId, title: data.title, archived: data.archivedAt != null }, { remove, archive: () => archive(true) });
+    void askDeleteExam({ id: planId, title: data.title, canArchive: data.archivedAt == null }, { remove, archive: () => archive(true) });
   }
 
   // Before the returns below: a hook after them would run on some renders and not others.

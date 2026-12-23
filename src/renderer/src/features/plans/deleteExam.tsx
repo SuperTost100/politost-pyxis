@@ -7,7 +7,8 @@ import { invoke } from "../../lib/ipc";
 
 /**
  * The question before an exam is deleted, for its settings page and its card in Esami. It says what goes with the exam,
- * then runs `remove` while the dialog stays, busy. "Archivia invece" runs `archive`. A failure is the caller's to show.
+ * then runs `remove` while the dialog stays, busy. "Archivia invece", for an exam that can be archived, runs `archive`.
+ * A failure is the caller's to show.
  */
 export function useAskDeleteExam() {
   const { t } = useTranslation();
@@ -15,7 +16,7 @@ export function useAskDeleteExam() {
   const confirm = useConfirm();
   const asking = useRef(false);
   return async (
-    exam: { id: string; title: string; archived: boolean },
+    exam: { id: string; title: string; canArchive: boolean },
     actions: { remove: () => Promise<unknown>; archive: () => void; onClosed?: () => void },
   ) => {
     if (asking.current) return;
@@ -27,10 +28,10 @@ export function useAskDeleteExam() {
         .catch(() => null);
       const answer = await confirm({
         title: t("examSettings.deleteTitle", { title: exam.title }),
-        body: <DeleteBody counts={counts} archived={exam.archived} />,
+        body: <DeleteBody counts={counts} canArchive={exam.canArchive} />,
         confirm: t("plans.delete"),
         tone: "danger",
-        extra: exam.archived ? undefined : t("examSettings.archiveInstead"),
+        extra: exam.canArchive ? t("examSettings.archiveInstead") : undefined,
         run: actions.remove,
         onClosed: actions.onClosed,
       });
@@ -42,7 +43,7 @@ export function useAskDeleteExam() {
 }
 
 /** What deleting the exam takes with it, as the dialog's body: its counts, or in general terms without them. */
-function DeleteBody({ counts, archived }: { counts: RequestOutput<"plans.footprint"> | null; archived: boolean }) {
+function DeleteBody({ counts, canArchive }: { counts: RequestOutput<"plans.footprint"> | null; canArchive: boolean }) {
   const { t } = useTranslation();
   return (
     <>
@@ -61,7 +62,7 @@ function DeleteBody({ counts, archived }: { counts: RequestOutput<"plans.footpri
         )}
         <li>{t("examSettings.lose.mastery")}</li>
       </ul>
-      <p>{archived ? t("examSettings.deleteKeep") : `${t("examSettings.deleteKeep")} ${t("examSettings.deleteArchiveHint")}`}</p>
+      <p>{canArchive ? `${t("examSettings.deleteKeep")} ${t("examSettings.deleteArchiveHint")}` : t("examSettings.deleteKeep")}</p>
     </>
   );
 }

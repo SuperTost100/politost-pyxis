@@ -34,7 +34,7 @@ export function PlanSources({ planId }: { planId: string }) {
   const back = usePlace({ parent: plan.data ? { name: { text: plan.data.title } } : undefined });
   // The rows show each file's size, which the library holds.
   const library = useQuery(sourcesQuery);
-  const names = useSourceNames();
+  const names = useSourceNames({ also: plan.data?.sources });
   const [pickerOpen, setPickerOpen] = useState(false);
   const [detailSourceId, setDetailSourceId] = useState<string | null>(null);
   const [rebuildOpen, setRebuildOpen] = useState(false);

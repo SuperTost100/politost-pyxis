@@ -15,8 +15,9 @@ export type SourceNames = {
 
 /**
  * The names of the sources in the student's lists. Two with the same title get what tells them apart after it: the file
- * type, then the page count when the type is the same too, then when they were added. The stored titles never change.
- * `also` are sources the Library does not list, such as the files attached to a chat.
+ * type, then the page count when the type is the same too, then when they were added, then a number. The stored titles
+ * never change.
+ * `also` are sources the Library does not list, such as the files attached to a chat or those of an imported exam.
  */
 export function useSourceNames({ enabled = true, also }: { enabled?: boolean; also?: readonly NamedSource[] } = {}): SourceNames {
   const { t, i18n } = useTranslation();
@@ -33,6 +34,7 @@ export function useSourceNames({ enabled = true, also }: { enabled?: boolean; al
         // Files imported together share the day.
         ({ addedAt }) => (addedAt ? dateFormat(i18n.language, { timeStyle: "short" })(addedAt) : null),
       ],
+      (number) => t("sources.twinNumber", { number }),
     );
     const mark = (id: string | null | undefined) => (id && marks.get(id)?.join(" · ")) || null;
     return {

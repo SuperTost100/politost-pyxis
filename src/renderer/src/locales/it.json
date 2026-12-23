@@ -730,6 +730,7 @@
     "noMatch": "Nessuna fonte con questo filtro.",
     "sectionCount_one": "{{count}} sezione",
     "sectionCount_other": "{{count}} sezioni",
+    "twinNumber": "n. {{number}}",
     "pages_one": "{{count}} pagina",
     "pages_other": "{{count}} pagine",
     "usedIn_one": "usata in {{count}} esame",

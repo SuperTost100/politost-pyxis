@@ -11,6 +11,7 @@ const marks = (...sources: Array<Partial<NamedSource> & { id: string }>) =>
         ({ addedAt }) => (addedAt ? `day ${Math.floor(addedAt / 100)}` : null),
         ({ addedAt }) => (addedAt ? `time ${addedAt % 100}` : null),
       ],
+      (number) => `n. ${number}`,
     ),
   );
 
@@ -37,6 +38,13 @@ describe("what tells apart sources with the same title", () => {
       b: ["PDF", "day 2"],
     });
     expect(marks({ id: "a", addedAt: 109 }, { id: "b", addedAt: 130 })).toEqual({ a: ["PDF", "time 9"], b: ["PDF", "time 30"] });
+  });
+
+  it("numbers the ones that nothing tells apart, the first added first, whatever order they are listed in", () => {
+    const same = { pages: 12, addedAt: 109 };
+    const numbered = { a: ["PDF", "n. 1"], b: ["PDF", "n. 2"], c: ["Word"] };
+    expect(marks({ id: "a", ...same }, { id: "b", ...same }, { id: "c", kind: "Word" })).toEqual(numbered);
+    expect(marks({ id: "b", ...same }, { id: "c", kind: "Word" }, { id: "a", ...same })).toEqual(numbered);
   });
 
   it("takes titles that read the same for the same, and never pairs untitled ones", () => {

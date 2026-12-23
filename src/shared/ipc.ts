@@ -2549,6 +2549,8 @@ export const requests = {
             kind: z.string(),
             status: z.string(),
             sections: z.number().int().nonnegative(),
+            pages: z.number().int().positive().nullable(),
+            addedAt: z.number(),
           }),
         ),
       })

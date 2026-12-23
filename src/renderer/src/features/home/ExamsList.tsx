@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import type { RequestOutput } from "@shared/ipc";
 import { Button } from "../../components/Button";
+import { afterDialog } from "../../components/Dialog";
 import { EmptyArt } from "../../components/EmptyArt";
 import { EmptyState } from "../../components/EmptyState";
 import { emptyRings, ExamRings, useRingText } from "../../components/ExamRings";
@@ -253,7 +254,8 @@ function useExamCards(plans: Plan[] | undefined): CardActions & {
     void change(plan, async () => {
       await setPlanArchived(client, plan.id, archived);
       void message.success(t(archived ? "exams.archivedNow" : "exams.restoredNow", { title: plan.title }));
-    }).then((focus) => requestAnimationFrame(focus));
+      // "Archivia invece" gets here while its question is still closing.
+    }).then((focus) => requestAnimationFrame(() => afterDialog(focus)));
   return {
     root,
     failed,
@@ -261,7 +263,9 @@ function useExamCards(plans: Plan[] | undefined): CardActions & {
     share: (plan) => setShared({ id: plan.id, open: true }),
     remove(plan) {
       let focus: (() => void) | null = null;
-      void askDelete(plan, {
+      // An exam still being built can't be archived, as in its menu.
+      const canArchive = !plan.archived && plan.status !== "building";
+      void askDelete({ id: plan.id, title: plan.title, canArchive }, {
         remove: async () => {
           focus = await change(plan, async () => {
             await invoke("plans.delete", { planId: plan.id });

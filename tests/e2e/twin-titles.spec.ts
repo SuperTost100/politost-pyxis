@@ -13,7 +13,7 @@ import { saveShot } from "./shots";
 
 /**
  * Three pairs that share a title: a PDF and a Word file, two PDFs of different length, and two PDFs of one length added
- * on different days. "Dispensa" has a title of its own.
+ * on different days. "Dispensa" has a title of its own, and so does a file whose name has nowhere to wrap.
  */
 const FILES = [
   { id: "lim-pdf", title: "limiti", kind: "pdf", pages: 12, added: "2026-03-10" },
@@ -23,6 +23,7 @@ const FILES = [
   { id: "th-first", title: "Teoremi", kind: "pdf", pages: 8, added: "2026-03-10" },
   { id: "th-second", title: "Teoremi", kind: "pdf", pages: 8, added: "2026-04-02" },
   { id: "own", title: "Dispensa", kind: "pdf", pages: 20, added: "2026-03-10" },
+  { id: "long", title: "Appunti_lezioni_analisi_matematica_uno_definitivo_corretto", kind: "pdf", pages: 9, added: "2026-03-10" },
 ] as const;
 
 test("Sources that share a title say what tells them apart wherever they are listed, and their titles stay as stored", async () => {
@@ -54,8 +55,25 @@ test("Sources that share a title say what tells them apart wherever they are lis
       subjectId: "ana",
       language: "it",
       topics: [{ id: "t", title: "Limiti" }],
-      sourceIds: ["lim-pdf", "lim-doc", "own"],
+      sourceIds: ["lim-pdf", "lim-doc", "own", "long"],
     });
+    // The files that came with an imported exam, which the Library does not list. Nothing tells the last two apart.
+    const imported = [
+      { id: "imp-short", title: "Temi", page: 4 },
+      { id: "imp-long", title: "Temi", page: 31 },
+      { id: "imp-a", title: "Schemi", page: 2 },
+      { id: "imp-b", title: "Schemi", page: 2 },
+    ];
+    for (const { id, title, page: last } of imported)
+      seedSource(db, {
+        id,
+        title,
+        kind: "pdf",
+        library: 0,
+        document: { id: `d-${id}` },
+        passages: [{ id: `p-${id}`, text: "Testo.", locator: { page: last } }],
+      });
+    seedPlan(db, { id: "imp", title: "Importato", language: "it", topics: [{ id: "ti", title: "Temi" }], sourceIds: imported.map(({ id }) => id) });
     const go = async (route: string) => {
       await page.evaluate((hash) => {
         location.hash = hash;
@@ -85,6 +103,31 @@ test("Sources that share a title say what tells them apart wherever they are lis
     }
     await page.evaluate(() => window.pyxis.setAppearance("light"));
 
+    // A name with nowhere to wrap breaks inside its cover, on the shelf and in the exam's Materiale.
+    const spill = (selector: string) =>
+      page.locator(selector).filter({ hasText: "Appunti_lezioni" }).evaluate((caption) => {
+        const button = caption.parentElement!;
+        return caption.getBoundingClientRect().right - button.getBoundingClientRect().right;
+      });
+    expect(await spill(".px-cover-caption")).toBeLessThanOrEqual(0);
+    await go("/plans/exam");
+    await expect(page.locator(".px-exam-cov-caption")).toHaveCount(4);
+    expect(await spill(".px-exam-cov-caption")).toBeLessThanOrEqual(0);
+    await animationsSettled(page);
+    await saveShot(page, "twins/exam-covers-light.png");
+
+    // An imported exam says it of its own files, in Materiale, in its settings and on its page.
+    await go("/plans/imp");
+    await expect(page.locator(".px-exam-cov-sub")).toHaveCount(4);
+    const importedMarks = await page.locator(".px-exam-cov-sub").allInnerTexts();
+    expect(importedMarks.sort()).toEqual(["PDF · 31 pagine", "PDF · 4 pagine", "PDF · n. 1", "PDF · n. 2"]);
+    await go("/plans/imp/sources");
+    await expect(page.getByText(/^PDF · 31 pagine · /)).toBeVisible();
+    await saveShot(page, "twins/imported-sources-light.png");
+    await go("/plans/imp/settings");
+    await expect(page.locator(".px-set-sources li").filter({ hasText: "PDF · n. 2 · " })).toHaveCount(1);
+    await go("/exams/library");
+
     // Search, the exam's own material and the picker that adds to it say the same.
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("limiti");
@@ -113,7 +156,7 @@ test("Sources that share a title say what tells them apart wherever they are lis
     await page.keyboard.press("Escape");
 
     // Nothing was renamed.
-    expect(db.prepare("SELECT id, title FROM sources ORDER BY rowid").all()).toEqual(FILES.map(({ id, title }) => ({ id, title })));
+    expect(db.prepare("SELECT id, title FROM sources WHERE library = 1 ORDER BY rowid").all()).toEqual(FILES.map(({ id, title }) => ({ id, title })));
 
     // The sources of an answer: two Library files and one attached to the chat, which the Library does not list.
     seedSource(db, {

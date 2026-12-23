@@ -751,7 +751,7 @@ function ExamAside({
   const papers = useQuery(pastPapersQuery(planId));
   // The Library's list knows each file's kind and subject, so Materiale draws the covers the shelf draws.
   const library = useSources();
-  const names = useSourceNames();
+  const names = useSourceNames({ also: plan.sources });
   const subjects = useSubjects();
   // Subject names are unique regardless of case, as the exam names its subject.
   const subjectId = plan.subject

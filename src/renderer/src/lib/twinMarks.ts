@@ -21,10 +21,15 @@ function grouped<T>(items: readonly T[], key: (item: T) => string): T[][] {
 
 /**
  * What tells apart the sources that share a title, by id. The first trait is always there; each of the others is added,
- * in order, only to the sources that still read the same, and only where it tells some of them apart. A source with a
- * title of its own is not in the answer.
+ * in order, only to the sources that still read the same, and only where it tells some of them apart. The ones that
+ * nothing tells apart are numbered, the first added first. A source with a title of its own is not in the answer.
  */
-export function twinMarks(sources: readonly NamedSource[], first: Trait, others: readonly Trait[]): Map<string, string[]> {
+export function twinMarks(
+  sources: readonly NamedSource[],
+  first: Trait,
+  others: readonly Trait[],
+  numbered: (number: number) => string,
+): Map<string, string[]> {
   const marks = new Map<string, string[]>();
   for (const twins of grouped(sources, (source) => titleKey(source.title))) {
     if (twins.length < 2 || !titleKey(twins[0]!.title)) continue;
@@ -37,6 +42,11 @@ export function twinMarks(sources: readonly NamedSource[], first: Trait, others:
           if (words[index]) marks.get(source.id)!.push(words[index]);
         });
       }
+    for (const same of grouped(twins, (source) => marks.get(source.id)!.join("\n")))
+      if (same.length > 1)
+        [...same]
+          .sort((a, b) => (a.addedAt ?? 0) - (b.addedAt ?? 0) || (a.id < b.id ? -1 : 1))
+          .forEach((source, index) => marks.get(source.id)!.push(numbered(index + 1)));
   }
   return marks;
 }
