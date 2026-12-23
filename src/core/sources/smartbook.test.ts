@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
-import { addSmartbookVersion, chapterPassages, importSmartbook, parsedChapter, parseSmartbook, passagePlaces, passagesAround, smartbookMeta, storeSmartbook } from "./smartbook";
+import { addSmartbookVersion, chapterPassages, importSmartbook, parsedChapter, parseSmartbook, passagePlaces, passagesAround, smartbookMeta, sourcePassages, storeSmartbook } from "./smartbook";
 import { parseMarkdown } from "../../shared/markdown-tree";
 import { uuidv7 } from "../../shared/ids";
 import { retrieve } from "./retrieve";
@@ -313,6 +313,17 @@ describe("importSmartbook", () => {
     expect(current?.text).toContain("L'inizio della pagina");
     expect(current?.quote).toBe("Il brano citato è questo.");
     expect(rows.filter((row) => row.quote !== undefined)).toHaveLength(1);
+  });
+
+  it("reads the text of a source whose passages have no place stored", () => {
+    const db = openDatabase(":memory:");
+    db.exec(`
+      INSERT INTO sources (id, kind, title, status, created_at, updated_at) VALUES ('s', 'excerpt', 'Manuale', 'ready', 1, 1);
+      INSERT INTO source_documents (id, source_id, version, tree_json, created_at) VALUES ('d', 's', 1, '{"kind":"excerpt"}', 1);
+      INSERT INTO passages (id, source_id, document_id, text, created_at) VALUES ('p', 's', 'd', 'Il montaggio.', 1);
+    `);
+    expect(sourcePassages(db, "s")).toMatchObject([{ id: "p", text: "Il montaggio.", locator: {} }]);
+    expect(passagesAround(db, "p")).toMatchObject([{ id: "p", text: "Il montaggio.", locator: {} }]);
   });
 
   it("names the source and place of each passage asked for, without its text, also for a file that left the Library", () => {

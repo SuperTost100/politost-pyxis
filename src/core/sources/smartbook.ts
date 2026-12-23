@@ -506,7 +506,7 @@ function mapPassages(
     id: string;
     text: string;
     section_path: string | null;
-    locator_json: string;
+    locator_json: string | null;
     char_start?: number;
   }>,
 ) {
@@ -514,9 +514,10 @@ function mapPassages(
     id: row.id,
     text: row.text,
     sectionPath: row.section_path,
-    locator: JSON.parse(row.locator_json) as {
-      chapter: number;
-      paragraph: string;
+    // An excerpt or an imported plan can store a passage without its place.
+    locator: (row.locator_json ? JSON.parse(row.locator_json) : {}) as {
+      chapter?: number;
+      paragraph?: string;
       boxes?: string[];
     },
   }));
@@ -558,7 +559,7 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
     id: string;
     text: string;
     section_path: string | null;
-    locator_json: string;
+    locator_json: string | null;
     char_start: number;
     char_end: number;
   }>;
