@@ -162,7 +162,7 @@ describe("cards proposed from a text", () => {
     db.close();
   });
 
-  it("proposes a card with no source when the model names a passage it was not given, without asking again", async () => {
+  it("never links a card to a passage that was not sent: the card stays, with no source, and nothing is asked again", async () => {
     const db = fixture();
     let calls = 0;
     const engine = recorded([{ ...reply[0]!, passageId: "01a2a320-3d2a-7000-8000-000000000000" }]);
@@ -171,7 +171,9 @@ describe("cards proposed from a text", () => {
       return engine.run!(input);
     });
     expect(calls).toBe(1);
-    expect(result.cards.map((card) => [card.passageId, card.source])).toEqual([[null, null]]);
+    expect(result.cards).toHaveLength(1);
+    expect(result.cards[0]!.passageId).toBeNull();
+    expect(result.cards[0]!.source ?? null).toBeNull();
     db.close();
   });
 
@@ -255,10 +257,6 @@ describe("cards proposed from a text", () => {
   });
 
   it.each([
-    [
-      "a card linked to a passage that was not sent",
-      [{ kind: "qa", front: "Q?", back: "A.", passageId: "p3" }],
-    ],
     [
       "a cloze without a deletion",
       [
