@@ -1,24 +1,30 @@
-import { useQuery } from "@tanstack/react-query";
-import type { MenuProps } from "antd";
-import { useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { App, type MenuProps } from "antd";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import type { RequestOutput } from "@shared/ipc";
 import { Button } from "../../components/Button";
+import { afterDialog } from "../../components/Dialog";
 import { EmptyArt } from "../../components/EmptyArt";
 import { EmptyState } from "../../components/EmptyState";
 import { emptyRings, ExamRings, useRingText } from "../../components/ExamRings";
-import { Icon } from "../../components/Icon";
+import { Icon, type IconName } from "../../components/Icon";
 import { LoadError } from "../../components/LoadError";
-import { MenuButton, MenuItemArea } from "../../components/ItemMenu";
+import { MenuButton, MenuItemArea, useItemMenu } from "../../components/ItemMenu";
 import { Logo } from "../../components/Logo";
 import { Notice } from "../../components/Notice";
 import { Reveal } from "../../components/Controls";
 import { errorDetails } from "../../lib/errorDetails";
+import { invoke } from "../../lib/ipc";
 import { examlessDueQuery, plansQuery, ringsQuery } from "../../lib/queries";
 import { useGradeScale } from "../../lib/useGradeScale";
-import "./ExamsList.css";
 import { dateFormat } from "../../lib/dates";
+import { setPlanArchived } from "../plans/archivePlan";
+import { useAskDeleteExam } from "../plans/deleteExam";
+import { useSaveCalendar } from "../share/CalendarButton";
+import { ExportButton } from "../share/ExportButton";
+import "./ExamsList.css";
 
 type Plan = RequestOutput<"plans.list">[number];
 type Ring = RequestOutput<"plans.rings">[number];
@@ -59,6 +65,7 @@ export function ExamsList({
   const rings = useQuery(ringsQuery);
   const examless = useQuery(examlessDueQuery);
   const [showArchived, setShowArchived] = useState(false);
+  const cards = useExamCards(plans.data);
   const all = plans.data ?? [];
   const active = all.filter((plan) => !plan.archived);
   const archived = all.filter((plan) => plan.archived);
@@ -89,7 +96,7 @@ export function ExamsList({
   );
 
   return (
-    <div className="px-exams">
+    <div className="px-exams" ref={cards.root}>
       <MenuItemArea as="div" className="px-exams-head" menu={menu} region={t("exams.more")} disabled={menuDisabled}>
         <h1 className="title-1">{t("doors.exams")}</h1>
         <span className="px-exams-actions">
@@ -98,6 +105,11 @@ export function ExamsList({
         </span>
       </MenuItemArea>
       {notice}
+      {cards.failed ? (
+        <div className="px-exams-error">
+          <Notice tone="danger">{t("planOverview.failed")}</Notice>
+        </div>
+      ) : null}
       {plans.isError ? (
         <div className="px-exams-error">
           <LoadError onRetry={() => void plans.refetch()} details={errorDetails(plans.error)}>
@@ -128,6 +140,7 @@ export function ExamsList({
                   ring={ringOf.get(plan.id)}
                   ringsPending={rings.isPending}
                   showDay={day != null}
+                  actions={cards}
                 />
               ))}
             </ul>
@@ -153,7 +166,7 @@ export function ExamsList({
                 <Reveal>
                   <ul className="px-exams-list is-archived" aria-label={t("exams.archivedLabel")}>
                     {archived.map((plan) => (
-                      <ArchivedRow key={plan.id} plan={plan} ring={ringOf.get(plan.id)} />
+                      <ArchivedRow key={plan.id} plan={plan} ring={ringOf.get(plan.id)} actions={cards} />
                     ))}
                   </ul>
                 </Reveal>
@@ -162,7 +175,171 @@ export function ExamsList({
           ) : null}
         </>
       )}
+      {cards.sharing}
     </div>
+  );
+}
+
+type CardActions = {
+  share: (plan: Plan) => void;
+  archive: (plan: Plan, archived: boolean) => void;
+  remove: (plan: Plan) => void;
+};
+
+/**
+ * What a card's menu does to its exam without leaving the list: share, archive, restore, delete. When a card changes
+ * list or goes, everything that moves slides from where it was, and the focus goes to the card in its new place, else to
+ * the next one, else to the archive's button or "Nuovo esame".
+ */
+function useExamCards(plans: Plan[] | undefined): CardActions & {
+  root: RefObject<HTMLDivElement | null>;
+  failed: boolean;
+  sharing: ReactNode;
+} {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const { message } = App.useApp();
+  const askDelete = useAskDeleteExam();
+  const root = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  // The exam shared last stays while its dialog shrinks away.
+  const [shared, setShared] = useState<{ id: string; open: boolean } | null>(null);
+  // Where each card and the archive's button were when a card was about to leave its list.
+  const before = useRef<Map<string, number> | null>(null);
+  const movable = () => [...(root.current?.querySelectorAll<HTMLElement>("[data-exam-id], .px-exams-archbtn") ?? [])];
+  const keyOf = (element: HTMLElement) => element.dataset.examId ?? "archive";
+
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = null;
+    if (!was || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const element of movable()) {
+      const top = was.get(keyOf(element));
+      const by = top === undefined ? 0 : top - element.getBoundingClientRect().top;
+      const from = top === undefined ? { opacity: 0 } : { transform: `translateY(${by}px)` };
+      if (top === undefined || Math.abs(by) > 1)
+        element.animate([from, {}], { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    }
+  }, [plans]);
+
+  /** Runs the change, and returns what places the focus once the card has left its list. */
+  async function change(plan: Plan, run: () => Promise<unknown>): Promise<() => void> {
+    setFailed(false);
+    const own = root.current?.querySelector(`[data-exam-id="${CSS.escape(plan.id)}"]`);
+    // The cards of its own list: the first archived exam is not beside the last one that isn't.
+    const rows = [...(own?.parentElement?.querySelectorAll<HTMLElement>(":scope > [data-exam-id]") ?? [])];
+    const at = rows.findIndex((element) => element === own);
+    const beside = [plan.id, rows[at + 1]?.dataset.examId, rows[at - 1]?.dataset.examId];
+    before.current = new Map(movable().map((element) => [keyOf(element), element.getBoundingClientRect().top]));
+    try {
+      await run();
+    } catch {
+      before.current = null;
+      setFailed(true);
+      return () => undefined;
+    }
+    return () => {
+      const active = document.activeElement;
+      // The dialog that has just closed still holds the focus, which is lost with it.
+      if (active && active !== document.body && !active.closest("dialog")) return;
+      const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector);
+      (
+        beside.map((id) => id && find(`[data-exam-id="${CSS.escape(id)}"] .px-exams-menu`)).find(Boolean) ||
+        find(".px-exams-archbtn") ||
+        find(".px-exams-actions .px-btn-primary, .px-empty-action .px-btn")
+      )?.focus({ preventScroll: true });
+    };
+  }
+  const archive = (plan: Plan, archived: boolean) =>
+    void change(plan, async () => {
+      await setPlanArchived(client, plan.id, archived);
+      void message.success(t(archived ? "exams.archivedNow" : "exams.restoredNow", { title: plan.title }));
+      // "Archivia invece" gets here while its question is still closing.
+    }).then((focus) => requestAnimationFrame(() => afterDialog(focus)));
+  return {
+    root,
+    failed,
+    archive,
+    share: (plan) => setShared({ id: plan.id, open: true }),
+    remove(plan) {
+      let focus: (() => void) | null = null;
+      // An exam still being built can't be archived, as in its menu.
+      const canArchive = !plan.archived && plan.status !== "building";
+      void askDelete({ id: plan.id, title: plan.title, canArchive }, {
+        remove: async () => {
+          focus = await change(plan, async () => {
+            await invoke("plans.delete", { planId: plan.id });
+            await client.invalidateQueries({ queryKey: ["plans"] });
+          });
+        },
+        archive: () => archive(plan, true),
+        // The page behind the dialog takes no focus until it has closed.
+        onClosed: () => focus?.(),
+      });
+    },
+    sharing: shared ? (
+      <ExportButton
+        key={shared.id}
+        planId={shared.id}
+        kind="plan"
+        open={shared.open}
+        onOpenChange={(open) => setShared((current) => current && { ...current, open })}
+      />
+    ) : null,
+  };
+}
+
+/**
+ * An exam's card: the whole of it opens the exam, and its dots and a right-click anywhere on it open the same menu.
+ * "Ripasso" and "Crea un'attività" start work inside the exam, so they are on its page only.
+ */
+function ExamCard({ plan, actions, children }: { plan: Plan; actions: CardActions; children: ReactNode }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const calendar = useSaveCalendar(plan.id);
+  const label = t("exams.moreFor", { title: plan.title });
+  const icon = (name: IconName) => <Icon name={name} size={16} />;
+  const open = { key: "open", icon: icon("arrow-right"), label: t("exams.open") };
+  const remove = { key: "delete", icon: icon("trash-2"), label: t("examSettings.delete"), danger: true };
+  const divider = { type: "divider" as const };
+  const menu: MenuProps = {
+    items: plan.archived
+      ? [open, { key: "restore", icon: icon("archive-restore"), label: t("planOverview.restore") }, divider, remove]
+      : plan.status === "building"
+        ? // An exam still being built has no settings, nothing to share and can't be archived, as on its page.
+          [open, divider, remove]
+        : [
+            open,
+            { key: "settings", icon: icon("sliders-horizontal"), label: t("planOverview.settings") },
+            divider,
+            // Only an exam with a session today or later has anything to put in a calendar.
+            ...(plan.daysToExam != null && plan.daysToExam >= 0
+              ? [{ key: "calendar", icon: icon("calendar-plus"), label: t("calendar.add"), disabled: calendar.busy }]
+              : []),
+            { key: "share", icon: icon("share"), label: t("examPage.share") },
+            divider,
+            { key: "archive", icon: icon("archive"), label: t("examSettings.archive") },
+            remove,
+          ],
+    onClick: ({ key }) => {
+      if (key === "open") navigate(`/plans/${plan.id}`);
+      if (key === "settings") navigate(`/plans/${plan.id}/settings`);
+      if (key === "calendar") void calendar.save();
+      if (key === "share") actions.share(plan);
+      if (key === "archive") actions.archive(plan, true);
+      if (key === "restore") actions.archive(plan, false);
+      if (key === "delete") actions.remove(plan);
+    },
+  };
+  const own = useItemMenu({ menu, region: label });
+  return (
+    <li className={own.open ? "is-menu" : undefined} data-exam-id={plan.id} {...own.bind}>
+      <Link className="px-exams-row" to={`/plans/${plan.id}`}>
+        {children}
+      </Link>
+      <MenuButton menu={menu} label={label} className="px-exams-menu" />
+      {own.popup}
+    </li>
   );
 }
 
@@ -221,12 +398,14 @@ function ExamRow({
   ring,
   ringsPending,
   showDay,
+  actions,
 }: {
   plan: Plan;
   ring: Ring | undefined;
   ringsPending: boolean;
   /** The list has the day's minutes to show: every row keeps the column, so the rows line up. */
   showDay: boolean;
+  actions: CardActions;
 }) {
   const { t } = useTranslation();
   const when = useExamWhen();
@@ -234,59 +413,56 @@ function ExamRow({
   const building = plan.status === "building";
   const next = ring?.next;
   return (
-    <li>
-      <Link className="px-exams-row" to={`/plans/${plan.id}`}>
-        <span className="px-exams-ring">
-          {building ? (
-            <Logo working decorative size={40} />
-          ) : ring ? (
-            <ExamRings values={ring} size="sm" label={label} />
-          ) : ringsPending ? (
-            <ExamRings values={emptyRings} size="sm" label={t("components.loading")} />
-          ) : null}
-        </span>
-        <span className="px-exams-name">
-          <span className="px-exams-title">{plan.title}</span>
-          <span className="px-exams-date">{when(plan)}</span>
-        </span>
-        {showDay ? (
-          <span className="px-exams-today">
-            {ring?.todayMinutes ? (
-              <>
-                <span className="px-exams-kicker">{t("rings.today")}</span>
-                {text.today}
-              </>
-            ) : null}
-          </span>
+    <ExamCard plan={plan} actions={actions}>
+      <span className="px-exams-ring">
+        {building ? (
+          <Logo working decorative size={40} />
+        ) : ring ? (
+          <ExamRings values={ring} size="sm" label={label} />
+        ) : ringsPending ? (
+          <ExamRings values={emptyRings} size="sm" label={t("components.loading")} />
         ) : null}
-        <span className="px-exams-next">
-          {building ? (
+      </span>
+      <span className="px-exams-name">
+        <span className="px-exams-title">{plan.title}</span>
+        <span className="px-exams-date">{when(plan)}</span>
+      </span>
+      {showDay ? (
+        <span className="px-exams-today">
+          {ring?.todayMinutes ? (
             <>
-              <span className="px-exams-kicker">{t("exams.building")}</span>
-              {t("exams.buildingLine")}
-            </>
-          ) : next ? (
-            <>
-              <span className="px-exams-kicker">{t("exams.now")}</span>
-              {next.topicTitle
-                ? t("exams.next", { activity: t(`plans.path.activity.${next.activity}`), topic: next.topicTitle })
-                : t(`plans.path.activity.${next.activity}`)}
-            </>
-          ) : ring ? (
-            <>
-              <span className="px-exams-kicker">{t("exams.now")}</span>
-              {t("exams.nothingNext")}
+              <span className="px-exams-kicker">{t("rings.today")}</span>
+              {text.today}
             </>
           ) : null}
         </span>
-        <Icon name="chevron-right" size={18} />
-      </Link>
-    </li>
+      ) : null}
+      <span className="px-exams-next">
+        {building ? (
+          <>
+            <span className="px-exams-kicker">{t("exams.building")}</span>
+            {t("exams.buildingLine")}
+          </>
+        ) : next ? (
+          <>
+            <span className="px-exams-kicker">{t("exams.now")}</span>
+            {next.topicTitle
+              ? t("exams.next", { activity: t(`plans.path.activity.${next.activity}`), topic: next.topicTitle })
+              : t(`plans.path.activity.${next.activity}`)}
+          </>
+        ) : ring ? (
+          <>
+            <span className="px-exams-kicker">{t("exams.now")}</span>
+            {t("exams.nothingNext")}
+          </>
+        ) : null}
+      </span>
+    </ExamCard>
   );
 }
 
 /** An archived exam: its name, when it was, and the preparation it ended with. */
-function ArchivedRow({ plan, ring }: { plan: Plan; ring: Ring | undefined }) {
+function ArchivedRow({ plan, ring, actions }: { plan: Plan; ring: Ring | undefined; actions: CardActions }) {
   const { t, i18n } = useTranslation();
   const grade = useGradeScale();
   const past = plan.examAt != null && plan.daysToExam != null && plan.daysToExam < 0;
@@ -302,13 +478,10 @@ function ArchivedRow({ plan, ring }: { plan: Plan; ring: Ring | undefined }) {
       ? t("exams.archivedLine", { when, grade: grade.mastery(ring.preparation) })
       : when;
   return (
-    <li>
-      <Link className="px-exams-row" to={`/plans/${plan.id}`}>
-        <span className="px-exams-title">{plan.title}</span>
-        <span className="px-exams-date">{line}</span>
-        <Icon name="chevron-right" size={18} />
-      </Link>
-    </li>
+    <ExamCard plan={plan} actions={actions}>
+      <span className="px-exams-title">{plan.title}</span>
+      <span className="px-exams-date">{line}</span>
+    </ExamCard>
   );
 }
 
@@ -329,7 +502,6 @@ function ExamsSkeleton({ label }: { label: string }) {
             <i className="px-skeleton-bar" style={{ width: "30%" }} />
             <i className="px-skeleton-bar" style={{ width: "70%" }} />
           </span>
-          <span />
         </div>
       ))}
     </div>

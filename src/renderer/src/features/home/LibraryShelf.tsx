@@ -30,6 +30,7 @@ import { hideBookRow, useHiddenBookRows } from "../../lib/hiddenBooks";
 import { invoke } from "../../lib/ipc";
 import { kindWords } from "../../lib/kindWords";
 import { refreshSubjects } from "../../lib/refreshSubjects";
+import { useSourceNames } from "../../lib/sourceNames";
 import { newCardPath } from "../flashcards/FlashcardsHome";
 import { jobErrorKey } from "../jobs/jobErrors";
 import { BookOffer } from "./BookOffer";
@@ -152,6 +153,8 @@ export function LibraryShelf({
     // Not while the subjects cannot be read: the page offers Try again, and asking again here would only repeat the failure.
     if (unknown && !subjectsFailed) void client.invalidateQueries({ queryKey: ["subjects"] });
   }, [unknown, subjectsFailed, client]);
+
+  const names = useSourceNames();
 
   // A file that just got its subject, from Pyxis or from the student, lands on its shelf with a tint that fades.
   const lastSubject = useRef<Map<string, string | null> | null>(null);
@@ -490,6 +493,8 @@ export function LibraryShelf({
             <UnsortedRow
               key={source.id}
               source={source}
+              name={names.name(source)}
+              beyondType={names.beyondType(source.id)}
               leaving={leaving.has(source.id)}
               onGone={() =>
                 setLeaving((current) => {
@@ -523,6 +528,7 @@ export function LibraryShelf({
               <Cover
                 key={source.id}
                 source={source}
+                twinMark={names.mark(source.id)}
                 colour={coverColour(source.subjectId!)}
                 selected={source.id === selectedId}
                 arrived={false}
@@ -626,6 +632,7 @@ export function LibraryShelf({
                       <Cover
                         key={source.id}
                         source={source}
+                        twinMark={names.mark(source.id)}
                         colour={coverColour(subject.id)}
                         selected={source.id === selectedId}
                         arrived={arrived.has(source.id)}
@@ -845,6 +852,7 @@ function CoverArt({
  */
 const Cover = memo(function Cover({
   source,
+  twinMark,
   colour,
   selected,
   arrived,
@@ -856,6 +864,8 @@ const Cover = memo(function Cover({
   onLanded,
 }: {
   source: LibrarySource;
+  /** What tells the file from another with the same title (`useSourceNames`). */
+  twinMark: string | null;
   colour: number;
   selected: boolean;
   arrived: boolean;
@@ -867,6 +877,7 @@ const Cover = memo(function Cover({
   onLanded: (id: string) => Landing | undefined;
 }) {
   const { t } = useTranslation();
+  const name = [source.title, twinMark].filter(Boolean).join(" · ");
   const state = useFileState(source, newVersion);
   const item = useRef<HTMLLIElement>(null);
   const openRef = useRef<HTMLButtonElement>(null);
@@ -928,7 +939,7 @@ const Cover = memo(function Cover({
         }}
         title={
           <span className="px-cover-tip">
-            <span>{source.title}</span>
+            <span>{name}</span>
             {detail ? <span className="px-cover-tip-state">{detail}</span> : null}
           </span>
         }
@@ -953,8 +964,11 @@ const Cover = memo(function Cover({
               {bookBusy ? <CoverMark mark="reading" /> : state.mark ? <CoverMark mark={state.mark} /> : null}
             </CoverArt>
           </span>
-          <span ref={titleText} className="px-cover-title">
-            {source.title}
+          <span className="px-cover-caption">
+            <span ref={titleText} className="px-cover-title">
+              {source.title}
+            </span>
+            {twinMark ? <span className="px-cover-sub">{twinMark}</span> : null}
           </span>
         </button>
       </Tooltip>
@@ -968,12 +982,13 @@ const Cover = memo(function Cover({
           ))}
         </span>
       ) : null}
-      {source.kind === "smartbook" ? <span className="px-cover-sub">{t("books.bookName")}</span> : null}
+      {/* A book with a twin already says so in its mark. */}
+      {source.kind === "smartbook" && !twinMark ? <span className="px-cover-sub">{t("books.bookName")}</span> : null}
       <FileActions source={source} newVersion={newVersion} bookBusy={bookBusy} onAct={onAct} />
       <MenuButton
         menu={menuProps}
         className="px-cover-menu"
-        label={t("sources.actionsFor", { title: source.title })}
+        label={t("sources.actionsFor", { title: name })}
         region={t("sources.actionsColumn")}
       />
       {itemMenu.popup}
@@ -1027,6 +1042,8 @@ function PendingCover({ book, colour, subjectName }: { book: FreeBook; colour: n
 /** A file without a subject: its picture, name and kind, the choice of subject (or Pyxis choosing it) and its menu. */
 function UnsortedRow({
   source,
+  name,
+  beyondType,
   leaving,
   onGone,
   subjects,
@@ -1040,6 +1057,10 @@ function UnsortedRow({
   onNewSubject,
 }: {
   source: LibrarySource;
+  /** The title, with what tells the file from another with the same one (`useSourceNames`). */
+  name: string;
+  /** What the line of details still needs for that, besides the type. */
+  beyondType: string[];
   /** The file has a subject now: the row fades and closes where it is, then calls `onGone`. Nothing in it works. */
   leaving: boolean;
   onGone: () => void;
@@ -1075,17 +1096,15 @@ function UnsortedRow({
     return () => animation.cancel();
     // The motion starts once, when the row starts to leave.
   }, [leaving]);
-  const meta = [
+  const facts = [
     ...kindWords(source, t),
     source.pages
       ? t("sources.pages", { count: source.pages })
       : source.sections
         ? t("sources.sectionCount", { count: source.sections })
         : null,
-    state.status,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ];
+  const meta = [...facts, ...beyondType.filter((part) => !facts.includes(part)), state.status].filter(Boolean).join(" · ");
   return (
     <li
       ref={row}
@@ -1116,12 +1135,12 @@ function UnsortedRow({
           {t("sources.sort.working")}
         </p>
       ) : (
-        <SubjectPicker source={source} subjects={subjects} onPick={onPick} onNewSubject={onNewSubject} />
+        <SubjectPicker name={name} subjects={subjects} onPick={onPick} onNewSubject={onNewSubject} />
       )}
       <MenuButton
         menu={menuProps}
         className="px-unsorted-menu"
-        label={t("sources.actionsFor", { title: source.title })}
+        label={t("sources.actionsFor", { title: name })}
         region={t("sources.actionsColumn")}
       />
       {itemMenu.popup}
