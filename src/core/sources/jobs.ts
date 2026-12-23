@@ -781,6 +781,7 @@ export async function enqueueSourceFile(
   batch?: ImportBatch,
   /** A copy for one chat, kept out of the Library (see `enqueueSourceData`). */
   hidden?: boolean,
+  onStored?: (sourceId: string) => void,
 ) {
   const ext = extname(path).toLowerCase();
   // The size is read before the file, so a huge one never gets a buffer.
@@ -805,6 +806,7 @@ export async function enqueueSourceFile(
     undefined,
     batch,
     hidden,
+    onStored,
   );
 }
 
@@ -835,6 +837,8 @@ export function enqueueSourceData(
   batch?: ImportBatch,
   /** A copy for one chat, kept out of the Library and of its duplicate check (`library = 0`). */
   hidden = false,
+  /** Runs in the transaction that stores the source, so what it writes is there exactly when the source is. */
+  onStored?: (sourceId: string) => void,
 ) {
   if (!IMPORT_EXTENSIONS.has(ext)) {
     throw new Error("unsupported-file");
@@ -911,6 +915,7 @@ export function enqueueSourceData(
         )
         .get(sourceId) as { n: number }
     ).n;
+    onStored?.(sourceId);
     const vision = existingId ? undefined : visionSelection(db, ext);
     return runner.start(vision ? "source-import-vision" : "source-import", {
       sourceId,

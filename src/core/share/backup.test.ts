@@ -158,6 +158,28 @@ describe("backupWorkspace / restoreWorkspace", { timeout: 30_000 }, () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+  it("leaves out the files an import still had to add: their paths belong to the computer the backup was made on", () => {
+    const root = mkdtempSync(join(tmpdir(), "pyxis-lost-backup-"));
+    try {
+      const source = join(root, "source");
+      const target = join(root, "fresh");
+      mkdirSync(source);
+      const db = openDatabase(join(source, "pyxis.db"));
+      db.exec(`INSERT INTO plans (id, title, status, created_at, updated_at) VALUES ('p1', 'Fisica', 'ready', 1, 1);
+        INSERT INTO import_batches (id, created_at) VALUES ('b', 1);
+        INSERT INTO import_files (id, batch_id, position, path, real_path) VALUES ('f', 'b', 0, '/Users/giulia/temi.pdf', '/Users/giulia/temi.pdf');`);
+      db.close();
+      backupWorkspace(source, join(root, "backup.zip"));
+      restoreWorkspace(join(root, "backup.zip"), target);
+      const restored = openDatabase(join(target, "pyxis.db"));
+      const count = (table: string) => restored.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get();
+      expect([count("plans"), count("import_batches"), count("import_files")]).toEqual([1, 0, 0]);
+      restored.close();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("keeps flashcards with no exam and their reviews, and upgrades a dev.7 backup's cards without losing one", () => {
     const root = mkdtempSync(join(tmpdir(), "pyxis-card-backup-"));
     try {
