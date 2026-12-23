@@ -53,6 +53,13 @@ describe("job update invalidation", () => {
     ]);
   });
 
+  it("reads the text in an open source panel again once the file has been read, and not at every step", () => {
+    for (const kind of ["source-import", "source-index", "source-ocr"]) {
+      expect(keys(staleFamilies({ kind, state: "succeeded" })), kind).toEqual(expect.arrayContaining(["source-panel-text", "source-panel-page"]));
+      expect(keys(staleFamilies({ kind, state: "running" })), kind).not.toContain("source-panel-text");
+    }
+  });
+
   it("tells a map or a quiz made in a chat about its job from every update, and about the quiz's grading", () => {
     for (const kind of ["map-build", "quiz-build", "quiz-grade"])
       for (const state of ["queued", "running", "failed", "succeeded"] as const)
