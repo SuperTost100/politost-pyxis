@@ -273,9 +273,10 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
-/* Until its opening view is worked out, a map is laid out to be measured and not seen. */
-.px-map-canvas.is-opening .react-flow {
-  visibility: hidden;
+/* Until its opening view is worked out, a map is laid out to be measured and not seen. React Flow writes "visible" on
+   each concept it has measured, here and under a narrow window's source panel, so hiding them has to win over it. */
+.px-map-canvas.is-opening :is(.react-flow, .react-flow__node) {
+  visibility: hidden !important;
 }
 
 /* Concepts: compact pills, the root in the display face, the selected one in the accent's soft colour. */
@@ -712,6 +713,10 @@
   }
   .px-map-body:has(> .px-map-source.is-open) > .px-map-card {
     visibility: hidden;
+    transition: visibility 0s linear 240ms;
+  }
+  .px-map-body:has(> .px-map-source.is-open):not(:has(.px-map-canvas[data-exporting])) .react-flow__node {
+    visibility: hidden !important;
     transition: visibility 0s linear 240ms;
   }
   /* "Solo quello che vedi" takes the map, so the panel steps aside for the frames the picture needs. */

@@ -204,6 +204,9 @@
   .px-graph {
     grid-template-columns: 252px minmax(0, 1fr);
   }
+  .px-graph-analysis {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .px-graph-controls {
     gap: 10px;
     padding: var(--space-4);
@@ -215,9 +218,6 @@
 /* A page narrower than any window, as at 200% zoom: the graph goes under its controls. */
 @media (max-width: 600px) {
   .px-graph {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .px-graph-analysis {
     grid-template-columns: minmax(0, 1fr);
   }
   .px-graph-controls {

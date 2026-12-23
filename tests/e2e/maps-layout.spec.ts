@@ -843,10 +843,11 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
 
     // Another map opened from there has an opening view of its own, and so does the first one on the way back.
     await openAll(page);
-    for (const [id, count] of [["small", small.nodes.length], ["big", 5]] as const) {
+    for (const [id, count, levels] of [["small", small.nodes.length, []], ["big", 5, [/^Mostro 1 livello su 3/]]] as const) {
       await page.evaluate((id) => {
         location.hash = `/maps/phys?from=maps&map=${id}`;
       }, id);
+      await expect(line, id).toHaveText([...levels]);
       await expect(nodes, id).toHaveCount(count);
       await mapAtRest(page);
       await expect(nodes.first(), id).toBeVisible();
@@ -870,6 +871,25 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
 
     // It was only the view: the map in the database is the one that was there.
     expect(stored()).toBe(saved);
+
+    // While the opening view is worked out nothing shows, the concepts included.
+    const opening = await page.locator(".px-map-canvas").evaluate((element) => {
+      element.classList.add("is-opening");
+      const seen = getComputedStyle(element.querySelector(".react-flow__node")!).visibility;
+      element.classList.remove("is-opening");
+      return seen;
+    });
+    expect(opening).toBe("hidden");
+
+    // The line in the corner goes with the last closed branch, also when the branch itself is deleted.
+    await openAll(page);
+    await fold("a0").click();
+    await mapAtRest(page);
+    await expect(line).toHaveText(/^Mostro/);
+    await page.locator('.react-flow__node[data-id="a0"]').focus();
+    await page.keyboard.press("Delete");
+    await expect(nodes).toHaveCount(big.nodes.length - 10);
+    await expect(line).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     if (db?.isOpen) db.close();

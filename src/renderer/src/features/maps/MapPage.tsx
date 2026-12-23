@@ -1070,7 +1070,7 @@ export function MapPage() {
     }
     return result;
   }, [graph, nodes, selected, radial, plan, tight]);
-  const levelsLine = folded.size > 0 || Boolean(opening.whole);
+  const levelsLine = placing.hidden.size > 0 || Boolean(opening.whole);
   function startView(duration = 0) {
     const size = canvas.current?.getBoundingClientRect();
     const root = spots.find(({ node }) => node.parent === null);

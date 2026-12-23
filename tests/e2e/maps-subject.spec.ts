@@ -169,6 +169,8 @@ test("a map belongs to a subject: built without an exam, listed by subject, with
     await expect.poll(async () => Math.abs((await panel.boundingBox())!.width - mapCard.width)).toBeLessThanOrEqual(1);
     await expect.poll(async () => Math.abs((await panel.boundingBox())!.x - mapCard.x)).toBeLessThanOrEqual(1);
     await expect(canvas).toBeHidden();
+    // The concepts under it are out of the keyboard's reach too, or Delete would remove one that can't be seen.
+    await expect(page.locator(".react-flow__node").first()).toBeHidden();
     // The picture of the view is still the map: the source is out of the way while it is taken, then it is back.
     await page.evaluate(() => {
       const [canvas, panel] = [document.querySelector(".px-map-canvas")!, document.querySelector(".px-map-source")!];
