@@ -34,8 +34,9 @@ function undoAfter16(db: Database.Database) {
   for (const name of added.filter((name) => !before.includes(name))) db.exec(`DROP INDEX ${name}`);
 }
 
-/** Removes what migrations 32 to 40 add, so a test can rewind the version past them. */
+/** Removes what migrations 32 to 42 add, so a test can rewind the version past them. */
 function undoLessonParts(db: Database.Database) {
+  db.exec("DROP TABLE import_files; DROP TABLE import_batches;");
   db.exec("ALTER TABLE messages DROP COLUMN results; DROP TABLE chat_question_answers;");
   db.exec("DROP INDEX chat_tool_results_message; DROP TABLE chat_tool_results;");
   db.exec(
@@ -1225,5 +1226,29 @@ describe("tool sessions of chats, lessons and quiz hand-ins (migration 37)", () 
     expect(left()).toEqual(["c2", "lesson:t2", "quiz:a2"]);
     db.prepare("DELETE FROM plans WHERE id = 'p'").run();
     expect(left()).toEqual(["c2"]);
+  });
+});
+
+describe("the files an import still has to add (migration 42)", () => {
+  it("adds two empty tables to an older workspace and leaves every other table as it was", () => {
+    const { db, file } = workspaceAt(41);
+    seedCards(db);
+    const before = snapshot(db);
+    const tables = (from: Database.Database) =>
+      from.prepare("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'import_%' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
+    const schema = tables(db);
+    db.close();
+    const again = openDatabase(file);
+    opened.push(again);
+    expect(again.pragma("user_version", { simple: true })).toBe(SCHEMA_VERSION);
+    expect(snapshot(again)).toEqual(before);
+    expect(tables(again)).toEqual(schema);
+    expect(again.prepare("SELECT (SELECT COUNT(*) FROM import_batches) + (SELECT COUNT(*) FROM import_files)").pluck().get()).toBe(0);
+    // A batch takes its files with it, and a file is in one of the three known states.
+    again.exec(`INSERT INTO import_batches (id, created_at) VALUES ('b', 1);
+      INSERT INTO import_files (id, batch_id, position, path, real_path) VALUES ('f', 'b', 0, '/a.pdf', '/a.pdf');`);
+    expect(() => again.exec("UPDATE import_files SET state = 'lost'")).toThrow(/CHECK/);
+    again.exec("DELETE FROM import_batches");
+    expect(again.prepare("SELECT COUNT(*) FROM import_files").pluck().get()).toBe(0);
   });
 });

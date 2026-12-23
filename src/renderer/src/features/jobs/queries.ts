@@ -50,6 +50,7 @@ export function JobsSync() {
     });
     const offPort = window.pyxis.onPort(() => {
       void client.invalidateQueries({ queryKey: ["jobs"] });
+      void client.invalidateQueries({ queryKey: ["lost-imports"] });
     });
     return () => {
       offJob();
