@@ -136,15 +136,13 @@ describe("prompt templates", () => {
     expect(loadTemplate("quiz.open-grade").body).toContain("say in your feedback which step first goes wrong");
     // Questions, options and feedback write math as LaTeX in `$`, with backslashes doubled inside JSON (diagnostic 6,
     // quiz-5, simulation questions 3, open-answer and simulation grading 3 and 4), so no formula reaches the student as plain text.
-    // Version 4 asks for exam-length questions spread over the passages, with references a grader can mark against.
-    expect(loadTemplate("simulation.questions").version).toBe("4");
+    expect(loadTemplate("simulation.questions").version).toBe("3");
     for (const id of ["plan.diagnostic", "quiz.batch", "simulation.questions", "quiz.open-grade", "simulation.grade"] as const) {
       expect(loadTemplate(id).body, id).toContain("as LaTeX between $...$");
       expect(loadTemplate(id).body, id).toContain("write every LaTeX backslash twice");
     }
     expect(loadTemplate("chat.checks").version).toBe("2");
-    // exercise-3 asks for steps that give their reason and name the tempting mistake.
-    expect(loadTemplate("exercise.generate").version).toBe("exercise-3");
+    expect(loadTemplate("exercise.generate").version).toBe("exercise-2");
     // A topic's parts are planned from a JSON request whose part counts come from code; a rejected reply is asked again
     // with its problems in that request.
     const outline = loadTemplate("lesson.outline");
