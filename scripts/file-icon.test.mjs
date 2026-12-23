@@ -57,6 +57,15 @@ test("the committed files hold the sizes the packagers read", () => {
   for (const size of LINUX_SIZES) assert.deepEqual(pngSize(read(`build/file-icon/${size}.png`)), [size, size]);
 });
 
+test("the deb installs the app's icon at every size a Linux desktop looks in", () => {
+  const config = readFileSync(new URL("../electron-builder.yml", import.meta.url), "utf8");
+  for (const size of LINUX_SIZES) {
+    const icon = `src/renderer/src/design-system/logo/pyxis-app-icon-${size}.png`;
+    assert.deepEqual(pngSize(read(icon)), [size, size]);
+    assert.ok(config.includes(`${icon}=/usr/share/icons/hicolor/${size}x${size}/apps/politost-pyxis.png`), `${size} px`);
+  }
+});
+
 test("the deb installs every Linux size and the MIME file that names the icon", () => {
   const config = readFileSync(new URL("../electron-builder.yml", import.meta.url), "utf8");
   for (const size of LINUX_SIZES)
