@@ -734,7 +734,8 @@ export function MapPage() {
       if (spots.some(({ node }) => !sizes.has(node.id))) return;
       foldedByHand.current = false;
     }
-    if (foldedByHand.current || opening.whole) {
+    // Another map is opened whole by its own "Apri tutto" only, not by the one of the map before it.
+    if (opening.mapId === activeId && (foldedByHand.current || opening.whole)) {
       setOpening({ ...opening, layout });
       return;
     }
@@ -1075,7 +1076,7 @@ export function MapPage() {
     const root = spots.find(({ node }) => node.parent === null);
     if (!size || !root) return;
     const box = { ...root.at, ...(sizes.get(root.node.id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT }) };
-    void flow.current?.setViewport(startViewport(placing.boxes, box, size, { radial, line: levelsLine }), { duration });
+    void flow.current?.setViewport(startViewport(placing.boxes, box, size, levelsLine), { duration });
   }
   // "Adatta la mappa": the whole map in the window, however small that makes it (see `fitViewport`).
   function fitMap(duration = 0) {

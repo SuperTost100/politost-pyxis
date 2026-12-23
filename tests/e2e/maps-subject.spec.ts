@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -7,7 +7,7 @@ import { launchPyxis } from "./app-under-test";
 import { seedPlan, seedSource, seedSubjects } from "./seed";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
-import { saveShot } from "./shots";
+import { saveShot, SHOTS } from "./shots";
 import { expectNoAxeViolations } from "./axe";
 import { clickSettled } from "./settled";
 
@@ -50,9 +50,11 @@ test("a map belongs to a subject: built without an exam, listed by subject, with
       ],
     },
   };
+  const picture = join(userData, "map.png");
   const app = await launchPyxis({
     userData,
     env: {
+      PYXIS_E2E_SAVE: picture,
       PYXIS_E2E_MAP_REPLIES: JSON.stringify(mapReplies),
       PYXIS_E2E_MAP_DELAY: "1500",
       PYXIS_E2E_PLAN_REPLIES: JSON.stringify(cardReplies),
@@ -167,6 +169,22 @@ test("a map belongs to a subject: built without an exam, listed by subject, with
     await expect.poll(async () => Math.abs((await panel.boundingBox())!.width - mapCard.width)).toBeLessThanOrEqual(1);
     await expect.poll(async () => Math.abs((await panel.boundingBox())!.x - mapCard.x)).toBeLessThanOrEqual(1);
     await expect(canvas).toBeHidden();
+    // The picture of the view is still the map: the source is out of the way while it is taken, then it is back.
+    await page.evaluate(() => {
+      const [canvas, panel] = [document.querySelector(".px-map-canvas")!, document.querySelector(".px-map-source")!];
+      new MutationObserver((_, observer) => {
+        Object.assign(window, { taken: [canvas, panel].map((element) => getComputedStyle(element).visibility) });
+        observer.disconnect();
+      }).observe(canvas, { attributeFilter: ["data-exporting"] });
+    });
+    await page.locator(".px-map-actions").getByRole("button", { name: "Altro", exact: true }).click();
+    await clickSettled(page, page.getByRole("menuitem", { name: "Esporta" }));
+    await clickSettled(page, page.getByRole("menuitem", { name: "Solo quello che vedi" }));
+    await expect.poll(() => existsSync(picture)).toBe(true);
+    if (SHOTS) copyFileSync(picture, join(SHOTS, "maps-subject", "narrow-export.png"));
+    expect(await page.evaluate(() => (window as unknown as { taken: string[] }).taken)).toEqual(["visible", "hidden"]);
+    await expect(canvas).toBeHidden();
+    await panel.focus();
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
     await expect(canvas).toBeVisible();

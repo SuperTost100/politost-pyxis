@@ -133,7 +133,7 @@ describe("openingOf", () => {
     const { collapsed, tight } = openingOf(nodes, sizes, size, radial);
     const placed = placeMap(nodes, collapsed, sizes, { radial, tight });
     const root = placed.boxes[0]!;
-    const view = startViewport(placed.boxes, root, size, { radial, line: collapsed.size > 0 });
+    const view = startViewport(placed.boxes, root, size, collapsed.size > 0);
     const cut = placed.boxes.filter(
       (box) =>
         box.x * view.zoom + view.x < 0 ||
@@ -285,7 +285,7 @@ describe("startViewport", () => {
 
   it("centres the root of a radial map that is too big", () => {
     const root = box(-120, -32);
-    const view = startViewport([root, box(-1500, -900), box(1260, 900)], root, size, { radial: true });
+    const view = startViewport([root, box(-1500, -900), box(1260, 900)], root, size);
     expect(view.zoom).toBe(MIN_READ_ZOOM);
     expect(view.x).toBeCloseTo(500);
     expect(view.y).toBeCloseTo(16 + (600 - 16 - 56) / 2);
@@ -293,7 +293,7 @@ describe("startViewport", () => {
 
   it("keeps a radial map with one branch on the canvas rather than centring its root", () => {
     const root = box(-120, -32);
-    const view = startViewport([root, box(400, -32), box(2400, -32)], root, size, { radial: true });
+    const view = startViewport([root, box(400, -32), box(2400, -32)], root, size);
     expect(view.zoom).toBe(MIN_READ_ZOOM);
     expect(view.x + -120 * MIN_READ_ZOOM).toBeCloseTo(16);
   });
@@ -304,9 +304,17 @@ describe("startViewport", () => {
     expect(view.x).toBeCloseTo(16);
   });
 
+  it("shows the root of a tree that is too wide with a concept far to its left", () => {
+    const root = box(0, 0);
+    const view = startViewport([root, box(380, 0), box(-2000, 100)], root, size);
+    expect(view.zoom).toBe(MIN_READ_ZOOM);
+    expect(view.x).toBeGreaterThanOrEqual(0);
+    expect(view.x + root.width * view.zoom).toBeLessThanOrEqual(size.width);
+  });
+
   it("leaves the levels line free", () => {
     const boxes = [box(0, 0), box(300, 500)];
-    const view = startViewport(boxes, box(0, 0), size, { line: true });
+    const view = startViewport(boxes, box(0, 0), size, true);
     expect(view.y).toBeGreaterThanOrEqual(40);
   });
 });
@@ -325,7 +333,7 @@ describe("fitViewport", () => {
 
   it("shows a map that startViewport cuts at MIN_READ_ZOOM, whole", () => {
     const boxes = [box(-1500, -900), box(1260, 900), box(-120, -32)];
-    expect(startViewport(boxes, boxes[2]!, size, { radial: true }).zoom).toBe(MIN_READ_ZOOM);
+    expect(startViewport(boxes, boxes[2]!, size).zoom).toBe(MIN_READ_ZOOM);
     const view = fitViewport(boxes, size);
     expect(view.zoom).toBeLessThan(MIN_READ_ZOOM);
     expect(view.zoom).toBeGreaterThan(CANVAS_MIN_ZOOM);

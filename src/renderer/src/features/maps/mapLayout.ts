@@ -271,15 +271,15 @@ export function openingOf(
 
 /**
  * The opening view: everything that shows, centred, never zoomed in past 1 or out past MIN_READ_ZOOM. When even the
- * first level does not fit, the map stays at MIN_READ_ZOOM and the student scrolls: a side that fits is centred, and on
- * one that does not, the tree starts at its root and the rest is placed round the root's middle, as near as it gets
- * without leaving empty canvas past the map's edge. `line` says that the levels line is on the canvas.
+ * first level does not fit, the map stays at MIN_READ_ZOOM and the student scrolls: a side that fits is centred, and one
+ * that does not is placed round the root's middle, as near as it gets without leaving empty canvas past the map's edge,
+ * so a tree that grows to the right starts at its root. `line` says that the levels line is on the canvas.
  */
 export function startViewport(
   boxes: Box[],
   root: Box,
   size: Size,
-  { radial = false, line = false } = {},
+  line = false,
 ): { x: number; y: number; zoom: number } {
   const map = around(boxes);
   const room = roomIn(size, line);
@@ -292,7 +292,7 @@ export function startViewport(
   };
   return {
     zoom,
-    x: along(map.x, map.width, radial ? root.x + root.width / 2 : map.x, room.x, room.width),
+    x: along(map.x, map.width, root.x + root.width / 2, room.x, room.width),
     y: along(map.y, map.height, root.y + root.height / 2, room.y, room.height),
   };
 }

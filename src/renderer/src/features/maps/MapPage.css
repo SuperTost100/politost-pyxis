@@ -714,6 +714,14 @@
     visibility: hidden;
     transition: visibility 0s linear 240ms;
   }
+  /* "Solo quello che vedi" takes the map, so the panel steps aside for the frames the picture needs. */
+  .px-map-body:has(.px-map-canvas[data-exporting]) > .px-map-card {
+    visibility: visible;
+    transition: none;
+  }
+  .px-map-body:has(.px-map-canvas[data-exporting]) > .px-map-source {
+    visibility: hidden;
+  }
 }
 /* A card narrowed by the source panel puts the concept's tools on their own line, so its sources and Chiedi keep their
    names. */

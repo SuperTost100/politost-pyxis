@@ -483,12 +483,13 @@ async function openAll(page: Page) {
 async function outOfSight(page: Page) {
   return page.locator(".px-map-canvas").evaluate((element) => {
     const canvas = element.getBoundingClientRect();
-    const tools = element.querySelector(".px-map-strip")!.getBoundingClientRect();
+    // The line about the levels is there only on a map with some closed.
+    const tools = [...element.querySelectorAll(".px-map-strip, .px-map-levels")].map((tool) => tool.getBoundingClientRect());
     return [...element.querySelectorAll<HTMLElement>(".react-flow__node, .px-concept-fold")]
       .filter((item) => {
         const box = item.getBoundingClientRect();
         const cut = box.left < canvas.left || box.top < canvas.top || box.right > canvas.right || box.bottom > canvas.bottom;
-        return cut || (box.right > tools.left && box.left < tools.right && box.bottom > tools.top && box.top < tools.bottom);
+        return cut || tools.some((tool) => box.right > tool.left && box.left < tool.right && box.bottom > tool.top && box.top < tool.bottom);
       })
       .map((item) => item.closest<HTMLElement>(".react-flow__node")!.dataset.id);
   });
@@ -735,9 +736,12 @@ test("MAP-13 Adatta la mappa brings the whole large map into the window, radial 
 test("MAP-14 a map opens whole and centred at every window size, says how many levels show, and saves nothing", async () => {
   test.setTimeout(180_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-map-opening-"));
+  let db: DatabaseSync | undefined;
   const app = await launchPyxis({ userData });
   try {
     const page = await app.firstWindow();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
@@ -768,7 +772,7 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
       ],
       links: [],
     };
-    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     seedSubjects(db, [{ id: "phys", name: "Fisica" }]);
     db.prepare("INSERT INTO maps(id,subject_id,graph_json,grounding,created_at) VALUES('row-phys','phys',?,'general',1)").run(
       JSON.stringify({
@@ -776,7 +780,7 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
         maps: Object.entries({ small, big }).map(([id, map]) => ({ id, title: map.title, passageIds: [], grounding: "general", graph: storedGraph(map) })),
       }),
     );
-    const stored = () => (db.prepare("SELECT graph_json FROM maps WHERE id = 'row-phys'").get() as { graph_json: string }).graph_json;
+    const stored = () => (db!.prepare("SELECT graph_json FROM maps WHERE id = 'row-phys'").get() as { graph_json: string }).graph_json;
     const saved = stored();
     const open = async (id: string) => {
       await page.evaluate((id) => {
@@ -837,6 +841,18 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
     expect(await outOfSight(page)).toEqual([]);
     await expectNoAxeViolations(page);
 
+    // Another map opened from there has an opening view of its own, and so does the first one on the way back.
+    await openAll(page);
+    for (const [id, count] of [["small", small.nodes.length], ["big", 5]] as const) {
+      await page.evaluate((id) => {
+        location.hash = `/maps/phys?from=maps&map=${id}`;
+      }, id);
+      await expect(nodes, id).toHaveCount(count);
+      await mapAtRest(page);
+      await expect(nodes.first(), id).toBeVisible();
+      expect(await outOfSight(page), id).toEqual([]);
+    }
+
     // A concept the keyboard reaches comes out from under the line in the corner, where dragging the canvas had left it.
     const first = page.locator('.react-flow__node[data-id="a0"]');
     const canvas = (await page.locator(".px-map-canvas").boundingBox())!;
@@ -854,8 +870,9 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
 
     // It was only the view: the map in the database is the one that was there.
     expect(stored()).toBe(saved);
-    db.close();
+    expect(errors).toEqual([]);
   } finally {
+    if (db?.isOpen) db.close();
     await app.close();
     removeTestFolder(userData);
   }
