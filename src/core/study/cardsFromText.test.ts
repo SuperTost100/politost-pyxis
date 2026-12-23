@@ -162,6 +162,19 @@ describe("cards proposed from a text", () => {
     db.close();
   });
 
+  it("proposes a card with no source when the model names a passage it was not given, without asking again", async () => {
+    const db = fixture();
+    let calls = 0;
+    const engine = recorded([{ ...reply[0]!, passageId: "01a2a320-3d2a-7000-8000-000000000000" }]);
+    const result = await proposeCards(db, { planId: "mech", topicId: "kin", text: "Velocity is a rate.", passageIds: ["p1", "p2"] }, async (input) => {
+      calls++;
+      return engine.run!(input);
+    });
+    expect(calls).toBe(1);
+    expect(result.cards.map((card) => [card.passageId, card.source])).toEqual([[null, null]]);
+    db.close();
+  });
+
   it("runs on the cards engine, not the lesson's or the default one", async () => {
     const db = fixture();
     const row = (feature: string, model: string) =>
