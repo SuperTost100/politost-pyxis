@@ -65,8 +65,11 @@ describe("prompt templates", () => {
     // read_flashcards and propose_card_edit: read the cards before changing them, and "the cards you made" means any chat's.
     // Version 19 has the model give create_quiz the kinds of question the student named, and write the sentence after a
     // map or a quiz so that it holds when the build fails. Version 20 keeps a practice question from naming an option by
-    // its letter or position, and version 21 has the model give create_quiz how many questions of each kind.
-    expect(loadTemplate("chat.tutor").version).toBe("21");
+    // its letter or position, and version 21 has the model give create_quiz how many questions of each kind. Version 22
+    // gives a teaching answer a fixed order: the answer first, the steps with their reasons, one case, the tempting mistake
+    // and one exercise to try alone.
+    expect(loadTemplate("chat.tutor").version).toBe("22");
+    expect(loadTemplate("chat.tutor").body).toContain("The tempting mistake behind the question");
     expect(loadTemplate("chat.tutor").body).toContain("Never ask the student for today's date or the exam's date");
     expect(loadTemplate("chat.tutor").body).toContain("Read the cards before you propose to rewrite or delete cards you have not read");
     expect(loadTemplate("chat.tutor").body).toContain("point them to the Settings path named in the context block");
