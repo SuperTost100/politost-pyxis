@@ -17,6 +17,7 @@ function focused(concepts: string[]) {
   return {
     result: {
       kind: "map",
+      concepts: [],
       nodes: concepts.map((label, i) => ({ id: `n${i}`, label, parent: i ? "n0" : null, sources: "{{allPassages}}" })),
       edges: [],
     },

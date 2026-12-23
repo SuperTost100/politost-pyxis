@@ -83,7 +83,7 @@ const mapRun: GenerateInput["run"] = async (input) => {
     { id: "c", label: "Attrito", parent: "r", sources: ids.slice(0, 1) },
     { id: "d", label: "Statico", parent: "c", sources: ids.slice(0, 1) },
   ];
-  return reply({ result: { kind: "map", nodes, edges: [] } });
+  return reply({ result: { kind: "map", concepts: [], nodes, edges: [] } });
 };
 
 /** Quiz batches: multiple-choice questions, then open ones, on the passages given. */

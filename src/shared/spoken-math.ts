@@ -49,8 +49,16 @@ function spokenFormula(latex: string, glyphs = false): string {
     .replace(new RegExp(`\\\\([dt]?frac)(?![A-Za-z])\\s*([A-Za-z0-9])\\s*([A-Za-z0-9])`, "g"), "\\$1{$2}{$3}")
     .replace(new RegExp(`\\\\sqrt(?![A-Za-z])\\s*([A-Za-z0-9])`, "g"), "\\sqrt{$1}");
   const wrapper = new RegExp(`\\\\(${WRAPPERS})\\s*\\{([^{}]*)\\}`, "g");
-  const fraction = /\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g;
-  const root = /\\sqrt\s*\{([^{}]*)\}/g;
+  // An argument may hold one level of braces of its own: `\frac{v^{2}}{2}`.
+  const argument = "\\{((?:[^{}]|\\{[^{}]*\\})*)\\}";
+  const fraction = new RegExp(`\\\\[dt]?frac\\s*${argument}\\s*${argument}(\\s*[A-Za-z\\\\])?`, "g");
+  const root = new RegExp(`\\\\sqrt\\s*${argument}`, "g");
+  // As text to read, a sum over or under a fraction line or a root keeps its brackets, and so does a product under one:
+  // (a+b)/c is not a+b/c.
+  const sum = /.[+\-±∓]|\\(?:pm|mp)(?![A-Za-z])/;
+  const single = /^(?:\\partial\s*)?(?:\\[A-Za-z]+|[A-Za-z0-9.,']+)(?:[_^](?:[A-Za-z0-9]|\{[^{}]*\}))*$/;
+  const group = (part: string, under = false) =>
+    glyphs && (under ? !single.test(part.trim()) : sum.test(part.trim())) ? `(${part.trim()})` : part;
   // Innermost first: a command inside another one's argument is read before the outer one.
   for (let pass = 0; pass < 6; pass += 1) {
     const before = out;
@@ -60,8 +68,13 @@ function spokenFormula(latex: string, glyphs = false): string {
         const arg = glyphs && ACCENTS[name] && [...inner].length === 1 ? inner + ACCENTS[name] : inner;
         return /[A-Za-z]/.test(whole[at - 1] ?? "") ? `{}${arg}` : arg;
       })
-      .replace(fraction, "$1/$2")
-      .replace(root, "√$1");
+      .replace(fraction, (match: string, top: string, bottom: string, next = "", at: number, whole: string) => {
+        const read = `${group(top)}/${group(bottom, true)}`;
+        // An index or an exponent after the fraction belongs to all of it: (a/b)² is not a/b².
+        if (glyphs && !next && /^\s*[\^_]/.test(whole.slice(at + match.length))) return `(${read})`;
+        return `${read}${glyphs && next ? " " : ""}${next}`;
+      })
+      .replace(root, (_, inner: string) => `√${group(inner, true)}`);
     if (out === before) break;
   }
   out = out
@@ -70,14 +83,18 @@ function spokenFormula(latex: string, glyphs = false): string {
     .replace(/\\[ ,;:!]|~/g, " ")
     .replace(/\\\\/g, " ")
     .replace(/\\([A-Za-z]+)/g, (_, name: string) => ` ${SIGNS[name] ?? name} `)
-    .replace(/([\^_])\{([^{}]*)\}|([\^_])([A-Za-z0-9+\-=()])/g, (match, mark1?: string, group?: string, mark2?: string, single?: string) => {
+    .replace(/([\^_])\{([^{}]*)\}|([\^_])([A-Za-z0-9+\-=()])/g, (match, mark1?: string, braced?: string, mark2?: string, one?: string) => {
       const mark = mark1 ?? mark2!;
-      const body = group ?? single!;
-      if (!glyphs) return group === undefined ? match : `${mark}${body}`;
+      const body = braced ?? one!;
+      if (!glyphs) return braced === undefined ? match : `${mark}${body}`;
       const glyph = mark === "_" ? setScript(body.trim(), SUBSCRIPTS, SUBSCRIPT_GLYPHS) : setScript(body.trim(), SUPERSCRIPTS, SUPERSCRIPT_GLYPHS);
-      return glyph ?? `${mark}${body}`;
+      // An exponent of more than one character keeps its brackets, e^(kx), and an index of letters reads well without: v_eq.
+      const bracketed = mark === "^" ? [...body.trim()].length > 1 : /[^A-Za-z0-9 ]/.test(body.trim().slice(1));
+      return glyph ?? (bracketed ? `${mark}(${body.trim()})` : `${mark}${body.trim()}`);
     })
     .replace(/[{}\\]/g, "");
+  // A command at the edge of a bracket left a space inside it.
+  if (glyphs) out = out.replace(/\(\s+/g, "(").replace(/\s+\)/g, ")");
   // A sign written before a subscript or an exponent gave it a space of its own: "σ _x" is "σ_x".
   return out.replace(/\s+/g, " ").replace(/ ([\^_])/g, "$1").replace(glyphs ? SCRIPT_AFTER_SPACE : /$^/, "$1").trim();
 }
