@@ -446,6 +446,7 @@ describe("one fact per card", () => {
     "a back with two paragraphs": { back: "Primo passo.\n\nSecondo passo." },
     "a back with numbered steps": { back: lines(2) },
     "a back with three lines": { back: "a\nb\nc" },
+    "a back that is only a passage's mark": { back: "[P1]" },
     "a derivation in display math": { back: "Poniamo $$x+2>0$$ e poi risolviamo." },
     "a front with a display block": { front: "Calcola $$\\int_0^1 x\\,dx$$" },
   };

@@ -109,6 +109,7 @@ export function cardIssues(
   const issues: string[] = [];
   const { front, back } = faces(row);
   for (const face of [front, back]) {
+    if (!face.trim()) issues.push("A side of the card holds only a passage reference");
     const reason = solutionLike(face);
     if (reason) issues.push(reason);
   }

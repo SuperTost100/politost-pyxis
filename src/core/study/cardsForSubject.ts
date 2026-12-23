@@ -97,7 +97,9 @@ type Passage = { id: string; text: string; section: string };
 export function fitPassages(rows: Passage[], ranked: boolean): Passage[] {
   if (ranked) {
     let used = 0;
-    return rows.filter((row, index) => (used += row.text.length) <= CHARS || index === 0);
+    return rows
+      .map((row, index) => (index === 0 ? { ...row, text: row.text.slice(0, CHARS) } : row))
+      .filter((row) => (used += row.text.length) <= CHARS);
   }
   const lengths = rows.map((row) => row.text.length).sort((a, b) => a - b);
   let left = CHARS;

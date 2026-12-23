@@ -205,6 +205,9 @@ describe("proposeSubjectCards", () => {
     const ranked = fitPassages(rows, true);
     expect(ranked).toEqual(rows.slice(0, 13));
     expect(total(ranked)).toBeLessThanOrEqual(18_000);
+    // Unbroken text can make one passage longer than a whole request.
+    const huge = fitPassages([{ id: "huge", text: "x".repeat(50_000), section: "" }, ...rows], true);
+    expect(huge.map((row) => [row.id, row.text.length])).toEqual([["huge", 18_000]]);
     const even = fitPassages(rows, false);
     expect(even).toHaveLength(24);
     expect(even[0]).toEqual(rows[0]);
