@@ -695,6 +695,12 @@ it("asks again when two matching pairs have the same right item", async () => {
     reply({ questions: [(calls++, matching(["present (indicative)", "present (subjunctive)", "watt"]))] }),
   );
   expect(calls).toBe(1);
+  // Power and pressure: a capital in a formula makes another symbol.
+  calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["matching"] }, async () =>
+    reply({ questions: [(calls++, matching(["$P$", "$p$", "$E$"]))] }),
+  );
+  expect(calls).toBe(1);
   db.close();
 });
 
@@ -727,6 +733,17 @@ it("accepts a citation only of a passage the batch was sent, and sends a replace
   expect(quiz.questions).toHaveLength(10);
   expect(calls).toBe(3);
   expect(quiz.questions[0]!.sourceIds).toEqual(["id-1"]);
+  // Saved exercises in the quiz say nothing of the passages covered: the questions to write still span them all.
+  sent.length = 0;
+  const saved = Array.from({ length: 5 }, (_, i) => ({
+    id: `saved-${i}`,
+    sourceId: `exercise-${i}`,
+    stem: `Exercise ${i}`,
+    explanation: "Worked.",
+    grade: { kind: "open" as const, answer: "", reference: "Worked." },
+  }));
+  await generateQuiz({ ...snapshot(), questions: saved }, run, undefined, undefined, 3);
+  expect([sent[0]![0], sent.at(-1)!.at(-1)]).toEqual(["P1", "P40"]);
   // A diagnostic's replacement stands after questions on other topics: they say nothing of what this topic has covered.
   sent.length = 0;
   const replacement = { ...snapshot(), questions: quiz.questions.slice(0, 9), wholeTopic: true };
@@ -750,6 +767,12 @@ it("asks again when two options are the same once their passage marks are gone",
     reply({ questions: [calls++ === 0 ? mcq(["Velocity [P1]", "Velocity [P2]", "Mass", "Time"]) : mcq(["Velocity", "Speed", "Mass", "Time"])] }),
   );
   expect(calls).toBe(2);
+  // A capital in a formula makes another symbol, so these are four options.
+  calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["mcq"] }, async () =>
+    reply({ questions: [(calls++, mcq(["$P$", "$p$", "$E$", "$e$"]))] }),
+  );
+  expect(calls).toBe(1);
   db.close();
 });
 

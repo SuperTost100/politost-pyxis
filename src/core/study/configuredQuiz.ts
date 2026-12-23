@@ -370,11 +370,14 @@ export async function generateQuiz(
       kindCounts.set(kind, kindCounts.get(kind)! + 1);
       return kind;
     });
+    // A saved exercise is in the quiz from the start and says nothing of the passages covered, so only the questions to
+    // write share them out.
+    const saved = questions.filter((question) => question.sourceId).length;
     const sent = batchPassages(
       passages.map((row, i) => ({ id: `P${i + 1}`, text: row.text.slice(0, 1000) })),
-      questions.length,
+      questions.length - saved,
       batchCount,
-      config.count,
+      config.count - saved,
       Boolean(snapshot.focus || snapshot.wholeTopic),
     );
     // Only what this call was sent can be cited, by its label or its real id.
@@ -416,7 +419,7 @@ export async function generateQuiz(
           if (
             question.kind === "mcq" &&
             new Set(
-              question.options.map((option) => option.trim().toLowerCase()),
+              question.options.map((option) => outsideMath(option, (prose) => prose.toLowerCase()).trim()),
             ).size !== 4
           )
             ctx.addIssue({
@@ -622,12 +625,20 @@ export function batchPassages<T>(passages: T[], asked: number, size: number, cou
   return passages.slice(start, end);
 }
 
+/** The text with `fold` applied to its prose, its $formulas$ kept as they are. */
+const outsideMath = (text: string, fold: (prose: string) => string): string =>
+  text
+    .split(/(\$[^$]*\$)/)
+    .map((piece) => (piece.startsWith("$") ? piece : fold(piece)))
+    .join("");
+
 /**
  * Whether two of the items are one: written alike, or one is the other with a remark in brackets ("0" and "0 (also
- * annihilated)"). Two items that differ only in their brackets, "present (indicative)" and "present (subjunctive)", are two.
+ * annihilated)"). Two items that differ only in their brackets, "present (indicative)" and "present (subjunctive)", are two,
+ * and so are two formulas that differ in a capital: $P$ is a power and $p$ a pressure.
  */
 function sameItem(items: string[]): boolean {
-  const folded = items.map((item) => foldText(item).trim());
+  const folded = items.map((item) => outsideMath(item, foldText).trim());
   const bare = folded.map((item) => item.replace(/\s+\([^()]*\)/g, "").trim());
   return folded.some((item, i) => folded.some((other, j) => i !== j && (item === other || item === bare[j])));
 }
