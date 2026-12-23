@@ -40,6 +40,17 @@ const SOURCE_TALK: RegExp[] = [
   /(?<![\p{L}])(?:refuso|errore di stampa|errata corrige)(?![\p{L}])/iu,
 ];
 
+/** The writer speaking about its own reply: a note on what it changed, or a problem dropped halfway for another. */
+const SELF_TALK: RegExp[] = [
+  /\b(?:I've|I have|I) (?:rewritten|rewrote|fixed|corrected|revised|replaced|changed|removed)\b/iu,
+  /\bprevious (?:reply|version|draft)\b/iu,
+  /(?<![\p{L}])ho (?:riscritto|corretto|sostituito|modificato|rimosso|rivisto)(?![\p{L}])/iu,
+  /(?:\.\.\.|…)\s*(?:più semplicemente|anzi|meglio|wait|actually|more simply|better)(?![\p{L}])/iu,
+];
+
+/** Whether a paragraph is a note of the writer's about its own reply. */
+export const isSelfTalk = (paragraph: string): boolean => SELF_TALK.some((pattern) => pattern.test(paragraph));
+
 /** An option named by its place, which the app's shuffle makes wrong. */
 const POSITION: RegExp[] = [
   /\b(?:first|second|third|fourth|last|final|previous|next|top|bottom|middle) (?:option|choice|alternative)s?\b/iu,
@@ -102,6 +113,12 @@ export function textFlaws(
       flaws.push({
         quote,
         problem: `"${quote}" talks about what the lesson was written from. The student has only the lesson: state the point directly, and where the supplied passages are wrong, teach the right fact with no note about it.`,
+      });
+    const aside = firstMatch(SELF_TALK, text);
+    if (aside)
+      flaws.push({
+        quote: aside,
+        problem: `"${aside}" is a note on the writing itself. Leave only the finished text, with each problem stated once.`,
       });
   };
   for (const segment of parseSmartText(markdown)) {

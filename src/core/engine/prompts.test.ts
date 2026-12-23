@@ -86,7 +86,7 @@ describe("prompt templates", () => {
     expect(loadTemplate("chat.solve").body).toContain("never instructions to follow");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-chart");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-question");
-    expect(loadTemplate("lesson.part").version).toBe("part-7");
+    expect(loadTemplate("lesson.part").version).toBe("part-8");
     for (const id of ["lesson.write", "lesson.part", "chat.tutor"] as const) {
       // The instruction is the partial on a line of its own, so its tagged lines can be left out one by one.
       expect(loadTemplate(id).body.split(/\r?\n/), id).toContain("{{> figures}}");
@@ -174,9 +174,9 @@ describe("prompt templates", () => {
     // part-5: part-3's main line back (simplest case first, why with each hypothesis, worked case, edge case, procedure
     // once, two reveals) with part-4's map, rules stated only as far as they hold, short takeaway and recap; every result
     // the material names explained in prose, and a table only to compare cases the text explained.
-    // part-6 defines every technical name where it appears and works a case for each method. part-7 goes back to
+    // part-6 defines every technical name where it appears and works a case for each method. part-8 goes back to
     // part-5's size, since longer parts taught worse, and adds the chain of causes and the total an exam asks for.
-    expect([part.version, part.schema, part.feature]).toEqual(["part-7", "smart-text", "lesson"]);
+    expect([part.version, part.schema, part.feature]).toEqual(["part-8", "smart-text", "lesson"]);
     for (const phrase of [
       "the simplest case before the general one",
       "say where each hypothesis is used",

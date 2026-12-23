@@ -12,7 +12,7 @@ import { selectionFor } from "../engine/selection";
 import { figureFixer, figureRunner, type FigureRunner } from "../math/figures";
 import { interestsLine } from "../profile/context";
 import { cacheKey, itemBody, loadLessonById, saveLesson } from "./lesson";
-import { textFlaws, type TextFlaw } from "./partChecks";
+import { isSelfTalk, textFlaws, type TextFlaw } from "./partChecks";
 import {
   PART_REVIEW,
   REVIEW_MS,
@@ -802,6 +802,8 @@ export type PartShapeContext = {
   headings: readonly string[];
   /** The second reply: accept what a page can show instead of asking again. */
   last: boolean;
+  /** The review follows and corrects the text's flaws in place, so they do not send the reply back. */
+  reviewed?: boolean;
 };
 
 export type PartShape =
@@ -813,7 +815,7 @@ export type PartShape =
       words: number;
       /** Whether the part ends with its question: a pyxis-check, or the recap's pyxis-recap. */
       question: boolean;
-      /** Flaws of the text a second reply was accepted with; none on a first reply, which is sent back for them. */
+      /** Flaws the text was accepted with: a second reply's, or those of a part the review corrects. */
       flaws: TextFlaw[];
     }
   | { ok: false; problems: string[] };
@@ -867,7 +869,8 @@ function fitSummary(text: string): string | null {
  * or any part over 800 words, more than 1 pyxis-reveal in a teaching part or 2 pyxis-try in the recap, a heading
  * another written part already has (case, accents and punctuation ignored), a missing takeaway or one over
  * `SUMMARY_CHARS`, and the flaws `textFlaws` finds: text about the material the part was written from, an option named
- * by its place, two options that read the same. The second reply (`last`) is accepted
+ * by its place, two options that read the same. A part the review follows (`reviewed`) is not sent back for those
+ * flaws or for a fourth section. The second reply (`last`) is accepted
  * when it has 1 to 4 sections and at most 2,000 words, with no question or with its question as the last block (a recap
  * of any number of questions); its flaws are returned with it, and a takeaway over the limit keeps its whole sentences
  * that fit. A question followed by more text is refused on either reply, since the question is what finishes the part.
@@ -903,6 +906,12 @@ export function partShape(reply: string, context: PartShapeContext): PartShape {
   for (const block of blocks) if (block.info === asked && !kept.has(block)) remove(block.from, block.to);
   const first = lines.findIndex((line, index) => !drop.has(index) && line.trim() !== "");
   if (first >= 0 && /^ {0,3}#(?!#)\s/.test(lines[first]!)) remove(first, first);
+  // A reply written again may open with a note on what changed, which the student must not read.
+  const start = lines.findIndex((line, index) => !drop.has(index) && line.trim() !== "");
+  if (context.last && start >= 0 && !/^ {0,3}(?:#|[`~]{3})/.test(lines[start]!)) {
+    const blank = lines.findIndex((line, index) => index > start && line.trim() === "");
+    if (blank > 0 && isSelfTalk(lines.slice(start, blank).join(" "))) remove(start, blank - 1);
+  }
   const markdown = lines
     .filter((_, index) => !drop.has(index))
     .join("\n")
@@ -932,7 +941,9 @@ export function partShape(reply: string, context: PartShapeContext): PartShape {
   }
 
   const problems: string[] = [];
-  const wanted = context.kind === "recap" ? { min: 1, max: 1 } : PART_SECTIONS;
+  // One section too many is not worth writing a part again that the student is not waiting for.
+  const wanted =
+    context.kind === "recap" ? { min: 1, max: 1 } : context.reviewed ? { ...PART_SECTIONS, max: LENIENT_SECTIONS.max } : PART_SECTIONS;
   if (sections.length < wanted.min || sections.length > wanted.max)
     problems.push(
       `The part has ${sections.length} ## sections. Write ${
@@ -960,10 +971,10 @@ export function partShape(reply: string, context: PartShapeContext): PartShape {
   else if (summary.length > SUMMARY_CHARS)
     problems.push(`The takeaway has ${summary.length} characters. Write it in one sentence of at most ${TAKEAWAY_CHARS} characters.`);
   // A few are enough for the second ask, which lists every problem within `PROBLEMS_CHARS`.
-  for (const flaw of flaws.slice(0, 4)) problems.push(flaw.problem);
+  if (!context.reviewed) for (const flaw of flaws.slice(0, 4)) problems.push(flaw.problem);
   return problems.length > 0 || summary === null
     ? { ok: false, problems }
-    : { ok: true, markdown, summary, words, question, flaws: [] };
+    : { ok: true, markdown, summary, words, question, flaws };
 }
 
 /** The ## headings of a saved lesson item, in order. */
@@ -1125,7 +1136,7 @@ export function partRetry(request: string, problems: readonly string[]): string 
 
 /** The second ask in the session that holds the first reply and the request it answers: only the problems. */
 export function partProblems(problems: readonly string[]): string {
-  return `${problemList(problems)}\n\nWrite the part again.`;
+  return `${problemList(problems)}\n\nWrite the part again, from its first sentence to its last block, with no word about what you changed.`;
 }
 
 export type WritePartInput = {
@@ -1221,6 +1232,8 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
    */
   let basis: "all" | "kept" | "none" = "none";
   const selection = input.selection ?? selectionFor(db, "lesson");
+  // The review follows on a part the student is not waiting for.
+  const reviewed = (input.review ?? PART_REVIEW) && part.position > 1 && !(input.rewrite && !input.ahead);
   let problems: string[] = [];
   let shaped: Extract<PartShape, { ok: true }> | null = null;
   let engine: { provider: string; model: string } | null = null;
@@ -1250,6 +1263,7 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
       kind: part.kind,
       headings: [...headings.values()].flat(),
       last: ask === 1,
+      reviewed,
     });
     if (checked.ok) {
       shaped = checked;
@@ -1259,14 +1273,14 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
   }
   if (!shaped || !engine) throw new Error("lesson-part-invalid");
 
-  // The review, on a part the student is not waiting for. Its corrections are applied by code, so the session's last
+  // The review's corrections are applied by code, so the session's last
   // reply stays the part as written.
   const review = notReviewed();
   /** The part saved differs from the session's last reply: a correction was applied. */
   let unsaved = false;
-  if ((input.review ?? PART_REVIEW) && part.position > 1 && part.kind === "part" && !(input.rewrite && !input.ahead)) {
+  if (reviewed) {
     review.ran = true;
-    const reviewed = Date.now();
+    const started = Date.now();
     try {
       const result = await generate({
         selection,
@@ -1282,8 +1296,8 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
       const asWritten = shaped;
       // A correction must leave a part `partShape` takes as it took the part, with its question and its takeaway.
       const check = (text: string) => {
-        const checked = partShape(text, { kind: part.kind, headings: [...headings.values()].flat(), last: lenient });
-        return checked.ok && (checked.question || !asWritten.question) && (checked.summary !== null || asWritten.summary === null)
+        const checked = partShape(text, { kind: part.kind, headings: [...headings.values()].flat(), last: lenient, reviewed });
+        return checked.ok && checked.flaws.length <= asWritten.flaws.length && (checked.question || !asWritten.question) && (checked.summary !== null || asWritten.summary === null)
           ? checked
           : null;
       };
@@ -1299,7 +1313,7 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
       if (input.signal?.aborted) throw error;
       review.reviewError = error instanceof Error ? error.message : String(error);
     }
-    review.reviewMs = Date.now() - reviewed;
+    review.reviewMs = Date.now() - started;
   }
   input.onReview?.(review);
   const { markdown, figures } = await withFigures(shaped.markdown, drawer, {

@@ -864,6 +864,26 @@ describe("partShape", () => {
     expect(accepted).toMatchObject({ ok: true, flaws: [{ quote: expect.stringContaining("testo fornito") }] });
   });
 
+  it("leaves a flaw or a fourth section to the review that follows, and still sends back a part without its check", () => {
+    const sections = ["A", "B", "C", "D"].map((title) => section(title, 60));
+    const reply = [...sections, checkBlock("a"), takeawayBlock("Fatto.")].join("\n\n").replace("## B", "Il materiale dice altro.\n\n## B");
+    expect(partShape(reply, first)).toMatchObject({ ok: false, problems: [expect.stringContaining("4 ## sections"), expect.any(String)] });
+    expect(partShape(reply, { ...first, reviewed: true })).toMatchObject({ ok: true, flaws: [{ quote: expect.stringContaining("Il materiale dice") }] });
+    expect(partShape([...sections, takeawayBlock("Fatto.")].join("\n\n"), { ...first, reviewed: true }).ok).toBe(false);
+  });
+
+  it("finds a writer's note on its own text, and drops one that opens a second reply", () => {
+    const body = [section("A"), section("B"), checkBlock("a"), takeawayBlock("Fatto.")].join("\n\n");
+    const note = "The explanation named an option by its position, so I've rewritten it.";
+    const second = partShape(`${note}\n\n${body}`, { ...first, last: true });
+    expect(second).toMatchObject({ ok: true, flaws: [] });
+    expect(second.ok && second.markdown.startsWith("## A")).toBe(true);
+    const restarted = partShape(body.replace("## B", "Sia $f(x)=x$... più semplicemente, sia $h=1$.\n\n## B"), first);
+    expect(restarted).toMatchObject({ ok: false, problems: [expect.stringContaining("note on the writing itself")] });
+    // Ordinary sentences with the same words stay out.
+    expect(partShape(body.replace("## B", "I limiti sono 1, 2, ... e il meglio che si ottiene è 3.\n\n## B"), first).ok).toBe(true);
+  });
+
   it("rejects a heading another part already has, with case, accents and punctuation ignored", () => {
     const reply = [section("Insièmi APERTI!", 150, "a"), section("Chiusura", 150), checkBlock("a"), takeawayBlock("Fatto.")];
     const shape = partShape(reply.join("\n\n"), { ...first, headings: ["Insiemi aperti", "Distanza"] });
@@ -983,7 +1003,7 @@ describe("writePart", () => {
     expect([item.kind, item.prompt_template, item.prompt_version, item.engine_provider]).toEqual([
       "lesson",
       "lesson.part",
-      "part-7",
+      "part-8",
       "claude",
     ]);
     const body = JSON.parse(item.body_json) as { cacheKey: string; markdown: string };
@@ -1379,7 +1399,7 @@ describe("a lesson in one tool session", () => {
     await write(1);
     const retry = tool.calls[2]!;
     expect(retry.followUp).toMatch(/^Problems with your previous reply:\n- /);
-    expect(retry.followUp).toContain("Write the part again.");
+    expect(retry.followUp).toContain("Write the part again, from its first sentence");
     expect(retry.followUp).not.toContain("MARK-");
     expect(retry.session).toMatchObject({ id: "tool-session-1" });
     // A session the tool lost gets the request itself with the problems, as a one-shot always does.
@@ -1752,14 +1772,15 @@ describe("the review pass", () => {
 
   it("sends the checks' own findings to the review, which corrects them", async () => {
     const flawed = partText("2").replace(opening, "Il materiale dice che si riparte da qui.");
-    const { db, tool, write, reports, body } = await lesson(partText("1"), flawed, flawed, {
+    const { db, tool, write, reports, body } = await lesson(partText("1"), flawed, {
       defects: [defect("Il materiale dice che si riparte da qui.")],
     });
     await write(1);
     const outline = await write(2);
-    // The first reply is refused for the flaw, the second is taken as it is, and the review is told about the flaw.
-    expect(tool.calls[4]!.prompt).toContain("Problems code found in the part");
-    expect(tool.calls[4]!.prompt).toContain("Il materiale dice che");
+    // The part is not written again for the flaw: the review is told about it.
+    expect(tool.calls).toHaveLength(4);
+    expect(tool.calls[3]!.prompt).toContain("Problems code found in the part");
+    expect(tool.calls[3]!.prompt).toContain("Il materiale dice che");
     expect(reports[1]!.listed.map((listed) => listed.status)).toEqual(["applied"]);
     expect(body(outline, 2)).not.toContain("Il materiale dice");
     db.close();
