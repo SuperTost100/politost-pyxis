@@ -602,10 +602,10 @@ export function registerPlanJobs(
         const shown = shuffleChoices(q.options, q.correct, randomUnit);
         return {
           id: uuidv7(),
-          // The passages are in `sourceIds`; a mark such as [P1] in the text would show as it is.
+          // A mark such as [P1] shows as it is in a question; in the explanation it becomes a link to its source.
           stem: stripPassageRefsOutsideCode(q.stem),
           options: shown.options.map((option) => stripPassageRefsOutsideCode(option)),
-          explanation: stripPassageRefsOutsideCode(q.explanation),
+          explanation: q.explanation,
           topicId: topics[q.topicIndex]!.id,
           sourceIds: q.passageIds,
           answer: { kind: "mcq", picked: -1, correct: shown.correct },

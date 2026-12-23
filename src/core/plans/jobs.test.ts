@@ -280,7 +280,7 @@ describe("PLAN-21 durable plan build", () => {
     });
     db.close();
   });
-  it("names each file once in the topic request and takes passage marks out of the diagnostic's text", async () => {
+  it("names each file once in the topic request and takes passage marks out of the diagnostic's questions, not their explanations", async () => {
     const db = openDatabase(":memory:");
     db.prepare(
       "INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('default', ?, 1)",
@@ -321,7 +321,7 @@ describe("PLAN-21 durable plan build", () => {
     ) as { questions: Array<{ stem: string; options: string[]; explanation: string }> };
     expect(questions[0]!.stem).toBe("Quanto vale $A[P1]$?");
     expect(questions[0]!.options.toSorted()).toEqual(["a", "b", "c", "d"]);
-    expect(questions[0]!.explanation).toBe("La velocità è costante.");
+    expect(questions[0]!.explanation).toBe("La velocità è costante [P1].");
     db.close();
   });
   it("consolidates document sections and keeps their captured version on retry", async () => {
