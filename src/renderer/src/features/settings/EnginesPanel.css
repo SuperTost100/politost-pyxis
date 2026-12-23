@@ -197,6 +197,20 @@
   flex: none;
   white-space: nowrap;
 }
+/* With no tool connected, one line in place of the menus. */
+.engines-nomodel {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 18px 16px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+}
+.engines-nomodel p {
+  margin: 0;
+  font-size: calc(14px * var(--text-scale, 1));
+}
 .engines-feature-table {
   container-type: inline-size;
   margin-top: var(--space-3);

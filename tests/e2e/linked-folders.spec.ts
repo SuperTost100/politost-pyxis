@@ -93,7 +93,7 @@ async function toMaterial(page: Page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByLabel("Nome", { exact: true }).fill("Ada");
   await button(page, "Continua").click();
-  await button(page, /^(Lo faccio dopo|Continua)$/).click();
+  await button(page, "Lo faccio dopo").click();
   await expect(title(page)).toHaveText("Dove tieni il materiale di studio?");
 }
 
@@ -312,7 +312,7 @@ test("Setup again opens on the linked folders, renames a subject in place, adds 
     await expect(page.locator("[aria-current=step]")).toHaveText("Passo 1 di 3: 1 · Tu");
     await expect(page.getByLabel("Nome", { exact: true })).toHaveValue("Ada");
     await button(page, "Continua").click();
-    await button(page, /^(Lo faccio dopo|Continua)$/).click();
+    await button(page, "Lo faccio dopo").click();
 
     // The material step opens on what is linked already, with the names the student confirmed.
     await expect(page.locator("[aria-current=step]")).toHaveText("Passo 3 di 3: 3 · Il materiale");

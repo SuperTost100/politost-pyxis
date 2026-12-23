@@ -51,6 +51,7 @@ import {
 } from "./attachments";
 import { attachQueue, drafts, syncDraftFiles, useDraftFiles, useFilePreviews, useFileViews } from "./draftSession";
 import { mergeFiles, type Preview } from "./draftFiles";
+import { LostImportsLine } from "../lost-imports/LostImports";
 import { ChatHeader } from "./ChatHeader";
 import { pastedPng } from "./paste";
 import { answerPreview, replyPlainText } from "./replyText";
@@ -1265,13 +1266,16 @@ export function AskPage() {
           </div>
         </div>
       ) : !conversation ? (
-        <div className="ask-greeting">
-          <h1 className="display">
-            {name
-              ? t(`ask.greetingNamed.${part}`, { name })
-              : t(`ask.greeting.${part}`)}
-          </h1>
-        </div>
+        <>
+          {home ? <LostImportsLine /> : null}
+          <div className="ask-greeting">
+            <h1 className="display">
+              {name
+                ? t(`ask.greetingNamed.${part}`, { name })
+                : t(`ask.greeting.${part}`)}
+            </h1>
+          </div>
+        </>
       ) : (
         <div className="ask-thread">
           <h1 className="visually-hidden">{t("doors.ask")}</h1>

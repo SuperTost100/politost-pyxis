@@ -535,7 +535,7 @@ test("A linked file keeps the kind the student chose when its folder is read aga
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByLabel("Nome", { exact: true }).fill("Ada");
     await page.getByRole("button", { name: "Continua", exact: true }).click();
-    await page.getByRole("button", { name: /^(Lo faccio dopo|Continua)$/ }).click();
+    await page.getByRole("button", { name: "Lo faccio dopo", exact: true }).click();
     await page.getByRole("button", { name: "Una cartella per ogni materia", exact: true }).click();
     await app.evaluate(({ dialog }, answer) => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: answer })) as typeof dialog.showOpenDialog;
