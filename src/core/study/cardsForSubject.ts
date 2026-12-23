@@ -191,6 +191,7 @@ export async function proposeSubjectCards(
     });
   const result = await generate({
     selection,
+    lowEffort: "cards",
     run,
     signal,
     schema,
