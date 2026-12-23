@@ -144,7 +144,8 @@ async function addAgain(client: QueryClient, place: LostPlace): Promise<void> {
     await invoke("sources.sortSubjects", { sourceIds: sorting.slice(from, from + 2000) }).catch(reportError);
   void client.invalidateQueries({ queryKey: ["sources"] });
   void client.invalidateQueries({ queryKey: ["jobs"] });
-  const now = await client.fetchQuery({ ...lostImportsQuery, staleTime: 0 }).catch(() => []);
+  // Without an answer, the imports of the files that did not go in count as still on record, so they can be tried again.
+  const now = await client.fetchQuery({ ...lostImportsQuery, staleTime: 0 }).catch(() => (problems.length ? batches : []));
   // Stopped with files to go: the offer is back, with the ones left.
   if (stopped || added.length + reused + problems.length === 0) return setRun(null);
   setRun({

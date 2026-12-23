@@ -167,8 +167,11 @@ function useKept(state: string) {
   const box = useRef<HTMLDivElement>(null);
   const inside = useRef(false);
   useEffect(() => {
-    if (inside.current && !box.current?.contains(document.activeElement))
+    // Only a focus that went with its button: a student who is writing in the chat by now keeps it there.
+    if (inside.current && (document.activeElement ?? document.body) === document.body)
       box.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+    // The pointer that was on it before the run was over does not enter it again.
+    if (box.current?.matches(":hover")) holdDone(true);
   }, [state]);
   // Taken off the page under the pointer or the focus, it never hears them leave.
   useEffect(() => () => holdDone(false), []);

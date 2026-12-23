@@ -86,13 +86,19 @@ test("files a crash left out of an import are offered at the next start, and go 
     await expect(line.getByRole("status")).toContainText("1 di 2: derivate.txt");
     await expect(line.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
     await expect(line.getByRole("button", { name: "Ferma" })).toBeFocused();
+    // The student goes on writing, with the pointer left on the line.
+    await line.hover();
+    await page.getByRole("textbox").first().focus();
     await expect(line.getByRole("status")).toContainText("2 di 2: integrali.txt");
     await expect(line.getByRole("status")).toHaveText("2 file aggiunti alla Libreria.");
     await expectNoAxeViolations(page, { include: [".px-lost"] });
     expect(await titles(page)).toEqual(["derivate", "integrali", "limiti", "serie"]);
-    // The pointer or the focus holds it, so the student can still reach its link. It leaves once both are elsewhere.
+    // The keyboard stays where the student is writing.
+    await expect(page.getByRole("textbox").first()).toBeFocused();
+    // It would leave after 6 seconds. The pointer has been on it since before it was over, and holds it until it goes.
+    await page.waitForTimeout(7000);
+    await expect(line.getByRole("status")).toHaveText("2 file aggiunti alla Libreria.");
     await page.mouse.move(640, 700);
-    await page.getByRole("textbox").first().focus();
     await expect(line).toHaveCount(0, { timeout: 15000 });
     await app.close();
 

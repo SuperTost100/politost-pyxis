@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Database } from "better-sqlite3";
 import { openDatabase } from "../db/connection";
 import { addFileGrants, attachRendererPort, bindRunner, bindSources } from "../ipc/server";
@@ -57,6 +57,8 @@ function core() {
     });
   };
   start();
+  // Before the folder goes: Windows cannot remove a database that is still open.
+  onTestFinished(() => void db.close());
   const request = (name: string, input: unknown) =>
     new Promise<Reply>((resolve) => {
       settle = resolve;
