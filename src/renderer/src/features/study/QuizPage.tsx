@@ -1270,9 +1270,14 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
   const sheet =
     !showIntro && !noAnswers && !finalResult && !gradingStarted && (loadingAttempt || writing || Boolean(question));
   const errorBox = error ? (
-    <ErrorState details={errorDetails(error)} action={engineFailure?.action}>
+    // With no AI connected nothing went wrong: it is said in amber, as on the other pages.
+    <Notice
+      tone={errorKey === "engines.errors.engine-missing" ? "warning" : "danger"}
+      details={errorDetails(error)}
+      action={engineFailure?.action}
+    >
       {engineFailure?.action ? engineFailure.text : t(errorKey, { defaultValue: t("quiz.error") })}
-    </ErrorState>
+    </Notice>
   ) : null;
   return (
     <StudyLayout
@@ -1496,7 +1501,9 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
               </>
             )
           }
-        />
+        >
+          {errorBox}
+        </ActivityIntro>
       ) : sheet && (!question || loadingAttempt) ? (
         answerSheet(
           <div className="px-qz-sheet" aria-busy={loadingAttempt || undefined}>
@@ -1678,10 +1685,19 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
         />
       ) : question ? (
         answerSheet(questionCard(question))
+      ) : diagnostic ? (
+        <section className="px-quiz-wait">
+          <Notice tone="info">{t("quiz.emptyDiagnostic")}</Notice>
+          <span className="px-quiz-footer-main">
+            <Button shape="round" size="large" onClick={() => returnTo(back, `/plans/${planId ?? ""}`, navigate)}>
+              {t("places.backToExam")}
+            </Button>
+          </span>
+        </section>
       ) : (
         <p className="small">{t("quiz.empty")}</p>
       )}
-      {sheet ? null : errorBox}
+      {sheet || showIntro ? null : errorBox}
     </StudyLayout>
   );
 }

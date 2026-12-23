@@ -756,7 +756,7 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
         { id: "f1", parent: "f", label: "Attrito" },
         { id: "f2", parent: "f", label: "Peso" },
       ],
-      links: [["f1", "f2", "si oppone a"]] as const,
+      links: [{ from: "f1", to: "f2", label: "si oppone a" }],
     };
     const big = {
       title: "Meccanica",
@@ -843,19 +843,6 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
     await expect(nodes).toHaveCount(big.nodes.length);
     await expect(line).toHaveText(/^41 concetti, zoom \d+%Torna alla vista leggibile$/);
     expect(await outOfSight(page)).toEqual([]);
-    // An edit made there keeps the whole map on screen, at the zoom that now takes.
-    const wide = await viewZoom(page);
-    await page.locator('.react-flow__node[data-id="a0"]').click();
-    await page.keyboard.press("Delete");
-    await expect(nodes).toHaveCount(big.nodes.length - 10);
-    await expect.poll(() => viewZoom(page)).toBeGreaterThan(wide + 0.01);
-    await mapAtRest(page);
-    expect(await outOfSight(page)).toEqual([]);
-    await page.getByRole("button", { name: "Annulla", exact: true }).first().click();
-    await expect(nodes).toHaveCount(big.nodes.length);
-    await expect.poll(() => viewZoom(page)).toBeCloseTo(wide, 2);
-    await mapAtRest(page);
-    expect(await outOfSight(page)).toEqual([]);
     await line.getByRole("button", { name: "Torna alla vista leggibile" }).click();
     await mapAtRest(page);
     await expect(nodes).toHaveCount(5);
@@ -902,8 +889,22 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
     });
     expect(opening).toBe("hidden");
 
-    // The line in the corner goes with the last closed branch, also when the branch itself is deleted.
     await openAll(page);
+    // An edit made with the whole map open keeps it on screen, at the zoom that now takes.
+    const wide = await viewZoom(page);
+    await page.locator('.react-flow__node[data-id="a0"]').click();
+    await page.keyboard.press("Delete");
+    await expect(nodes).toHaveCount(big.nodes.length - 10);
+    await expect.poll(() => viewZoom(page)).toBeGreaterThan(wide + 0.01);
+    await mapAtRest(page);
+    expect(await outOfSight(page)).toEqual([]);
+    await page.getByRole("button", { name: "Annulla", exact: true }).first().click();
+    await expect(nodes).toHaveCount(big.nodes.length);
+    await expect.poll(() => viewZoom(page)).toBeCloseTo(wide, 2);
+    await mapAtRest(page);
+    expect(await outOfSight(page)).toEqual([]);
+
+    // The line in the corner goes with the last closed branch, also when the branch itself is deleted.
     await fold("a0").click();
     await mapAtRest(page);
     await expect(line).toHaveText(/^Mostro/);

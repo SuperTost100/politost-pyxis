@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { endsWithMainWindow, firstWindowHold, needsMainWindow, windowAction } from "./main-window";
+import { endsWithMainWindow, firstWindowHold, leastHeight, needsMainWindow, windowAction, windowToKeep } from "./main-window";
 
 describe("the main window", () => {
   it("ends the app when it closes on Windows and Linux, and not on macOS", () => {
@@ -17,6 +17,39 @@ describe("the main window", () => {
   it("is left to startup before it has made the first, which may still be copying the old profile's settings", () => {
     expect(needsMainWindow(null, false)).toBe(false);
     expect(needsMainWindow({ isDestroyed: () => true }, false)).toBe(false);
+  });
+});
+
+describe("the size kept for the next start", () => {
+  const now = { x: -8, y: -8, width: 1296, height: 768 };
+  const normal = { x: 150, y: 60, width: 900, height: 680 };
+  const win = (state: "maximized" | "full" | "minimized" | "plain") => ({
+    isMaximized: () => state === "maximized",
+    isFullScreen: () => state === "full",
+    isMinimized: () => state === "minimized",
+    getBounds: () => now,
+    getNormalBounds: () => normal,
+  });
+
+  it("is the size a maximised window goes back to, with the word that it was maximised", () => {
+    expect(windowToKeep(win("maximized"))).toEqual({ ...normal, maximized: true });
+  });
+
+  it("is the size a full-screen or minimised window goes back to", () => {
+    expect(windowToKeep(win("full"))).toEqual(normal);
+    expect(windowToKeep(win("minimized"))).toEqual(normal);
+  });
+
+  it("is the window's own otherwise, also at the side of the screen", () => {
+    expect(windowToKeep(win("plain"))).toEqual(now);
+  });
+});
+
+describe("the least height", () => {
+  it("is 640, and less on a screen whose free height is less", () => {
+    expect(leastHeight([{ workArea: { height: 1040 } }])).toBe(640);
+    // 1280 × 800 at 125%: 640 high, 48 of them the taskbar's.
+    expect(leastHeight([{ workArea: { height: 1040 } }, { workArea: { height: 592 } }])).toBe(592);
   });
 });
 

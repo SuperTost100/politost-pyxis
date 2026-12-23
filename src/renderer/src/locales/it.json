@@ -1489,6 +1489,8 @@
     "instructionPlaceholder": "Per esempio «solo i teoremi, con le dimostrazioni»",
     "asked": "«{{text}}»",
     "create": "Crea la mappa",
+    "openExisting": "Apri la mappa",
+    "openExistingHint": "C'è già una mappa. Per averne un'altra, scrivi come la vuoi.",
     "actionsFor": "Altro su {{title}}"
   },
   "lesson": {
@@ -1840,6 +1842,7 @@
     "actionFailed": "L’azione non è riuscita. Riprova.",
     "start": "Inizia",
     "empty": "Questa sessione non contiene domande.",
+    "emptyDiagnostic": "Questo esame non ha ancora domande per il test. Parti dalla prima lezione.",
     "true": "Vero",
     "false": "Falso",
     "types": "Tipi di domanda",

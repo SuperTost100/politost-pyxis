@@ -1489,6 +1489,8 @@
     "instructionPlaceholder": "For example “only the theorems, with proofs”",
     "asked": "“{{text}}”",
     "create": "Build the map",
+    "openExisting": "Open the map",
+    "openExistingHint": "There is already a map. To get another one, say how you want it.",
     "actionsFor": "More for {{title}}"
   },
   "lesson": {
@@ -1840,6 +1842,7 @@
     "actionFailed": "This action failed. Try again.",
     "start": "Start",
     "empty": "There are no questions in this session.",
+    "emptyDiagnostic": "This exam has no questions for the test yet. Start from the first lesson.",
     "true": "True",
     "false": "False",
     "types": "Question types",

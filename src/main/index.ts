@@ -11,7 +11,7 @@ import {
 import { MAX_DROPPED_FILES, SOURCE_EXTENSIONS } from "../shared/source-types";
 import { MAX_LINK_PATHS } from "../shared/linked-folders";
 import { fetchPlanText } from "./plan-fetch";
-import { endsWithMainWindow, firstWindowHold, needsMainWindow, windowAction } from "./main-window";
+import { endsWithMainWindow, firstWindowHold, leastHeight, needsMainWindow, windowAction, windowToKeep } from "./main-window";
 import { isPlanFileName, planFileFromArgv, readOpenedPlan } from "./plan-open";
 import { openTerminal } from "./terminal";
 import { stageWorkspaceMove, switchWorkspace } from "./workspace-move";
@@ -659,18 +659,21 @@ function savedWindowBounds(): {
   height: number;
   x?: number;
   y?: number;
+  maximized: boolean;
 } {
   const saved = readJson<{
     width?: number;
     height?: number;
     x?: number;
     y?: number;
+    maximized?: boolean;
   }>(userFile("window.json"));
+  const maximized = saved?.maximized === true;
   const width = saved?.width ?? 1280;
   const height = saved?.height ?? 832;
   const x = saved?.x;
   const y = saved?.y;
-  if (x == null || y == null) return { width, height };
+  if (x == null || y == null) return { width, height, maximized };
   const visible = screen.getAllDisplays().some((display) => {
     const area = display.workArea;
     const overlapW =
@@ -679,18 +682,18 @@ function savedWindowBounds(): {
       Math.min(y + height, area.y + area.height) - Math.max(y, area.y);
     return overlapW > 80 && overlapH > 80;
   });
-  return visible ? { width, height, x, y } : { width, height };
+  return visible ? { width, height, x, y, maximized } : { width, height, maximized };
 }
 
 function createWindow(route?: string): void {
   const hiddenTest = e2eSeam() && process.env["PYXIS_E2E_HIDDEN"] === "1";
-  const bounds = savedWindowBounds();
+  const { maximized, ...bounds } = savedWindowBounds();
   const theme = resolvedTheme();
   mainWindow = new BrowserWindow({
     ...bounds,
     // Half of a 1280 px screen, so Pyxis fits beside another window.
     minWidth: 640,
-    minHeight: 640,
+    minHeight: leastHeight(screen.getAllDisplays()),
     show: false,
     backgroundColor: theme === "dark" ? "#0d1015" : "#f5f4ef",
     title: "Pyxis",
@@ -712,7 +715,8 @@ function createWindow(route?: string): void {
     },
   });
 
-  if (!hiddenTest) mainWindow.once("ready-to-show", () => mainWindow?.show());
+  // `maximize` also shows the window.
+  if (!hiddenTest) mainWindow.once("ready-to-show", () => (maximized ? mainWindow?.maximize() : mainWindow?.show()));
   // Electron gives a page no right-click menu: this is the one for text (edit items, spelling, Copia on a selection), in
   // the app's language. The window's own menus prevent the page's `contextmenu`, and Chromium then sends no event here.
   const contents = mainWindow.webContents;
@@ -732,8 +736,7 @@ function createWindow(route?: string): void {
 
   const saveBounds = (): void => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    const bounds = mainWindow.getBounds();
-    writeFileSync(userFile("window.json"), JSON.stringify(bounds));
+    writeFileSync(userFile("window.json"), JSON.stringify(windowToKeep(mainWindow)));
   };
   // Moving or resizing fires many events a second; write once the window settles, and once more on close.
   let boundsTimer: NodeJS.Timeout | undefined;

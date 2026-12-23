@@ -28,6 +28,30 @@ export function windowAction(main: { isDestroyed(): boolean } | null, startupDon
   return startupDone ? "create" : "wait";
 }
 
+type Box = { x: number; y: number; width: number; height: number };
+type KeptWindow = {
+  isMaximized(): boolean;
+  isFullScreen(): boolean;
+  isMinimized(): boolean;
+  getBounds(): Box;
+  getNormalBounds(): Box;
+};
+
+/**
+ * What `window.json` keeps of the window, for the next start. A maximised, full-screen or minimised window has the size it
+ * goes back to, and says that it was maximised: its own bounds reach past the screen's edges on Windows. A window placed
+ * at the screen's side keeps the bounds it has there.
+ */
+export function windowToKeep(win: KeptWindow): Box & { maximized?: true } {
+  if (win.isMaximized()) return { ...win.getNormalBounds(), maximized: true };
+  return win.isFullScreen() || win.isMinimized() ? win.getNormalBounds() : win.getBounds();
+}
+
+/** The least height the window can take: 640, or the free height of the lowest screen, where 640 would go under the taskbar. */
+export function leastHeight(displays: Array<{ workArea: { height: number } }>): number {
+  return Math.min(640, ...displays.map((display) => display.workArea.height));
+}
+
 /**
  * Tests only: the file `PYXIS_E2E_FIRST_WINDOW_HOLD` names, while startup has to wait for it to go before it makes its
  * first window. Nothing outside a run with PYXIS_E2E=1 reads it.
