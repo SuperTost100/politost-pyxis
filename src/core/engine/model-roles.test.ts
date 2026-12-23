@@ -304,16 +304,17 @@ describe("a tool only runs its maker's models", () => {
 });
 
 describe("the calls that run at the lowest effort, as data", () => {
-  it("gives the outline and a lesson's parts to every tool, the quiz to Antigravity and Claude, and its check and the exercises to Claude, as the shipped file says", () => {
+  it("gives the outline and a lesson's parts to every tool, the quiz to Antigravity and Claude, and its check, the exercises and the flashcards to Claude, as the shipped file says", () => {
     const tools = ["claude", "codex", "antigravity", "anthropic-api", "openai-api", "ollama"];
     const running = (call: string) => tools.filter((tool) => lowEffortOn(tool, call));
     for (const call of ["outline", "part"]) expect(running(call), call).toEqual(tools);
     expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "part", "quiz"]);
-    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "part", "quiz", "quiz-check", "exercises"]);
+    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "part", "quiz", "quiz-check", "exercises", "cards"]);
     expect(running("quiz")).toEqual(["claude", "antigravity"]);
     // Measured on Claude only, so no other tool has its quizzes checked.
     expect(running("quiz-check")).toEqual(["claude"]);
-    expect(running("exercises")).toEqual(["claude"]);
+    // The exercises and the flashcards too: the other tools keep those calls at the task's level.
+    for (const call of ["exercises", "cards"]) expect(running(call), call).toEqual(["claude"]);
     expect(lowEffortOn("antigravity", "chat")).toBe(false);
   });
 

@@ -380,7 +380,7 @@ describe("prompt templates", () => {
 
   it("asks for flashcards about the subject, never about the book", () => {
     // A chapter's opening passage lists its objectives and prerequisites; a card about those tests the book, not the subject.
-    expect(loadTemplate("cards.generate").version).toBe("cards-5");
+    expect(loadTemplate("cards.generate").version).toBe("cards-6");
     const body = loadTemplate("cards.generate").body;
     expect(body).toContain("Test the subject, not the book");
     for (const word of ["objectives", "prerequisites", "structure"]) expect(body).toContain(word);
