@@ -6,6 +6,7 @@ import { Dialog } from "../../components/Dialog";
 import { Notice } from "../../components/Notice";
 import { invoke } from "../../lib/ipc";
 import { pastPapersQuery, sourcesQuery } from "../../lib/queries";
+import { useSourceNames } from "../../lib/sourceNames";
 import { refreshPlan } from "../../lib/refreshPlan";
 import { attachableSources, sourcesUnreadable } from "./examSettingsData";
 import { LibraryPanel } from "../home/LibraryPanel";
@@ -30,6 +31,7 @@ export function AttachSourcesDialog({
   const client = useQueryClient();
   const library = useQuery({ ...sourcesQuery, enabled: open, refetchInterval: open ? 1000 : false });
   const pastPapers = useQuery({ ...pastPapersQuery(planId), enabled: open && !!planId });
+  const names = useSourceNames({ enabled: open });
   const [selected, setSelected] = useState<string[]>([]);
   const [importOpen, setImportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -98,7 +100,7 @@ export function AttachSourcesDialog({
             getCheckboxProps: (source) => ({
               disabled: busy || source.status !== "ready",
               name: source.title,
-              "aria-label": source.title,
+              "aria-label": names.name(source),
             }),
           }}
           columns={[
@@ -106,7 +108,8 @@ export function AttachSourcesDialog({
             {
               title: t("sources.typeColumn"),
               dataIndex: "kind",
-              render: (kind: string) => t(`sources.kind.${kind}`, { defaultValue: kind }),
+              render: (kind: string, source) =>
+                [t(`sources.kind.${kind}`, { defaultValue: kind }), ...names.beyondType(source.id)].join(" · "),
             },
             {
               title: t("sources.statusColumn"),

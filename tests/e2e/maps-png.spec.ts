@@ -81,7 +81,7 @@ function readProbes(page: Page): Promise<Probes> {
     const rgb = (value: string) => (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number) as [number, number, number];
     const inside = (box: DOMRect, x: number, y: number, margin: number) =>
       x > box.left - margin && x < box.right + margin && y > box.top - margin && y < box.bottom + margin;
-    const covers = [...canvas.querySelectorAll(".px-concept-node, .px-map-strip, .px-concept-fold")].map((el) =>
+    const covers = [...canvas.querySelectorAll(".px-concept-node, .px-map-strip, .px-map-levels, .px-concept-fold")].map((el) =>
       el.getBoundingClientRect(),
     );
     const paths = [...canvas.querySelectorAll<SVGPathElement>(".px-tree-edge .react-flow__edge-path")];
@@ -98,7 +98,7 @@ function readProbes(page: Page): Promise<Probes> {
         points.push({ x: x - at.left, y: y - at.top });
       }
     }
-    const controls = [...canvas.querySelectorAll(".px-map-strip, .px-concept-fold")].map((el) => {
+    const controls = [...canvas.querySelectorAll(".px-map-strip, .px-map-levels, .px-concept-fold")].map((el) => {
       const box = el.getBoundingClientRect();
       return {
         what: el.className.toString(),
@@ -348,11 +348,24 @@ async function start() {
 /** Picks Esporta > Solo quello che vedi and returns the saved picture, in base64. */
 async function exportView(page: Page, saved: string) {
   rmSync(saved, { force: true });
+  // Whether the canvas itself is animated while the export waits for its frame. The picture can hold it so: its colours
+  // were one level off on an Intel Mac, and its text was smoothed in grey on Windows. The observer runs as soon as the
+  // export has marked the canvas and started to wait.
+  await page.evaluate(() => {
+    const canvas = document.querySelector(".px-map-canvas")!;
+    const seen: string[] = [];
+    Object.assign(window, { exportCanvas: seen });
+    new MutationObserver((_, observer) => {
+      seen.push(canvas.getAnimations().length ? "animated" : "still");
+      observer.disconnect();
+    }).observe(canvas, { attributeFilter: ["data-exporting"] });
+  });
   await page.locator(".px-map-actions").getByRole("button", { name: "Altro", exact: true }).click();
   await clickSettled(page, page.getByRole("menuitem", { name: "Esporta" }));
   await clickSettled(page, page.getByRole("menuitem", { name: "Solo quello che vedi" }));
   await expect(page.getByText("File salvato")).toBeVisible();
   expect(existsSync(saved)).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { exportCanvas: string[] }).exportCanvas)).toEqual(["still"]);
   return readFileSync(saved).toString("base64");
 }
 
@@ -366,7 +379,7 @@ async function exportView(page: Page, saved: string) {
 async function plainCanvas(page: Page) {
   await page.addStyleTag({
     content:
-      ".px-map-strip, .px-concept-fold, .react-flow__handle, .ant-message { visibility: hidden !important; } * { transition: none !important; }",
+      ".px-map-strip, .px-map-levels, .px-concept-fold, .react-flow__handle, .ant-message { visibility: hidden !important; } * { transition: none !important; }",
   });
   const session = await page.context().newCDPSession(page);
   try {

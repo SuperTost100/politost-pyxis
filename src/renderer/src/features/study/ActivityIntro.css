@@ -144,6 +144,10 @@
 .px-intro-actions .ant-btn {
   min-width: 132px;
 }
+.px-intro-reason {
+  justify-content: center;
+  margin-top: var(--space-3);
+}
 .px-intro-starting {
   margin: var(--space-3) 0 0;
   color: var(--ink-muted);

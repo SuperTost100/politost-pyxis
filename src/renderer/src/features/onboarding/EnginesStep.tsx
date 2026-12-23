@@ -1,20 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "antd";
-import { CircleCheck, SlidersHorizontal } from "lucide-react";
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { createPortal } from "react-dom";
+import { SlidersHorizontal } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { RequestOutput } from "@shared/ipc";
 import {
-  installCommand,
-  installers,
   isInstallable,
   offersPage,
   type InstallableProvider,
@@ -28,7 +18,6 @@ import { EngineRow } from "../../components/EngineRow";
 import { EngineUseChoice, engineBox } from "../../components/EngineUseChoice";
 import { LocalModelCard, useLocalModel } from "../../components/LocalModel";
 import { Notice } from "../../components/Notice";
-import { useProviderSetup } from "../../components/ProviderSetup";
 import {
   engineStatus,
   keyStatus,
@@ -37,6 +26,7 @@ import {
 import { useEngineNames } from "../../lib/useEngineNames";
 import { invoke } from "../../lib/ipc";
 import { useEngineSetup } from "../settings/useEngineSetup";
+import { AiToolRow, type Tool } from "./AiToolRow";
 import "../settings/EnginesPanel.css";
 
 type Engine = RequestOutput<"engines.overview">[number];
@@ -45,16 +35,11 @@ type Engine = RequestOutput<"engines.overview">[number];
  * The AI tools setup offers, named after the account the student has rather than the program Pyxis runs (`TOOL_NAMES`,
  * the same names as in Settings): Codex is ChatGPT and Antigravity is Gemini.
  */
-const tools = [
+const tools: readonly Tool[] = [
   { engine: "claude", name: TOOL_NAMES.claude!, copy: "claude" },
   { engine: "codex", name: TOOL_NAMES.codex!, copy: "chatgpt" },
   { engine: "antigravity", name: TOOL_NAMES.antigravity!, copy: "gemini" },
-] as const satisfies ReadonlyArray<{
-  engine: InstallableProvider;
-  name: string;
-  copy: string;
-}>;
-type Tool = (typeof tools)[number];
+];
 
 /** The name setup shows for an engine: the tool's name for a CLI, the engine's own for an API key. */
 function toolName(row: Pick<Engine, "id" | "name">): string {
@@ -65,10 +50,8 @@ function toolName(row: Pick<Engine, "id" | "name">): string {
 export type EnginesState = {
   /** Some engine is ready and confirmed, or the local model is on. Null until the engines are read. */
   ready: boolean | null;
-  /** The notice of what leaves this computer waits for "I understand", the step's primary action then. */
+  /** The notice of what leaves this computer waits for "I understand", which Continue waits for too. */
   notice: boolean;
-  /** A tool's card offers install or sign-in as the step's primary action. */
-  picking: boolean;
   /** The tools that are connected, by name, for the title. */
   connected: string[];
   /** Every AI tool setup offers is already connected, so there is no other AI left to invite. */
@@ -76,10 +59,10 @@ export type EnginesState = {
 };
 
 /**
- * The AI step of setup: one card per tool with its real state (connected, not connected, sign-in needed or expired).
- * Picking a card offers "Install and sign in" there, and what the install or sign-in needs next (the command it runs,
- * its output, a code, a terminal) shows below the cards. With an engine connected, the other cards offer to connect
- * one more. "Advanced" holds which engines Pyxis may use, the model each one gets and the local model. The step never
+ * The AI step of setup: one list with a row per tool and its real state. The picked row opens in place on the install
+ * and the sign-in (`AiToolRow`), and with one tool connected the others are offered as a second. Under the list, what
+ * leaves this computer, which the student confirms once a tool is connected. "Advanced" holds which engines Pyxis may
+ * use, the model each one gets and the local model. The step never
  * calls a model: core picks the models (`engines.autoConfigure`). On a rerun (`again`) the engines the student already
  * set up stay as they are: Pyxis recomputes the automatic choices only if the set of ready engines changes while the
  * screen is open.
@@ -134,10 +117,8 @@ export function EnginesStep({
   const connectedNames = tools
     .filter((tool) => connected(rows.find((row) => row.id === tool.engine)))
     .map((tool) => tool.name);
-  // The picked card's own button is the step's primary action until an engine is ready.
+  // The picked row's sign-in is the step's primary action until an engine is ready.
   const pickPrimary = usable.length === 0 && !localOn && !noticeOpen;
-  const picking =
-    engine !== null && !connected(rows.find((row) => row.id === engine));
 
   const ready = overview.isSuccess
     ? (usableKey !== "" || localOn) && toAcknowledge.length === 0
@@ -149,11 +130,10 @@ export function EnginesStep({
     onState({
       ready,
       notice: noticeOpen,
-      picking,
       connected: connectedKey ? connectedKey.split("\n") : [],
       allConnected,
     });
-  }, [ready, noticeOpen, picking, connectedKey, allConnected, onState]);
+  }, [ready, noticeOpen, connectedKey, allConnected, onState]);
 
   const openedWith = useRef<string | null>(null);
   // Let core choose the models once the set of usable engines is known, and again when it changes.
@@ -195,9 +175,8 @@ export function EnginesStep({
     }
   }
 
-  // The picked card's button goes into the card, and the rest of its setup below the cards.
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const [panel, setPanel] = useState<HTMLElement | null>(null);
+  const named = (list: Engine[]) =>
+    list.map((row) => ({ ...row, name: toolName(row) }));
   const openOffers = () =>
     void window.pyxis.openExternal(offersPage(i18n.language));
   const advancedOpen = advanced ?? (allowed !== null || localOn);
@@ -213,60 +192,44 @@ export function EnginesStep({
       {overview.isError ? (
         <Notice tone="danger">{t("engines.loadFailed")}</Notice>
       ) : null}
-      {/* The cards show the same thing; this line tells a screen reader what was found once the engines are read. */}
+      {/* The rows show the same thing; this line tells a screen reader what was found once the engines are read. */}
       <p className="visually-hidden" role="status">
         {found ?? ""}
       </p>
-      {overview.isSuccess ? (
-        <ul className="px-tools" aria-label={t("onboarding.ai.listLabel")}>
-          {tools.map((tool) => {
-            const row = rows.find((item) => item.id === tool.engine);
-            const isPicked = engine === tool.engine;
-            return (
-              <ToolCard
-                key={tool.engine}
-                tool={tool}
-                row={row}
-                done={connected(row)}
-                picked={isPicked}
-                others={connectedNames.length > 0}
-                onPick={() => setPicked(tool.engine)}
-                onPlans={openOffers}
-                slotRef={isPicked ? setSlot : undefined}
-              />
-            );
-          })}
-        </ul>
-      ) : null}
-      <div ref={setPanel} className="px-tool-panel-slot" />
-      {engine ? (
-        <PickedTool
-          key={engine}
-          tool={tools.find((tool) => tool.engine === engine)!}
-          row={rows.find((row) => row.id === engine)}
-          onChanged={refresh}
-          primary={pickPrimary}
-          slot={slot}
-          panel={panel}
-        />
-      ) : null}
-      {noticeOpen ? (
-        <ScrollIntoView>
+      {/* Kept through a reading that fails, so a sign-in under way is not dropped with its row. */}
+      {overview.data ? (
+        <>
+          <ul className="px-ai-list" aria-label={t("onboarding.ai.listLabel")}>
+            {tools.map((tool) => {
+              const row = rows.find((item) => item.id === tool.engine);
+              return (
+                <AiToolRow
+                  key={tool.engine}
+                  tool={tool}
+                  row={row}
+                  done={connected(row)}
+                  picked={engine === tool.engine}
+                  others={connectedNames.length > 0}
+                  primary={pickPrimary}
+                  readAt={overview.dataUpdatedAt}
+                  onPick={() => setPicked(tool.engine)}
+                  onClose={() =>
+                    // Only this row: another one may be signing in.
+                    setPicked((now) => (now === tool.engine ? null : now))
+                  }
+                  onPlans={openOffers}
+                  onChanged={refresh}
+                />
+              );
+            })}
+          </ul>
           <EngineNoticePanel
-            engines={toAcknowledge.map((row) => ({
-              ...row,
-              name: toolName(row),
-            }))}
-            onDone={() =>
-              void client.invalidateQueries({ queryKey: ["engines"] })
-            }
+            waiting={named(toAcknowledge)}
+            confirmed={named(
+              usable.filter((row) => !toAcknowledge.includes(row)),
+            )}
           />
-        </ScrollIntoView>
-      ) : null}
-      {usable.length === 0 ? (
-        <p className="small engines-hint">
-          {t("onboarding.engines.disclosure")}
-        </p>
+        </>
       ) : null}
       {overview.isSuccess ? (
         <div className="px-onboarding-advanced">
@@ -345,337 +308,6 @@ export function EnginesStep({
           ) : null}
         </div>
       ) : null}
-    </div>
-  );
-}
-
-/** One tool: its name, what account it needs, a link to the plans and its state, with the picked card's button. */
-function ToolCard({
-  tool,
-  row,
-  done,
-  picked,
-  others,
-  onPick,
-  onPlans,
-  slotRef,
-}: {
-  tool: Tool;
-  row: Engine | undefined;
-  done: boolean;
-  picked: boolean;
-  /** Another tool is connected, so this one is offered as a second. */
-  others: boolean;
-  onPick: () => void;
-  onPlans: () => void;
-  slotRef?: (element: HTMLElement | null) => void;
-}) {
-  const { t } = useTranslation();
-  const status = row ? engineStatus(row) : null;
-  // A tool that is installed but needs a sign-in, or whose sign-in expired, says so in the words of the engine list.
-  const outdated = !done && row?.outdated === true;
-  const state = done
-    ? t("onboarding.ai.state.connected")
-    : outdated || (status && status.fix === "signIn")
-      ? t(status!.label)
-      : others
-        ? t("onboarding.ai.state.more")
-        : t("onboarding.ai.state.off");
-  const className = [
-    "px-tool",
-    picked && !done ? "is-picked" : "",
-    done ? "is-done" : "",
-    !done && others && status?.fix !== "signIn" ? "is-more" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-  return (
-    <li className={className}>
-      <h2 className="px-tool-name">
-        {done ? (
-          tool.name
-        ) : (
-          <button
-            type="button"
-            className="px-tool-pick"
-            aria-pressed={picked}
-            disabled={outdated}
-            onClick={onPick}
-          >
-            {tool.name}
-          </button>
-        )}
-      </h2>
-      <div className="px-tool-desc">
-        {done ? (
-          <p>
-            {t("onboarding.ai.signedInWith", {
-              account: tool.engine === "antigravity" ? "Google" : tool.name,
-            })}
-          </p>
-        ) : (
-          <>
-            <p>
-              {outdated
-                ? t("engines.outdatedLine", { name: tool.name })
-                : t(`onboarding.ai.tools.${tool.copy}`)}
-            </p>
-            {tool.copy === "gemini" ? (
-              <p className="px-tool-free">
-                {t("onboarding.ai.tools.geminiOffers")}
-              </p>
-            ) : null}
-          </>
-        )}
-      </div>
-      {done ? (
-        <span />
-      ) : (
-        <button
-          type="button"
-          className="px-tool-plans"
-          aria-label={t("onboarding.ai.plansOf", { name: tool.name })}
-          onClick={onPlans}
-        >
-          {t("onboarding.ai.plans")}
-        </button>
-      )}
-      <div className="px-tool-action" ref={slotRef} />
-      <span className="px-tool-state">
-        {done ? <CircleCheck size={16} aria-hidden /> : null}
-        {state}
-      </span>
-    </li>
-  );
-}
-
-/**
- * Install and sign-in for the picked tool. Its main button and status go into the card, through `slot`; the command,
- * the installer's output, a code to paste, terminal steps and failures go below the cards, through `panel`, and grow
- * from the card. Keyed by engine, so picking another tool cancels a sign-in still pending, as closing it did before.
- */
-function PickedTool({
-  tool,
-  row,
-  onChanged,
-  primary,
-  slot,
-  panel,
-}: {
-  tool: Tool;
-  row: Engine | undefined;
-  onChanged: () => void;
-  primary: boolean;
-  slot: HTMLElement | null;
-  panel: HTMLElement | null;
-}) {
-  const { t } = useTranslation();
-  const provider = tool.engine;
-  const setup = useProviderSetup(provider, row, onChanged, tool.name);
-  const { install, signIn, installed, signedIn, terminalSignIn } = setup;
-  const titleId = useId();
-  const [origin, setOrigin] = useState<string | undefined>();
-  // The panel grows from the card above it.
-  useLayoutEffect(() => {
-    const card = slot?.closest(".px-tool");
-    if (!card || !panel) return;
-    const from = card.getBoundingClientRect();
-    const to = panel.getBoundingClientRect();
-    setOrigin(`${Math.round(from.left + from.width / 2 - to.left)}px 0`);
-  }, [slot, panel]);
-  if (signedIn) return null;
-
-  let action: ReactNode = null;
-  if (install.state === "running") {
-    action = (
-      <>
-        <p className="small" role="status">
-          {t("setup.install.running", { name: tool.name })}
-        </p>
-        <Button shape="round" size="small" onClick={install.cancel}>
-          {t("engines.cancel")}
-        </Button>
-      </>
-    );
-  } else if (signIn.waiting) {
-    action = (
-      <Button type="text" shape="round" size="small" onClick={signIn.cancel}>
-        {t("engines.cancel")}
-      </Button>
-    );
-  } else if (!installed) {
-    action = (
-      <>
-        <Button
-          type={primary ? "primary" : "default"}
-          shape="round"
-          onClick={() => void install.run()}
-        >
-          {t("onboarding.ai.installAndSignIn")}
-        </Button>
-        <span className="small">
-          {t(
-            terminalSignIn
-              ? "onboarding.ai.terminalNote"
-              : "onboarding.ai.opensPage",
-            { vendor: setup.vendor },
-          )}
-        </span>
-      </>
-    );
-  } else {
-    action = (
-      <>
-        <Button
-          type={primary ? "primary" : "default"}
-          shape="round"
-          onClick={() =>
-            void (terminalSignIn ? setup.openAntigravity() : signIn.start())
-          }
-        >
-          {terminalSignIn
-            ? t("onboarding.ai.terminalSignIn")
-            : t("setup.signIn.action", { account: setup.account })}
-        </Button>
-        <span className="small">
-          {t(
-            terminalSignIn
-              ? "onboarding.ai.terminalNote"
-              : "onboarding.ai.opensPage",
-            { vendor: setup.vendor },
-          )}
-        </span>
-      </>
-    );
-  }
-
-  // Below the cards: whatever the install or the sign-in needs explained, and nothing once it has nothing to say.
-  const details: ReactNode[] = [];
-  if (!installed && install.state === "idle")
-    details.push(
-      <div key="command" className="px-tool-command">
-        <p className="small">
-          {t("setup.install.body", { vendor: setup.vendor })}
-        </p>
-        <code className="code px-setup-command">
-          {installCommand(provider, window.pyxis.platform)}
-        </code>
-      </div>,
-    );
-  if (install.state === "running" && install.line)
-    details.push(
-      <p key="line" className="meta px-setup-log">
-        {install.line}
-      </p>,
-    );
-  if (install.state === "failed")
-    details.push(
-      <Notice
-        key="install-failed"
-        tone="danger"
-        details={install.detail || undefined}
-        action={{
-          label: t("setup.install.retry"),
-          onClick: () => void install.run(),
-        }}
-        secondary={{
-          label: t("setup.install.page", { vendor: setup.vendor }),
-          onClick: () =>
-            void window.pyxis.openExternal(installers[provider].page),
-        }}
-      >
-        {t("setup.install.failed", { name: tool.name })}
-      </Notice>,
-    );
-  if (installed && terminalSignIn)
-    details.push(
-      <div key="terminal-howto">
-        <ol className="px-setup-howto small">
-          <li>{t("onboarding.ai.terminal.open")}</li>
-          <li>{t("setup.antigravity.choose")}</li>
-          <li>{t("setup.antigravity.browser")}</li>
-          <li>{t("setup.antigravity.back")}</li>
-        </ol>
-        {setup.terminalNote ? (
-          <div className="px-setup-terminal">
-            <p className="small">{setup.terminalNote}</p>
-            <code className="code px-setup-command">agy</code>
-          </div>
-        ) : null}
-      </div>,
-    );
-  if (signIn.waiting && signIn.url)
-    details.push(
-      <div key="reopen" className="px-setup-actions">
-        <Button
-          shape="round"
-          onClick={() => void window.pyxis.openExternal(signIn.url!)}
-        >
-          {t("setup.signIn.reopen")}
-        </Button>
-      </div>,
-    );
-  if (signIn.codeForm) details.push(<div key="code">{signIn.codeForm}</div>);
-  if (signIn.terminal && !terminalSignIn)
-    details.push(
-      <div key="terminal" className="px-setup-terminal">
-        <p className="small">{t("engines.terminalInstructions")}</p>
-        <code className="code px-setup-command">{signIn.terminal}</code>
-      </div>,
-    );
-  if (signIn.failed)
-    details.push(
-      <Notice
-        key="signin-failed"
-        tone="danger"
-        details={signIn.detail || undefined}
-      >
-        {t("engines.signInFailed")}
-      </Notice>,
-    );
-
-  return (
-    <>
-      {slot
-        ? createPortal(
-            <div className="px-tool-action-body px-grow">
-              {action}
-              {/* Always present, so screen readers announce each new sign-in status. */}
-              <p className="small" role="status">
-                {signIn.status ?? ""}
-              </p>
-            </div>,
-            slot,
-          )
-        : null}
-      {panel && details.length
-        ? createPortal(
-            <section
-              className="px-tool-panel px-grow"
-              style={{ transformOrigin: origin }}
-              aria-labelledby={titleId}
-            >
-              <h2 className="visually-hidden" id={titleId}>
-                {t("setup.title", { name: tool.name })}
-              </h2>
-              {details}
-            </section>,
-            panel,
-          )
-        : null}
-    </>
-  );
-}
-
-/** Brings a block that just appeared into view, so a notice below the fold is not missed. */
-function ScrollIntoView({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.scrollIntoView({ block: "nearest" });
-  }, []);
-  return (
-    <div ref={ref} className="px-grow">
-      {children}
     </div>
   );
 }

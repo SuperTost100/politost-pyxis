@@ -211,7 +211,11 @@ describe("a reply to a question that came with a file", () => {
     });
     expect(result.message?.grounding).toBe("sources");
     expect(result.message?.citations).toHaveLength(1);
-    expect(readChat(db, result.chatId).at(-1)!.citations[0]).toMatchObject({ attached: true });
+    expect(readChat(db, result.chatId).at(-1)!.citations[0]).toMatchObject({
+      attached: true,
+      // The Library doesn't list the file, so the citation says what tells it from one with the same title.
+      file: { kind: "text", pages: null, addedAt: expect.any(Number) },
+    });
     db.close();
   });
 

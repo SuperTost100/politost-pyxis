@@ -582,19 +582,21 @@ function reply(concepts: string[]) {
   return {
     result: {
       kind: "map",
+      concepts: [],
       nodes: concepts.map((label, i) => ({ id: `n${i}`, label, parent: i ? "n0" : null, sources: "{{allPassages}}" })),
       edges: [],
     },
   };
 }
 /**
- * The recorded replies: a map of the whole topic is looked up by its nodes, and the maps asked for in words take the
+ * The recorded replies: a map of the whole topic is looked up by its concepts, and the maps asked for in words take the
  * entries of `asked` by the number of the model call, which also counts the whole-topic map's (so the first request in
  * words after it is `asked[1]`).
  */
 const recorded = (asked: unknown[]) =>
   JSON.stringify({
-    nodes: {
+    concepts: {
+      concepts: [],
       nodes: ["Numeri reali", "Campo ordinato", "Estremo superiore", "Estremo inferiore", "Densità", "Completezza", "Intervalli", "Valore assoluto"].map(
         (label, i) => ({ id: `n${i}`, label, parent: i ? "n0" : null, sources: "{{allPassages}}" }),
       ),

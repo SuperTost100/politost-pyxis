@@ -112,7 +112,11 @@ describe("prompt templates", () => {
       expect(loadTemplate(id).version, id).toBe("2");
     }
     // Version 6: a focused request includes only what it asks for, and a part with nothing for it says so.
-    expect(loadTemplate("map.generate").version).toBe("6");
+    // Version 7 reads a whole chapter in one call, lists what an exam asks before it places the concepts, and writes each
+    // link between branches as one line of text: as objects they took keys of the model's own, and the tool had the whole
+    // map written again.
+    expect(loadTemplate("map.generate").version).toBe("7");
+    expect(loadTemplate("map.generate").body).toContain('"edges": ["full statement | n2 -> n9: label"]');
     expect(loadTemplate("map.generate").body).toContain("one main branch");
     const mapPrompt = loadTemplate("map.generate").body;
     expect(mapPrompt).toContain("`instruction`");
@@ -125,7 +129,9 @@ describe("prompt templates", () => {
     expect(loadTemplate("map.generate").body).not.toContain("title that distinguishes");
     // Version 3 reads the SymPy mathCheck.
     expect(loadTemplate("simulation.grade").version).toBe("4");
-    expect(loadTemplate("plan.topics").version).toBe("3");
+    // Version 4 says what makes one topic and puts it after the topics it relies on.
+    expect(loadTemplate("plan.topics").version).toBe("4");
+    expect(loadTemplate("plan.topics").body).toContain("after every topic whose concepts it uses");
     // Diagnostic passages now name their topic, so citations can match the question's topic. Version 5 asks the
     // model to vary the correct option's position and not to refer to options by letter.
     expect(loadTemplate("plan.diagnostic").version).toBe("6");

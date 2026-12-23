@@ -128,10 +128,16 @@ test("Every file in the Library is drawn by its kind, a book by its subject's sy
   try {
     await page.setViewportSize({ width: 1280, height: 900 });
     await shelf(page, "Analisi Matematica 1").getByRole("button", { name: /^Mostra tutti/ }).click();
+    // Two subjects each hold an "Esercizi serie 3", added in the same minute, so both covers say the type and a number.
+    const twins = library().filter((file) => file.title === "Esercizi serie 3");
+    const nameOf = (file: Row) => {
+      const at = twins.findIndex(({ id }) => id === file.id);
+      return at < 0 ? file.title : `${file.title} PDF · n. ${at + 1}`;
+    };
     for (const file of library()) {
       const subject = SUBJECTS.find((row) => row.id === file.subject)?.name;
       const item = subject
-        ? shelf(page, subject).locator(".px-cover", { has: page.getByRole("button", { name: file.title, exact: true }) })
+        ? shelf(page, subject).locator(".px-cover", { has: page.getByRole("button", { name: nameOf(file), exact: true }) })
         : page.locator(`[data-unsorted-id="${file.id}"]`);
       await expect.soft(item.locator(".px-cover-art"), file.title).toHaveAttribute("data-kind", file.expect);
     }
@@ -533,7 +539,7 @@ test("A linked file keeps the kind the student chose when its folder is read aga
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByLabel("Nome", { exact: true }).fill("Ada");
     await page.getByRole("button", { name: "Continua", exact: true }).click();
-    await page.getByRole("button", { name: /^(Lo faccio dopo|Continua)$/ }).click();
+    await page.getByRole("button", { name: "Lo faccio dopo", exact: true }).click();
     await page.getByRole("button", { name: "Una cartella per ogni materia", exact: true }).click();
     await app.evaluate(({ dialog }, answer) => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: answer })) as typeof dialog.showOpenDialog;

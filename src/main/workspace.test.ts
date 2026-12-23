@@ -116,6 +116,11 @@ describe("configuredWorkspacePath", () => {
 });
 
 describe("saveWorkspacePath", () => {
+  it("writes the path alone on the second line, where the Windows uninstaller looks for the default folder", () => {
+    // `customUnInit` in build/installer.nsh offers to delete the data only when that line ends this way.
+    saveWorkspacePath("C:\\Users\\Zoë\\AppData\\Roaming\\politost-pyxis\\workspace");
+    expect(readFileSync(config(), "utf8").split("\n")[1]?.slice(-28)).toBe(String.raw`\\politost-pyxis\\workspace"`);
+  });
   it("flushes the new path before replacing the old one", () => {
     saveWorkspacePath("/Volumes/USB/Pyxis workspace");
     expect(fake.synced[0]).toMatch(flushedConfig);

@@ -264,7 +264,7 @@ function SourceBody({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!plan.unit || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target as HTMLElement;
-    // A formula takes the focus only when it scrolls sideways (`fitWideFormulas`), and then the arrows scroll it.
+    // A formula takes the focus only when it scrolls sideways (`reachScrollingFormulas`), and then the arrows scroll it.
     if (target.closest("input, textarea, select, [contenteditable='true'], .px-item-menu, .katex-display")) return;
     const step = pageKey(event.key);
     if (step === null) return;
@@ -612,7 +612,7 @@ function TextView({
       {rows.isError ? <LoadError onRetry={() => void rows.refetch()}>{t(changed ? "sources.books.changed" : "sources.viewerFailed")}</LoadError> : null}
       {rows.isPending || !markdownReady ? (
         <PagePlaceholder />
-      ) : bookId ? (
+      ) : plan.reading && rows.isSuccess && list.length === 0 ? null : bookId ? ( // The note above says it is still being read.
         // Asking about a selection needs stored passages, which a book not yet added does not have.
         sheet
       ) : (

@@ -12,6 +12,7 @@ import type { ConceptGraph, MapNode } from "./graph";
 import { readStoredMap } from "./store";
 import { describeScope, type MapScope } from "./scope";
 import { safeFileName } from "../../shared/file-name";
+import { spokenText } from "../../shared/spoken-math";
 
 export type MapExportLanguage = "en" | "it";
 
@@ -46,9 +47,9 @@ const LINK_TEXT = { size: 13, line: 18, chars: 30 };
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** A label as plain text for the drawing: math keeps its source, emphasis and code marks go. */
+/** A label as plain text for the drawing: formulas as readable text, emphasis and code marks go. */
 function plain(label: string): string {
-  return oneLine(label.replace(/\$\$?|\*\*|__|`/g, ""));
+  return oneLine(spokenText(label, true).replace(/\*\*|__|`/g, ""));
 }
 
 function escapeXml(text: string): string {

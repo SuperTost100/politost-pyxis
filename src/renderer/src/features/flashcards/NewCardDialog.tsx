@@ -566,6 +566,7 @@ export function NewCardDialog({
       onClose={askClose}
       onClosed={onClosed}
       actions={actions}
+      reason={reviewing && incomplete ? t("makeCards.incomplete") : undefined}
     >
       <div ref={card} className="px-nc-card">
         {reviewing ? null : working ? (

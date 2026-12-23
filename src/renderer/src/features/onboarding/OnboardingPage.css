@@ -137,8 +137,7 @@
   font-weight: 650;
 }
 .px-onboarding-seg button:focus-visible,
-.px-onboarding-chip:focus-visible,
-.px-tool-plans:focus-visible {
+.px-onboarding-chip:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -186,161 +185,296 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  /* The cards below choose their columns by the width of this block, not the window's. */
-  container-type: inline-size;
 }
 .px-onboarding-engines p {
   margin: 0;
 }
-.px-tools {
+/* The line under the title brings a paragraph's margin, which would double the gap above the list. */
+.px-onboarding-title:has(+ .px-onboarding-engines) > .body {
+  margin: 0;
+}
+/* One list with a row per tool. A row is as tall as its text, and the picked one opens in place. */
+.px-ai-list {
   list-style: none;
   margin: 0;
-  padding: 0;
-  display: grid;
-  /* One column, or the three tools side by side when they fit: never two and one on a second row. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-}
-@container (min-width: 760px) {
-  .px-tools {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-/* Five rows shared by the cards, so names, links, buttons and states line up across them. */
-.px-tool {
-  position: relative;
-  display: grid;
-  grid-row: span 5;
-  grid-template-rows: subgrid;
-  row-gap: 7px;
-  align-content: start;
-  padding: 18px 18px 16px;
+  padding: 2px 22px;
   border-radius: var(--radius-card);
   background: var(--surface);
   box-shadow: var(--shadow-raised);
-  transition:
-    box-shadow 0.15s ease-out,
-    background-color 0.15s ease-out;
 }
-.px-tool-name {
-  font: 650 16.5px/1.3 var(--font-sans);
+.px-ai-row {
+  padding: 16px 0;
+}
+.px-ai-row + .px-ai-row {
+  border-top: 1px solid var(--border);
+}
+.px-ai-head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.px-ai-about {
+  flex: 1;
+  min-width: 0;
+}
+.px-ai-name {
+  font: 650 calc(16px * var(--text-scale, 1)) / 1.3 var(--font-sans);
   color: var(--ink);
 }
-.px-tool-pick {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 4px;
-}
-/* The whole card picks the tool; the plans link and the card's own buttons sit above that. */
-.px-tool-pick::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-card);
-}
-.px-tool:has(.px-tool-pick):hover {
-  box-shadow: var(--shadow-overlay);
-}
-.px-tool-desc {
-  display: grid;
-  gap: 7px;
-  align-content: start;
-}
-.px-tool-desc p {
-  font-size: 13.5px;
+.px-ai-desc,
+.px-ai-work p,
+.px-ai-howto {
+  font-size: calc(13.5px * var(--text-scale, 1));
   line-height: 1.45;
   color: var(--ink-muted);
 }
-.px-tool-free {
-  font-weight: 650;
-  color: var(--ink) !important;
+.px-onboarding .px-ai-desc {
+  margin-top: 3px;
 }
-.px-tool-plans {
-  position: relative;
-  z-index: 1;
-  justify-self: start;
-  align-self: start;
+.px-ai-link {
   padding: 0;
   border: 0;
   background: none;
-  font: 500 13px/1.3 var(--font-sans);
   color: var(--primary-text);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
 }
-.px-tool-action {
-  position: relative;
-  z-index: 1;
-  min-width: 0;
+.px-ai-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
 }
-.px-tool-action-body {
-  display: grid;
-  justify-items: start;
-  gap: 6px;
-  padding-top: 6px;
+.px-ai-side > [role="status"] {
+  display: flex;
 }
-.px-tool-action-body .small {
-  color: var(--ink);
-}
-/* A card is narrow: its button may take two lines rather than leave the card. */
-.px-tool-action-body .ant-btn {
-  max-width: 100%;
-  height: auto;
-  min-height: 36px;
-  padding: 6px 14px;
-  white-space: normal;
-  text-align: left;
-}
-.px-tool-action-body p:empty {
-  display: none;
-}
-.px-tool-state {
+.px-ai-state {
   display: inline-flex;
   align-items: center;
-  align-self: end;
   gap: 6px;
-  padding-top: 8px;
-  font: 500 13px/1.3 var(--font-sans);
+  font: 600 calc(13px * var(--text-scale, 1)) / 1.3 var(--font-sans);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.px-ai-state.is-ok {
+  color: var(--ink);
+}
+.px-ai-state.is-ok svg,
+.px-ai-step.is-done > .px-ai-mark {
+  color: var(--ok);
+}
+.px-ai-state.is-bad,
+.px-ai-step.is-failed > .px-ai-mark {
+  color: var(--danger);
+}
+/* The steps open downwards out of the row that asked for them, and the rows below make room. */
+.px-ai-work {
+  border-radius: var(--radius-sm);
+}
+.px-ai-work:focus-visible,
+.px-ai-link:focus-visible,
+.px-ai-technical > summary:focus-visible,
+.px-ai-technical > pre:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.px-ai-steps {
+  list-style: none;
+  margin: 0;
+  padding: 16px 0 4px;
+  display: grid;
+  gap: 14px;
+}
+.px-ai-step {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 0 10px;
+}
+.px-ai-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(20px * var(--text-scale, 1));
   color: var(--ink-subtle);
 }
-.px-tool.is-more .px-tool-state {
-  color: var(--primary-text);
-  font-weight: 600;
-}
-.px-tool.is-picked {
-  background: var(--primary-soft);
-  box-shadow: none;
-}
-.px-tool.is-picked .px-tool-desc p {
-  color: var(--ink);
-}
-.px-tool.is-done .px-tool-state {
-  color: var(--ink);
-  font-weight: 650;
-}
-.px-tool.is-done .px-tool-state svg {
+.px-ai-step.is-running > .px-ai-mark {
   color: var(--primary-text);
 }
-.px-tool-panel-slot:empty {
-  display: none;
+.px-ai-step h3 {
+  font: 600 calc(14.5px * var(--text-scale, 1)) / calc(20px * var(--text-scale, 1)) var(--font-sans);
+  color: var(--ink);
 }
-.px-tool-panel {
+.px-ai-step.is-todo h3 {
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+.px-onboarding .px-ai-step-body > p {
+  margin-top: 3px;
+}
+.px-ai-howto {
+  margin: 6px 0 0;
+  padding-left: 1.4em;
   display: grid;
-  gap: var(--space-3);
-  padding: var(--space-5);
+  gap: 4px;
+}
+.px-ai-step-body > .px-setup-command {
+  width: fit-content;
+  margin-top: 8px;
+}
+.px-ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.px-ai-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 10px;
+}
+.px-ai-code > .px-form-inline {
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.px-ai-code .ant-input {
+  width: 180px;
+  height: var(--control-md);
+  padding-block: 0;
+}
+/* The install says nothing about how far it is, so the bar only shows that it moves. */
+.px-ai-bar {
+  max-width: 320px;
+  height: 6px;
+  margin: 9px 0 6px;
+  border-radius: 3px;
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+.px-ai-bar::before {
+  content: "";
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--primary-text);
+  transform: translateX(82%);
+}
+.px-ai-technical {
+  margin-top: 10px;
+}
+.px-ai-technical > summary {
+  min-height: 24px;
+  border-radius: 4px;
+  color: var(--ink-muted);
+  font: 500 calc(13px * var(--text-scale, 1)) / 1.3 var(--font-sans);
+}
+.px-ai-technical > pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--ink-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@keyframes px-ai-bar {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(270%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .px-ai-bar::before {
+    animation: px-ai-bar 1.4s var(--ease-out) infinite;
+  }
+  .px-ai-work,
+  .engine-notice-ask,
+  .engine-notice-facts {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    overflow-clip-margin: 4px;
+    transition:
+      block-size var(--duration-small) var(--ease-out),
+      opacity var(--duration-small) var(--ease-out);
+  }
+  @starting-style {
+    .px-ai-work,
+    .engine-notice-ask,
+    .engine-notice-facts {
+      block-size: 0;
+      opacity: 0;
+    }
+  }
+}
+@media (max-width: 640px) {
+  .px-ai-head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .px-ai-about {
+    flex-basis: 100%;
+  }
+}
+/* What leaves this computer, a panel as wide as the list and inset like it. */
+.px-onboarding .engine-notice {
+  display: block;
+  padding: 18px 22px;
   border-radius: var(--radius-card);
   background: var(--surface);
   box-shadow: var(--shadow-raised);
+  font-size: calc(13.5px * var(--text-scale, 1));
+  line-height: 1.5;
+  color: var(--ink-muted);
 }
-.px-tool-command {
+.engine-notice h2 {
+  color: var(--ink);
+}
+.px-onboarding .engine-notice > p,
+.px-onboarding .engine-notice-ask > p {
+  margin-top: 6px;
+}
+.engine-notice-what {
+  margin: 8px 0 0;
+  padding-left: 20px;
   display: grid;
-  gap: var(--space-2);
+  gap: 3px;
+  color: var(--ink);
+}
+.engine-notice .engine-notice-list {
+  margin-top: 10px;
+  padding: 0;
+  list-style: none;
+  font-weight: 600;
+  color: var(--ink);
+}
+.engine-notice-ask > .px-btn {
+  margin-top: 14px;
+}
+.engine-notice-done {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.engine-notice-done > svg {
+  flex: none;
+  color: var(--ok);
+}
+.engine-notice-done > .px-btn {
+  margin: -4px -12px -4px auto;
+}
+.engine-notice-facts {
+  padding-top: 8px;
 }
 .px-onboarding-advanced {
   display: grid;
@@ -349,6 +483,7 @@
 .px-onboarding-advanced-toggle.ant-btn {
   justify-self: start;
   padding-inline: var(--space-2);
+  margin-inline-start: calc(-1 * var(--space-2));
   color: var(--ink-muted);
   font-weight: 500;
 }
@@ -414,12 +549,10 @@
   inset: 0;
   border-radius: var(--radius-card);
 }
-.px-material-pick:focus-visible,
-.px-tool-pick:focus-visible {
+.px-material-pick:focus-visible {
   outline: none;
 }
-.px-material-choice:has(.px-material-pick:focus-visible),
-.px-tool:has(.px-tool-pick:focus-visible) {
+.px-material-choice:has(.px-material-pick:focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -627,9 +760,20 @@
   flex-wrap: wrap;
   gap: var(--space-3);
 }
+.px-onboarding-why {
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+/* Quieter than Continue even while Continue is off. */
+.px-onboarding-later.ant-btn:not(:disabled) {
+  color: var(--ink-muted);
+  font-weight: 500;
+}
 .px-onboarding-primary {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-3);
   margin-left: auto;

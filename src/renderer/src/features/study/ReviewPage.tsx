@@ -87,6 +87,7 @@ export function ReviewPage() {
   // An unfinished review of something else is not the one this quiz asked for; starting replaces it.
   const active = saved.data && (!from || saved.data.fromAttemptId === from) ? saved.data : null;
   const shown = active ?? start.data;
+  const drilling = Boolean(active?.drills.some((drill) => ["queued", "running"].includes(drill.state)));
   // A review that begins from a quiz's mistakes is called by what it does.
   const heading = t(from || active?.fromAttemptId ? "results.targeted" : "cards.reviewTitle");
   const empty =
@@ -161,6 +162,13 @@ export function ReviewPage() {
         startLabel={t(active ? "cards.reviewContinue" : "cards.reviewStart")}
         starting={start.isPending}
         disabled={active?.next === "waiting"}
+        reason={
+          active?.next !== "waiting"
+            ? undefined
+            : drilling
+              ? { text: t("cards.reviewWaiting"), working: true }
+              : { text: t("cards.reviewWaitingStopped") }
+        }
         onStart={() => (active ? go(active) : start.mutate())}
       >
         {start.isError ? <Notice tone="danger">{t("cards.reviewFailed")}</Notice> : null}
