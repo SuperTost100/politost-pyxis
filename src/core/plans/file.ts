@@ -11,6 +11,7 @@ import {
   citationOrder,
   MAX_EXAM_AT,
   MAX_PLAN_FILE_BYTES,
+  MAX_PLAN_PASSAGES,
   PLAN_TITLE_MAX,
   planFileReason,
   planFileSchema,
@@ -352,6 +353,8 @@ export function exportPlan(
       : {}),
   };
   if (file.progress) Object.assign(file, exportGapState(db, planId, index, file));
+  // Before the references are checked: an event may name a passage that only travels with its source's file.
+  if (options?.embed) embedSources(db, file, options.workspace ?? "");
   if (file.progress) {
     // An event may name a card or source that is not exported (deleted, soft-removed, detached).
     // Import rejects dangling references, so drop only the reference and keep the evidence.
@@ -376,7 +379,6 @@ export function exportPlan(
       payload: dropUnknownRefs(event.payload, known),
     }));
   }
-  if (options?.embed) embedSources(file, options.workspace ?? "");
   return file;
 }
 
@@ -384,10 +386,15 @@ export function exportPlan(
  * Adds the originals' bytes, in list order, while the saved file stays within MAX_PLAN_FILE_BYTES. An original that no
  * longer fits travels without `data`, and the importing app asks for it as for any missing original. Sizes are those of
  * the file the renderer saves, `JSON.stringify(file, null, 2)` in UTF-8.
+ *
+ * An original brings the whole text of its latest reading, because import does not read files: with the cited passages
+ * alone, the copy would open a source nothing cites with no text. When that text does not fit, the original still goes.
  */
-function embedSources(file: PlanFile, workspace: string): void {
+function embedSources(db: Database.Database, file: PlanFile, workspace: string): void {
   if (!workspace) return;
   let size = Buffer.byteLength(JSON.stringify(file, null, 2));
+  const passages = new Map((file.passages ?? []).map((p) => [p.id, p]));
+  const documents = new Map((file.documents ?? []).map((d) => [d.id, d]));
   for (const source of file.sources ?? []) {
     const stored = storedFile(workspace, source.sha);
     if (!stored || stored.bytes !== source.bytes) continue;
@@ -398,7 +405,75 @@ function embedSources(file: PlanFile, workspace: string): void {
     if (bytes.length !== source.bytes) continue;
     source.data = bytes.toString("base64");
     size += added;
+    const reading = source.id ? latestReading(db, source.id) : null;
+    if (!reading) continue;
+    const text = {
+      passages: reading.passages.filter((p) => !passages.has(p.id)),
+      documents: documents.has(reading.document.id) ? [] : [reading.document],
+    };
+    const textSize = Buffer.byteLength(JSON.stringify(text, null, 2));
+    if (size + textSize > MAX_PLAN_FILE_BYTES || passages.size + text.passages.length > MAX_PLAN_PASSAGES) continue;
+    for (const p of text.passages) passages.set(p.id, p);
+    for (const d of text.documents) documents.set(d.id, d);
+    size += textSize;
   }
+  file.passages = [...passages.values()].sort((a, b) => a.id.localeCompare(b.id));
+  file.documents = [...documents.values()];
+}
+
+type PassageRow = {
+  id: string;
+  source_id: string | null;
+  document_id: string | null;
+  version: number;
+  text: string;
+  locator_json: string | null;
+  section_path: string | null;
+  char_start: number | null;
+  char_end: number | null;
+  blob_sha: string | null;
+};
+
+/** Passage rows with the hash of the file they were read from. The caller adds the WHERE clause. */
+const PASSAGE_ROWS = `SELECT p.*,COALESCE(s.blob_sha,json_extract(sd.tree_json, '$.sourceSha')) AS blob_sha FROM passages p LEFT JOIN sources s ON s.id=p.source_id LEFT JOIN source_documents sd ON sd.id=p.document_id`;
+
+function portablePassage(p: PassageRow): NonNullable<PlanFile["passages"]>[number] {
+  return {
+    id: p.id,
+    sourceId: p.source_id,
+    documentId: p.document_id,
+    version: p.version,
+    text: p.text,
+    locator: p.locator_json ? JSON.parse(p.locator_json) : null,
+    section: p.section_path,
+    charStart: p.char_start,
+    charEnd: p.char_end,
+    textSha: sha256(p.text),
+    sourceSha: p.blob_sha,
+  };
+}
+
+function portableDocument(db: Database.Database, id: string): NonNullable<PlanFile["documents"]>[number] {
+  const row = db.prepare("SELECT id,source_id,version,tree_json FROM source_documents WHERE id=?").get(id) as {
+    id: string;
+    source_id: string;
+    version: number;
+    tree_json: string;
+  };
+  const tree = JSON.parse(row.tree_json) as Record<string, unknown>;
+  delete tree.blobSha;
+  return { id: row.id, sourceId: row.source_id, version: row.version, tree };
+}
+
+/** The source's reading in use: its latest document with every passage of it. Null when it was never read. */
+function latestReading(db: Database.Database, sourceId: string) {
+  const id = db
+    .prepare("SELECT id FROM source_documents WHERE source_id=? ORDER BY version DESC LIMIT 1")
+    .pluck()
+    .get(sourceId) as string | undefined;
+  if (!id) return null;
+  const rows = db.prepare(`${PASSAGE_ROWS} WHERE p.document_id=? ORDER BY p.id`).all(id) as PassageRow[];
+  return { document: portableDocument(db, id), passages: rows.map(portablePassage) };
 }
 
 /**
@@ -975,20 +1050,9 @@ function exportContent(
   const maps = exportMaps(db, planId, topicIndex);
   const passages = db
     .prepare(
-      `SELECT DISTINCT p.*,COALESCE(s.blob_sha,json_extract(sd.tree_json, '$.sourceSha')) AS blob_sha FROM passages p LEFT JOIN sources s ON s.id=p.source_id LEFT JOIN source_documents sd ON sd.id=p.document_id WHERE p.id IN (SELECT tp.passage_id FROM topic_passages tp JOIN topics t ON t.id=tp.topic_id WHERE t.plan_id=? UNION SELECT ip.passage_id FROM item_passages ip WHERE ip.item_id IN (SELECT id FROM items WHERE plan_id=? AND ${portableItems}) UNION SELECT passage_id FROM cards WHERE plan_id=? AND removed=0 AND passage_id IS NOT NULL) ORDER BY p.id`,
+      `${PASSAGE_ROWS} WHERE p.id IN (SELECT tp.passage_id FROM topic_passages tp JOIN topics t ON t.id=tp.topic_id WHERE t.plan_id=? UNION SELECT ip.passage_id FROM item_passages ip WHERE ip.item_id IN (SELECT id FROM items WHERE plan_id=? AND ${portableItems}) UNION SELECT passage_id FROM cards WHERE plan_id=? AND removed=0 AND passage_id IS NOT NULL) ORDER BY p.id`,
     )
-    .all(planId, planId, progress ? 1 : 0, progress ? 1 : 0, planId) as {
-    id: string;
-    source_id: string | null;
-    document_id: string | null;
-    version: number;
-    text: string;
-    locator_json: string | null;
-    section_path: string | null;
-    char_start: number | null;
-    char_end: number | null;
-    blob_sha: string | null;
-  }[];
+    .all(planId, planId, progress ? 1 : 0, progress ? 1 : 0, planId) as PassageRow[];
   const citedIds = new Set<string>();
   function citations(value: unknown, key = "") {
     if (Array.isArray(value))
@@ -1056,11 +1120,7 @@ function exportContent(
   const knownPassages = new Set(passages.map((p) => p.id));
   for (const id of citedIds) {
     if (knownPassages.has(id)) continue;
-    const passage = db
-      .prepare(
-        "SELECT p.*,COALESCE(s.blob_sha,json_extract(sd.tree_json, '$.sourceSha')) AS blob_sha FROM passages p LEFT JOIN sources s ON s.id=p.source_id LEFT JOIN source_documents sd ON sd.id=p.document_id WHERE p.id=?",
-      )
-      .get(id) as (typeof passages)[number] | undefined;
+    const passage = db.prepare(`${PASSAGE_ROWS} WHERE p.id=?`).get(id) as PassageRow | undefined;
     if (passage) {
       passages.push(passage);
       knownPassages.add(id);
@@ -1070,21 +1130,7 @@ function exportContent(
   const documentIds = [
     ...new Set(passages.flatMap((p) => (p.document_id ? [p.document_id] : []))),
   ];
-  const documents = documentIds.map((id) => {
-    const row = db
-      .prepare(
-        "SELECT id,source_id,version,tree_json FROM source_documents WHERE id=?",
-      )
-      .get(id) as {
-      id: string;
-      source_id: string;
-      version: number;
-      tree_json: string;
-    };
-    const tree = JSON.parse(row.tree_json) as Record<string, unknown>;
-    delete tree.blobSha;
-    return { id: row.id, sourceId: row.source_id, version: row.version, tree };
-  });
+  const documents = documentIds.map((id) => portableDocument(db, id));
   const items = (
     db
       .prepare(`SELECT * FROM items WHERE plan_id=? AND ${portableItems} ORDER BY created_at,id`)
@@ -1151,19 +1197,7 @@ function exportContent(
     };
   });
   return {
-    passages: passages.map((p) => ({
-      id: p.id,
-      sourceId: p.source_id,
-      documentId: p.document_id,
-      version: p.version,
-      text: p.text,
-      locator: p.locator_json ? JSON.parse(p.locator_json) : null,
-      section: p.section_path,
-      charStart: p.char_start,
-      charEnd: p.char_end,
-      textSha: sha256(p.text),
-      sourceSha: p.blob_sha,
-    })),
+    passages: passages.map(portablePassage),
     documents,
     items,
     ...(lessons.length ? { lessons } : {}),
@@ -1685,8 +1719,9 @@ function importPortablePlan(
     });
     const exerciseSources = new Set(exercises.map((e) => e.sourceId));
     const documentBySource = new Map<string, (typeof documents)[number]>();
+    // The latest reading, which is the one the reader and the chapter lists use.
     for (const d of documents)
-      if (!documentBySource.has(d.sourceId)) documentBySource.set(d.sourceId, d);
+      if (d.version > (documentBySource.get(d.sourceId)?.version ?? -1)) documentBySource.set(d.sourceId, d);
     const sourceIndex = new Map<string, number>();
     (file.sources ?? []).forEach((s, i) => {
       if (s.id != null && !sourceIndex.has(s.id)) sourceIndex.set(s.id, i);
