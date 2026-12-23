@@ -14,6 +14,8 @@ export type SourceChoice = "library" | "file" | "excerpts" | "skip";
 export type PreviewSource = {
   index: number;
   title: string;
+  /** The type of the file, when the exam's file says it. */
+  kind?: string;
   bytes: number;
   embedded: boolean;
   /** Passages of this source the plan keeps as text excerpts. */
@@ -118,6 +120,7 @@ export function previewPlan(
     return {
       index,
       title: source.title,
+      ...(source.kind ? { kind: source.kind } : {}),
       bytes: source.bytes,
       embedded: source.data !== undefined,
       excerpts: (file.passages ?? []).filter(

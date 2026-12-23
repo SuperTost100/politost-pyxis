@@ -756,7 +756,7 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
         { id: "f1", parent: "f", label: "Attrito" },
         { id: "f2", parent: "f", label: "Peso" },
       ],
-      links: [],
+      links: [["f1", "f2", "si oppone a"]] as const,
     };
     const big = {
       title: "Meccanica",
@@ -810,6 +810,14 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
       const boxes = await conceptBoxes(page);
       const middle = (Math.min(...boxes.map((box) => box.x)) + Math.max(...boxes.map((box) => box.x + box.w))) / 2;
       expect(Math.abs(middle - (canvas.x + canvas.width / 2)), `${where}: centred`).toBeLessThan(2);
+      // The dashed link between two concepts of one column goes round them on the right, not behind them.
+      const ends = boxes.filter((box) => box.id === "f1" || box.id === "f2");
+      const bend = await page.locator(".px-cross-edge path").first().evaluate((path: SVGPathElement) => {
+        const at = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!);
+        return at.x;
+      });
+      expect(ends, where).toHaveLength(2);
+      expect(bend, `${where}: the link's bend`).toBeGreaterThan(Math.max(...ends.map((box) => box.x + box.w)));
 
       // The big one closes its deepest levels until it fits at a readable zoom, and says so.
       await open("big");
@@ -834,6 +842,19 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
     await openAll(page);
     await expect(nodes).toHaveCount(big.nodes.length);
     await expect(line).toHaveText(/^41 concetti, zoom \d+%Torna alla vista leggibile$/);
+    expect(await outOfSight(page)).toEqual([]);
+    // An edit made there keeps the whole map on screen, at the zoom that now takes.
+    const wide = await viewZoom(page);
+    await page.locator('.react-flow__node[data-id="a0"]').click();
+    await page.keyboard.press("Delete");
+    await expect(nodes).toHaveCount(big.nodes.length - 10);
+    await expect.poll(() => viewZoom(page)).toBeGreaterThan(wide + 0.01);
+    await mapAtRest(page);
+    expect(await outOfSight(page)).toEqual([]);
+    await page.getByRole("button", { name: "Annulla", exact: true }).first().click();
+    await expect(nodes).toHaveCount(big.nodes.length);
+    await expect.poll(() => viewZoom(page)).toBeCloseTo(wide, 2);
+    await mapAtRest(page);
     expect(await outOfSight(page)).toEqual([]);
     await line.getByRole("button", { name: "Torna alla vista leggibile" }).click();
     await mapAtRest(page);

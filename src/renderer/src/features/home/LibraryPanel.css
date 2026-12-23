@@ -27,6 +27,13 @@
 .px-library-hit:hover {
   background: var(--surface-raised);
 }
+/* The section, then the file it is in, which goes to a line of its own when both don't fit. */
+.px-library-hit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+}
 .px-library-hit .small {
   color: var(--ink-muted);
 }

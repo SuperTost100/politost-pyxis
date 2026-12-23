@@ -28,6 +28,7 @@ import "./PlanPath.css";
 import "./ImportReview.css";
 import { formatBytes } from "@shared/format-bytes";
 import { useSources } from "../../lib/queries";
+import { twinMarks } from "../../lib/twinMarks";
 
 type Translate = (key: string, params?: Record<string, unknown>) => string;
 
@@ -120,6 +121,16 @@ function useImportReview({
     () => previewPlan(file, library.data ?? []),
     [file, library.data],
   );
+  // Two files with the same title get what tells them apart after it, as in the Library: the type, the size, a number.
+  const marks = useMemo(() => {
+    const bytes = new Map(preview.sources.map((source) => [String(source.index), source.bytes]));
+    return twinMarks(
+      preview.sources.map(({ index, title, kind }) => ({ id: String(index), title, kind: kind ?? "", addedAt: index })),
+      ({ kind }) => (kind === "smartbook" ? t("books.bookName") : t(`sources.kind.${kind}`, { defaultValue: "" })),
+      [({ id }) => (bytes.get(id) ? formatBytes(bytes.get(id)!, i18n.language) : null)],
+      (number) => t("sources.twinNumber", { number }),
+    );
+  }, [preview, t, i18n.language]);
   const [picked, setPicked] = useState<Record<number, SourceChoice>>({});
   const [located, setLocated] = useState<Record<number, string>>({});
   const [wrong, setWrong] = useState<number | null>(null);
@@ -218,9 +229,10 @@ function useImportReview({
         {preview.sources.map((source) => {
           const selectId = `${ids}-source-${source.index}`;
           const titleId = `${selectId}-title`;
+          const name = [source.title, ...(marks.get(String(source.index)) ?? [])].join(" · ");
           return (
             <div key={source.index} className="px-import-source" role="group" aria-labelledby={titleId}>
-              <b id={titleId}>{source.title}</b>
+              <b id={titleId}>{name}</b>
               <small>
                 {source.embedded
                   ? t("shared.review.inFile", { size: formatBytes(source.bytes, i18n.language) })
@@ -236,7 +248,7 @@ function useImportReview({
               {source.embedded ? null : (
                 <>
                   <label className="visually-hidden" htmlFor={selectId}>
-                    {t("shared.review.choiceFor", { title: source.title })}
+                    {t("shared.review.choiceFor", { title: name })}
                   </label>
                   <Select
                     id={selectId}

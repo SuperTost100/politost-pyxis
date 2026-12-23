@@ -39,7 +39,7 @@ describe("snippetText", () => {
       "Se $a_n$ e $b_n$ convergono, anche $a_n + b_n$ converge.",
     );
     expect(snippetText("1. Primo punto\n2. Secondo punto")).toBe("Primo punto Secondo punto");
-    expect(snippetText("parola ".repeat(40), 20)).toBe("parola parola parola");
+    expect(snippetText("parola ".repeat(40), "", 20)).toBe("parola parola parola…");
   });
 
   it("leaves a formula's underscores and braces as written", () => {
@@ -66,16 +66,16 @@ describe("snippetText", () => {
     expect(snippetText("Vedi [il libro](https://example.com/libro) e [a [b](x).")).toBe("Vedi il libro e [a b.");
     // Long enough that a scan starting over from every bracket or mark would not finish inside the test's limit.
     const brackets = "[".repeat(200_000);
-    expect(snippetText(`needle ${brackets}`)).toBe(`needle ${"[".repeat(133)}`);
+    expect(snippetText(brackets)).toBe(`${"[".repeat(140)}…`);
     const openings = "[](".repeat(70_000);
-    expect(snippetText(`needle ${openings}`)).toBe(`needle ${openings.slice(0, 133)}`);
+    expect(snippetText(openings)).toBe(`${openings.slice(0, 140)}…`);
     const stars = "*a,".repeat(70_000);
-    expect(snippetText(`needle,${stars}`)).toBe(`needle,${stars.slice(0, 133)}`);
+    expect(snippetText(`needle,${stars}`)).toBe(`needle,${stars.slice(0, 133)}…`);
   });
 
   it("never cuts a formula: one that does not fit, or that the passage cuts, leaves an ellipsis", () => {
-    expect(snippetText("Il risultato vale per $\\alpha + \\beta$ reali.", 26)).toBe("Il risultato vale per …");
-    expect(snippetText("Il risultato vale per $\\alpha + \\beta$ reali.", 27)).toBe("Il risultato vale per $\\alpha + \\beta$");
+    expect(snippetText("Il risultato vale per $\\alpha + \\beta$ reali.", "", 26)).toBe("Il risultato vale per …");
+    expect(snippetText("Il risultato vale per $\\alpha + \\beta$ reali.", "", 27)).toBe("Il risultato vale per $\\alpha + \\beta$…");
     expect(snippetText("Si ricava\n\n$$\nE_k = \\frac{1}{2} m v^2 + \\frac{")).toBe("Si ricava …");
   });
 
@@ -87,5 +87,26 @@ describe("snippetText", () => {
   it("reads the formulas of a page or a scan in their other delimiters, and leaves prices as text", () => {
     expect(snippetText("Un valore di \\(E_k\\) positivo.")).toBe("Un valore di $E_k$ positivo.");
     expect(snippetText("Costa 5 $ al kg e 7 $ al litro.")).toBe("Costa 5 \\$ al kg e 7 \\$ al litro.");
+  });
+
+  it("ends with a whole word, and says when the passage goes on", () => {
+    expect(snippetText("La carrucola ha massa trascurabile", "", 18)).toBe("La carrucola ha…");
+    expect(snippetText("La carrucola ha massa.", "", 22)).toBe("La carrucola ha massa.");
+  });
+
+  it("begins a few words before the searched word when that comes late in the passage", () => {
+    const passage = `${"Il corpo accelera rispetto al suolo. ".repeat(6)}È SBAGLIATO assumere $T_1 = T_2$ qui.`;
+    expect(snippetText(passage, "sbagliato")).toBe(
+      "…Il corpo accelera rispetto al suolo. È SBAGLIATO assumere $T_1 = T_2$ qui.",
+    );
+    // A word near the start leaves the passage's own beginning in place, and so does a word that isn't there.
+    expect(snippetText(passage, "suolo")).toMatch(/^Il corpo accelera/);
+    expect(snippetText(passage, "errore")).toMatch(/^Il corpo accelera/);
+  });
+
+  it("looks for the searched word after a formula too, whatever its accents, and only as a whole word", () => {
+    const passage = `${"Si parla di altro qui. ".repeat(8)}Con $x_0 = 1$ la velocità è costante.`;
+    expect(snippetText(passage, "velocita")).toBe("…la velocità è costante.");
+    expect(snippetText(passage, "costa")).toMatch(/^Si parla/);
   });
 });

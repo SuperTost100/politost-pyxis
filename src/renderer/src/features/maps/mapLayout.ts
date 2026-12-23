@@ -353,3 +353,16 @@ export function revealViewport(
   const y = place(box.y, box.height * zoom, top + (box.height * view.zoom) / 2, size.height, focus);
   return { zoom, x: x - box.x * zoom, y: y - box.y * zoom };
 }
+
+/**
+ * A link between two concepts of one column, from the right side of one to the right side of the other: a curve that
+ * swings out past both, a little further the more it goes round. Returned as React Flow does: the path and its middle.
+ */
+export function sideLink(from: { x: number; y: number }, to: { x: number; y: number }): [string, number, number] {
+  const out = Math.max(from.x, to.x) + Math.min(56, 24 + Math.abs(to.y - from.y) * 0.1);
+  return [
+    `M${from.x},${from.y} C${out},${from.y} ${out},${to.y} ${to.x},${to.y}`,
+    (from.x + 6 * out + to.x) / 8,
+    (from.y + to.y) / 2,
+  ];
+}

@@ -31,6 +31,7 @@ import { isOcrRefusal } from "../../components/ocrErrors";
 import { invoke } from "../../lib/ipc";
 import { reportError } from "../../lib/errorReports";
 import { searchMatcher, snippetText } from "../../lib/search";
+import { useSourceNames } from "../../lib/sourceNames";
 import { FreeBooks } from "../../components/FreeBooks";
 import { useBookUpdate, useFreeBooks } from "../../lib/freeBooks";
 import { useConfirm } from "../../components/Dialog";
@@ -57,8 +58,8 @@ import { endImport, recordImport, settleFile } from "../lost-imports/store";
 import { MathText } from "../../components/math/MathText";
 
 /** A found passage's snippet, kept between renders: the page renders at every letter typed in the search. */
-const HitSnippet = memo(function HitSnippet({ text }: { text: string }) {
-  return <MathText dollarsOnly text={snippetText(text)} />;
+const HitSnippet = memo(function HitSnippet({ text, query }: { text: string; query: string }) {
+  return <MathText dollarsOnly text={snippetText(text, query)} />;
 });
 
 const messageKeyOf = (err: unknown): string =>
@@ -698,6 +699,8 @@ export function LibraryPanel({
   });
   // The type filter is by kind: a book, slides, an exam paper...
   const kindOf = new Map(sources.map((source) => [source.id, source.fileKind as string]));
+  const names = useSourceNames();
+  const titleOf = new Map(sources.map((source) => [source.id, names.name(source)]));
   const titleMatches = searchMatcher(scope === "titles" ? searchText : "");
   const matching = sources.filter(
     (source) =>
@@ -1350,9 +1353,12 @@ export function LibraryPanel({
                     className="px-library-hit"
                     onClick={() => openHit(hit)}
                   >
-                    <span className="body-strong">{hit.sectionPath}</span>
+                    <span className="px-library-hit-head">
+                      {hit.sectionPath ? <span className="body-strong">{hit.sectionPath}</span> : null}
+                      <span className={hit.sectionPath ? "small" : "body-strong"}>{titleOf.get(hit.sourceId)}</span>
+                    </span>
                     <span className="small">
-                      <HitSnippet text={hit.text} />
+                      <HitSnippet text={hit.text} query={contentQuery} />
                     </span>
                   </button>
                 </li>

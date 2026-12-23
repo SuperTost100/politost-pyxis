@@ -13,6 +13,7 @@ import {
   TIGHT_COLUMN_GAP,
   MIN_READ_ZOOM,
   revealViewport,
+  sideLink,
   startViewport,
   layoutTree,
   visibleNodes,
@@ -430,5 +431,17 @@ describe("revealViewport", () => {
   it("does not zoom in when the view is zoomed out past the readable size already", () => {
     const view = revealViewport({ x: 0, y: -2000, width: 620, height: 4000 }, 0, { x: 0, y: 0, zoom: 0.3 }, size)!;
     expect(view.zoom).toBe(0.3);
+  });
+});
+
+describe("sideLink", () => {
+  it("runs outside both boxes, further out the longer the way round, but never far", () => {
+    const [path, x, y] = sideLink({ x: 200, y: 20 }, { x: 160, y: 120 });
+    expect(path).toBe("M200,20 C234,20 234,120 160,120");
+    expect(y).toBe(70);
+    expect(x).toBeGreaterThan(200);
+    const [, far] = sideLink({ x: 200, y: 20 }, { x: 200, y: 4_000 });
+    expect(far).toBeGreaterThan(x);
+    expect(far).toBeLessThan(200 + COLUMN_GAP);
   });
 });

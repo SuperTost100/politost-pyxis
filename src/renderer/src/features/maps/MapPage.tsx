@@ -74,6 +74,7 @@ import {
   TOOLS_STRIP,
   around,
   fitViewport,
+  sideLink,
   foldBelow,
   levelsOf,
   levelsToMeasure,
@@ -194,14 +195,10 @@ function CrossEdge({
   style,
 }: EdgeProps<FlowEdge>) {
   const [hover, setHover] = useState(false);
-  const [path, labelX, labelY] = getBezierPath({
-    sourceX,
-    sourceY,
-    targetX,
-    targetY,
-    sourcePosition,
-    targetPosition,
-  });
+  const [path, labelX, labelY] =
+    sourcePosition === targetPosition
+      ? sideLink({ x: sourceX, y: sourceY }, { x: targetX, y: targetY })
+      : getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   const lit = hover || Boolean(data?.active);
   return (
     <g
@@ -400,6 +397,8 @@ export function MapPage() {
   // The view "Apri tutto" and its way back move to, once every concept they show is measured.
   const moveTo = useRef<"whole" | "start" | undefined>(undefined);
   const viewed = useRef("");
+  // The whole map as last fitted to the window: its concepts, and the view that showed them.
+  const wholeView = useRef<{ concepts: string; x: number; y: number; zoom: number } | undefined>(undefined);
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const moves = useRef<Promise<unknown>>(Promise.resolve());
@@ -1038,6 +1037,9 @@ export function MapPage() {
       const active = selected === e.from || selected === e.to;
       if (radial && !tree && !active) continue;
       const forward = to >= from;
+      // Two concepts of one column have no free side between them: from the right of one to the left of the other, the
+      // line would run behind the boxes. It leaves and arrives on the right instead, round the ones in between.
+      const beside = !tree && !radial && Math.abs(to - from) < NODE_MIN_HEIGHT;
       const opacity = Math.min(faded.get(source) ?? 1, faded.get(target) ?? 1);
       const base = {
         id: JSON.stringify([e.from, e.to]),
@@ -1045,7 +1047,7 @@ export function MapPage() {
         target,
         ...(opacity < 1 ? { style: { opacity } } : {}),
         sourceHandle: forward ? "out-r" : "out-l",
-        targetHandle: forward ? "in-l" : "in-r",
+        targetHandle: forward && !beside ? "in-l" : "in-r",
         focusable: false,
       };
       result.push(
@@ -1082,10 +1084,14 @@ export function MapPage() {
     const box = { ...root.at, ...(sizes.get(root.node.id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT }) };
     void flow.current?.setViewport(startViewport(placing.boxes, box, size, levelsLine), { duration });
   }
+  const shownConcepts = spots.map(({ node }) => node.id).join("\n");
   // "Adatta la mappa": the whole map in the window, however small that makes it (see `fitViewport`).
   function fitMap(duration = 0) {
     const size = canvas.current?.getBoundingClientRect();
-    if (size && spots.length) void flow.current?.setViewport(fitViewport(placing.boxes, size, levelsLine), { duration });
+    if (!size || !spots.length) return;
+    const view = fitViewport(placing.boxes, size, levelsLine);
+    wholeView.current = { concepts: shownConcepts, ...view };
+    void flow.current?.setViewport(view, { duration });
   }
   /** Opens every branch, or goes back to the levels that read well, and moves the view there with the concepts. */
   function showAll(whole: boolean) {
@@ -1113,6 +1119,16 @@ export function MapPage() {
     moveTo.current = undefined;
     setShownMap(activeId);
   }, [ready, opened, opening, spots, heights, activeId, graph?.layout]);
+  // An edit that adds or takes away concepts while the whole map is on screen keeps the whole map on screen. A student
+  // who has moved the view or folded a branch since is left where they are.
+  useEffect(() => {
+    const last = wholeView.current;
+    const now = flow.current?.getViewport();
+    if (shownMap !== activeId || !opening.whole || foldedByHand.current || !last || !now) return;
+    if (last.concepts === shownConcepts || spots.some(({ node }) => !heights.has(node.id))) return;
+    if (Math.abs(now.x - last.x) > 1 || Math.abs(now.y - last.y) > 1 || Math.abs(now.zoom - last.zoom) > 0.001) return;
+    fitMap(window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : MOTION_MS);
+  }, [shownConcepts, spots, placing, heights, opening, shownMap, activeId]);
 
   async function commit(
     action: () => Promise<NonNullable<typeof graph>>,
