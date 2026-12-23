@@ -16,9 +16,12 @@ import {
 import { join } from "node:path";
 import { runTurn } from "../../src/core/engine/funnel";
 
-export const S =
-  process.env["PYXIS_EVAL_DIR"] ??
-  "/home/tost/.t3/scratch/2026-12-09-pyxis-teaching";
+function studyFolder(): string {
+  const folder = process.env["PYXIS_EVAL_DIR"];
+  if (!folder) throw new Error("Set PYXIS_EVAL_DIR to the study folder, outside the repository.");
+  return folder;
+}
+export const S = studyFolder();
 export const EVAL = join(S, "eval");
 const CACHE = join(EVAL, "cache");
 const STOPPED = join(EVAL, "STOPPED.json");

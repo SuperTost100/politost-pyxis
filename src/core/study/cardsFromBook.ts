@@ -2,6 +2,7 @@ import { interestsLine } from "../profile/context";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { uuidv7 } from "../../shared/ids";
+import { stripPassageRefsOutsideCode } from "../../shared/smart-text";
 import { generate, type GenerateInput } from "../engine/generate";
 import { planLanguage, systemPrompt, templateVersion } from "../engine/prompts";
 import { selectionFor } from "../engine/selection";
@@ -87,10 +88,11 @@ type CardFaces =
   | { kind: "concept"; term: string; definition: string }
   | { kind: "cloze"; text: string; extra: string };
 
+/** The two sides of a generated card. A `[P12]` mark copied from the passages goes: the card names its source by itself. */
 export function faces(row: CardFaces): { front: string; back: string } {
-  if (row.kind === "qa") return { front: row.front, back: row.back };
-  if (row.kind === "concept") return { front: row.term, back: row.definition };
-  return { front: row.text, back: row.extra };
+  const [front, back] =
+    row.kind === "qa" ? [row.front, row.back] : row.kind === "concept" ? [row.term, row.definition] : [row.text, row.extra];
+  return { front: stripPassageRefsOutsideCode(front), back: stripPassageRefsOutsideCode(back) };
 }
 
 /**

@@ -3,7 +3,7 @@ import { openDatabase } from "../db/connection";
 import type { GenerateInput } from "../engine/generate";
 import { templateVersion } from "../engine/prompts";
 import { createCard, deckDueCards, dueCards } from "./cards";
-import { newCardPlaces, proposeSubjectCards } from "./cardsForSubject";
+import { fitPassages, newCardPlaces, proposeSubjectCards } from "./cardsForSubject";
 import { saveProposedCards } from "./cardsFromText";
 
 /** Two subjects: Fisica 1 with an exam, a topic and a book; Chimica with nothing but its name. */
@@ -186,6 +186,37 @@ describe("proposeSubjectCards", () => {
         subject_id: "phys",
       },
     ]);
+  });
+
+  it("sends a passage whole, so a formula in its second half gets a card", async () => {
+    const long = `La velocità è lo spostamento di un corpo. ${"Il corpo si raffredda in aria. ".repeat(40)}La costante di tempo è $\\tau = \\rho c V/(hA)$.`;
+    for (const place of [{}, { focus: "spostamento" }, { planId: "mech", topicId: "kin" }, { planId: "mech", topicId: "kin", focus: "spostamento" }]) {
+      const db = fixture();
+      db.prepare("UPDATE passages SET text = ? WHERE id = 'p1'").run(long);
+      const { seen, run } = recorded([card("Costante di tempo?", "p1")]);
+      await proposeSubjectCards(db, { subjectId: "phys", count: 5, ...place }, run);
+      expect(seen[0]!.request.passages.find((passage) => passage.id === "p1")?.text).toBe(long);
+    }
+  });
+
+  it("keeps the passages within one request: the best matches whole, the others cut alike", () => {
+    const rows = [600, ...Array<number>(23).fill(1_400)].map((size, i) => ({ id: `p${i}`, text: "x".repeat(size), section: "" }));
+    const total = (list: typeof rows) => list.reduce((sum, row) => sum + row.text.length, 0);
+    const ranked = fitPassages(rows, true);
+    expect(ranked).toEqual(rows.slice(0, 13));
+    expect(total(ranked)).toBeLessThanOrEqual(18_000);
+    const even = fitPassages(rows, false);
+    expect(even).toHaveLength(24);
+    expect(even[0]).toEqual(rows[0]);
+    expect(new Set(even.slice(1).map((row) => row.text.length))).toEqual(new Set([756]));
+    expect(total(even)).toBeLessThanOrEqual(18_000);
+    expect(fitPassages(rows.slice(0, 5), false)).toEqual(rows.slice(0, 5));
+  });
+
+  it("leaves a passage's mark out of the card, and keeps the brackets of a formula", async () => {
+    const { run } = recorded([{ kind: "qa", front: "Accelerazione?", back: "Vale $a[P1]$ in ogni punto [P2].", passageId: "p2" }]);
+    const result = await proposeSubjectCards(fixture(), { subjectId: "phys", count: 5 }, run);
+    expect(result.cards[0]!.back).toBe("Vale $a[P1]$ in ogni punto.");
   });
 
   it("names the source of each card, with its page when the source has pages", async () => {
