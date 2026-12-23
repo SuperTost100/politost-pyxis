@@ -51,6 +51,51 @@ function fakeBins(options: { claude: boolean | null; codex: boolean | null }) {
   };
 }
 
+/**
+ * Stand-ins for a tool that is not installed yet: an installer and the program it puts in place. Both wait while their
+ * `hold` file is there and fail while their `fail` file is, so a test can stop on each state of the two steps.
+ */
+function heldTool(bin: string) {
+  const file = (name: string) => join(bin, name);
+  const staged = file("staged-claude");
+  writeFileSync(
+    staged,
+    `#!/bin/sh
+case "$1" in
+  --version) echo "2.1.0";;
+  auth)
+    if [ "$2" = login ]; then
+      echo "Opening https://claude.ai/oauth/authorize?code=true"
+      echo "Paste code here if prompted >"
+      while [ -f '${file("sign-in.hold")}' ]; do sleep 0.1; done
+      [ -f '${file("sign-in.fail")}' ] && exit 1
+      touch '${file("signed-in")}'
+    elif [ -f '${file("signed-in")}' ]; then echo '{"loggedIn":true,"authMethod":"claude.ai"}'
+    else echo '{"loggedIn":false}'
+    fi;;
+esac
+`,
+  );
+  chmodSync(staged, 0o755);
+  const installer = file("installer.sh");
+  writeFileSync(
+    installer,
+    `echo "Installing $1 into $HOME/.local/bin"
+while [ -f '${file("install.hold")}' ]; do sleep 0.1; done
+if [ -f '${file("install.fail")}' ]; then echo "curl: (6) Could not resolve host: claude.ai" >&2; exit 6; fi
+mkdir -p "$HOME/.local/bin"
+cp '${staged}' "$HOME/.local/bin/$1"
+echo "Done: $1 2.1.0"
+`,
+  );
+  type Switch = "install.hold" | "install.fail" | "sign-in.hold" | "sign-in.fail";
+  return {
+    env: { PYXIS_E2E_INSTALLER: installer },
+    set: (name: Switch) => writeFileSync(file(name), ""),
+    clear: (name: Switch) => rmSync(file(name), { force: true }),
+  };
+}
+
 async function launch(
   userData: string,
   extra: Record<string, string>,
@@ -62,6 +107,16 @@ async function noAxeViolations(page: Page) {
   // A dialog that is still fading in can measure as low contrast, so wait for finite animations to end first.
   await animationsSettled(page);
   await expectNoAxeViolations(page);
+}
+
+/** Checks a state of the AI step for accessibility in both themes, and keeps a picture of each. It ends in the light one. */
+async function bothThemes(page: Page, name: string) {
+  for (const theme of ["dark", "light"] as const) {
+    await page.evaluate((value) => window.pyxis.setAppearance(value), theme);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await noAxeViolations(page);
+    await saveShot(page, `onboarding/${name}-${theme}.png`);
+  }
 }
 
 const profile = (page: Page) =>
@@ -95,16 +150,24 @@ const headPlace = (page: Page) =>
     };
   });
 const currentStep = (page: Page) => page.locator("[aria-current=step]");
-// The visible primary buttons: each state of a step has exactly one.
+// The visible primary buttons: a state of a step has one, or none while it waits for a tool to be picked.
 const primaryButtons = (page: Page) => page.locator(".ant-btn-primary:visible");
-// The AI step's cards, one per tool, found by the tool's name.
-const card = (page: Page, name: string) =>
+// The AI step's rows, one per tool, found by the tool's name.
+const aiRow = (page: Page, name: string) =>
   page
     .getByRole("list", { name: "Le AI che Pyxis può usare" })
     .getByRole("listitem")
     .filter({ has: page.getByRole("heading", { name, exact: true }) });
-const cardState = (page: Page, name: string) =>
-  card(page, name).locator(".px-tool-state");
+const aiState = (page: Page, name: string) =>
+  aiRow(page, name).locator(".px-ai-state");
+// The two steps an open row holds, install and sign-in.
+const steps = (page: Page, name: string) =>
+  page.getByRole("region", { name: `Configura ${name}` });
+// What leaves this computer: a panel of the step from the start, which folds to one line once confirmed.
+const leaves = (page: Page) =>
+  page.getByRole("region", { name: "Cosa esce da questo computer" });
+const confirmed = (page: Page) =>
+  leaves(page).getByText("Hai confermato cosa esce da questo computer.");
 // The engine rows under Advanced, found by the engine's name alone (a row's models can name another vendor).
 const engineRow = (page: Page, name: string) =>
   page
@@ -183,22 +246,35 @@ test("First setup: you with crash reports off, the AI with its notice, the two w
     await expect(
       page.getByRole("list", { name: "Le AI che Pyxis può usare" }).getByRole("listitem"),
     ).toHaveCount(3);
-    await expect(cardState(page, "Claude")).toHaveText("Collegato");
-    await expect(cardState(page, "ChatGPT")).toHaveText("Collegato");
+    await expect(aiState(page, "Claude")).toHaveText("Collegato");
+    await expect(aiState(page, "ChatGPT")).toHaveText("Collegato");
     // With one tool connected, the others are offered as a second.
-    await expect(cardState(page, "Gemini")).toHaveText("Collega anche questa");
-    // The Gemini card promises no price, plan or duration: it says the offers depend on the country.
-    await expect(card(page, "Gemini")).toContainText("Google ha offerte per studenti che dipendono dal paese");
-    await expect(card(page, "Gemini")).not.toContainText(/gratis|AI Pro/i);
-    await expect(button(page, "Continua")).toHaveCount(0);
+    await expect(button(aiRow(page, "Gemini"), "Collega anche questa: Gemini")).toHaveText("Collega anche questa");
+    // The Gemini row promises no price, plan or duration: it says the offers depend on the country.
+    await expect(aiRow(page, "Gemini")).toContainText("Google ha offerte per studenti che dipendono dal paese");
+    await expect(aiRow(page, "Gemini")).not.toContainText(/gratis|AI Pro/i);
+    // Continue is there and off, and says what it waits for.
+    await expect(button(page, "Continua")).toBeDisabled();
+    await expect(button(page, "Continua")).toHaveAccessibleDescription("Conferma con «Ho capito» per continuare.");
     // One primary button per state: while the notice waits, it is "Ho capito".
     await expect(primaryButtons(page)).toHaveText(["Ho capito"]);
     // Which engines Pyxis may use, and the model each gets, wait under Advanced.
     await expect(advanced(page)).toHaveAttribute("aria-expanded", "false");
-    await noAxeViolations(page);
-    await saveShot(page, "onboarding/2-ai-notice.png");
+    await bothThemes(page, "2-ai-notice");
     await notice.getByRole("button", { name: "Ho capito" }).click();
-    await expect(notice).toHaveCount(0);
+    // Confirmed, the panel folds to one line, which takes the focus of the button that is gone. It opens again on the
+    // same facts and the two companies, and asks nothing.
+    await expect(confirmed(page)).toBeVisible();
+    await expect(notice.getByRole("listitem")).toHaveCount(0);
+    await expect(button(notice, "Rileggi")).toBeFocused();
+    await button(notice, "Rileggi").click();
+    await expect(notice.getByText("ChatGPT li invia ad OpenAI.")).toBeVisible();
+    await expect(notice.getByText("i brani estratti dalle tue fonti")).toBeVisible();
+    await expect(button(notice, "Ho capito")).toHaveCount(0);
+    await button(notice, "Chiudi").click();
+    await expect(notice.getByRole("listitem")).toHaveCount(0);
+    await expect(button(page, "Continua")).toBeEnabled();
+    await expect(button(page, "Lo faccio dopo")).toHaveCount(0);
     await advanced(page).click();
     await expect(page.getByRole("radio", { name: /^Automatico/ })).toBeChecked();
     // The automatic plan shares the work: both ready engines get models.
@@ -214,8 +290,7 @@ test("First setup: you with crash reports off, the AI with its notice, the two w
     ).toEqual([true, true]);
     // No scan download is offered in setup: it comes up only when a scan is added.
     await expect(button(page, /^Scarica [\d.,]+ MB$/)).toHaveCount(0);
-    await noAxeViolations(page);
-    await saveShot(page, "onboarding/2-ai-ready.png");
+    await bothThemes(page, "2-ai-ready");
     // A new step opens at its top, not at the offset the last one was scrolled to.
     await page.setViewportSize({ width: 1280, height: 420 });
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -327,9 +402,9 @@ esac
     const page = await app.firstWindow();
     await page.emulateMedia({ reducedMotion: "reduce" });
     await button(page, "Continua").click();
-    await expect(cardState(page, "Gemini")).toHaveText("Collegato", { timeout: 30000 });
-    await expect(cardState(page, "Claude")).toHaveText("Collegato");
-    await expect(cardState(page, "ChatGPT")).toHaveText("Serve l'accesso");
+    await expect(aiState(page, "Gemini")).toHaveText("Collegato", { timeout: 30000 });
+    await expect(aiState(page, "Claude")).toHaveText("Collegato");
+    await expect(aiState(page, "ChatGPT")).toHaveText("Serve l'accesso");
     await page
       .getByRole("region", { name: "Cosa esce da questo computer" })
       .getByRole("button", { name: "Ho capito" })
@@ -339,17 +414,18 @@ esac
       timeout: 30000,
     });
 
-    // The provider refuses a call: the card turns to an expired sign-in, offers Sign in, and the plan stops using it.
+    // The provider refuses a call: the row turns to an expired sign-in, offers Sign in, and the plan stops using it.
     const refused = await page.evaluate(() =>
       window.pyxis
         .invoke("engines.test", { provider: "antigravity" })
         .then(() => "answered", (err: { code?: string }) => err.code),
     );
     expect(refused).toBe("not-logged-in");
-    await expect(cardState(page, "Gemini")).toHaveText("Accesso scaduto");
+    await expect(aiState(page, "Gemini")).toHaveText("Accesso scaduto");
     await expect(engineRow(page, "Gemini")).toContainText("Accesso scaduto");
-    await button(card(page, "Gemini"), "Gemini").click();
-    await expect(button(card(page, "Gemini"), "Accedi dal terminale")).toBeVisible();
+    await button(aiRow(page, "Gemini"), "Accedi a Gemini").click();
+    await expect(steps(page, "Gemini").getByText("Gemini è installato")).toBeVisible();
+    await expect(button(steps(page, "Gemini"), "Accedi dal terminale")).toBeVisible();
     await expect
       .poll(async () =>
         Object.values(
@@ -413,11 +489,11 @@ esac
     const page = await app.firstWindow();
     await page.emulateMedia({ reducedMotion: "reduce" });
     await button(page, "Continua").click();
-    await expect(cardState(page, "Claude")).toHaveText("Collegato", { timeout: 30000 });
-    await expect(cardState(page, "Gemini")).toHaveText("Da aggiornare");
-    await expect(card(page, "Gemini")).toContainText("Gemini richiede Antigravity 1.5 o successivo. Aggiorna il programma e Pyxis tornerà a usarlo.");
-    // It cannot be picked, so no sign-in is offered for a tool that is signed in.
-    await expect(button(card(page, "Gemini"), "Gemini")).toBeDisabled();
+    await expect(aiState(page, "Claude")).toHaveText("Collegato", { timeout: 30000 });
+    await expect(aiState(page, "Gemini")).toHaveText("Da aggiornare");
+    await expect(aiRow(page, "Gemini")).toContainText("Gemini richiede Antigravity 1.5 o successivo. Aggiorna il programma e Pyxis tornerà a usarlo.");
+    // Its row has no button, so no sign-in is offered for a tool that is signed in.
+    await expect(button(aiRow(page, "Gemini"), /^(Collega|Accedi)/)).toHaveCount(0);
     await page
       .getByRole("region", { name: "Cosa esce da questo computer" })
       .getByRole("button", { name: "Ho capito" })
@@ -455,14 +531,14 @@ test("First setup: a signed-out tool offers sign-in first, with none installed n
       page.getByRole("heading", { name: "Con quale AI vuoi studiare?" }),
     ).toBeVisible();
     // The installed tool is offered first: one sign-in left, and its button is the step's one primary action.
-    const claude = card(page, "Claude");
-    await expect(cardState(page, "Claude")).toHaveText("Serve l'accesso");
+    const claude = aiRow(page, "Claude");
+    await expect(aiState(page, "Claude")).toHaveText("Serve l'accesso");
     await expect(button(claude, "Accedi con Claude")).toBeVisible();
-    await expect(claude.getByText("Si apre la pagina di Anthropic.")).toBeVisible();
+    await expect(claude.getByText("Claude è installato")).toBeVisible();
+    await expect(claude.getByText("Si apre il browser sulla pagina di Anthropic: accedi lì, poi torna qui.")).toBeVisible();
     await expect(primaryButtons(page)).toHaveText(["Accedi con Claude"]);
     await expect(button(page, "Lo faccio dopo")).toBeVisible();
-    await noAxeViolations(page);
-    await saveShot(page, "onboarding/2-ai-signed-out.png");
+    await bothThemes(page, "2-ai-signed-out");
     await app.close();
 
     const none = fakeBins({ claude: null, codex: null });
@@ -473,48 +549,41 @@ test("First setup: a signed-out tool offers sign-in first, with none installed n
     await expect(
       found(page, "Non ho trovato nessuna AI su questo computer."),
     ).toHaveCount(1, { timeout: 30000 });
-    // Nothing is picked for the student: three cards, none connected, and the step's one primary action is "later".
+    // Nothing is picked for the student: three rows, each with its button, and none open.
     for (const name of ["Claude", "ChatGPT", "Gemini"])
-      await expect(cardState(page, name)).toHaveText("Non collegato");
-    await expect(button(page, "Installa e accedi")).toHaveCount(0);
+      await expect(button(aiRow(page, name), `Collega ${name}`)).toHaveText("Collega");
     await expect(page.getByRole("region", { name: /^Configura / })).toHaveCount(0);
-    await expect(primaryButtons(page)).toHaveText(["Lo faccio dopo"]);
-    // Each card links to the plans, and each link names its tool for screen readers.
+    // Continue is off and says why. "Later" is there, as a quiet link and not as the step's main action.
+    await expect(primaryButtons(page)).toHaveCount(0);
+    await expect(button(page, "Continua")).toBeDisabled();
+    await expect(button(page, "Continua")).toHaveAccessibleDescription("Collega un'AI per continuare.");
+    await expect(button(page, "Lo faccio dopo")).toBeEnabled();
+    // What will leave this computer is said before anything is connected, with no company and nothing to confirm.
+    await expect(leaves(page).getByRole("listitem")).toHaveText([
+      "il testo delle richieste",
+      "i brani estratti dalle tue fonti",
+      "gli allegati",
+      "quando chiedi dei tuoi risultati, i voti dei quiz e lo stato degli argomenti di quell'esame",
+    ]);
+    await expect(leaves(page)).not.toContainText(/Anthropic|OpenAI|Google/);
+    await expect(button(leaves(page), "Ho capito")).toHaveCount(0);
+    // Each row links to the plans, and each link names its tool for screen readers.
     await expect(
       button(page, /^Vedi i piani di (Claude|ChatGPT|Gemini)$/),
     ).toHaveCount(3);
-    // Picking ChatGPT offers Install and sign in, with the command it runs shown first, never a GitHub page.
-    await button(card(page, "ChatGPT"), "ChatGPT").click();
-    const chatgpt = page.getByRole("region", { name: "Configura ChatGPT" });
-    await expect(
-      chatgpt.getByText("curl -fsSL 'https://chatgpt.com/codex/install.sh' | bash"),
-    ).toBeVisible();
-    await expect(card(page, "ChatGPT").getByText("Si apre la pagina di OpenAI.")).toBeVisible();
-    await expect(primaryButtons(page)).toHaveText(["Installa e accedi"]);
-    await noAxeViolations(page);
-    await saveShot(page, "onboarding/2-ai-picked.png");
-    // Gemini signs in from a terminal, and says so before anything runs. One tool is set up at a time.
-    await button(card(page, "Gemini"), "Gemini").click();
-    await expect(page.getByRole("region", { name: /^Configura / })).toHaveCount(1);
-    await expect(
-      page
-        .getByRole("region", { name: "Configura Gemini" })
-        .getByText("antigravity.google/cli/install.sh", { exact: false }),
-    ).toBeVisible();
-    await expect(
-      card(page, "Gemini").getByText("L'accesso si fa nel terminale: ti spiego io come."),
-    ).toBeVisible();
+    await bothThemes(page, "2-ai-none");
     // An API key is added later in Settings, and Advanced says so.
     await advanced(page).click();
     await expect(
       page.getByText("Una chiave API la aggiungi dopo la configurazione", { exact: false }),
     ).toBeVisible();
     await noAxeViolations(page);
-    // Nothing is ready, so the footer carries on and says it will be done later.
+    // "Later" goes on with nothing connected, and saves the profile as Continue does.
     await button(page, "Lo faccio dopo").click();
     await expect(
       page.getByRole("heading", { name: "Dove tieni il materiale di studio?" }),
     ).toBeVisible();
+    expect(await profile(page)).not.toBeNull();
     await button(page, "Passo precedente").click();
     await expect(currentStep(page)).toHaveText("Passo 2 di 3: 2 · L'AI");
     rmSync(none.bin, { recursive: true, force: true });
@@ -539,7 +608,7 @@ test("First setup: cancelling a sign-in before its page opens is not a failure, 
   try {
     const page = await app.firstWindow();
     await button(page, "Continua").click();
-    const claude = card(page, "Claude");
+    const claude = aiRow(page, "Claude");
     await expect(button(claude, "Accedi con Claude")).toBeVisible({
       timeout: 30000,
     });
@@ -565,60 +634,146 @@ test("First setup: cancelling a sign-in before its page opens is not a failure, 
   }
 });
 
-test("First setup: Install and sign in runs the installer, shows its output, then signs in by itself", async () => {
-  test.skip(
-    process.platform === "win32",
-    "the installer stand-in is a shell script",
-  );
+test("First setup: the row shows the install, a failure with its technical details, the sign-in, a failed sign-in, then asks to confirm", async () => {
+  test.skip(process.platform === "win32", "the stand-ins are shell scripts");
   test.setTimeout(180000);
-  const userData = mkdtempSync(join(tmpdir(), "pyxis-onb-"));
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-onb-steps-"));
   const { bin, env } = fakeBins({ claude: null, codex: null });
-  // Stands in for the vendor script: it prints progress and copies a signed-in claude to where the real installer puts it.
-  const staged = join(bin, "staged-claude");
-  writeFileSync(
-    staged,
-    `#!/bin/sh\ncase "$1" in --version) echo "2.1.0";; auth) echo '{"loggedIn":true,"authMethod":"claude.ai"}';; esac\n`,
-  );
-  chmodSync(staged, 0o755);
-  const installer = join(bin, "installer.sh");
-  writeFileSync(
-    installer,
-    [
-      'echo "Installing $1 into $HOME/.local/bin"',
-      'mkdir -p "$HOME/.local/bin"',
-      `cp '${staged}' "$HOME/.local/bin/claude"`,
-      "sleep 1",
-      'echo "Done: claude 2.1.0"',
-      "",
-    ].join("\n"),
-  );
-  const app = await launch(userData, {
-    ...env,
-    PYXIS_E2E_INSTALLER: installer,
-  });
+  const held = heldTool(bin);
+  held.set("install.hold");
+  held.set("install.fail");
+  held.set("sign-in.hold");
+  held.set("sign-in.fail");
+  const app = await launch(userData, { ...env, ...held.env });
   try {
     const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await button(page, "Continua").click();
-    await expect(
-      found(page, "Non ho trovato nessuna AI su questo computer."),
-    ).toHaveCount(1, { timeout: 30000 });
-    const claude = card(page, "Claude");
-    await button(claude, "Claude").click();
-    await button(claude, "Installa e accedi").click();
-    await expect(claude.getByText("Installo Claude…")).toBeVisible();
-    await expect(
-      page.getByRole("region", { name: "Configura Claude" }).getByText(/Installing claude into/),
-    ).toBeVisible();
-    await expect(cardState(page, "Claude")).toHaveText("Collegato", {
-      timeout: 30000,
-    });
+    const claude = aiRow(page, "Claude");
+    const work = steps(page, "Claude");
+    const step = (text: string) => work.locator(".px-ai-step").filter({ hasText: text });
+    await button(claude, "Collega Claude").click({ timeout: 30000 });
+
+    // Installing: the first step runs and the second waits. No command and nothing the installer prints.
+    await expect(aiState(page, "Claude")).toHaveText("Installazione in corso");
+    await expect(step("Scarico e installo Claude")).toHaveAttribute("aria-current", "step");
+    await expect(work.getByRole("progressbar", { name: "Installazione di Claude" })).toBeVisible();
+    await expect(step("Poi accedi con il tuo account Claude")).toBeVisible();
+    await expect(page.getByText(/curl|install\.sh|Installing claude/)).toHaveCount(0);
+    await expect(work).toBeFocused();
+    await expect(button(page, "Continua")).toBeDisabled();
+    await bothThemes(page, "2-ai-installing");
+
+    // Cancelled, the row closes and the focus is back on its button.
+    await button(work, "Annulla").click();
+    await expect(work).toHaveCount(0);
+    await expect(button(claude, "Collega Claude")).toBeFocused();
+
+    // Failed: the step says so. The command and the installer's last lines wait under the technical details.
+    held.clear("install.hold");
+    await button(claude, "Collega Claude").click();
+    await expect(aiState(page, "Claude")).toHaveText("Non installato");
+    await expect(work.getByRole("alert")).toHaveText("L'installazione di Claude non è riuscita.");
+    await expect(button(work, "Apri la pagina di Anthropic")).toBeVisible();
+    await expect(work.getByText(/curl/)).toBeHidden();
+    await saveShot(page, "onboarding/2-ai-install-failed.png");
+    await work.getByText("Dettagli tecnici", { exact: true }).click();
+    await expect(work.getByLabel("Dettagli tecnici")).toContainText("curl -fsSL 'https://claude.ai/install.sh' | bash");
+    await expect(work.getByLabel("Dettagli tecnici")).toContainText("Could not resolve host: claude.ai");
+    await bothThemes(page, "2-ai-install-details");
+
+    // Installed, it goes on to the sign-in by itself: the page to open again, and the field for a code.
+    held.clear("install.fail");
+    await button(work, "Riprova").click();
+    await expect(step("Claude è installato")).toHaveClass(/is-done/, { timeout: 30000 });
+    await expect(aiState(page, "Claude")).toHaveText("Accesso in corso");
+    await expect(step("Ti aspetto nel browser")).toHaveAttribute("aria-current", "step");
+    await expect(work.getByText("Completa l'accesso nella pagina di Anthropic che si è aperta.", { exact: false })).toBeVisible();
+    await expect(button(work, "Riapri la pagina di accesso")).toBeVisible();
+    await expect(work.getByRole("textbox", { name: "Codice di accesso" })).toBeVisible();
+    await bothThemes(page, "2-ai-signing-in");
+
+    // Failed sign-in: the first step stays done, and the second can be tried again.
+    held.clear("sign-in.hold");
+    await expect(work.getByRole("alert")).toHaveText("Accesso non completato.");
+    await expect(aiState(page, "Claude")).toHaveText("Serve l'accesso");
+    await expect(step("Claude è installato")).toHaveClass(/is-done/);
+    await work.getByText("Dettagli tecnici", { exact: true }).click();
+    await expect(work.getByLabel("Dettagli tecnici")).toContainText("Login did not complete");
+    await bothThemes(page, "2-ai-sign-in-failed");
+
+    // Connected: the row closes, and the panel names the company and asks. Continue stays off until the answer.
+    held.clear("sign-in.fail");
+    await button(work, "Riprova").click();
+    await expect(aiState(page, "Claude")).toHaveText("Collegato", { timeout: 30000 });
+    await expect(work).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Claude è pronto" })).toBeVisible();
     await expect(found(page, "Ho trovato Claude.")).toHaveCount(1);
-    // The new engine still needs its notice before Pyxis sends it anything.
-    await expect(
-      page.getByRole("region", { name: "Cosa esce da questo computer" }),
-    ).toBeVisible();
-    await noAxeViolations(page);
+    await expect(leaves(page).getByText("Claude li invia ad Anthropic.")).toBeVisible();
+    await expect(leaves(page).getByText("Pyxis non invia niente finché non confermi.")).toBeVisible();
+    await expect(button(page, "Continua")).toBeDisabled();
+    await expect(primaryButtons(page)).toHaveText(["Ho capito"]);
+    await expect(button(page, "Lo faccio dopo")).toBeEnabled();
+    await bothThemes(page, "2-ai-connected");
+
+    // "Later" goes on without the answer, and nothing is confirmed on the student's behalf.
+    await button(page, "Lo faccio dopo").click();
+    await expect(page.getByRole("heading", { name: "Dove tieni il materiale di studio?" })).toBeVisible();
+    const acknowledged = () =>
+      page.evaluate(async () =>
+        (await window.pyxis.invoke("engines.overview", {})).filter((row) => row.id === "claude").map((row) => row.acknowledged),
+      );
+    expect(await acknowledged()).toEqual([false]);
+    await button(page, "Passo precedente").click();
+    await button(leaves(page), "Ho capito").click({ timeout: 30000 });
+    await expect(confirmed(page)).toBeVisible();
+    expect(await acknowledged()).toEqual([true]);
+    await saveShot(page, "onboarding/2-ai-confirmed.png");
+    await button(page, "Continua").click();
+    await expect(page.getByRole("heading", { name: "Dove tieni il materiale di studio?" })).toBeVisible();
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+    rmSync(bin, { recursive: true, force: true });
+  }
+});
+
+test("First setup: Gemini's sign-in keeps its written steps, and an install left for another tool goes on in its row without a sign-in", async () => {
+  test.skip(process.platform === "win32", "the stand-ins are shell scripts");
+  test.setTimeout(180000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-onb-two-"));
+  const { bin, env } = fakeBins({ claude: null, codex: null });
+  const held = heldTool(bin);
+  held.set("install.hold");
+  held.set("sign-in.hold");
+  // An Antigravity that is installed and signed out.
+  const agy = join(bin, "agy");
+  writeFileSync(agy, `#!/bin/sh\ncase "$1" in --version) echo "1.5.13";; *) echo "Please sign in to continue." >&2; exit 1;; esac\n`);
+  chmodSync(agy, 0o755);
+  const app = await launch(userData, { ...env, ...held.env, CLI_FUNNEL_AGY_BIN: agy });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await button(page, "Continua").click();
+    // The one tool that is installed opens by itself on its sign-in, which happens in a terminal.
+    const gemini = steps(page, "Gemini");
+    await expect(gemini.getByText("Accedi con il tuo account Google")).toBeVisible({ timeout: 30000 });
+    await expect(gemini.locator(".px-ai-howto > li")).toHaveCount(4);
+    await expect(button(gemini, "Accedi dal terminale")).toBeVisible();
+    await bothThemes(page, "2-ai-terminal");
+
+    // Claude's install starts, then the student goes back to Gemini: Gemini opens and Claude's install stays in sight.
+    await button(aiRow(page, "Claude"), "Collega Claude").click();
+    await expect(gemini).toHaveCount(0);
+    await button(aiRow(page, "Gemini"), "Accedi a Gemini").click();
+    await expect(gemini).toBeVisible();
+    await expect(aiState(page, "Claude")).toHaveText("Installazione in corso");
+    // It ends, and the row says a sign-in is needed. Nobody is waiting for that sign-in, so none has started.
+    held.clear("install.hold");
+    await expect(aiState(page, "Claude")).toHaveText("Serve l'accesso", { timeout: 30000 });
+    await expect(steps(page, "Claude")).toHaveCount(0);
+    await expect(button(aiRow(page, "Claude"), "Accedi a Claude")).toBeVisible();
+    await expect(gemini).toBeVisible();
   } finally {
     await app.close();
     removeTestFolder(userData);
@@ -828,7 +983,7 @@ test("Run setup again: Settings reopens all three steps filled in, without Skip,
       timeout: 30000,
     });
     for (const name of ["Claude", "ChatGPT"])
-      await expect(cardState(page, name)).toHaveText("Collegato");
+      await expect(aiState(page, name)).toHaveText("Collegato");
     await advanced(page).click();
     await expect(page.getByRole("radio", { name: /^Automatico/ })).toBeChecked();
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -985,48 +1140,50 @@ test("First setup: a new profile starts in the computer's language, and a choice
   }
 });
 
-test("First setup: the three tools sit in one row when they fit and in one column when they do not, never two and one", async () => {
+test("First setup: the list of tools and what leaves this computer keep the same edges, and no row spills, at every width", async () => {
   test.skip(process.platform === "win32", "stand-in CLIs are shell scripts");
   test.setTimeout(180000);
-  const userData = mkdtempSync(join(tmpdir(), "pyxis-onb-grid-"));
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-onb-edges-"));
   const { bin, env } = fakeBins({ claude: true, codex: false });
   const app = await launch(userData, env);
   try {
     const page = await app.firstWindow();
     await page.emulateMedia({ reducedMotion: "reduce" });
     await button(page, "Continua").click();
-    await expect(cardState(page, "Claude")).toHaveText("Collegato", { timeout: 30000 });
-    const rows: Array<[string, number]> = [];
+    await expect(aiState(page, "Claude")).toHaveText("Collegato", { timeout: 30000 });
     const scales = new Map<string, number>();
     for (const textSize of ["md", "lg"] as const)
       for (const width of [1440, 1280, 1100, 960, 800, 640]) {
-        await page.evaluate((size) => window.pyxis.invoke("profile.save", { dyslexia: false, textSize: size }), textSize);
-        // The page reads the profile once and is not told about a save made through the bridge (the first large-text row
-        // was measured at normal text). The size goes on the root as the app's own effect puts it, which is what the
-        // styles read, and the test waits until the page really draws at it before it measures.
+        // The size goes on the root as the app's own effect puts it, which is what the styles read.
         await page.evaluate((size) => {
           document.documentElement.dataset.text = size;
         }, textSize);
-        await expect.poll(() => page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1)).toBe(textSize === "lg" ? 1.12 : 1);
+        const scale = () =>
+          page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1);
+        await expect.poll(scale).toBe(textSize === "lg" ? 1.12 : 1);
+        scales.set(textSize, await scale());
         await page.setViewportSize({ width, height: 900 });
-        const scale = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1);
-        scales.set(textSize, scale);
-        // The three cards' own boxes: how many rows they make, and whether the ones in a row have the same width.
-        const layout = await page.locator(".px-tools > .px-tool").evaluateAll((nodes) => {
-          const boxes = nodes.map((node) => node.getBoundingClientRect());
-          return { tops: new Set(boxes.map((box) => Math.round(box.top))).size, widths: new Set(boxes.map((box) => Math.round(box.width))).size };
+        const at = `${textSize}, ${width} px`;
+        const edges = await page.evaluate(() => {
+          const box = (selector: string) => {
+            const { left, right } = document.querySelector(selector)!.getBoundingClientRect();
+            return [Math.round(left), Math.round(right)];
+          };
+          const list = document.querySelector(".px-ai-list")!.getBoundingClientRect();
+          return {
+            list: box(".px-ai-list"),
+            panel: box(".engine-notice"),
+            spills: [...document.querySelectorAll(".px-ai-list *")].filter(
+              (node) => node.getBoundingClientRect().right > list.right + 0.5,
+            ).length,
+            sideways: document.documentElement.scrollWidth > window.innerWidth,
+          };
         });
-        rows.push([`${textSize} ${width}`, layout.tops]);
-        // One row of three, or three rows of one; the cards share one width either way.
-        expect([1, 3], `${textSize}, ${width} px`).toContain(layout.tops);
-        expect(layout.widths, `${textSize}, ${width} px`).toBe(1);
+        expect(edges.panel, at).toEqual(edges.list);
+        expect(edges.spills, at).toBe(0);
+        expect(edges.sideways, at).toBe(false);
       }
-    // The large-text rows were drawn at a larger text: the scale the page uses is bigger than at normal text.
     expect(scales.get("lg")!).toBeGreaterThan(scales.get("md")!);
-    // The wide windows hold the three in a row.
-    expect(rows.find(([key]) => key === "md 1280")![1]).toBe(1);
-    expect(rows.find(([key]) => key === "lg 1440")![1]).toBe(1);
-    expect(rows.find(([key]) => key === "md 640")![1]).toBe(3);
   } finally {
     await app.close();
     removeTestFolder(userData);
@@ -1057,14 +1214,13 @@ esac
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1280, height: 832 });
     await button(page, "Continua").click();
-    await expect(cardState(page, "Claude")).toHaveText("Collegato", { timeout: 30000 });
-    await expect(cardState(page, "ChatGPT")).toHaveText("Collegato");
-    await expect(cardState(page, "Gemini")).toHaveText("Collegato");
+    await expect(aiState(page, "Claude")).toHaveText("Collegato", { timeout: 30000 });
+    await expect(aiState(page, "ChatGPT")).toHaveText("Collegato");
+    await expect(aiState(page, "Gemini")).toHaveText("Collegato");
     await expect(page.getByRole("heading", { name: "Claude, ChatGPT e Gemini sono pronti" })).toBeVisible();
     await expect(page.locator(".px-onboarding-title .body")).toHaveCount(0);
     await expect(page.getByText("collega anche un'altra AI", { exact: false })).toHaveCount(0);
-    await saveShot(page, "onboarding/2-ai-all-connected.png");
-    await noAxeViolations(page);
+    await bothThemes(page, "2-ai-all-connected");
   } finally {
     await app.close();
     removeTestFolder(userData);
