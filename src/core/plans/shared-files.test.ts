@@ -136,6 +136,42 @@ describe("a shared exam's file that comes without its text", () => {
     expect(panelSource(mine.db, mine.workspace, { sourceId: source })!.state).toBe("ready");
   });
 
+  it("passes a file on without the whole-text mark until it has been read here", async () => {
+    let finish!: () => void;
+    const mine = computer(() => new Promise((resolve) => (finish = () => resolve(read(TEXT)))));
+    const { planId } = mine.plans.import(located(sharedWithoutFiles()));
+    const shared = () => exportPlan(mine.db, planId, { embed: true, workspace: mine.workspace });
+    expect(shared().sources![0]).toMatchObject({ data: expect.any(String) });
+    expect(shared().sources![0]!.wholeText).toBeUndefined();
+    await expect.poll(() => typeof finish, { timeout: 15_000 }).toBe("function");
+    finish();
+    await expect.poll(() => jobs(mine), { timeout: 15_000 }).toEqual(["succeeded"]);
+    expect(shared().sources![0]!.wholeText).toBe(true);
+    // And from there on: the next student's copy is whole too, and says so.
+    const next = computer();
+    const again = next.plans.import(shared()).planId;
+    expect(texts(next, importedSource(next, again))).toEqual(PASSAGES);
+    expect(exportPlan(next.db, again, { embed: true, workspace: next.workspace }).sources![0]!.wholeText).toBe(true);
+  });
+
+  it("still refuses a damaged file when the Library copy gives the text", () => {
+    const mine = computer();
+    const libraryFor = { "0": mine.library("La mia dispensa") };
+    const file = sharedWithoutFiles();
+    const passage = file.passages![0]!;
+    const refusal = (passages: PlanFile["passages"]) => {
+      try {
+        mine.plans.import({ ...file, passages, libraryFor });
+      } catch (error) {
+        return (error as { reason?: string }).reason;
+      }
+      return null;
+    };
+    expect(refusal([{ ...passage, text: "Un altro testo." }])).toBe("passage-text");
+    expect(refusal([passage, { ...passage, sourceId: null, documentId: null }])).toBe("duplicate-id");
+    expect(refusal([passage, { ...passage }])).toBe("duplicate-id");
+  });
+
   it("reads a book the student picked into the book the exam brought", async () => {
     const bytes = zipSync({
       "smartbook.json": strToU8(

@@ -62,18 +62,24 @@ function withReading(
 ): { documents: Documents; passages: Passages } {
   const documentId = uuidv7();
   const version = Math.max(0, ...documents.filter((d) => d.sourceId === sourceId).map((d) => d.version)) + 1;
-  const key = (p: Passages[number]) => JSON.stringify([p.textSha, p.locator]);
-  const cited = new Map<string, string[]>();
-  for (const p of passages)
-    if (p.sourceId === sourceId) cited.set(key(p), [...(cited.get(key(p)) ?? []), p.id]);
-  const placed = new Set<string>();
+  // By the text itself and not its hash, so a passage whose text was altered stays for the import to refuse.
+  const key = (p: Passages[number]) => JSON.stringify([p.text, p.locator]);
+  const cited = new Map<string, Passages>();
+  // From the end, so that `pop` gives the first of several alike.
+  for (const p of passages.toReversed()) {
+    if (p.sourceId !== sourceId) continue;
+    const alike = cited.get(key(p));
+    if (alike) alike.push(p);
+    else cited.set(key(p), [p]);
+  }
+  const placed = new Set<Passages[number]>();
   const read = reading.passages.map((p) => {
-    const id = cited.get(key(p))?.shift() ?? uuidv7();
-    placed.add(id);
-    return { ...p, id, sourceId, documentId, version, sourceSha };
+    const same = cited.get(key(p))?.pop();
+    if (same) placed.add(same);
+    return { ...p, id: same?.id ?? uuidv7(), textSha: same?.textSha ?? p.textSha, sourceId, documentId, version, sourceSha };
   });
   return {
     documents: [...documents, { ...reading.document, id: documentId, sourceId, version }],
-    passages: [...passages.filter((p) => !placed.has(p.id)), ...read],
+    passages: [...passages.filter((p) => !placed.has(p)), ...read],
   };
 }

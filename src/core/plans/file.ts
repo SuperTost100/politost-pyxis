@@ -470,7 +470,8 @@ function portableDocument(db: Database.Database, id: string): NonNullable<PlanFi
 
 /**
  * The source's reading in use: its latest document with every passage of it. Null when it was never read, or not to the
- * end, such as a scan whose pictures wait for OCR: the copy finds that out by reading the file itself.
+ * end, such as a scan whose pictures wait for OCR, or came with an exam that carried only what it cites: the copy finds
+ * the rest by reading the file itself.
  */
 export function latestReading(db: Database.Database, sourceId: string) {
   const id = db
@@ -481,8 +482,12 @@ export function latestReading(db: Database.Database, sourceId: string) {
     .pluck()
     .get(sourceId) as string | undefined;
   if (!id) return null;
+  const document = portableDocument(db, id);
+  // Only an import records `sourceSha`; whatever was read here is whole.
+  const tree = document.tree as { sourceSha?: unknown; wholeText?: unknown };
+  if (tree.sourceSha !== undefined && tree.wholeText !== true) return null;
   const rows = db.prepare(`${PASSAGE_ROWS} WHERE p.document_id=? ORDER BY p.id`).all(id) as PassageRow[];
-  return { document: portableDocument(db, id), passages: rows.map(portablePassage) };
+  return { document, passages: rows.map(portablePassage) };
 }
 
 /**
@@ -1777,7 +1782,8 @@ function importPortablePlan(
     });
     documents.forEach((d, i) => {
       const original = (file.documents ?? [])[i]!.sourceId;
-      const { blobSha: _forged, ...tree } = d.tree as Record<string, unknown>;
+      const { blobSha: _forged, wholeText: _claimed, ...tree } = d.tree as Record<string, unknown>;
+      const source = (file.sources ?? [])[sourceIndex.get(original) ?? -1];
       db.prepare(
         "INSERT INTO source_documents(id,source_id,version,tree_json,created_at) VALUES(?,?,?,?,?)",
       ).run(
@@ -1787,6 +1793,7 @@ function importPortablePlan(
         JSON.stringify({
           ...tree,
           sourceSha: originalSha.get(original) ?? null,
+          ...(source?.wholeText && documentBySource.get(d.sourceId) === d ? { wholeText: true } : {}),
           kind: embedded.has(sourceIndex.get(original) ?? -1)
             ? (file.sources ?? [])[sourceIndex.get(original)!]?.kind
             : "excerpt",
