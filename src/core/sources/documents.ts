@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import { strFromU8, zipSync } from "fflate";
+import { strFromU8, strToU8, zipSync } from "fflate";
+import { UNREAD_FORMULA } from "../../shared/unread-formula";
 import { chunkText } from "./chunk";
+import { equationText, replaceEquations } from "./equations";
 import { uuidv7 } from "../../shared/ids";
 import { putBlob } from "../blobs";
 import { openZip, type BoundedZip, type ZipLimits } from "./zip-bounded";
@@ -112,14 +115,18 @@ const OFFICE_ZIP_LIMITS: ZipLimits = {
  *
  * mammoth's HTML keeps Word's Heading 1 to 3 as h1 to h3, which become `#` lines, so each passage names its section
  * as a Markdown file's passages do. Other tags only end a paragraph or are dropped.
+ *
+ * mammoth drops equations, so each one goes in as a run of text with a mark no file can hold, and the mark that comes out
+ * becomes its LaTeX (`placeEquations`).
  */
 export async function extractDocx(
   bytes: Uint8Array,
 ): Promise<ExtractedDocument> {
   const zip = openZip(bytes, OFFICE_ZIP_LIMITS);
   const parts: Record<string, Uint8Array> = {};
+  const equations: Equations = { mark: `eq${randomUUID().replaceAll("-", "")}`, found: [] };
   for (const name of zip.names)
-    if (/\.(xml|rels)$/i.test(name)) parts[name] = zip.read(name)!;
+    if (/\.(xml|rels)$/i.test(name)) parts[name] = markEquations(zip.read(name)!, equations);
   const { default: mammoth } = await import("mammoth");
   const result = await mammoth.convertToHtml(
     { buffer: Buffer.from(zipSync(parts, { level: 0 })) },
@@ -128,17 +135,70 @@ export async function extractDocx(
   const untag = (html: string) => html.replace(/<[^>]*>/g, "");
   const text = result.value
     .replace(/<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, level: string, inner: string) => {
-      const heading = untag(inner).replace(/\s+/g, " ").trim();
+      // A heading is one line, so an equation of its own paragraph goes in it as an inline one.
+      const heading = untag(inner).replaceAll(`${equations.mark}d`, `${equations.mark}i`).replace(/\s+/g, " ").trim();
       return heading ? `\n\n${"#".repeat(Number(level))} ${heading}\n\n` : "\n\n";
     })
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|h[4-6]|li|td|th|tr|table|ul|ol|blockquote)>/gi, "\n\n");
-  const read = decodeXml(untag(text)).replace(/\n{3,}/g, "\n\n");
+  const read = placeEquations(decodeXml(untag(text)), equations).replace(/\n{3,}/g, "\n\n");
   // Notes made of pasted slides or photographed pages hold their content in pictures, with a caption at most: those are
   // read by OCR, as a scanned PDF is.
   const pictures = picturesOf(zip, DOCX_BODY).length;
   const thin = read.replace(/\s+/g, "").length < emptyPage * pictures;
   return { ...textSections(read, "heading"), scanned: pictures > 0 && thin };
+}
+
+/** The equations taken out of a Word file. `mark`, then `d` (a paragraph of its own) or `i`, its place in `found` and `;`, stands for each. */
+type Equations = { mark: string; found: Array<string | null> };
+
+const MARK_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+/** A part of a Word file with a run of text in the place of each equation. A part without any is returned as it is. */
+function markEquations(part: Uint8Array, { mark, found }: Equations): Uint8Array {
+  const bytes = Buffer.from(part.buffer, part.byteOffset, part.byteLength);
+  if (!bytes.includes("oMath") && !bytes.includes("OLEObject")) return part;
+  return strToU8(
+    replaceEquations(strFromU8(part), ({ xml, display }) => {
+      found.push(xml);
+      return `<w:r xmlns:w="${MARK_NAMESPACE}"><w:t>${mark}${display ? "d" : "i"}${found.length - 1};</w:t></w:r>`;
+    }),
+  );
+}
+
+/**
+ * The text mammoth read with each mark turned into its equation: in its sentence, or in a paragraph of its own. Only an
+ * equation that reached the text is converted, so one in a deleted passage or in the second copy of a text box is not.
+ */
+function placeEquations(text: string, { mark, found }: Equations): string {
+  if (!found.length) return text;
+  const marks = new RegExp(`${mark}([di])(\\d+);`);
+  const place = (paragraph: string) => {
+    // Text, then for each equation its kind, its number and the text after it.
+    const pieces = paragraph.split(marks);
+    if (pieces.length === 1) return paragraph;
+    let out = proseDollars(pieces[0]!);
+    for (let i = 1; i < pieces.length; i += 3) {
+      const formula = equationText(found[Number(pieces[i + 1])]!, pieces[i] === "d");
+      const after = proseDollars(pieces[i + 2]!);
+      if (formula.startsWith("$$")) {
+        out = `${out.trimEnd()}\n\n${formula}\n\n${after.trimStart()}`;
+        continue;
+      }
+      // Two formulas that touch would read as one. A bracket after `[formula?]` would make it a link.
+      const before = formula && /[$\\]$/.test(out) ? " " : "";
+      const gap = formula.startsWith("$") ? after.startsWith("$") : formula === UNREAD_FORMULA && /^[([:]/.test(after);
+      out += before + formula + (gap ? " " : "") + after;
+    }
+    return out;
+  };
+  return text.split("\n\n").map(place).join("\n\n");
+}
+
+/** Text beside a formula, where a dollar sign with no other to pair with (a price) would pair with the formula's. */
+function proseDollars(text: string): string {
+  const dollars = text.match(/(?<!\\)\$/g)?.length ?? 0;
+  return dollars % 2 ? text.replace(/(?<!\\)\$/g, "\\$") : text;
 }
 
 const DOCX_BODY = "word/document.xml";
@@ -212,13 +272,15 @@ function decodeXml(text: string): string {
     .replace(/&amp;/g, "&");
 }
 
-/** The text runs of a slide or notes part, in order. */
+/** The text runs of a slide or notes part, in order, with its equations among them. */
 function runsOf(xml: string): string {
-  return [...xml.matchAll(/<a:t[^<>]*>([^<]*)<\/a:t>/g)]
-    .map((part) => decodeXml(part[1] ?? ""))
-    .join(" ")
-    .trim();
+  const equations = xml.includes("oMath");
+  const runs = equations ? replaceEquations(xml, (equation) => `<a:t>${encodeXml(equationText(equation.xml, equation.display))}</a:t>`) : xml;
+  const text = [...runs.matchAll(/<a:t[^<>]*>([^<]*)<\/a:t>/g)].map((part) => decodeXml(part[1] ?? "")).join(" ");
+  return (equations ? text.replace(/(?:^|\s+)(\$\$[^$]+\$\$)(?=\s|$)\s*/g, "\n\n$1\n\n").replace(/\n{3,}/g, "\n\n").replace(/ {2,}/g, " ") : text).trim();
 }
+
+const encodeXml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Where a relationship target points, as a path inside the archive. `dir` is the folder of the part that names it. */
 function partPath(dir: string, target: string): string {

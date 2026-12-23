@@ -12,12 +12,22 @@ const IMAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationshi
 const drawing = (rel: string, id: number) =>
   `<w:drawing><wp:inline><wp:extent cx="5400000" cy="2800000"/><wp:docPr id="${id}" name="Picture ${id}"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="${rel}"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`;
 
-/** A .docx of `parts` in order: a string is a paragraph of text, bytes are a picture in a paragraph of its own. */
-export function docxOf(parts: Array<string | Uint8Array>): Uint8Array {
+/**
+ * A .docx of `parts` in order: a string is a paragraph of text, bytes are a picture in a paragraph of its own, and `xml` goes
+ * in the body as it is. `extra` are more XML parts of the file, by their path; styles and footnotes are linked to the document.
+ */
+export function docxOf(parts: Array<string | Uint8Array | { xml: string }>, extra: Record<string, string> = {}): Uint8Array {
   const files: Record<string, Uint8Array> = {};
   const rels: string[] = [];
+  const linked: string[] = [];
+  for (const [path, xml] of Object.entries(extra)) {
+    files[path] = strToU8(xml);
+    const name = /^word\/(styles|footnotes)\.xml$/.exec(path)?.[1];
+    if (name) linked.push(`<Relationship Id="rId${name}" Type="${R}/${name}" Target="${name}.xml"/>`);
+  }
   const body = parts
     .map((part, index) => {
+      if (typeof part === "object" && "xml" in part) return part.xml;
       if (typeof part === "string") return `<w:p><w:r><w:t xml:space="preserve">${part}</w:t></w:r></w:p>`;
       const n = rels.length + 1;
       files[`word/media/image${n}.png`] = part;
@@ -36,7 +46,7 @@ export function docxOf(parts: Array<string | Uint8Array>): Uint8Array {
       `<?xml version="1.0"?><w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${body}<w:sectPr/></w:body></w:document>`,
     ),
     "word/_rels/document.xml.rels": strToU8(
-      `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join("")}</Relationships>`,
+      `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${[...linked, ...rels].join("")}</Relationships>`,
     ),
     ...files,
   });
