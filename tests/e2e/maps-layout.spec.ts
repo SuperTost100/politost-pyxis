@@ -743,7 +743,7 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
     await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
-    // A small map that fits any window, and one of 41 concepts on three levels.
+    // A small map that fits any window, one with labels cut short in a narrow window, and one of 41 concepts on three levels.
     const small = {
       title: "Dinamica",
       nodes: [
@@ -754,6 +754,18 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
         { id: "f2", parent: "f", label: "Peso" },
       ],
       links: [{ from: "f1", to: "f2", label: "si oppone a" }],
+    };
+    const labels = {
+      title: "Cinematica",
+      nodes: [
+        { id: "root", parent: null, label: "Cinematica del punto materiale" },
+        { id: "p", parent: "root", label: "Posizione, spostamento e legge oraria" },
+        { id: "v", parent: "root", label: "Velocità $v = \\dot x$" },
+        { id: "a", parent: "root", label: "Accelerazione" },
+        { id: "v1", parent: "v", label: "Velocità media" },
+        { id: "a1", parent: "a", label: "Moto uniformemente accelerato in una dimensione" },
+      ],
+      links: [],
     };
     const big = {
       title: "Meccanica",
@@ -774,7 +786,7 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
     db.prepare("INSERT INTO maps(id,subject_id,graph_json,grounding,created_at) VALUES('row-phys','phys',?,'general',1)").run(
       JSON.stringify({
         version: 1,
-        maps: Object.entries({ small, big }).map(([id, map]) => ({ id, title: map.title, passageIds: [], grounding: "general", graph: storedGraph(map) })),
+        maps: Object.entries({ small, labels, big }).map(([id, map]) => ({ id, title: map.title, passageIds: [], grounding: "general", graph: storedGraph(map) })),
       }),
     );
     const stored = () => (db!.prepare("SELECT graph_json FROM maps WHERE id = 'row-phys'").get() as { graph_json: string }).graph_json;
@@ -839,6 +851,16 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
       })
       .toBeLessThan(2);
     expect(await outOfSight(page)).toEqual([]);
+    // Made wider, its concepts grow with the window, and the view fits them at the width they have now.
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await open("labels");
+    await expect(line).toHaveText(/^Mostro 1 livello su 2/);
+    await page.setViewportSize({ width: 1100, height: 720 });
+    await expect(nodes).toHaveCount(labels.nodes.length);
+    await expect.poll(() => outOfSight(page)).toEqual([]);
+    await mapAtRest(page);
+    expect(await outOfSight(page)).toEqual([]);
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1280, height: 800 });
     await open("big");
 
