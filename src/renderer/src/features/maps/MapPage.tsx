@@ -62,6 +62,7 @@ import { useStillHere } from "../../lib/useStillHere";
 import { claimOnce, wasClaimed } from "../../lib/claimOnce";
 import { saveErrorKey } from "../../lib/saveError";
 import { safeFileName } from "@shared/file-name";
+import { spokenText } from "@shared/spoken-math";
 import { MAP_INSTRUCTION_MAX, mapColors as fills, type MapAddress, type MapOp } from "@shared/concept-map";
 import "@xyflow/react/dist/style.css";
 import {
@@ -763,7 +764,7 @@ export function MapPage() {
           type: "concept",
           position: at,
           selected: selected === n.id,
-          ariaLabel: n.label,
+          ariaLabel: spokenText(n.label, true),
           ariaRole: "group",
           ...(height ? { measured: { width: widths.get(n.id) ?? NODE_WIDTH, height } } : {}),
           data: {
@@ -2170,7 +2171,7 @@ export function MapPage() {
             onChange={setTarget}
             options={graph?.nodes
               .filter((n) => n.id !== selected)
-              .map((n) => ({ label: n.label, value: n.id }))}
+              .map((n) => ({ label: spokenText(n.label, true), value: n.id }))}
           />
         ) : (
           <Input
