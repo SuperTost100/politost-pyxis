@@ -125,6 +125,21 @@ describe("createPlan", () => {
     expect(shown[0]!.sections).toBe(1);
   });
 
+  it("gives each source's last page and when it was added, which tell files with one title apart", () => {
+    const db = openDatabase(":memory:");
+    db.exec(`
+      INSERT INTO plans(id,title,status,created_at,updated_at) VALUES('p','Analisi','ready',1,1);
+      INSERT INTO sources(id,title,kind,status,library,created_at,updated_at) VALUES('pdf','Temi','pdf','ready',0,500,500),('doc','Temi','docx','ready',0,700,700);
+      INSERT INTO source_documents(id,source_id,version,tree_json,created_at) VALUES('d','pdf',1,'{}',1);
+      INSERT INTO passages(id,source_id,document_id,text,locator_json,created_at) VALUES('a','pdf','d','uno','{"page":3}',1),('b','pdf','d','due','{"page":12}',1);
+      INSERT INTO plan_sources(plan_id,source_id) VALUES('p','pdf'),('p','doc');
+    `);
+    const facts = readPlan(db, "p")!.sources.map(({ id, pages, addedAt }) => ({ id, pages, addedAt }));
+    expect(facts).toHaveLength(2);
+    expect(facts).toContainEqual({ id: "pdf", pages: 12, addedAt: 500 });
+    expect(facts).toContainEqual({ id: "doc", pages: null, addedAt: 700 });
+  });
+
   it("stores the exam date, target, language and style", () => {
     const db = openDatabase(":memory:");
     const imported = importSmartbook(

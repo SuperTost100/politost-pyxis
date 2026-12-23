@@ -197,7 +197,7 @@ function proposalSchema(passages: Passage[], text: string) {
 }
 
 /** Where a card's fact is stated: the source's title and, for a source with pages, the page. */
-export type PassageSource = { title: string; page: number | null };
+export type PassageSource = { sourceId?: string; title: string; page: number | null };
 
 export type ProposedCard = {
   front: string;
@@ -213,15 +213,15 @@ export function withSources(db: Database.Database, cards: ProposedCard[]): Propo
   if (!ids.length) return cards;
   const rows = db
     .prepare(
-      `SELECT p.id, s.title, json_extract(p.locator_json, '$.page') AS page
+      `SELECT p.id, s.id AS sourceId, s.title, json_extract(p.locator_json, '$.page') AS page
        FROM passages p JOIN sources s ON s.id = p.source_id
        WHERE p.id IN (SELECT value FROM json_each(?))`,
     )
-    .all(JSON.stringify(ids)) as Array<{ id: string; title: string; page: unknown }>;
+    .all(JSON.stringify(ids)) as Array<{ id: string; sourceId: string; title: string; page: unknown }>;
   const found = new Map(
     rows.map((row) => [
       row.id,
-      { title: row.title, page: typeof row.page === "number" && Number.isInteger(row.page) ? row.page : null },
+      { sourceId: row.sourceId, title: row.title, page: typeof row.page === "number" && Number.isInteger(row.page) ? row.page : null },
     ]),
   );
   return cards.map((card) => ({ ...card, source: (card.passageId && found.get(card.passageId)) || null }));

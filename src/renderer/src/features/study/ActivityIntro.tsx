@@ -2,6 +2,7 @@ import { Button } from "antd";
 import { Children, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Segmented } from "../../components/Controls";
+import { ButtonReason } from "../../components/ButtonReason";
 import { Icon, type IconName } from "../../components/Icon";
 import "./ActivityIntro.css";
 
@@ -23,6 +24,7 @@ export function ActivityIntro({
   starting = false,
   startingLabel,
   disabled,
+  reason,
   onStart,
 }: {
   eyebrow: string;
@@ -40,6 +42,8 @@ export function ActivityIntro({
   /** Said under the actions while starting. */
   startingLabel?: string;
   disabled?: boolean;
+  /** Why it cannot start yet, under the button; `working` when Pyxis is what the student waits for. */
+  reason?: { text: string; working?: boolean };
   onStart: () => void;
 }) {
   const { t } = useTranslation();
@@ -91,11 +95,17 @@ export function ActivityIntro({
           size="large"
           loading={starting}
           disabled={disabled}
+          aria-describedby={reason ? `${id}-reason` : undefined}
           onClick={onStart}
         >
           {startLabel}
         </Button>
       </div>
+      {reason ? (
+        <ButtonReason id={`${id}-reason`} working={reason.working} className="px-intro-reason">
+          {reason.text}
+        </ButtonReason>
+      ) : null}
       {starting && startingLabel ? (
         <p className="small px-intro-starting" role="status">
           {startingLabel}

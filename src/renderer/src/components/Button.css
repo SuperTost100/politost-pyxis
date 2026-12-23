@@ -62,9 +62,38 @@
   background: var(--surface-raised);
   color: var(--ink);
 }
-.px-btn[disabled] {
+/* A button that cannot be used, of any tier and also a plain Ant Design one: the secondary text on a pale fill, never the
+   colours of the working button faded, so its label still reads (token-contrast.test.ts). What is missing is said beside
+   it, by `ButtonReason` where the page does not already show it. */
+.ant-btn[disabled]:not(.px-iconbtn, .ant-btn-icon-only) {
+  /* See-through, so it shows on a card and on the page's own ground. */
+  background: color-mix(in srgb, var(--surface-raised) 60%, transparent);
+  color: var(--ink-subtle);
+  border-color: transparent;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+/* An icon button has no label to read and no fill to turn pale: its icon fades. */
+.px-iconbtn[disabled] {
   opacity: 0.45;
   cursor: not-allowed;
+}
+/* Why the button beside it waits. */
+.px-btn-why {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  font: 400 calc(13px * var(--text-scale, 1)) / 1.45 var(--font-sans);
+  color: var(--ink-muted);
+  text-align: start;
+}
+.px-btn-why > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.px-btn-why > svg:not(.px-logo-working) {
+  color: var(--ink-subtle);
 }
 /* Press: the button gives way on pointer-down. Reduced motion leaves only the colour change (global.css). */
 .px-btn:not([disabled]):active {

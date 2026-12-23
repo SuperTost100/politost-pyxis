@@ -48,7 +48,7 @@ import { withUsageScope } from "../engine/usage";
 import { removeChatLog } from "../debug/log";
 import type { Embedder, PassageHit } from "../sources/retrieve";
 import { contentWords, fuseRanks, hitOf, queryEmbedder, retrieveWithModel, topicWords, type PassageRow } from "../sources/retrieve";
-import { readingOrder } from "../sources/smartbook";
+import { lastPageReader, readingOrder } from "../sources/smartbook";
 import { commitStaged, recognisePhoto, savedImages, stagePhoto, type PreparedFiles, type SkippedImage, type StagedBlob } from "./attach";
 import type { HeldFiles, TakenFiles } from "./held-files";
 import { chatListedSources, deleteHiddenSources, removeUnreferencedBlobs } from "./delete";
@@ -95,6 +95,8 @@ export type ChatCitation = {
   subject?: string | null;
   /** The file was attached to the chat rather than taken from the Library. */
   attached?: boolean;
+  /** An attached file's type, length and date: they tell it from a file with the same title. */
+  file?: { kind: string; pages: number | null; addedAt: number };
   /** The version of the file the passage was read from: a linked file read again has a new one. */
   version?: number;
 };
@@ -1007,9 +1009,26 @@ function describeCitations(db: Database.Database, citations: ChatCitation[]): Ch
   const files = new Map(
     (
       db
-        .prepare(`SELECT id, title, library FROM sources WHERE id IN (SELECT value FROM json_each(?))`)
-        .all(JSON.stringify(ids)) as Array<{ id: string; title: string; library: number }>
+        .prepare(
+          `SELECT id, title, library, kind, created_at AS addedAt, ${latestDocument("sources.id")} AS documentId
+             FROM sources WHERE id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify(ids)) as Array<{
+        id: string;
+        title: string;
+        library: number;
+        kind: string;
+        addedAt: number;
+        documentId: string | null;
+      }>
     ).map((row) => [row.id, row]),
+  );
+  const lastPage = lastPageReader(db);
+  // Read once per file: several passages of one file are cited together.
+  const facts = new Map(
+    [...files.values()]
+      .filter((file) => file.library === 0)
+      .map((file) => [file.id, { kind: file.kind, pages: file.documentId ? lastPage(file.documentId) : null, addedAt: file.addedAt }]),
   );
   const subjects = sourceSubjects(db, ids);
   return citations.map((cite) => {
@@ -1019,6 +1038,7 @@ function describeCitations(db: Database.Database, citations: ChatCitation[]): Ch
       sourceTitle: file?.title ?? "",
       subject: subjects.get(cite.sourceId) ?? null,
       attached: file ? file.library === 0 : false,
+      file: facts.get(cite.sourceId),
     };
   });
 }

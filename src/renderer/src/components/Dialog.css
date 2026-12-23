@@ -124,6 +124,13 @@
   gap: 8px;
   margin-top: 20px;
 }
+.px-dialog-why {
+  flex: 1 0 100%;
+}
+.px-dialog-why .px-btn-why {
+  justify-content: flex-end;
+  padding-bottom: 4px;
+}
 .px-dialog-start {
   display: flex;
   gap: 8px;

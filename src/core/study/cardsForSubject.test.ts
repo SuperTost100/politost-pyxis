@@ -149,7 +149,7 @@ describe("proposeSubjectCards", () => {
           front: "Che cos'è l'accelerazione?",
           back: "Risposta a Che cos'è l'accelerazione?",
           passageId: "p2",
-          source: { title: "Mazzoldi", page: null },
+          source: { sourceId: "book", title: "Mazzoldi", page: null },
         },
       ],
       provider: "claude",
@@ -194,8 +194,8 @@ describe("proposeSubjectCards", () => {
     const { run } = recorded([card("Velocità?", "p1"), card("Forza?", "p3")]);
     const result = await proposeSubjectCards(db, { subjectId: "phys", count: 5 }, run);
     expect(result.cards.map((row) => row.source)).toEqual([
-      { title: "Mazzoldi", page: null },
-      { title: "Mazzoldi", page: 112 },
+      { sourceId: "book", title: "Mazzoldi", page: null },
+      { sourceId: "book", title: "Mazzoldi", page: 112 },
     ]);
   });
 
