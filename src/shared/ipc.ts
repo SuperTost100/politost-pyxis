@@ -202,6 +202,8 @@ const reviewSessionSchema = z.object({
       jobId: z.string(),
       state: z.string(),
       want: z.number(),
+      /** The job's stored error, for a failed one. */
+      error: z.string().optional(),
     }),
   ),
   // LES-03: the short explanation of each drill whose questions are already in the review.
@@ -953,11 +955,18 @@ export const requests = {
   "logs.export": {
     input: z.object({ detailed: z.boolean() }),
     output: z.object({
+      /** Names this export for `logs.saved`. */
+      id: z.string(),
       filename: z.string().regex(/^[\w.-]{1,120}\.zip$/),
       base64: z.string(),
       detailedFiles: z.number().int().min(0),
       leftOut: z.number().int().min(0),
     }),
+  },
+  /** The export with this `logs.export` id is saved: the app log records it. Nothing is logged for one never saved. */
+  "logs.saved": {
+    input: z.object({ id: z.string().max(64) }),
+    output: z.void(),
   },
   "engines.overview": {
     input: z.object({}),
@@ -990,6 +999,8 @@ export const requests = {
         refusedModels: z.array(z.string()),
         /** When its usage limit resets, in milliseconds since the epoch. Null while it has requests left. */
         limitedUntil: z.number().nullable(),
+        /** The limit came without a reset, so `limitedUntil` is the wait Pyxis guessed, not a time to tell the student. */
+        limitGuessed: z.boolean().optional(),
         capabilities: z.object({
           effort: z.boolean(),
           fast: z.boolean(),
@@ -1524,6 +1535,8 @@ export const requests = {
     output: z.object({
       // LES-03: a gap drill's short explanation, shown above its questions.
       explanation: z.string().optional(),
+      /** The name a quiz asked for in a chat has on its card, which its page shows in place of the topic's. */
+      title: z.string().optional(),
       draft: z
         .object({
           picks: z.record(z.string(), z.string()),
@@ -1806,6 +1819,7 @@ export const requests = {
         z.object({
           id: z.string(),
           topicId: z.string(),
+          topicTitle: z.string(),
           severity: z.enum(["severe", "minor"]).nullable(),
           misconception: z.string().nullable(),
           open: z.boolean(),
@@ -1972,6 +1986,8 @@ export const requests = {
         jobId: z.string(),
         state: z.string(),
         attemptId: z.string().nullable(),
+        /** Why the job failed, as the jobs list has it. */
+        error: z.string().nullable(),
       })
       .nullable(),
   },
@@ -3753,6 +3769,8 @@ export const requests = {
       jobId: z.string().optional(),
       title: z.string(),
       subject: z.string(),
+      /** True when this add made the source; false when the book was already here and that copy is returned. */
+      created: z.boolean(),
     }),
   },
   /**

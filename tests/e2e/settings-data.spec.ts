@@ -1,6 +1,7 @@
 import { importPickedSource } from "./picked-source";
 import { expect, test } from "@playwright/test";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -315,6 +316,33 @@ test("Open shows the Pyxis folder in the file manager, and says so when the syst
     await expect(failed).toBeVisible();
   } finally {
     await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("a workspace move into a folder Pyxis cannot write to says why, and keeps the workspace where it was", async () => {
+  // Windows ignores a folder's mode bits, so only macOS and Linux can make a folder Pyxis may not write to this way.
+  test.skip(process.platform === "win32", "chmod does not lock a folder on Windows");
+  test.setTimeout(90000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-settings-move-locked-"));
+  const locked = join(userData, "locked");
+  mkdirSync(locked);
+  chmodSync(locked, 0o555);
+  const app = await launchPyxis({ userData, env: { PYXIS_E2E_MOVE: locked } });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    const original = await page.evaluate(() => window.pyxis.workspacePath());
+    await page.evaluate(() => {
+      location.hash = "/settings/data";
+    });
+    await page.getByRole("button", { name: "Sposta lo spazio di lavoro", exact: true }).click();
+    await expect(page.getByText(/^Il sistema non ha permesso a Pyxis di leggere o scrivere un file/)).toBeVisible();
+    expect(await page.evaluate(() => window.pyxis.workspacePath())).toBe(original);
+  } finally {
+    await app.close();
+    chmodSync(locked, 0o755);
     removeTestFolder(userData);
   }
 });

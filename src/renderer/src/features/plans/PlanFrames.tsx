@@ -50,6 +50,10 @@ function Wizard() {
   const draft = useExamDraft({ seed, offers: step === 1, scale });
   const [, setParams] = useSearchParams();
   const stillHere = useStillHere();
+  const navigate = useNavigate();
+  // A refused sign-in and a missing AI tool each offer their way to Settings; every other failure keeps its message.
+  const describeEngineError = useEngineError(navigate);
+  const startFailure = draft.startError ? describeEngineError(draft.startError) : null;
   // An error belongs to the step and the attempt that raised it.
   function goTo(next: number) {
     draft.setStartError(null);
@@ -92,10 +96,10 @@ function Wizard() {
       <div className="px-plan-wizard">
         <Stepper current={step} steps={[t("wizard.examStep"), t("wizard.material")]} />
         <h2 className="title-1 px-wizard-question">{t(`wizard.questions.${step}`)}</h2>
-        {draft.startError ? (
-          <p className="small" role="alert">
-            {t(draft.startError)}
-          </p>
+        {startFailure ? (
+          <Notice tone={startFailure.missing ? "warning" : "danger"} action={startFailure.action}>
+            {startFailure.text}
+          </Notice>
         ) : null}
         {step === 0 ? (
           <>
@@ -290,9 +294,10 @@ function BuildScreen({ planId }: { planId: string }) {
                 {t("wizard.cancelled")}
               </Notice>
             ) : (
+              // With no AI tool connected, connecting one comes first: Retry works only after that.
               <ErrorState
-                action={retryAction}
-                secondary={buildFailure?.action}
+                action={buildFailure?.missing ? buildFailure.action : retryAction}
+                secondary={buildFailure?.missing ? retryAction : buildFailure?.action}
                 details={build.data?.error}
               >
                 {buildFailure
@@ -413,6 +418,7 @@ export function SharedPlanPage() {
                       : detail.includes("plan-redirect")
                         ? "shared.redirectFailed"
                         : detail.includes("link-scheme") ||
+                            detail.includes("link-private") ||
                             detail.includes("plan-url")
                           ? "shared.unsafeLink"
                           : "shared.downloadFailed",

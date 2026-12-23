@@ -12,24 +12,22 @@ export const engineNamesQuery = {
 
 /**
  * The names for screens that show which engine and model did something. They are read again whenever core learns new
- * model names (`engine.names`, `engine.auto`), so a name replaces the readable id as soon as core knows it.
+ * model names (`engine.names`, and `engine.auto` through `EnginesSync`), so a name replaces the readable id as soon as core
+ * knows it.
  */
 export function useEngineNames() {
   const { t } = useTranslation();
   const client = useQueryClient();
   const names = useQuery(engineNamesQuery).data;
-  useEffect(() => {
-    const reload = () => {
-      void client.invalidateQueries({ queryKey: engineNamesQuery.queryKey });
-    };
-    // `engine.names` comes after a test or a model listing; `engine.auto` after the automatic choice read the lists.
-    const offNames = onBroadcast("engine.names", reload);
-    const offAuto = onBroadcast("engine.auto", reload);
-    return () => {
-      offNames();
-      offAuto();
-    };
-  }, [client]);
+  // `engine.names` comes after a test or a model listing. After the automatic choice read the lists (`engine.auto`),
+  // the app's `EnginesSync` reads the names again.
+  useEffect(
+    () =>
+      onBroadcast("engine.names", () => {
+        void client.invalidateQueries({ queryKey: engineNamesQuery.queryKey });
+      }),
+    [client],
+  );
   return {
     engineName: (provider: string) => engineName(names, provider),
     modelName: (provider: string | null | undefined, model: string) =>

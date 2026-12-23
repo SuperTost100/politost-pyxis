@@ -203,3 +203,20 @@ describe("the text of a reply with a check marker", () => {
     expect(visibleText(html)).not.toContain("$");
   });
 });
+
+describe("punctuation right after a formula", () => {
+  it("is drawn with the formula's last part, so it cannot start a line alone", () => {
+    for (const inline of [false, true]) {
+      const html = render("La soluzione è $y=(x+1)e^{-x}$. Poi $x$, e ($y$).", inline);
+      expect(html.match(/<span class="px-formula-run"><span class="katex">/g), String(inline)).toHaveLength(3);
+      expect(html).toMatch(/<\/span><\/span>\.<\/span> Poi/);
+      expect(html).toMatch(/<\/span><\/span>,<\/span> e \(/);
+      expect(html).toMatch(/<\/span><\/span>\)\.<\/span><\/p>|<\/span><\/span>\)\.<\/span>$/);
+    }
+  });
+
+  it("leaves a formula followed by a space or a word, and a display formula, as they were", () => {
+    const html = render("Con $x$ e $y$ poi\n\n$$\nx^2\n$$\n\nFine.", false);
+    expect(html).not.toContain("px-formula-run");
+  });
+});

@@ -109,7 +109,7 @@ test("past exams: add one, see what was read, practise it and follow it in a sim
     await look(page, "en", "light");
     await expect(page.getByRole("heading", { name: "Past exams" })).toBeVisible();
     await expect(page.getByText("No past exams yet")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Practise past questions" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Practice past questions" })).toHaveCount(0);
     await shoot(page, "sources-empty-en-light");
     await look(page, "it", "dark");
     await expect(page.getByRole("heading", { name: "Appelli passati" })).toBeVisible();
@@ -157,7 +157,7 @@ test("past exams: add one, see what was read, practise it and follow it in a sim
     await expectNoAxeViolations(page);
 
     // Practise one paper: intro, first question, a graded answer.
-    await page.getByRole("button", { name: "Practise", exact: true }).click();
+    await page.getByRole("button", { name: "Practice", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Past questions" })).toBeVisible();
     await expect(page.getByText("6 questions")).toBeVisible();
     await shoot(page, "practise-intro-en-light");
@@ -207,6 +207,17 @@ test("past exams: add one, see what was read, practise it and follow it in a sim
     await look(page, "it", "dark");
     await shoot(page, "sources-failed-it-dark");
     await expectNoAxeViolations(page);
+    // One that closing Pyxis cut off says so, and is not called a failure.
+    const cut = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    cut.prepare("UPDATE jobs SET state = 'interrupted', error = NULL WHERE id = 'job-scan'").run();
+    cut.close();
+    await look(page, "it", "dark");
+    await expect(page.getByText("La lettura si è interrotta. Puoi riprenderla.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Riprendi", exact: true })).toBeVisible();
+    await expect(page.locator(".px-paper-failed")).toHaveCount(0);
+    // In the quiet colour, not the text's own.
+    const colour = (node: Element) => getComputedStyle(node).color;
+    expect(await page.locator(".px-paper-cut").evaluate(colour)).not.toBe(await page.locator(".px-paper .body-strong").first().evaluate(colour));
     await look(page, "en", "light");
 
     // Removing the papers brings the plain setup back.

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/connection";
-import { articleFromHtml, fetchSnapshot } from "./link";
+import { articleFromHtml, fetchSnapshot, linkExcerpt } from "./link";
 import { createRunner } from "../jobs/runner";
 import { enqueueSourceData, registerSourceJobs } from "./jobs";
 import { extractPlain } from "./documents";
@@ -98,6 +98,32 @@ describe("link import", () => {
     expect(page.markdown).not.toContain("SECRET_TOKEN");
   });
 
+  it("keeps a page's square brackets plain, so a footnote is not read as a formula", async () => {
+    const page = await articleFromHtml(
+      "<html><body><article><p>Water[1] is wet [edit] and costs $5 to $10. a[i] and \\[x\\] stay as written.</p>" +
+        "<p>[2](not a link) and</p><p>[3]: not a definition, with a <a href=\"https://example.com/n\">real link</a>.</p></article></body></html>",
+      "https://example.com/w",
+    );
+    expect(page.markdown).toContain("Water[1] is wet [edit] and costs $5 to $10. a[i] and \\\\[x\\\\] stay");
+    expect(page.markdown).toContain("[2\\](not a link)");
+    expect(page.markdown).toContain("[3\\]: not a definition");
+    expect(page.markdown).toContain("[real link](https://example.com/n)");
+  });
+
+  it("keeps links whole when their text has brackets, and never makes one from brackets split across tags", async () => {
+    const page = await articleFromHtml(
+      "<html><body><article><p>A footnote<sup><a href=\"https://example.com/w#n1\">[1]</a></sup> and " +
+        "<a href=\"https://example.org/a\">next ] section</a> and <a href=\"https://example.org/b\">array[i</a>, " +
+        "then [x]<span>(https://example.org/c)</span> as plain text, long enough to keep.</p></article></body></html>",
+      "https://example.com/w",
+    );
+    expect(page.markdown).toContain("[[1]](https://example.com/w#n1)");
+    expect(page.markdown).toContain("[next &#93; section](https://example.org/a)");
+    expect(page.markdown).toContain("[array&#91;i](https://example.org/b)");
+    expect(page.markdown).toContain("[x\\](https://example.org/c)");
+    expect(page.markdown).not.toContain("\\[");
+  });
+
   it("follows a few redirects to the page it saves", async () => {
     let calls = 0;
     const fetchImpl = (async (url: string) => {
@@ -110,6 +136,27 @@ describe("link import", () => {
     const page = await fetchSnapshot("https://example.com/start", fetchImpl, publicHost);
     expect(page.finalUrl).toBe("https://example.com/final");
     expect(page.markdown).toContain("derivata");
+  });
+
+  it("calls a host it cannot look up a link that failed, and looks up an IPv6 address without its brackets", async () => {
+    // Offline, or a mistyped host: the student reads why the link failed, not a generic import error.
+    const offline = Object.assign(new Error("getaddrinfo ENOTFOUND example.invalid"), { code: "ENOTFOUND" });
+    await expect(
+      fetchSnapshot("https://example.invalid/notes", fetch, async () => {
+        throw offline;
+      }),
+    ).rejects.toThrow(/^link-failed$/);
+    const looked: string[] = [];
+    const page = await fetchSnapshot(
+      "https://[2606:4700::1111]/notes",
+      (async () => asResponse(article, 200, { "content-type": "text/html" })) as typeof fetch,
+      async (hostname) => {
+        looked.push(hostname);
+        return ["2606:4700::1111"];
+      },
+    );
+    expect(looked).toEqual(["2606:4700::1111"]);
+    expect(page.markdown).toContain("velocità");
   });
 
   it("refuses a page that is almost empty", async () => {
@@ -129,24 +176,38 @@ describe("link import", () => {
   it("refuses a link that points at the local network", async () => {
     await expect(
       fetchSnapshot("http://127.0.0.1/notes", fetch, publicHost),
-    ).rejects.toThrow(/link-scheme/);
+    ).rejects.toThrow(/link-private/);
     await expect(
       fetchSnapshot("http://10.0.0.4/notes", fetch, async () => ["10.0.0.4"]),
-    ).rejects.toThrow(/link-scheme/);
+    ).rejects.toThrow(/link-private/);
     await expect(
       fetchSnapshot("http://[::ffff:127.0.0.1]/notes", fetch, async () => [
         "::ffff:127.0.0.1",
       ]),
-    ).rejects.toThrow(/link-scheme/);
+    ).rejects.toThrow(/link-private/);
     await expect(
       fetchSnapshot("http://[fe90::1]/notes", fetch, async () => ["fe90::1"]),
-    ).rejects.toThrow(/link-scheme/);
+    ).rejects.toThrow(/link-private/);
     await expect(
       fetchSnapshot("http://[ff02::1]/notes", fetch, async () => ["ff02::1"]),
-    ).rejects.toThrow(/link-scheme/);
+    ).rejects.toThrow(/link-private/);
     await expect(
       fetchSnapshot("http://[fec0::1]/notes", fetch, async () => ["fec0::1"]),
-    ).rejects.toThrow(/link-scheme/);
+    ).rejects.toThrow(/link-private/);
+  });
+
+  it("names a link to this computer or a private network apart from one that is not http", async () => {
+    const db = openDatabase(":memory:");
+    const dir = mkdtempSync(join(tmpdir(), "pyxis-link-private-"));
+    try {
+      const handlers = sourceHandlers(db, dir, createRunner(db, () => {}));
+      await expect(handlers.linkPreview({ url: "http://127.0.0.1:9111/limiti.html" })).rejects.toMatchObject({
+        messageKey: "sources.linkPrivate",
+      });
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("refuses a non-http link", async () => {
@@ -336,5 +397,29 @@ describe("link details", () => {
       db.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("link preview text", () => {
+  it("shows a page's Markdown as plain text, cut at a word", () => {
+    const markdown =
+      'In [matematica](https://it.wikipedia.org/wiki/Matematica "Matematica"), il **limite di una funzione** in un ' +
+      "[punto di accumulazione](https://it.wikipedia.org/wiki/Punto_di_accumulazione)[[1]](#cite_note-1) per il suo " +
+      "dominio esprime la quantità a cui tende il valore assunto dalla _funzione_ all'avvicinarsi del suo argomento.";
+    const excerpt = linkExcerpt(markdown, 120);
+    expect(excerpt).toBe(
+      "In matematica, il limite di una funzione in un punto di accumulazione[1] per il suo dominio esprime la quantità a cui…",
+    );
+    expect([...excerpt].length).toBeLessThanOrEqual(120);
+  });
+
+  it("joins headings and paragraphs with a space and keeps a short page whole", () => {
+    expect(linkExcerpt("# Limiti\n\nUna `f(x)` tende a $L$.\n\n- primo\n- secondo", 400)).toBe(
+      "Limiti Una f(x) tende a L. primo secondo",
+    );
+  });
+
+  it("cuts a single long word where it has to", () => {
+    expect(linkExcerpt("a".repeat(50), 10)).toBe(`${"a".repeat(9)}…`);
   });
 });

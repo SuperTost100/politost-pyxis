@@ -44,6 +44,30 @@ export const quizKinds = [
   "matching",
   "open",
 ] as const;
+/**
+ * How many questions of each kind, for a quiz asked for as "tre a scelta multipla e una vero o falso". The messages are
+ * read by the model that gave the numbers, which then calls the tool again.
+ */
+const kindCount = z.number().int().min(1, "Give a kind at least 1 question, or leave it out").optional();
+export const quizCounts = z
+  .strictObject({
+    mcq: kindCount,
+    tf: kindCount,
+    completion: kindCount,
+    matching: kindCount,
+    open: kindCount,
+  } satisfies Record<(typeof quizKinds)[number], typeof kindCount>)
+  .superRefine((counts, ctx) => {
+    const total = countsTotal(counts);
+    if (!total) ctx.addIssue({ code: "custom", message: "Name at least one kind" });
+    if (total > QUIZ_MAX_QUESTIONS)
+      ctx.addIssue({ code: "custom", message: `A quiz has at most ${QUIZ_MAX_QUESTIONS} questions, and these add up to ${total}` });
+  });
+export type QuizCounts = Partial<Record<(typeof quizKinds)[number], number>>;
+/** The kinds the counts name, and the questions they add up to. */
+export const countedKinds = (counts: QuizCounts) => quizKinds.filter((kind) => counts[kind]);
+export const countsTotal = (counts: QuizCounts) => countedKinds(counts).reduce((sum, kind) => sum + counts[kind]!, 0);
+
 export const quizConfig = z.object({
   // Older callers may still ask for more; no quiz asks more than QUIZ_MAX_QUESTIONS.
   count: z
@@ -59,6 +83,8 @@ export const quizConfig = z.object({
     .max(5)
     .refine((types) => new Set(types).size === types.length)
     .default([...quizKinds]),
+  /** Decides `count` and `types` when given (`prepareQuiz`). Without it the kinds share the questions evenly. */
+  counts: quizCounts.optional(),
   scope: z.enum(["topic", "plan", "page"]).default("topic"),
   sourceId: z.string().min(1).optional(),
   page: z.number().int().min(1).max(100000).optional(),
@@ -106,6 +132,8 @@ export type QuizInput = {
   timerMinutes?: number;
   count?: number;
   types?: Array<(typeof quizKinds)[number]>;
+  /** How many questions of each kind, in place of `count` and `types`. */
+  counts?: QuizCounts;
   /** A gap drill (LES-03) is five questions; a quiz a student configures has QUIZ_MAX_QUESTIONS. */
   drill?: boolean;
   /**
@@ -113,6 +141,11 @@ export type QuizInput = {
    * and a quiz across the exam reads the passages that mention it first.
    */
   focus?: string;
+  /**
+   * The quiz's own name, for a quiz asked for in a chat: its card shows it, so its page and results show it too, rather
+   * than the title of the topic their route opens.
+   */
+  title?: string;
 };
 export type QuizSnapshot = {
   config: z.infer<typeof quizConfig>;
@@ -140,6 +173,10 @@ export function prepareQuiz(
   const config = quizConfig.parse(input.drill ? { ...input, count: undefined } : input);
   if (input.drill)
     config.count = Math.min(QUIZ_MAX_QUESTIONS, Math.max(1, input.count ?? 5));
+  if (config.counts) {
+    config.count = countsTotal(config.counts);
+    config.types = countedKinds(config.counts);
+  }
   if (config.scope === "topic") {
     if (!input.topicId) throw new Error("topic-missing");
     requireTopic(db, input.planId, input.topicId);
@@ -159,7 +196,7 @@ export function prepareQuiz(
       : [];
   const questions: QuizQuestion[] = config.types.includes("open")
     ? exercises
-        .slice(0, Math.floor(config.count / config.types.length))
+        .slice(0, config.counts?.open ?? Math.floor(config.count / config.types.length))
         .map((row) => ({
           id: uuidv7(),
           sourceId: row.id,
@@ -320,9 +357,9 @@ export async function generateQuiz(
       ]),
     );
     const questionKinds = Array.from({ length: batchCount }, () => {
-      const kind = [...config.types].sort(
-        (a, b) => kindCounts.get(a)! - kindCounts.get(b)!,
-      )[0]!;
+      const kind = config.types
+        .filter((type) => !config.counts || kindCounts.get(type)! < config.counts[type]!)
+        .sort((a, b) => kindCounts.get(a)! - kindCounts.get(b)!)[0]!;
       kindCounts.set(kind, kindCounts.get(kind)! + 1);
       return kind;
     });
@@ -590,6 +627,7 @@ export function saveQuizSnapshot(
       // Every quiz corrects each answer as it is given.
       config: { ...snapshot.config, feedback: true },
       ...(snapshot.explanation ? { explanation: snapshot.explanation } : {}),
+      ...(input.title ? { title: input.title } : {}),
       complete: snapshot.questions.length === snapshot.config.count,
       questions: snapshot.questions.map(({ grade, ...question }) => ({
         ...question,

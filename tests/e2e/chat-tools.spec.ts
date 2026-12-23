@@ -17,6 +17,9 @@ import { saveShot } from "./shots";
 
 const QUESTION = "Fammi 8 flashcard sui tre principi della dinamica.";
 
+/** A card with the hidden part of its sentence in a formula. */
+const CLOZE = { front: "Il secondo principio: $\\vec F = {{c1::m\\vec a}}$", back: "La massa è inerziale." };
+
 function reply(hold: string) {
   return [
     "Ecco le flashcard che mi hai chiesto.",
@@ -170,7 +173,7 @@ test("a new chat with no subject files its flashcards in the likeliest subject, 
     PYXIS_E2E_REPLY: [
       "Ecco le flashcard.",
       // The question names no subject; the model's title names one of the two, which is Pyxis's guess, not the student's.
-      `@@tool create_flashcards ${JSON.stringify({ title: "sui tre principi della dinamica di Fisica", cards: TOOL_CARDS })}`,
+      `@@tool create_flashcards ${JSON.stringify({ title: "sui tre principi della dinamica di Fisica", cards: [CLOZE, ...TOOL_CARDS.slice(1)] })}`,
       "Le ho messe in Fisica 1: se è la materia sbagliata, premi Annulla.",
     ].join("\n"),
   };
@@ -198,6 +201,8 @@ test("a new chat with no subject files its flashcards in the likeliest subject, 
     await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0, { timeout: 30000 });
     const card = page.locator(".px-msg:not(.px-msg-user)").last().getByRole("region", { name: "Flashcard create" });
     await expect(card.getByText("La chat non aveva una materia, quindi Pyxis ha scelto Fisica 1, la più probabile. Se è sbagliata, premi Annulla.")).toBeVisible();
+    // A cloze reads as the card does once turned, its hidden part in a box and no markup.
+    await expect(card.getByRole("listitem").first().locator('annotation[encoding="application/x-tex"]')).toHaveText("\\vec F = \\boxed{m\\vec a}");
     // The chat now belongs to the subject its cards went to, as Pyxis's choice.
     await expect(page.getByRole("button", { name: /^Materia della chat: Fisica 1/ })).toBeVisible();
     await shots(page, "guessed");

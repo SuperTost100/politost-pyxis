@@ -1,4 +1,5 @@
 import type { RequestOutput } from "../../../../shared/ipc";
+import { dateFormat } from "../../lib/dates";
 
 export type UnfinishedEntry = RequestOutput<"plans.unfinished">[number];
 type T = (key: string, options?: Record<string, unknown>) => string;
@@ -66,18 +67,18 @@ export function startedWhen(
 ): string {
   const day = (value: number) => new Date(value).setHours(0, 0, 0, 0);
   const days = Math.round((day(now) - day(at)) / 86_400_000);
-  const time = new Intl.DateTimeFormat(language, {
+  const time = dateFormat(language, {
     hour: "numeric",
     minute: "2-digit",
-  }).format(at);
+  })(at);
   if (days <= 0) return t("examPage.unfinished.today", { time });
   if (days === 1) return t("examPage.unfinished.yesterday", { time });
   if (days < 7)
-    return new Intl.DateTimeFormat(language, { weekday: "long" }).format(at);
-  return new Intl.DateTimeFormat(language, {
+    return dateFormat(language, { weekday: "long" })(at);
+  return dateFormat(language, {
     day: "numeric",
     month: "long",
-  }).format(at);
+  })(at);
 }
 
 /** "3 di 8 domande · ieri alle 18:40": how far it got, or what state it is in, and when it was started. */

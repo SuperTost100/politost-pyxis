@@ -31,7 +31,7 @@ export const MAP_DESCRIPTION = [
   "Call it when the student asks for a concept map or a mind map of a topic (\"fammi una mappa su…\"), or accepts your offer to make one. Never call it on your own initiative, and never to draw a diagram that explains something in your answer (an automaton, a circuit, a graph of a function): draw those as figures.",
   "Give `topic` as a few words naming what the map covers, in the student's language: it becomes the map's title.",
   "Pyxis builds the map in the background: the call returns once the build has started, and the student sees a card in your answer, where you made the call, that shows the map at work and then finished.",
-  "At most one map per answer. After the call, write one short sentence that is true both while it is built and once it is ready, such as that they can open it from its card: never where the card is on the page, never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.",
+  "At most one map per answer. After the call, write one short sentence that is true whatever the build comes to: ready, still at work or failed. Say, for example, that its card follows the map and opens it once it is ready. Do not say that the map is ready or made, or that they can open it now: the build can still fail, and only its card shows how it ended. Also never say where the card is on the page, never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.",
 ].join(" ");
 
 /** What a map result stores: the job that builds it, where the map goes and the id the finished map takes. */
@@ -109,7 +109,7 @@ export function mapTool(db: Database.Database): Tool {
         return id;
       })();
       return {
-        text: `Pyxis started building the concept map "${topic}" in Mappe, under ${subject.name}. The student sees it as a card at work and then finished. The card appears in your answer where you made the call, so never say where it is on the page: words such as below or above are often wrong. Write one short sentence that is true both while it is built and once it is ready, such as that they can open it from its card: never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.${guessedNote(filed, "the map")}`,
+        text: `Pyxis started building the concept map "${topic}" in Mappe, under ${subject.name}. The student sees it as a card at work and then finished. The card appears in your answer where you made the call, so never say where it is on the page: words such as below or above are often wrong. Write one short sentence that is true whatever the build comes to: ready, still at work or failed, such as that its card follows the map and opens it once it is ready. Do not say that the map is ready or made, or that they can open it now: the build can still fail, and only its card shows how it ended. Mention nothing else about it: never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.${guessedNote(filed, "the map")}`,
         shown: { resultId },
       };
     },

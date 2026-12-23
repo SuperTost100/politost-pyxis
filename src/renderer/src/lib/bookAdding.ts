@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { booksNamed } from "@shared/book-match";
 import { bookErrorKey } from "./bookErrors";
+import { setImportsLeft } from "./importing";
 import { invoke } from "./ipc";
 
 /**
@@ -34,7 +35,8 @@ export function useBookAdding(): State {
 
 /**
  * Downloads a free book and imports it. `options.subjectId` puts it on that subject's shelf, as when the student moves it there.
- * Resolves with the new source, or null when the add failed (the key is in `failed`) or the book is already being added.
+ * Resolves with the source, or null when the add failed (the key is in `failed`) or the book is already being added. `created`
+ * is false when the book was already in the Library and that copy came back.
  */
 export async function addBook(
   client: QueryClient,
@@ -44,17 +46,20 @@ export async function addBook(
     /** Called with the new source before the lists are read again, so the caller can prepare where its cover arrives. */
     onImported?: (source: { sourceId: string; title: string; subject: string }) => void;
   } = {},
-): Promise<{ sourceId: string; title: string; subject: string } | null> {
+): Promise<{ sourceId: string; title: string; subject: string; created: boolean } | null> {
   if (state.adding.has(bookId)) return null;
   set({
     adding: new Set(state.adding).add(bookId),
     failed: new Map([...state.failed].filter(([id]) => id !== bookId)),
   });
+  setImportsLeft(`book:${bookId}`, 1);
   try {
     const result = await invoke("sources.importBook", {
       id: bookId,
       ...(options.subjectId ? { subjectId: options.subjectId } : {}),
     });
+    // The book is in: closing Pyxis loses nothing from here on, while the lists are read again.
+    setImportsLeft(`book:${bookId}`, 0);
     options.onImported?.(result);
     await client.invalidateQueries({ queryKey: ["sources"] });
     return result;
@@ -62,6 +67,7 @@ export async function addBook(
     set({ failed: new Map(state.failed).set(bookId, bookErrorKey(err)) });
     return null;
   } finally {
+    setImportsLeft(`book:${bookId}`, 0);
     const adding = new Set(state.adding);
     adding.delete(bookId);
     set({ adding });

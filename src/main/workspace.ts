@@ -36,6 +36,15 @@ function savedWorkspacePath(cfgPath: string): string | null {
   throw new Error("workspace-missing");
 }
 
+/** The folder the next launch opens, or null when config.json can't be read. */
+export function configuredWorkspacePath(): string | null {
+  try {
+    return savedWorkspacePath(userFile("config.json")) ?? join(app.getPath("userData"), "workspace");
+  } catch {
+    return null;
+  }
+}
+
 /** Records the workspace path so that a power cut leaves the old config.json or the new one, never an empty file. */
 export function saveWorkspacePath(path: string): void {
   writeFileAtomic(userFile("config.json"), JSON.stringify({ workspacePath: path }, null, 2));

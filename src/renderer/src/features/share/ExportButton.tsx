@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Dialog } from "../../components/Dialog";
 import { Notice } from "../../components/Notice";
 import { invoke } from "../../lib/ipc";
+import { saveErrorKey } from "../../lib/saveError";
 import "./ExportButton.css";
 import { safeFileName } from "@shared/file-name";
 
@@ -55,9 +56,9 @@ export function ExportButton({
   const [embed, setEmbed] = useState(false);
   const [author, setAuthor] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (controlled) setError(false);
+    if (controlled) setError(null);
   }, [controlled]);
   const formats: Format[] =
     kind === "plan"
@@ -68,7 +69,7 @@ export function ExportButton({
 
   async function save() {
     setBusy(true);
-    setError(false);
+    setError(null);
     try {
       let result: "saved" | "cancelled";
       let leftOut: string[] = [];
@@ -133,8 +134,8 @@ export function ExportButton({
           );
         else void message.success(t("export.saved"));
       }
-    } catch {
-      setError(true);
+    } catch (failure) {
+      setError(saveErrorKey(failure, "export.failed"));
     } finally {
       setBusy(false);
     }
@@ -147,7 +148,7 @@ export function ExportButton({
           shape="round"
           disabled={disabled || !planId}
           onClick={() => {
-            setError(false);
+            setError(null);
             setOpen(true);
           }}
         >
@@ -223,7 +224,7 @@ export function ExportButton({
               {t("export.answers")}
             </Checkbox>
           ) : null}
-          {error ? <Notice tone="danger">{t("export.failed")}</Notice> : null}
+          {error ? <Notice tone="danger">{t(error)}</Notice> : null}
         </div>
       </Dialog>
     </>

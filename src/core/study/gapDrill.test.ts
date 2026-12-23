@@ -341,7 +341,7 @@ describe("a drill built for a gap that later merged", () => {
     job(db, "drill-for-other", "other", NOW + 200);
     expect(readGapDrill(db, "plan", "topic", "into")).toBeNull();
     mergeGap(db, "gap", "into", NOW + 300);
-    expect(readGapDrill(db, "plan", "topic", "into")).toEqual({ jobId: "drill-for-gap", state: "succeeded", attemptId: built.attemptId });
+    expect(readGapDrill(db, "plan", "topic", "into")).toEqual({ jobId: "drill-for-gap", state: "succeeded", attemptId: built.attemptId, error: null });
     // The drill's quiz moved with the answers, so its attempt counts for the surviving gap.
     expect(db.prepare("SELECT gap_id FROM gap_items WHERE item_id = ?").get(built.itemId)).toEqual({ gap_id: "into" });
     // A gap that closed by learning hands nothing on.
@@ -435,7 +435,7 @@ describe("reading a drill once its gap merged", () => {
     const { db, attemptId } = setup();
     mergeGap(db, "gap", "into", NOW + 300);
     // A page that started this drill for "gap" keeps asking for "gap": it is the survivor's drill now.
-    expect(readGapDrill(db, "plan", "topic", "gap")).toEqual({ jobId: "drill", state: "succeeded", attemptId });
+    expect(readGapDrill(db, "plan", "topic", "gap")).toEqual({ jobId: "drill", state: "succeeded", attemptId, error: null });
     db.close();
   });
 
@@ -463,11 +463,11 @@ describe("reading a drill once its gap merged", () => {
   it("reads a drill by its job, whatever has happened to its gap", () => {
     const { db, attemptId } = setup();
     mergeGap(db, "gap", "into", NOW + 300);
-    expect(readGapDrillJob(db, "plan", "drill")).toEqual({ jobId: "drill", state: "succeeded", attemptId });
+    expect(readGapDrillJob(db, "plan", "drill")).toEqual({ jobId: "drill", state: "succeeded", attemptId, error: null });
     db.prepare("UPDATE gaps SET closed_at = ? WHERE id = 'into'").run(NOW + 400);
-    expect(readGapDrillJob(db, "plan", "drill")).toEqual({ jobId: "drill", state: "succeeded", attemptId });
+    expect(readGapDrillJob(db, "plan", "drill")).toEqual({ jobId: "drill", state: "succeeded", attemptId, error: null });
     db.prepare("UPDATE jobs SET state = 'running', params_json = ? WHERE id = 'drill'").run(JSON.stringify({ planId: "plan", topicId: "topic", gapId: "gap" }));
-    expect(readGapDrillJob(db, "plan", "drill")).toEqual({ jobId: "drill", state: "running", attemptId: null });
+    expect(readGapDrillJob(db, "plan", "drill")).toEqual({ jobId: "drill", state: "running", attemptId: null, error: null });
     db.close();
   });
 

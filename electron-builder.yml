@@ -74,7 +74,10 @@ mac:
   hardenedRuntime: false
   gatekeeperAssess: false
   category: public.app-category.education
-  icon: build/icon.png
+  # macOS draws app icons on Apple's grid: the shape fills 824 of 1024 px, centred on a transparent canvas, so a Dock
+  # icon that fills the canvas looks larger than its neighbours. icon-mac.png is the logo's pyxis-app-icon-mac.svg drawn
+  # at 1024 px. Windows and Linux keep build/icon.png, which fills the canvas as their icons do.
+  icon: build/icon-mac.png
   target:
     - dmg
     - zip

@@ -8,7 +8,8 @@ import { router } from "./router";
 import { handOverWaitingPlan, offerPlanText } from "../features/plans/openedPlan";
 import { useProfile } from "../lib/queries";
 
-const PLAN_NAME = /\.pyxis(\.json)?$/i;
+/** A shared plan's file name: this window takes it to the import review, wherever it is dropped. */
+export const PLAN_NAME = /\.pyxis(\.json)?$/i;
 
 /**
  * Brings a plan file that reaches the window from outside to the import review: one the system opened with Pyxis (main

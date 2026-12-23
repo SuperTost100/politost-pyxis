@@ -7,7 +7,7 @@ import { launchPyxis, setUp } from "./app-under-test";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
 import { PHOTO_NAME, seedFigureChat, seedFollowupsChat, seedOutlineChat, seedSentFilesChat, seedStoppedChat } from "./chat-look-seed";
-import { atRest, clickSettled } from "./settled";
+import { animationsSettled, atRest, clickSettled } from "./settled";
 import { saveShot } from "./shots";
 
 /*
@@ -291,9 +291,13 @@ test("a stopped answer keeps its quiet tag under the text, and Continua sits lef
     const tag = reply.getByText("Interrotta");
     await expect(tag).toBeVisible();
     // The tag is under the text, and Continua is not beside it.
-    const text = await reply.locator(".px-msg-text").boundingBox();
-    const tagBox = await tag.boundingBox();
-    expect(tagBox!.y).toBeGreaterThan(text!.y + text!.height - 4);
+    await expect(reply.locator(".px-msg-text")).toBeVisible();
+    // Both are measured in one frame: the chat may still be scrolling into place.
+    const { text, tagTop } = await tag.evaluate((node) => ({
+      text: node.closest(".px-msg")!.querySelector(".px-msg-text")!.getBoundingClientRect().toJSON() as DOMRect,
+      tagTop: node.getBoundingClientRect().top,
+    }));
+    expect(tagTop).toBeGreaterThan(text.y + text.height - 4);
     await expect(reply.getByRole("button", { name: "Continua" })).toHaveCount(0);
     // It is in the composer, immediately left of Invia, and not the primary.
     const continua = page.locator(".px-composer-bar").getByRole("button", { name: "Continua" });
@@ -382,15 +386,22 @@ for (const theme of ["light", "dark"] as const) {
       await open(page, "look-followups");
       const chips = page.locator(".px-msg-chips .px-chip");
       await expect(chips).toHaveText(["Mostrami la soluzione completa", "Dammi un indizio", /^Perché non è/]);
-      const boxes = await chips.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON() as DOMRect));
+      // The chips, the answer and its footer are measured in one frame: the chat may still be scrolling into place, and
+      // boxes read in separate calls would then come from different scroll positions.
+      const { boxes, text, foot } = await page.evaluate(() => {
+        const rect = (node: Element) => node.getBoundingClientRect().toJSON() as DOMRect;
+        return {
+          boxes: [...document.querySelectorAll(".px-msg-chips .px-chip")].map(rect),
+          text: rect(document.querySelector(".px-msg-text")!),
+          foot: rect(document.querySelector(".px-msg-foot")!),
+        };
+      });
       // One row, left to right, 6 px apart, the first at the answer's left edge.
       expect(new Set(boxes.map((box) => Math.round(box.y))).size).toBe(1);
       expect(boxes[1]!.x - (boxes[0]!.x + boxes[0]!.width)).toBeCloseTo(6, 0);
-      const text = await page.locator(".px-msg-text").first().boundingBox();
-      expect(Math.abs(boxes[0]!.x - text!.x)).toBeLessThan(2);
+      expect(Math.abs(boxes[0]!.x - text.x)).toBeLessThan(2);
       // Close under the footer: no gap left where the mode switch used to be.
-      const foot = await page.locator(".px-msg-foot").first().boundingBox();
-      expect(boxes[0]!.y - (foot!.y + foot!.height)).toBeLessThanOrEqual(16);
+      expect(boxes[0]!.y - (foot.y + foot.height)).toBeLessThanOrEqual(16);
       // No outline: a fill.
       await expect(chips.first()).toHaveCSS("border-top-width", "0px");
       await saveShot(page, `chat-look/followups-${theme}.png`, { animations: "disabled" });
@@ -470,6 +481,63 @@ test("with a hundred questions the outline stays inside the window, every mark i
     await expect(marks.first()).toHaveAttribute("aria-current", "true");
     await expect.poll(() => inside(0)).toBe(true);
     await saveShot(page, "chat-look/outline-long.png", { animations: "disabled" });
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("Back from Settings returns to the place in a long chat, and a chat left at its end opens at its end", async () => {
+  test.setTimeout(120000);
+  const { app, page, userData } = await launch((db) => {
+    seedOutlineChat(db);
+    seedOutlineChat(db, "look-two", 2);
+  });
+  try {
+    await open(page, "look-two");
+    await expect(page.locator(".px-msg-user")).toHaveCount(2);
+    await expect(page.getByRole("navigation", { name: "Indice della conversazione" })).toHaveCount(0);
+
+    await open(page, "look-outline");
+    const place = () => page.evaluate(() => Math.round(document.scrollingElement!.scrollTop));
+    const questions = page.locator(".px-msg-user");
+    await expect(questions.last()).toBeVisible();
+    await animationsSettled(page);
+    const settings = async () => {
+      await page.locator(".px-side-me").click();
+      await page.getByRole("menuitem", { name: "Profilo" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Profilo" })).toBeVisible();
+      expect(await place()).toBe(0);
+      await page.goBack();
+      await expect(questions.last()).toBeAttached();
+    };
+    // Scrolled up to the middle, with the wheel as the student does.
+    await page.mouse.move(700, 300);
+    const end = await place();
+    await expect
+      .poll(async () => {
+        await page.mouse.wheel(0, -300);
+        return end - (await place());
+      })
+      .toBeGreaterThan(600);
+    await atRest(questions.last());
+    const before = await questions.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
+    const at = before.findLastIndex((top) => top <= 0);
+    const text = await questions.nth(Math.max(at, 0)).innerText();
+    const top = before[Math.max(at, 0)]!;
+    await settings();
+    const topNow = async () => Math.round((await questions.filter({ hasText: text }).first().boundingBox())!.y);
+    await expect.poll(async () => Math.abs((await topNow()) - top)).toBeLessThanOrEqual(2);
+    // Nothing pulls the page away once it is there.
+    await page.waitForTimeout(700);
+    expect(Math.abs((await topNow()) - top)).toBeLessThanOrEqual(2);
+    // Left at its end, the chat opens at its end.
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await atRest(questions.last());
+    await settings();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollHeight - scrollY - innerHeight))
+      .toBeLessThan(4);
   } finally {
     await app.close();
     removeTestFolder(userData);

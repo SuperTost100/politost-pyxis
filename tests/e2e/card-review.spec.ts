@@ -76,8 +76,9 @@ test("card review: the study bar, ratings only under the card, undo, the card me
     await expect(bar.getByRole("button", { name: "More on the flashcards", exact: true })).toBeVisible();
     // Every button at the bar's right end, New flashcard included, has its name as a tooltip, which is all an icon-only
     // tool shows under 1,100 px.
+    // Undo is not among them while a card shows: it sits under the card once there is something to take back.
     const tools = await bar.locator(".px-studybar-actions button").all();
-    expect(tools.length).toBeGreaterThanOrEqual(4);
+    expect(tools.length).toBeGreaterThanOrEqual(3);
     const names: string[] = [];
     for (const tool of tools) {
       const name = (await tool.getAttribute("title")) ?? "";
@@ -88,8 +89,11 @@ test("card review: the study bar, ratings only under the card, undo, the card me
     expect(new Set(names).size, "no two tools share a name").toBe(names.length);
     // Edit is not a tool of the bar: it is in the card's own menu.
     await expect(bar.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
-    const undoLast = bar.getByRole("button", { name: "Undo last", exact: true });
-    await expect(undoLast).toBeDisabled();
+    // Nothing has been rated, suspended or removed yet: there is nothing to undo, so neither the control nor its line shows.
+    await expect(page.getByRole("button", { name: "Undo last", exact: true })).toHaveCount(0);
+    await expect(page.locator(".px-cards-undo")).toHaveCount(0);
+    // Once there is, the line says what happened to the previous card, with the control that takes it back beside it.
+    const undoLast = page.locator(".px-cards-undo").getByRole("button", { name: "Undo last", exact: true });
     // The header counts the card on screen, and the deck counts say why the session is shorter than the deck.
     await expect(meta).toHaveText("Flashcards · 1 of 3");
     await expect(page.locator(".px-cards-toolbar .small")).toHaveText(
@@ -133,8 +137,10 @@ test("card review: the study bar, ratings only under the card, undo, the card me
 
     // A rating can be taken back: the card shows again and its review and event are gone.
     await page.keyboard.press("3");
-    await expect(page.locator(".px-cards-undo")).toContainText("You picked “Knew it”.");
+    await expect(page.locator(".px-cards-undo")).toContainText("Previous card: you picked “Knew it”.");
     await expect(meta).toHaveText("Flashcards · 2 of 3");
+    // The bar holds no second Undo while a card shows.
+    await expect(bar.getByRole("button", { name: "Undo last", exact: true })).toHaveCount(0);
     await expect(front).toHaveText("Unità della forza?");
     expect(count("SELECT COUNT(*) AS n FROM card_reviews")).toBe(1);
     // The next card can show before the rating's refresh ends, and keys wait for it; Undo turns on when it ends.
@@ -143,7 +149,7 @@ test("card review: the study bar, ratings only under the card, undo, the card me
     await expect(front).toHaveText("Seconda legge di Newton?");
     await expect(meta).toHaveText("Flashcards · 1 of 3");
     await expect(page.locator(".px-cards-undo")).toHaveCount(0);
-    await expect(undoLast).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Undo last", exact: true })).toHaveCount(0);
     expect(count("SELECT COUNT(*) AS n FROM card_reviews")).toBe(0);
     expect(
       count("SELECT COUNT(*) AS n FROM learning_events WHERE kind = 'card_rated'"),
@@ -152,7 +158,7 @@ test("card review: the study bar, ratings only under the card, undo, the card me
     // Suspend from the card's menu, then Undo.
     await page.getByRole("button", { name: "Flashcard actions" }).click();
     await clickSettled(page, page.getByRole("menuitem", { name: /Suspend/ }));
-    await expect(page.locator(".px-cards-undo")).toContainText("Flashcard suspended.");
+    await expect(page.locator(".px-cards-undo")).toContainText("Previous card suspended.");
     await expect(front).toHaveText("Unità della forza?");
     await undoLast.click();
     await expect(front).toHaveText("Seconda legge di Newton?");
@@ -189,7 +195,7 @@ test("card review: the study bar, ratings only under the card, undo, the card me
     await expect(open).toHaveCount(1);
     await expect(open.getByRole("menuitem", { name: /^Edit/ })).toBeVisible();
     await clickSettled(page, open.getByRole("menuitem", { name: /^Suspend/ }));
-    await expect(page.locator(".px-cards-undo")).toContainText("Flashcard suspended.");
+    await expect(page.locator(".px-cards-undo")).toContainText("Previous card suspended.");
     await undoLast.click();
     await expect(front).toHaveText("Seconda legge di Newton?");
     await expect(page.locator(".px-cards-undo")).toHaveCount(0);
@@ -197,7 +203,7 @@ test("card review: the study bar, ratings only under the card, undo, the card me
 
     // D removes a card Pyxis wrote with Undo at hand.
     await page.keyboard.press("d");
-    await expect(page.locator(".px-cards-undo")).toContainText("Flashcard removed.");
+    await expect(page.locator(".px-cards-undo")).toContainText("Previous card removed.");
     expect(count("SELECT COUNT(*) AS n FROM cards WHERE removed = 1")).toBe(1);
     await undoLast.click();
     await expect(front).toHaveText("Seconda legge di Newton?");
@@ -345,7 +351,7 @@ test("the Attività list on the cards page leaves the way the back control does,
 
     // Its link to Settings leaves the page like the back control: the session with a rating is recorded first.
     expect(cardSteps()).toBe(0);
-    await page.getByRole("button", { name: "AI tools", exact: true }).click();
+    await page.getByRole("button", { name: "Connect a tool", exact: true }).click();
     await expect(page).toHaveURL(/#\/settings\/engines/);
     expect(cardSteps()).toBe(1);
     db.close();
@@ -389,7 +395,7 @@ test("a link in the Attività list, held by the save of a rated session, does no
 
     // The list's link to Settings waits for the save, which is held. Maps is chosen from the menu while it is on its way.
     await page.getByRole("banner").getByRole("button", { name: /^Background tasks/ }).click();
-    await page.getByRole("button", { name: "AI tools", exact: true }).click();
+    await page.getByRole("button", { name: "Connect a tool", exact: true }).click();
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("maps")?.click());
     await expect(page).toHaveURL(/#\/maps/);
     // The save ends while the student is on Maps: it is recorded, and the link that waited for it, which belongs to a page
@@ -540,9 +546,9 @@ test("new flashcard: a form grown from the bar adds to the deck, closes on Esc a
     await expect(form).toBeVisible();
     await expect(open).toHaveAttribute("aria-expanded", "true");
     // The card's menu and the bar's other actions wait, so the card editor can't open behind the form.
-    const bar = page.getByRole("banner");
     await expect(page.getByRole("button", { name: "Flashcard actions" })).toBeDisabled();
-    await expect(bar.getByRole("button", { name: "Undo last", exact: true })).toBeDisabled();
+    // Nothing was rated yet, so there is no Undo to wait.
+    await expect(page.getByRole("button", { name: "Undo last", exact: true })).toHaveCount(0);
     const frontField = form.getByRole("textbox", { name: "Front", exact: true });
     const backField = form.getByRole("textbox", { name: "Back", exact: true });
     await expect(frontField).toBeFocused();
@@ -785,6 +791,44 @@ async function answerToday(page: Page, keys: Array<"1" | "2" | "3" | "4">) {
 
 const answers = (page: Page) => page.getByRole("list", { name: "Your answers" }).getByRole("listitem");
 
+test("at the smallest window the four answers sit above the fold, with the text at either size", async () => {
+  test.setTimeout(120_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-card-fold-"));
+  const { app, page, db } = await openToday(userData);
+  try {
+    // The page inside the smallest window Pyxis allows on Windows, frame and title bar taken off.
+    await page.setViewportSize({ width: 944, height: 601 });
+    const rates = page.getByRole("group", { name: "How well did you know it?" }).getByRole("button");
+    for (const size of ["md", "lg"] as const) {
+      await page.evaluate((textSize) => {
+        document.documentElement.dataset.text = textSize;
+      }, size);
+      await expect(page.locator("article.px-card .px-card-front")).toHaveText(TODAY[0]!);
+      await page.keyboard.press("Space");
+      await expect(page.locator("article.px-card")).toHaveAttribute("data-face", "back");
+      await expect(rates).toHaveCount(4);
+      const bottoms = await rates.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().bottom));
+      for (const bottom of bottoms) expect(bottom, `an answer at ${size} text ends inside the window`).toBeLessThanOrEqual(601);
+      expect(await page.evaluate(() => document.scrollingElement?.scrollTop ?? 0)).toBe(0);
+      await page.keyboard.press("Space");
+      await expect(page.locator("article.px-card")).toHaveAttribute("data-face", "front");
+    }
+    // A topic's deck has a row of counts above the card: the answers stick to the window's bottom edge.
+    await page.evaluate(() => {
+      location.hash = "#/plans/p/cards/t";
+    });
+    await expect(page.locator(".px-cards-toolbar")).toContainText("New 4");
+    await page.keyboard.press("Space");
+    await expect(page.locator("article.px-card")).toHaveAttribute("data-face", "back");
+    for (const bottom of await rates.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().bottom)))
+      expect(bottom, "an answer under the deck's toolbar ends inside the window").toBeLessThanOrEqual(601);
+  } finally {
+    db.close();
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
 test("session end: the last card's four answers carry their colours without a dot", async () => {
   test.setTimeout(120_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-session-end-"));
@@ -869,7 +913,7 @@ test("session end: finished with nothing left today, Undo last from this screen 
   try {
     await answerToday(page, ["4", "4", "4", "4"]);
     await expect(page.getByRole("heading", { level: 2, name: "You're done for today" })).toBeVisible();
-    await expect(page.locator(".px-end-text")).toHaveText(/^You gave 4 answers\. The next 4 come back (tomorrow|on [A-Z][a-z]+, [A-Z][a-z]+ \d+)\.$/);
+    await expect(page.locator(".px-end-text")).toHaveText(/^You gave 4 answers\. The next 4 come back (tomorrow|on [A-Z][a-z]+ \d{1,2} [A-Z][a-z]+)\.$/);
     await expect(page.getByRole("timer")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Done for today" })).toHaveCount(0);
     await expect(answers(page)).toHaveText(["Didn't know it0", "Hard0", "Knew it0", "Easy4"]);
@@ -922,7 +966,9 @@ test("session end: finished with more coming back later today, they are listed w
   });
   try {
     await answerToday(page, ["4", "4", "4", "4"]);
-    const time = new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" }).format(at);
+    // English writes times on the 24-hour clock, as Italian does.
+    const time = new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "2-digit" }).format(at);
+    expect(time).toMatch(/^\d{1,2}:\d{2}$/);
     await expect(page.getByRole("heading", { level: 2, name: "You're done for now" })).toBeVisible();
     await expect(page.locator(".px-end-text")).toHaveText(`You gave 4 answers. Another one comes back today, at ${time}.`);
     const today = page.locator(".px-end-group").first();

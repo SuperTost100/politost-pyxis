@@ -19,6 +19,7 @@ import {
   stripPassageRefs,
   stripPassageRefsOutsideCode,
   writtenSections,
+  unwrapMarkAsides,
 } from "./smart-text";
 import { repairLatexInProse } from "./math-delimiters";
 
@@ -177,6 +178,30 @@ describe("smart text", () => {
     expect(() => replaceSection(lesson, 5, "x")).toThrow("section-missing");
   });
 
+  it("reads a heading or a fence line of 50,000 spaces at once", () => {
+    // A crafted plan file or a degenerate answer once took minutes here, with core answering nothing meanwhile.
+    const spaces = " ".repeat(50_000);
+    const started = performance.now();
+    expect(smartSections(`## A${spaces}B`)).toEqual([{ title: `A${spaces}B`, start: 0, end: 1 }]);
+    expect(parseSmartText(`\`\`\`${spaces}a b`)).toEqual([{ type: "markdown", text: `\`\`\`${spaces}a b` }]);
+    expect(mapFigureBlocks(`- x\n\n  \`\`\`${spaces}a b`, () => "")).toBe(`- x\n\n  \`\`\`${spaces}a b`);
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+
+  it("reads a ## heading as it always did", () => {
+    // Every line of a few characters that matter: the title is the old pattern's, or there is none.
+    const old = (line: string) => /^##\s+(.+?)\s*#*\s*$/.exec(line)?.[1];
+    const parts = ["#", "##", " ", "\t", "a", "\r", " ", " "];
+    const lines = [""];
+    for (let length = 0; length < 5; length++)
+      for (const line of lines.splice(0)) for (const part of parts) lines.push(line + part);
+    for (const line of lines) {
+      const text = `## ${line}`;
+      expect(smartSections(text)[0]?.title, JSON.stringify(text)).toBe(old(text));
+      expect(smartSections(`##${line}`)[0]?.title, JSON.stringify(`##${line}`)).toBe(old(`##${line}`));
+    }
+  });
+
   it("reads a lesson still being written one finished section at a time", () => {
     // Nothing is readable before the first heading, and the first section is not done until the second begins.
     expect(writtenSections("")).toEqual({ done: "", writing: null });
@@ -305,6 +330,79 @@ describe("smart text", () => {
     expect(splitCitationGroups("Vale F = ma [P1, P3] e anche [P2; 4], non [P5].")).toBe(
       "Vale F = ma [P1][P3] e anche [P2][P4], non [P5].",
     );
+  });
+});
+
+describe("an aside that only points at passages", () => {
+  it("goes with its marks in a copied or exported reply, outside code", () => {
+    expect(stripPassageRefsOutsideCode("Ci sono altri appunti (per esempio [P5] e [P12]). Usa `f(vedi [P1])`.")).toBe(
+      "Ci sono altri appunti. Usa `f(vedi [P1])`.",
+    );
+    const kept = "$$([P1] e [P2])$$\n\n[il testo (vedi [P1])](https://example.com)";
+    expect(stripPassageRefsOutsideCode(kept)).toBe(kept);
+    expect(stripPassageRefsOutsideCode("Vale (se $a > 0$ [P1]) sempre.")).toBe("Vale (se $a > 0$) sempre.");
+    // Marks that are links, by their definitions, stay apart: joined, the two would be one link to the second page.
+    const links = "Vale (confronta [P1, P2] e [P3]).\n\n[P1, P2]: https://example.com/a\n[P3]: https://example.com/b";
+    expect(stripPassageRefsOutsideCode(links)).toBe(links);
+    expect(unwrapMarkAsides(links)).toBe(links);
+    // A line may break inside a group of marks, and nowhere else in the aside.
+    expect(stripPassageRefsOutsideCode("Ci sono altri appunti (vedi [P1,\nP2]).")).toBe("Ci sono altri appunti.");
+    expect(stripPassageRefsOutsideCode("Ci sono altri appunti (vedi\n[P1]).")).toContain("(vedi");
+  });
+
+  it.each([
+    "(per esempio [P1] e [P2], oltre a [P3] e [P4])",
+    "(ad esempio [P1], [P2] e [P3])",
+    "(vedi [P1], ma anche [P2])",
+    "(vedi anche [P1]; cfr. [P2])",
+    "(si veda [P1] oppure [P2])",
+    "(es. [P1], [P2], ecc.)",
+    "(in particolare [P1] e, inoltre, [P2])",
+    "(da [P1] a [P2])",
+    "(come in [P1] e in [P2])",
+    "(brani [P1] e [P2])",
+    "(secondo le fonti [P1, P3] e [P2])",
+    "(sia [P1] sia [P2])",
+    "(vedi: [P1] – [P2])",
+    "(e anche [P1])",
+    "([P1], insieme a [P2] e [P3])",
+    "([P1] & [P2])",
+    "(e.g. [P1] and [P2], as well as [P3])",
+    "(for example, [P1] or [P2])",
+    "(see [P1], but also [P2])",
+    "(see also the passages [P1] and [P2], etc.)",
+    "(from [P1] to [P2])",
+    "(both [P1] and [P2], in addition to [P3])",
+  ])("goes when only words that join its marks are left: %s", (aside) => {
+    expect(stripPassageRefsOutsideCode(`Ci sono altri appunti ${aside}.`)).toBe("Ci sono altri appunti.");
+  });
+
+  it.each([
+    ["(vedi il grafico [P1])", "(vedi il grafico)"],
+    ["(per esempio il gas perfetto [P1] e [P2])", "(per esempio il gas perfetto e)"],
+    ["(per esempio $E_k$ [P1])", "(per esempio $E_k$)"],
+    ["(vedi [P1], p. 12)", "(vedi, p. 12)"],
+    ["(vedi [P1] e il capitolo 3)", "(vedi e il capitolo 3)"],
+    ["(le vocali a, e [P1])", "(le vocali a, e)"],
+    ["(a [P1])", "(a)"],
+    ["(e [P1])", "(e)"],
+    ["(vedi l'esempio [P1])", "(vedi l'esempio)"],
+    ["(come nell'esercizio [P1] e in [P2])", "(come nell'esercizio e in)"],
+    ["(in 3 casi [P1])", "(in 3 casi)"],
+    ["(non [P1])", "(non)"],
+    ["(from 1905 [P1] to 1915 [P2])", "(from 1905 to 1915)"],
+    ["(see Newton's laws [P1])", "(see Newton's laws)"],
+    ["(such as friction [P1] and [P2])", "(such as friction and)"],
+    ["(fonte: Galileo [P1])", "(fonte: Galileo)"],
+  ])("stays when it says anything else: %s", (aside, left) => {
+    expect(stripPassageRefsOutsideCode(`Ci sono altri appunti ${aside} qui.`)).toBe(`Ci sono altri appunti ${left} qui.`);
+  });
+
+  it("reads a long run of joining words in no time", () => {
+    const long = `(${"per esempio in particolare come anche ".repeat(3000)}x [P1])`;
+    const start = performance.now();
+    expect(stripPassageRefsOutsideCode(long)).toContain("x)");
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });
 

@@ -1,5 +1,6 @@
 import type { RequestOutput } from "../../../../shared/ipc";
 import { stepPath } from "./reopen";
+import { dateFormat } from "../../lib/dates";
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 type Next = NonNullable<NonNullable<RequestOutput<"plans.recommend">>["next"]>;
@@ -25,10 +26,10 @@ export function resumeWhen(t: T, at: number, now: number, language: string): str
   if (days <= 1) return t("examPage.resumeWhen.yesterday");
   if (days < 7)
     return t("examPage.resumeWhen.weekday", {
-      day: new Intl.DateTimeFormat(language, { weekday: "long" }).format(at),
+      day: dateFormat(language, { weekday: "long" })(at),
     });
   return t("examPage.resumeWhen.date", {
-    date: new Intl.DateTimeFormat(language, { day: "numeric", month: "long" }).format(at),
+    date: dateFormat(language, { day: "numeric", month: "long" })(at),
   });
 }
 

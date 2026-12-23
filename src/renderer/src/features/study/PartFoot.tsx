@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
 import { InlineMarkdown } from "../../components/InlineMarkdown";
 import { ChoiceMenu } from "../../components/ListToolbar";
+import { cutLine } from "../../lib/cutLine";
 
 export type OtherChoice = "practice" | "cards" | "reread";
 
@@ -116,7 +117,7 @@ export function PartFoot({
             onClick={onContinue}
             disabled={busy === "continue"}
           >
-            <span className="px-part-continue-label">{continueLabel}</span>
+            <span ref={cutLine} className="px-part-continue-label">{continueLabel}</span>
             {continueMinutes ? (
               <span className="px-part-continue-minutes">{t("lesson.minutesShort", { count: continueMinutes })}</span>
             ) : continueNote ? (

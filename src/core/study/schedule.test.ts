@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { addDays } from "../../shared/local-day";
 import {
   examMaxInterval,
   isMastered,
@@ -109,6 +110,22 @@ describe("exam date", () => {
     expect(review(warmed(), "easy", at, exam).intervalDays).toBe(4);
   });
 
+  it("makes the last review due as the exam day starts, whatever the time of the rating", () => {
+    // Rated at 18:00 four days before an exam at 9:00: due at 18:00 on the exam day was too late for that morning.
+    const evening = new Date(2026, 5, 6, 18, 0).getTime();
+    const exam = new Date(2026, 5, 10, 9, 0).getTime();
+    const ready = review(review(newCard(evening - 3 * MS_PER_DAY), "good", evening - 3 * MS_PER_DAY), "good", evening - MS_PER_DAY);
+    const next = review(ready, "easy", evening, exam);
+    expect(next.intervalDays).toBe(4);
+    expect(next.dueAt).toBe(new Date(2026, 5, 10).getTime());
+    expect(next.fsrs?.due).toBe(new Date(next.dueAt).toISOString());
+    // The night clocks go forward in Europe (a 23-hour day there): rated at 23:30 for an exam the next morning.
+    const night = new Date(2026, 2, 28, 23, 30).getTime();
+    const sunday = new Date(2026, 2, 29, 9, 0).getTime();
+    const warm = review(review(newCard(night - 3 * MS_PER_DAY), "good", night - 3 * MS_PER_DAY), "good", night - MS_PER_DAY);
+    expect(review(warm, "easy", night, sunday).dueAt).toBe(new Date(2026, 2, 29).getTime());
+  });
+
   it("keeps the default without a date or after the exam", () => {
     const at = T0 + 2 * MS_PER_DAY;
     const free = review(warmed(), "easy", at);
@@ -177,8 +194,12 @@ describe("schedules recorded with ts-fsrs 5.4.2", () => {
         recall,
       ] of reviews) {
         state = review(state, rating, at, examAt);
+        // ts-fsrs 5.4.2 was recorded when a review capped by the exam date was due at the time of the rating on the exam
+        // day. It is now due as that day starts, at local midnight; everything else is as recorded.
+        const capped = examAt != null && scheduled === examMaxInterval(examAt, at) && Date.parse(due) === at + scheduled * MS_PER_DAY;
+        const expected = capped ? new Date(addDays(at, scheduled)).toISOString() : due;
         expect(state.fsrs).toEqual({
-          due,
+          due: expected,
           stability,
           difficulty,
           elapsed_days: elapsed,
@@ -189,7 +210,7 @@ describe("schedules recorded with ts-fsrs 5.4.2", () => {
           state: fsrsState,
           last_review: last,
         });
-        expect(state.dueAt).toBe(Date.parse(due));
+        expect(state.dueAt).toBe(Date.parse(expected));
         expect(retrievability(state, at + 2 * MS_PER_DAY, rating)).toBe(recall);
       }
     },

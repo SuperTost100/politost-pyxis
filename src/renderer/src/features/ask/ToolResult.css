@@ -114,6 +114,7 @@
   color: var(--ink);
   text-overflow: ellipsis;
   white-space: nowrap;
+  --formula-wrap: nowrap;
 }
 .px-toolres-more {
   margin: 0;

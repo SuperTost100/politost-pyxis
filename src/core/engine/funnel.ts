@@ -146,6 +146,10 @@ export function setApiKeys(next: Keys): void {
 
 export function getFunnel(): Funnel {
   if (!funnel) {
+    // Claude Code tries again ten times when it can't reach Anthropic, which kept a chat on "Sto pensando…" for three
+    // minutes with no network. Five tries end in about 20 seconds with the network message, and jobs try again by
+    // themselves. The tools start with this process's environment, and a value the student set stays.
+    process.env.CLAUDE_CODE_MAX_RETRIES ??= "5";
     funnel = createFunnel({
       providers: Object.fromEntries(apiIds.map((id) => [id, apiProvider(id)])),
       // Claude Code and Codex keep a chat's process between questions. Other runs close theirs when they end.

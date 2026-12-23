@@ -422,16 +422,14 @@ test("an answer's, a lesson's and a map's three dots open by click, right-click 
     await page.reload();
     const answer = page.locator(".px-msg:not(.px-msg-user)").last();
     await expect(answer).toContainText("Dice che una funzione continua è limitata.");
-    // The right-click on the answer's own text is still the system's: nothing is prevented, no menu opens.
-    const onText = await answer.locator(".px-msg-text").evaluate((text) => {
-      const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
-      text.dispatchEvent(event);
-      return event.defaultPrevented;
-    });
-    expect(onText).toBe(false);
+    // A right-click on the answer's own text, with nothing selected, opens the answer's menu (answer-menu.spec.ts has
+    // the places that keep the system's menu).
+    const stronger = "Rispondi di nuovo con il modello più potente";
+    await answer.locator(".px-msg-text").click({ button: "right" });
+    expect(await itemsOf(page, "Altre azioni")).toEqual([stronger]);
+    await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
     const answerDots = answer.getByRole("button", { name: "Altre azioni" });
-    const stronger = "Rispondi di nuovo con il modello più potente";
     expect(await opensEveryWay(page, answerDots, "Altre azioni", [stronger])).toEqual([stronger]);
     await oneMenuAtATime(page, answerDots, "Altre azioni");
     await answerDots.click({ button: "right" });
@@ -587,6 +585,38 @@ test("the head of Esami, an exam, the Flashcard section, the flashcard list and 
       await hangsFrom(point, `${hash}: the title, with the menu open`);
       await page.keyboard.press("Escape");
       await expect(page.getByRole("menu"), hash).toHaveCount(0);
+    }
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("in the folded sidebar the profile's name shows on hover, but not over its own open menu", async () => {
+  test.setTimeout(90_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-rail-tip-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1280, height: 832 });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await page.evaluate(() => localStorage.setItem("pyxis.side", "folded"));
+    await page.reload();
+    await expect(page.locator(".px-side[data-folded]")).toBeVisible();
+    const profile = page.locator(".px-side-me");
+    const tip = () => profile.evaluate((button) => getComputedStyle(button, "::after").content);
+    await profile.hover();
+    await expect.poll(tip).not.toBe("none");
+    // Open, by a click and by a right-click, the menu is what the pointer is over: the name would cover its items.
+    for (const button of ["left", "right"] as const) {
+      await profile.click({ button });
+      await expect(page.getByRole("menu", { name: "Il tuo profilo" })).toBeVisible();
+      await profile.hover();
+      await expect.poll(tip).toBe("none");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu", { name: "Il tuo profilo" })).toHaveCount(0);
     }
   } finally {
     await app.close();

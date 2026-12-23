@@ -1,12 +1,15 @@
 import {
   createHashRouter,
   isRouteErrorResponse,
+  Outlet,
   replace,
+  useLocation,
   useNavigate,
+  useNavigationType,
   useRouteError,
 } from "react-router";
 import { useTranslation } from "react-i18next";
-import { useEffect, type ComponentType } from "react";
+import { useEffect, useLayoutEffect, useRef, type ComponentType } from "react";
 import { AskPage } from "../features/ask/AskPage";
 import { ErrorState } from "../components/ErrorState";
 import { errorDetails } from "../lib/errorDetails";
@@ -50,6 +53,25 @@ function RouteError({ standalone }: { standalone?: boolean }) {
   );
 }
 
+/**
+ * Around every page, with the shell or without it. A page opened, or a Settings page switched, starts at the top: the
+ * window keeps its scroll from the page before, which would leave a long chat's offset on a short page with its heading
+ * cut off. Going back is left to `history.ts`, which brings what opened the page into view, and a move inside one page (a
+ * lesson's next part, a filter) changes only the query. This runs before the page's own effects, so a page that scrolls
+ * itself on arrival (a chat to its last reply, Settings to a section's link) still does.
+ */
+function Pages() {
+  const { pathname } = useLocation();
+  const navigationType = useNavigationType();
+  const shownPath = useRef(pathname);
+  useLayoutEffect(() => {
+    if (shownPath.current === pathname) return;
+    shownPath.current = pathname;
+    if (navigationType !== "POP") window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [pathname, navigationType]);
+  return <Outlet />;
+}
+
 // Every page but Chiedi, where the window opens, loads on its first visit, so the window parses less at startup. Until
 // a route's page has loaded, the router keeps the previous page on screen, so a page with tabs or an optional id is one
 // route: moving between its tabs never waits for a load. Redirects are loaders, not rendered <Navigate>s: a redirect that renders
@@ -76,7 +98,7 @@ const simulation = page(() => import("../features/study/SimulationPage"), "Simul
 const review = page(() => import("../features/study/ReviewPage"), "ReviewPage");
 const mapPage = page(() => import("../features/maps/MapPage"), "MapPage");
 
-export const router = createHashRouter([
+const pages = [
   {
     id: "shell",
     path: "/",
@@ -134,7 +156,9 @@ export const router = createHashRouter([
   errorElement: <RouteError standalone />,
   // A failing page in the shell keeps the shell around its message.
   children: route.children?.map((child) => ({ ...child, errorElement: <RouteError /> })),
-})));
+}));
+
+export const router = createHashRouter([{ element: <Pages />, children: pages }]);
 
 // The trail of the window's history (history.ts): every navigation the router finishes, from the page the window opens
 // on, so a page's back control, the sidebar's lit row and the menu's Avanti read the same record.

@@ -3,13 +3,16 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { PNG } from "pngjs";
 import { launchPyxis, setUp } from "./app-under-test";
 import { expectNoAxeViolations } from "./axe";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
 import type Database from "better-sqlite3";
 import { partMarkdown, seedOutline } from "../../src/core/study/test-parts";
+import { seedOutlineChat } from "./chat-look-seed";
 import { seedPlan, seedSource } from "./seed";
+import { animationsSettled, atRest } from "./settled";
 import { SHOTS, saveShot } from "./shots";
 
 /** Eight questions on «Cinematica», handed in an hour ago: right, wrong, half right, "Non lo so" and one reported. */
@@ -156,6 +159,21 @@ test("results list every question in order, right ones folded in green, the othe
         return same;
       }),
     ).toBe(true);
+    // It stays one line at any width, also with a formula in it, which could break after its "=".
+    const wrapped = await rows(page).evaluateAll((nodes) => {
+      const lines = nodes.filter((node) => node.classList.contains("is-correct")).map((node) => node.querySelector<HTMLElement>(".px-res-q-line")!);
+      const found: string[] = [];
+      for (const line of lines) {
+        const one = parseFloat(getComputedStyle(line).lineHeight) * 1.8;
+        for (let width = 120; width <= 700; width += 4) {
+          line.style.maxWidth = `${width}px`;
+          if (line.offsetHeight > one) found.push(`${line.textContent!.slice(0, 20)} at ${width}`);
+        }
+        line.style.maxWidth = "";
+      }
+      return found;
+    });
+    expect(wrapped).toEqual([]);
     const head = first.locator(".px-res-q-head");
     await expect(head).toHaveAttribute("aria-expanded", "false");
     await head.click();
@@ -220,6 +238,64 @@ test("results list every question in order, right ones folded in green, the othe
     // Its wrong answers can also be asked again on their own.
     await page.getByRole("button", { name: "Riprova le 4 domande non giuste" }).click();
     await expect(page).toHaveURL(/#\/plans\/p-fis\/review\?from=a-quiz$/);
+  } finally {
+    await done();
+  }
+});
+
+test("a page without the sidebar opens at its top each time, and Back returns to the place in the chat it was opened from", async () => {
+  test.setTimeout(120_000);
+  const { page, userData, done } = await launch();
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    try {
+      // A chat of several windows, with the card of the quiz handed in under its last reply but two.
+      seedOutlineChat(db, "long");
+      const resultId = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b71";
+      const { id, body } = db
+        .prepare("SELECT id, body FROM messages WHERE chat_id = 'long' AND role = 'assistant' ORDER BY created_at DESC LIMIT 1 OFFSET 2")
+        .get() as { id: string; body: string };
+      db.prepare("UPDATE messages SET body = ? WHERE id = ?").run(`${body}\n\n\`\`\`pyxis-tool\n${resultId}\n\`\`\``, id);
+      db.prepare("INSERT INTO chat_tool_results(id,chat_id,message_id,tool,data_json,created_at) VALUES(?,'long',?,'create_quiz',?,1)").run(
+        resultId,
+        id,
+        JSON.stringify({ planId: "p-fis", exam: "Fisica I", topic: "Cinematica", topicId: "t-kin", attemptId: "a-quiz", itemId: "i-quiz", count: 8 }),
+      );
+    } finally {
+      db.close();
+    }
+    await page.evaluate(() => {
+      location.hash = "/ask/long";
+    });
+    const top = () => page.evaluate(() => Math.round(document.scrollingElement!.scrollTop));
+    const openCard = page.getByRole("region", { name: "Quiz creato" }).getByRole("button", { name: "Apri" });
+    await expect(openCard).toBeVisible();
+    await animationsSettled(page);
+    // Scrolled up to the card with the wheel, as the student does, so the chat stops following its end.
+    await page.mouse.move(700, 300);
+    const end = await top();
+    await expect
+      .poll(async () => {
+        await page.mouse.wheel(0, -200);
+        return end - (await top());
+      })
+      .toBeGreaterThan(150);
+    await atRest(openCard);
+    await expect(openCard).toBeInViewport();
+    const place = Math.round((await openCard.boundingBox())!.y);
+    // The first visit loads the page's code; from the second on it is drawn at once. Both start at the top.
+    for (const visit of ["first", "second"]) {
+      expect(await top(), `the chat is scrolled before the ${visit} visit`).toBeGreaterThan(300);
+      await openCard.click();
+      await expect(rows(page)).toHaveCount(8);
+      expect(await top(), `${visit} visit`).toBe(0);
+      await expect(page.locator(".px-res-title")).toBeInViewport();
+      await saveShot(page, `quiz-results/opened-from-chat-${visit}.png`, { animations: "disabled" });
+      await page.goBack();
+      await expect(openCard).toBeVisible();
+      await expect.poll(async () => Math.abs((await openCard.boundingBox())!.y - place)).toBeLessThanOrEqual(2);
+    }
   } finally {
     await done();
   }
@@ -616,6 +692,55 @@ async function shootWindow(app: ElectronApplication, name: string) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, Buffer.from(png, "base64"));
 }
+
+test("a right answer cut to one line ends at its ellipsis when the window changes width, with no piece of a formula after it", async () => {
+  test.setTimeout(120_000);
+  const { app, page, userData, done } = await launch();
+  try {
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    const [first, ...others] = questions;
+    const stem = "Se la successione $a_n$ converge e vale $\\lim_{n\\to\\infty} a_n = L$, quale di queste frasi è vera per ogni $n$ abbastanza grande?";
+    db.prepare("UPDATE items SET body_json=? WHERE id='i-quiz'").run(
+      JSON.stringify({ questions: [{ ...first, stem }, ...others], config: { count: 8, feedback: true, types: ["mcq"] }, complete: true }),
+    );
+    db.close();
+    await zoomWindow(app, page, 1280, 1);
+    // Ink is dark on light below, whatever theme the system has.
+    await page.evaluate(() => window.pyxis.setAppearance("light"));
+    await open(page);
+    const line = page.locator(".px-res-q.is-correct .px-res-q-line").first();
+    await expect(line.locator(".katex").first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await animationsSettled(page);
+    // The last thing drawn in the row is the ellipsis, three dots on one line of pixels, whatever the width cuts.
+    const endsInDots = async (name: string) => {
+      const png = PNG.sync.read(await line.screenshot());
+      const ink = (x: number, y: number) => Math.min(...png.data.subarray((y * png.width + x) * 4, (y * png.width + x) * 4 + 3)) < 170;
+      const inked = (x: number) => Array.from({ length: png.height }, (_, y) => y).filter((y) => ink(x, y));
+      let last = png.width - 1;
+      while (last > 0 && !inked(last).length) last -= 1;
+      const rows = [...inked(last), ...inked(last - 1)];
+      expect(Math.max(...rows) - Math.min(...rows), `${name}: the row ends in its ellipsis`).toBeLessThanOrEqual(2);
+    };
+    // The last widths bring back what the narrow ones hid.
+    for (const width of [1280, 1240, 1200, 1160, 1120, 1080, 1040, 1000, 980, 960, 1080, 1280]) {
+      await zoomWindow(app, page, width, 1);
+      await animationsSettled(page);
+      if (width === 960) await saveShot(page, "quiz-results/cut-formula-960.png");
+      await endsInDots(`${width} wide`);
+    }
+    await expect(line.locator(".katex-base").first()).toBeVisible();
+    await zoomWindow(app, page, 960, 1);
+    await page.reload();
+    await open(page);
+    await expect(line.locator(".katex").first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await animationsSettled(page);
+    await endsInDots("opened at 960");
+  } finally {
+    await done();
+  }
+});
 
 test("the summary goes over the questions when the page is narrow, from its own width", async () => {
   test.setTimeout(120_000);

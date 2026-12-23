@@ -9,6 +9,7 @@ import { Icon, type IconName } from "../../components/Icon";
 import { Notice } from "../../components/Notice";
 import { Working } from "../../components/Working";
 import { invoke } from "../../lib/ipc";
+import { dateFormat, dayText } from "../../lib/dates";
 import {
   defaultChoices,
   importFailure,
@@ -32,7 +33,7 @@ type Translate = (key: string, params?: Record<string, unknown>) => string;
 /** "shared by Marco Bianchi on 12 November 2026": who made the file and when, as far as the file says. */
 function sharedLine(preview: PlanPreview, t: Translate, language: string): string | null {
   const date = preview.createdAt
-    ? new Date(preview.createdAt).toLocaleDateString(language, { day: "numeric", month: "long", year: "numeric" })
+    ? dateFormat(language, { day: "numeric", month: "long", year: "numeric" })(preview.createdAt)
     : null;
   if (preview.author && date) return t("shared.review.sharedBy", { author: preview.author, date });
   if (preview.author) return t("shared.review.sharedByOnly", { author: preview.author });
@@ -42,7 +43,7 @@ function sharedLine(preview: PlanPreview, t: Translate, language: string): strin
 /** "Written Tuesday 2 February 2027, at 09:00": the exam day the file carries. */
 function examLine(preview: PlanPreview, t: Translate, language: string): string | null {
   if (!preview.exam) return null;
-  const day = new Intl.DateTimeFormat(language, { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(
+  const day = dateFormat(language, { weekday: "long", day: "numeric", month: "long", year: "numeric" })(
     preview.exam.at,
   );
   const time = preview.exam.time ? `, ${t("shared.review.at", { time: preview.exam.time })}` : "";
@@ -186,7 +187,7 @@ function useImportReview({
         {earlier.data ? (
           <Notice tone="warning">
             {t("shared.review.duplicate", {
-              date: new Date(earlier.data.importedAt).toLocaleDateString(i18n.language),
+              date: dayText(earlier.data.importedAt, i18n.language),
             })}
           </Notice>
         ) : null}
@@ -380,7 +381,7 @@ export function ImportReview({
                   <div className="px-xpath-head">
                     <span className="px-xpath-title">{exam.label || t("shared.review.exam")}</span>
                     <span className="px-xpath-sub">
-                      {new Intl.DateTimeFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" }).format(
+                      {dateFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" })(
                         exam.at,
                       )}
                     </span>

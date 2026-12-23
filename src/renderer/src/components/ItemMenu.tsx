@@ -1,7 +1,7 @@
 import { Button as AntButton, Dropdown, type MenuProps } from "antd";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type MutableRefObject, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { clampedBy, isMenuMoveKey, menuTrigger, movedBy, pendingItem, type MenuMoveKey, type MenuPoint } from "../lib/itemMenu";
+import { clampedBy, isMenuMoveKey, keepsReadingMenu, menuTrigger, movedBy, pendingItem, type MenuMoveKey, type MenuPoint } from "../lib/itemMenu";
 import { Icon, type IconName } from "./Icon";
 import "./Button.css";
 import "./ItemMenu.css";
@@ -365,10 +365,16 @@ export function useItemMenu({
   region,
   disabled = false,
   returnTo,
+  reading = false,
 }: {
   menu: MenuProps;
   region?: string;
   disabled?: boolean;
+  /**
+   * The item is text the student reads, such as an answer: selected text, links and formulas in it keep the system's
+   * menu (`keepsReadingMenu`), so «Copia» still copies a selection.
+   */
+  reading?: boolean;
   /**
    * Where the focus goes when the menu closes while it holds the focus (or nothing has it) and no key opened it: a menu
    * opened by the pointer on a button that does not take the focus on a click, as on a Mac, would leave it nowhere.
@@ -398,6 +404,9 @@ export function useItemMenu({
   // end on, as a menu button's does, and the page does not scroll, which would close the menu. Only a menu with a
   // region takes the focus itself.
   const arrow = useRef<MenuMoveKey[] | null>(null);
+  // For an item of text the student reads: the selection when the pointer was last pressed on it, until a right-click
+  // reads it.
+  const pressedSelection = useRef<{ isCollapsed: boolean; toString(): string; containsNode(): boolean } | null>(null);
   const trigger = menuTrigger(
     (point, byKey, target) => {
       shown.current = true;
@@ -407,9 +416,34 @@ export function useItemMenu({
     },
     !disabled,
     () => shown.current,
+    reading
+      ? (target, at) => {
+          // A right-click reads the selection as it was when the pointer was pressed: on a Mac, Chromium selects the
+          // word under the pointer before it sends `contextmenu`. A key reads it as it is.
+          const before = pressedSelection.current;
+          pressedSelection.current = null;
+          if (keepsReadingMenu(target, at, before ?? window.getSelection())) return true;
+          // The item's menu opens instead: the word that right-click selected goes, since nothing was selected.
+          if (before) window.getSelection()?.removeAllRanges();
+          return false;
+        }
+      : undefined,
   );
   const bind: typeof trigger = {
     ...trigger,
+    onPointerDown(event) {
+      // Only a press that can ask for a menu counts, as for `menuTrigger`'s own record of it.
+      const plainClick = event.button === 0 && event.pointerType === "mouse" && !event.ctrlKey;
+      pressedSelection.current = null;
+      if (reading && !plainClick) {
+        const selection = window.getSelection();
+        const item = event.currentTarget instanceof Node ? event.currentTarget : null;
+        const text = selection?.toString() ?? "";
+        const holds = Boolean(selection && item && !selection.isCollapsed && selection.containsNode(item, true));
+        pressedSelection.current = { isCollapsed: !holds, toString: () => (holds ? text : ""), containsNode: () => holds };
+      }
+      trigger.onPointerDown(event);
+    },
     onKeyDown(event) {
       const early =
         region &&

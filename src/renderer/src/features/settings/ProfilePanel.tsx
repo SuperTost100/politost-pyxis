@@ -92,6 +92,7 @@ export function ProfilePanel({
             <Stepper
               label={ids.year}
               value={year}
+              placeholder={t("settings.yearPlaceholder")}
               min={YEAR_RANGE.min}
               max={YEAR_RANGE.max}
               decreaseLabel={t("settings.fewer")}

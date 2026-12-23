@@ -22,6 +22,32 @@ export function keepsSystemMenu(target: Targetable): boolean {
   return Boolean(target && typeof target.closest === "function" && target.closest(KEEPS_SYSTEM_MENU));
 }
 
+/** What the reading rule reads of the window's selection. */
+type Selected = { isCollapsed: boolean; toString(): string; containsNode(node: never, partly: boolean): boolean } | null;
+
+/**
+ * In text the student reads, the places that keep the system's menu or their own: links, formulas, and a menu already
+ * open, whose events reach the item through React even though the menu is drawn elsewhere.
+ */
+const READ_ON_ITS_OWN = "a[href], .katex, .px-item-menu";
+
+/**
+ * Whether a right-click or key press in text the student reads, such as an answer, belongs to the system's menu
+ * rather than the item's: outside the item's own elements, on selected text in the item, which «Copia» copies, on a link, on
+ * a formula, in an open menu, and wherever
+ * `keepsSystemMenu` says. A figure or chart in it answers with its own menu first, which the item then leaves alone.
+ */
+export function keepsReadingMenu(target: Targetable, item: unknown, selection: Selected): boolean {
+  // React hands the item the events of what it draws elsewhere, such as the enlarged viewer of a figure in it.
+  const holder = item as { contains?: (node: unknown) => boolean } | null;
+  if (holder && typeof holder.contains === "function" && !holder.contains(target)) return true;
+  if (keepsSystemMenu(target) || Boolean(target && typeof target.closest === "function" && target.closest(READ_ON_ITS_OWN)))
+    return true;
+  return Boolean(
+    selection && !selection.isCollapsed && selection.toString().trim() && item && selection.containsNode(item as never, true),
+  );
+}
+
 /** The keys that ask for a context menu: the context-menu key, and Shift+F10 where the keyboard has none. */
 export function isMenuKey(key: { key: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
   if (key.key === "ContextMenu") return true;
@@ -122,7 +148,13 @@ type MenuKeyEvent = {
   defaultPrevented: boolean;
   preventDefault(): void;
 };
-type MenuPointerEvent = { target?: EventTarget | null; button?: number; pointerType?: string; ctrlKey?: boolean };
+type MenuPointerEvent = {
+  target?: EventTarget | null;
+  currentTarget?: EventTarget | null;
+  button?: number;
+  pointerType?: string;
+  ctrlKey?: boolean;
+};
 
 /** The box of the element an event is on, for a menu that hangs below it. */
 function boxOf(target: unknown): { left: number; bottom: number; right: number } | null {
@@ -161,6 +193,8 @@ export function menuTrigger(
   open: (at: MenuPoint, byKey: boolean, item: EventTarget | null) => void,
   enabled = true,
   isOpen: () => boolean = () => false,
+  /** Whether an event on `target` inside `item` belongs to another menu: `keepsSystemMenu`, or `keepsReadingMenu` in text. */
+  keeps: (target: Targetable, item: unknown) => boolean = (target) => keepsSystemMenu(target),
 ) {
   const openByKey = (box: { left: number; bottom: number; right: number }, item: EventTarget | null) => {
     if (!isOpen()) open(pointBelow(box), true, item);
@@ -171,7 +205,7 @@ export function menuTrigger(
       pressedOn = plainClick ? null : (event.target ?? null);
     },
     onContextMenu(event: MenuMouseEvent) {
-      if (!enabled || event.defaultPrevented || keepsSystemMenu(event.target as Targetable)) return;
+      if (!enabled || event.defaultPrevented || keeps(event.target as Targetable, event.currentTarget)) return;
       event.preventDefault();
       const item = event.currentTarget ?? null;
       const byPointer = holds(item, pressedOn);
@@ -181,7 +215,7 @@ export function menuTrigger(
       else open({ x: event.clientX, y: event.clientY }, false, item);
     },
     onKeyDown(event: MenuKeyEvent) {
-      if (!enabled || event.defaultPrevented || !isMenuKey(event) || keepsSystemMenu(event.target as Targetable)) return;
+      if (!enabled || event.defaultPrevented || !isMenuKey(event) || keeps(event.target as Targetable, event.currentTarget)) return;
       const box = boxOf(event.target);
       if (!box) return;
       event.preventDefault();
@@ -191,7 +225,7 @@ export function menuTrigger(
     // Chromium on Windows sends the context-menu key's `contextmenu` when the key is released, to the element that has
     // focus then, unless the release is handled. Handling it keeps that second request from being sent at all.
     onKeyUp(event: MenuKeyEvent) {
-      if (!enabled || event.defaultPrevented || !isMenuKey(event) || keepsSystemMenu(event.target as Targetable)) return;
+      if (!enabled || event.defaultPrevented || !isMenuKey(event) || keeps(event.target as Targetable, event.currentTarget)) return;
       event.preventDefault();
     },
   };

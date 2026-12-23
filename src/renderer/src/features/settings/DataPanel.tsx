@@ -9,6 +9,7 @@ import { useConfirm } from "../../components/Dialog";
 import { OcrDataRow } from "../../components/OcrData";
 import { invoke } from "../../lib/ipc";
 import { BackupsGroup, useAutoBackups, type Archiving } from "./AutoBackups";
+import { moveErrorKey } from "./moveError";
 
 /**
  * Settings > Data and privacy (pyxis-mockups app/index.html, "s-settings-data"): where the data is, the backups, the
@@ -63,17 +64,7 @@ export function DataPanel({
         );
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      const key = message.includes("workspace-move-destination-exists")
-        ? "settings.moveExists"
-        : message.includes("workspace-move-path-overlap")
-          ? "settings.moveOverlap"
-          : message.includes("workspace-move-symlink")
-            ? "settings.moveSymlink"
-            : message.includes("workspace-move-recovery-unavailable")
-              ? "settings.moveRecovery"
-              : "settings.moveFailed";
-      setWhereNote(t(key));
+      setWhereNote(t(moveErrorKey(error instanceof Error ? error.message : "")));
     } finally {
       setMoving(false);
     }

@@ -4,10 +4,12 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { Notice } from "../../components/Notice";
+import { isEngineMissing, useEngineError } from "../../lib/engineError";
 import { invoke } from "../../lib/ipc";
 import { ActivityChoice, ActivityIntro, type ActivityFact } from "./ActivityIntro";
 import { ReviewProgress, useReviewSession } from "./ReviewProgress";
 import { cardOffer } from "./reviewOffer";
+import { useBackToday } from "./useBackToday";
 import { barLine } from "./barLines";
 import { StudyLayout } from "./StudyBar";
 import { usePlan, useRecommend } from "../../lib/queries";
@@ -44,6 +46,7 @@ export function ReviewPage() {
   const { t } = useTranslation();
   const { planId = "" } = useParams();
   const navigate = useNavigate();
+  const describeEngineError = useEngineError(navigate);
   const client = useQueryClient();
   const [count, setCount] = useState(20);
   // `?from=<attempt>`: the student came from a quiz's results to go over its mistakes.
@@ -95,7 +98,9 @@ export function ReviewPage() {
     queryFn: () => invoke("study.cards", { planId }),
     enabled: Boolean(planId),
   });
-  const offer = cardOffer(dueCards.isSuccess ? dueCards.data.length : undefined);
+  // With none due now, the time the next one comes back today is part of the answer, so both are said at once.
+  const backToday = useBackToday({ planId }, dueCards.data?.length === 0, ["review-due", planId]);
+  const offer = cardOffer(dueCards.isSuccess && backToday !== undefined ? dueCards.data.length : undefined);
   const due = dueCards.data?.length ?? 0;
   const gapTopics = guide.data?.topics.filter((topic) => topic.gaps > 0).length ?? 0;
   const questions = active ? active.progress.questionsTotal + active.progress.questionsPending : 0;
@@ -134,8 +139,11 @@ export function ReviewPage() {
           from && !active
             ? "cards.reviewIntroMistakes"
             : !active && offer.noneDue
-              ? "cards.reviewIntroNoCards"
+              ? backToday
+                ? "cards.reviewIntroNoneNow"
+                : "cards.reviewIntroNoCards"
               : "cards.reviewIntro",
+          { time: backToday },
         )}
         facts={facts}
         options={
@@ -174,12 +182,22 @@ export function ReviewPage() {
         ) : null}
         {(shown?.drills ?? []).map((drill) => {
           const recovery = DRILL_STATES[drill.state] ?? DRILL_STATES.failed!;
+          // A drill that failed for want of an AI tool says so and offers to connect one, since Riprova cannot work yet.
+          // A drill that failed for want of a tool: with none connected now the way to Settings, and once one is the
+          // drill's own Riprova, each with the shared sentence.
+          const toolView = drill.state === "failed" && isEngineMissing(drill.error ?? "")
+            ? describeEngineError("engines.errors.engine-missing")
+            : undefined;
+          const missing = toolView?.missing ? toolView : undefined;
+          const said = t(`cards.reviewDrill${recovery.key}`, { topic: drill.title, count: drill.want });
           return (
             <Notice
               key={drill.jobId}
-              tone={recovery.tone}
+              tone={missing ? "warning" : recovery.tone}
               action={
-                recovery.action
+                missing
+                  ? missing.action
+                  : recovery.action
                   ? {
                       label: t(`cards.reviewDrill${recovery.key}Action`),
                       onClick: () => control.mutate({ action: recovery.action!, jobId: drill.jobId }),
@@ -195,7 +213,7 @@ export function ReviewPage() {
                   : undefined
               }
             >
-              {t(`cards.reviewDrill${recovery.key}`, { topic: drill.title, count: drill.want })}
+              {toolView ? `${said} ${toolView.text}` : said}
             </Notice>
           );
         })}

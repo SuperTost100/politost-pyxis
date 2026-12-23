@@ -307,6 +307,38 @@ describe("configured quizzes", () => {
     expect(readQuiz(db, started.attemptId).questions).toHaveLength(10);
     db.close();
   });
+  it("keeps how many questions of each kind through a failed build, a retry and a restart of core", async () => {
+    const db = fixture();
+    const asked: string[][] = [];
+    let fail = true;
+    const kindsRun: GenerateInput["run"] = async (input) => {
+      const content = JSON.parse(input.prompt) as { questionKinds: string[]; previousQuestions: string[] };
+      if (fail && asked.length === 1) throw new Error("offline");
+      asked.push(content.questionKinds);
+      return reply({
+        questions: content.questionKinds.map((kind, i) => ({
+          kind,
+          stem: `Statement ${content.previousQuestions.length + i}`,
+          explanation: "Velocity describes displacement per time.",
+          passageIds: ["p"],
+          ...(kind === "tf" ? { correct: true } : { options: ["a", "b", "c", "d"], correct: 0 }),
+        })),
+      });
+    };
+    const runner = createRunner(db, () => {});
+    registerQuizJobs(db, runner, kindsRun);
+    const { attemptId } = enqueueQuiz(db, runner, { planId: "plan", topicId: "topic", counts: { mcq: 5, tf: 1 } });
+    await until(db, attemptId, "failed");
+    expect(readQuiz(db, attemptId)).toMatchObject({ requestedCount: 6, questions: [{}, {}] });
+    fail = false;
+    // Core starts again: a new runner reads the job as it was stored.
+    const restarted = createRunner(db, () => {});
+    registerQuizJobs(db, restarted, kindsRun);
+    restarted.retry(readQuiz(db, attemptId).jobId!);
+    await until(db, attemptId, "succeeded");
+    expect(asked).toEqual([["mcq", "tf"], ["mcq", "mcq", "mcq", "mcq"]]);
+    db.close();
+  });
   it("writes a quiz a few questions at a time, so the count of ready questions moves while it builds", async () => {
     const db = fixture();
     const runner = createRunner(db, () => {});

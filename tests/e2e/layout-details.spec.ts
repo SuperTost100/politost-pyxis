@@ -261,6 +261,12 @@ test("LAYOUT-03 the exam settings save bar leaves the goal slider in view", asyn
           });
           const rail = page.locator(".px-set-goal .ant-slider-rail");
           await expect(rail).toBeVisible();
+          // Secondary text is grey, on a page whose own stylesheet does not colour it: the hint under each heading.
+          const hint = page.locator(".px-set-group .small.ink-muted").first();
+          await expect(hint).toBeVisible();
+          expect(await hint.evaluate((element) => getComputedStyle(element).color)).toBe(
+            theme === "light" ? "rgb(80, 87, 106)" : "rgb(169, 176, 188)",
+          );
           await expect(page.getByRole("region", { name: /^(Modifiche da salvare|Changes to save)$/ })).toHaveCount(0);
           // Put the slider at the bottom edge of the window, where the bar will land when the goal changes.
           await page.evaluate(() => {

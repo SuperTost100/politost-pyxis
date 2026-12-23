@@ -18,6 +18,7 @@ import { ConfirmProvider } from "../components/Dialog";
 import { MakeCardsDialog } from "../components/MakeCardsDialog";
 import { SourceViewer } from "../components/SourceViewer";
 import { JobsSync } from "../features/jobs/queries";
+import { EnginesSync } from "../lib/EnginesSync";
 import { AppStateContext } from "./app-state";
 import { router } from "./router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -149,6 +150,7 @@ function StudyApp() {
         <AntApp message={messageConfig}>
           <ConfirmProvider>
           <JobsSync />
+          <EnginesSync />
           <div className="px-corner-notices">
             <BackupNotice />
             <UpdateNotice />

@@ -24,6 +24,7 @@ import { openSourceViewer } from "../../components/SourceViewer";
 import { Tag } from "../../components/Tag";
 import { Working } from "../../components/Working";
 import { errorDetails } from "../../lib/errorDetails";
+import { dateFormat, dayText, isTime } from "../../lib/dates";
 import { invoke } from "../../lib/ipc";
 import {
   partsQuery,
@@ -42,6 +43,7 @@ import { mapPath } from "../maps/mapPath";
 import { MapThumb } from "../maps/MapThumb";
 import { useSaveCalendar } from "../share/CalendarButton";
 import { ExportButton } from "../share/ExportButton";
+import { useBackToday } from "../study/useBackToday";
 import { setPlanArchived } from "./archivePlan";
 import { ActivityMaking } from "./ActivityMaking";
 import { madeFor, type MadeActivity } from "./making";
@@ -66,11 +68,11 @@ function sessionLine(
   language: string,
   t: (key: string) => string,
 ): string {
-  const day = new Intl.DateTimeFormat(language, {
+  const day = dateFormat(language, {
     weekday: "short",
     day: "numeric",
     month: "short",
-  }).format(session.date);
+  })(session.date);
   const when = session.time ? `${day}, ${session.time}` : day;
   const over = dayjs(session.date).isBefore(dayjs().startOf("day"));
   return [
@@ -323,11 +325,13 @@ function ExamPage({ planId }: { planId: string }) {
           <span>
             {[
               data.importedFrom?.author,
-              new Date(
-                data.importedFrom?.exportedAt ??
-                  data.importedFrom?.importedAt ??
-                  0,
-              ).toLocaleDateString(i18n.language),
+              // An imported file can carry a creation time no Date can hold: the import's own time stands in for it.
+              dayText(
+                typeof data.importedFrom?.exportedAt === "number" && isTime(data.importedFrom.exportedAt)
+                  ? data.importedFrom.exportedAt
+                  : (data.importedFrom?.importedAt ?? 0),
+                i18n.language,
+              ),
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -446,11 +450,11 @@ function ExamWhen({ plan }: { plan: Plan }) {
   if (plan.examAt == null) return <>{t("examPage.noDate")}</>;
   const session = plan.sessions.find((entry) => entry.date === plan.examAt);
   const label = session?.label?.trim() || t("plans.path.exam");
-  const date = new Intl.DateTimeFormat(i18n.language, {
+  const date = dateFormat(i18n.language, {
     weekday: "long",
     day: "numeric",
     month: "long",
-  }).format(plan.examAt);
+  })(plan.examAt);
   const days = dayjs(plan.examAt)
     .startOf("day")
     .diff(dayjs().startOf("day"), "day");
@@ -752,6 +756,9 @@ function ExamAside({
     ? subjects.data?.find((item) => item.name.toLocaleLowerCase() === plan.subject!.toLocaleLowerCase())?.id
     : undefined;
   const due = dueCards ?? 0;
+  const back = useBackToday({ planId }, dueCards === 0, ringsQuery.queryKey);
+  // The line keeps its height while the time is read.
+  const noneDue = back === undefined ? "\u00a0" : back ? t("examPage.cardsNoneNow", { time: back }) : t("examPage.cardsNoneDue");
   const entries =
     mistakes.data?.entries.filter((entry) => entry.planId === planId) ?? [];
   const mistakeTopics = [
@@ -819,7 +826,7 @@ function ExamAside({
                 {due > 0
                   ? t("examPage.cardsDue", { count: due })
                   : cards.data!.total > 0
-                    ? t("examPage.cardsNoneDue")
+                    ? noneDue
                     : t("examPage.cardsNone")}
               </p>
               <div className="px-exam-arow">

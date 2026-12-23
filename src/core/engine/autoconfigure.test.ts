@@ -185,7 +185,7 @@ describe("automatic engine choice", () => {
     await withFunnel({ claude: true, codex: false }, () =>
       handlers.autoConfigure({}),
     );
-    handlers.setFeature({ feature: "plan", provider: "codex", model: "gpt-x" });
+    handlers.setFeature({ feature: "plan", provider: "codex", model: "gpt-6-luna" });
     // The first scan that finds nothing after a ready one may be a sign-in probe that timed out.
     await withFunnel({ claude: false, codex: false }, () =>
       handlers.autoConfigure({}),
@@ -256,7 +256,7 @@ describe("automatic engine choice", () => {
   it("clears every pin when asked to reset without a feature list", async () => {
     const db = openDatabase(":memory:");
     const handlers = engineHandlers(db, () => undefined);
-    handlers.setFeature({ feature: "plan", provider: "codex", model: "gpt-x" });
+    handlers.setFeature({ feature: "plan", provider: "codex", model: "gpt-6-luna" });
     const result = await withFunnel({ claude: true, codex: false }, () =>
       handlers.autoConfigure({ reset: true }),
     );

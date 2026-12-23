@@ -27,21 +27,31 @@ describe("prompt templates", () => {
     }
   });
 
+  it("forbids naming an option by its letter or position wherever the app reorders the options the model wrote", () => {
+    // Quizzes and gap drills (quiz.batch), the diagnostic, the checks of a lesson and of the introduction, and the
+    // chat's practice question. simulation.questions and paper.read keep the letters: their options stay in place.
+    for (const id of ["quiz.batch", "plan.diagnostic", "lesson.write", "lesson.part", "plan.intro", "chat.tutor"] as const)
+      expect(loadTemplate(id).body, id).toContain(
+        'The app reorders options, so never write "all of the above" or refer to an option by its letter or position',
+      );
+  });
+
   it("bumps the version of every template whose wording changed", () => {
     // Smart text: lessons teach with inline blocks and [Pn] citations for the sources row. smart-2 adds the pyxis-figure
     // block. smart-3 and intro 4: a check's explanation shows after a wrong pick too, so it never calls the other
-    // options correct. smart-4 asks for about 6 sections and at most 6 quick checks.
+    // options correct. smart-4 asks for about 6 sections and at most 6 quick checks. intro 5 and quiz-7 never name an
+    // option by its letter or position, since the app reorders them.
     expect(loadTemplate("lesson.write").version).toBe("smart-4");
     expect(loadTemplate("lesson.write").body).toContain("about 6 sections (5 to 7)");
     expect(loadTemplate("lesson.write").body).toContain("never more than 6 in the whole lesson");
-    expect(loadTemplate("plan.intro").version).toBe("4");
+    expect(loadTemplate("plan.intro").version).toBe("5");
     for (const id of ["lesson.write", "plan.intro"] as const)
       expect(loadTemplate(id).body, id).toContain(
         "The student reads the explanation after a wrong pick too, so never call any option but the answer correct",
       );
-    // quiz-7 asks for questions that apply the material, options that each come from one student mistake, and feedback
+    // quiz-8 asks for questions that apply the material, options that each come from one student mistake, and feedback
     // that names the tempting wrong answer.
-    expect(loadTemplate("quiz.batch").version).toBe("quiz-7");
+    expect(loadTemplate("quiz.batch").version).toBe("quiz-8");
     expect(loadTemplate("quiz.batch").body).toContain("never write \"all of the above\"");
     // The chat has one template, chat.tutor, the same for the whole chat: it explains, solves, guides and checks as the
     // message asks, with the maths checks and the figure instruction in every answer. The language and the kinds that can
@@ -56,7 +66,10 @@ describe("prompt templates", () => {
     // forbids ASCII diagrams. Version 15 tells the model the context block names today's date and the exam's next
     // session, and to move the exam by a number of days without asking the student for a date. Version 16 adds
     // read_flashcards and propose_card_edit: read the cards before changing them, and "the cards you made" means any chat's.
-    expect(loadTemplate("chat.tutor").version).toBe("18");
+    // Version 19 has the model give create_quiz the kinds of question the student named, and write the sentence after a
+    // map or a quiz so that it holds when the build fails. Version 20 keeps a practice question from naming an option by
+    // its letter or position, and version 21 has the model give create_quiz how many questions of each kind.
+    expect(loadTemplate("chat.tutor").version).toBe("21");
     expect(loadTemplate("chat.tutor").body).toContain("Never ask the student for today's date or the exam's date");
     expect(loadTemplate("chat.tutor").body).toContain("Read the cards before you propose to rewrite or delete cards you have not read");
     expect(loadTemplate("chat.tutor").body).toContain("point them to the Settings path named in the context block");

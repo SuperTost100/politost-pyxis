@@ -111,6 +111,12 @@ test("a flashcard written by hand from the empty Flashcard page, with no exam, l
     await page.keyboard.type("C_nH_{2n+2}");
     await expect(back).toHaveValue("Sono $ C_nH_{2n+2} $");
     await expect(dialog.locator(".px-formula-preview .katex")).toBeVisible();
+    // A cloze's formula shows its hidden part in a box, as the card does once turned.
+    await front.fill("Gli alcani: $C_n{{c1::H_{2n+2}}}$");
+    await expect(dialog.locator(".px-formula-preview").first().locator('annotation[encoding="application/x-tex"]')).toHaveText("C_n\\boxed{H_{2n+2}}");
+    const face = dialog.locator(".px-formula-preview-face").first();
+    expect(await face.evaluate((element) => element.scrollWidth - element.clientWidth), "a short face needs no scroll bar").toBe(0);
+    await front.fill("Formula degli alcani?\nIn una riga.");
     await shot(page, "2-hand-new-subject");
 
     // Escape with text typed asks first, and the safe answer keeps it.

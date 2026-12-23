@@ -7,6 +7,7 @@ import { useLeaveGuard } from "../../app/useLeaveGuard";
 import { usePlace } from "../../app/usePlace";
 import { Notice } from "../../components/Notice";
 import { invoke } from "../../lib/ipc";
+import { saveErrorKey } from "../../lib/saveError";
 import { BarTool, StudyLayout } from "../study/StudyBar";
 import { toolLine } from "./toolLine";
 import { strokeHits } from "./strokes";
@@ -31,7 +32,7 @@ export function WhiteboardPage() {
   });
   const [width, setWidth] = useState(4);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const baseline = useRef(strokes);
   const dirty = useRef(false);
   const current = useRef<Stroke | null>(null);
@@ -202,7 +203,7 @@ export function WhiteboardPage() {
     const url = board.current?.toDataURL("image/png");
     if (!url) return;
     setBusy(true);
-    setError(false);
+    setError(null);
     left.current = false;
     try {
       if (attach) {
@@ -226,8 +227,8 @@ export function WhiteboardPage() {
         // Back to the chat the student came from, where their draft and picked files wait.
         back?.go();
       }
-    } catch {
-      setError(true);
+    } catch (failure) {
+      setError(saveErrorKey(failure, "tools.boardFailed"));
     } finally {
       setBusy(false);
     }
@@ -372,7 +373,7 @@ export function WhiteboardPage() {
         />
         {error ? (
           <div className="px-whiteboard-notice">
-            <Notice tone="danger">{t("tools.boardFailed")}</Notice>
+            <Notice tone="danger">{t(error)}</Notice>
           </div>
         ) : null}
       </div>

@@ -24,6 +24,16 @@ describe("interface languages", () => {
     expect(enKeys.sort()).toEqual(itKeys.sort());
   });
 
+  it("writes the English copy in American spelling", () => {
+    const tree = JSON.parse(readFileSync(resolve(dir, "en.json"), "utf8")) as Record<string, unknown>;
+    const texts = keys(tree).map((key) => ({
+      key,
+      text: String(key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], tree)),
+    }));
+    const british = /\b(licence[sd]?|practis(e|es|ed|ing)|analys(e|ed|ing))\b/i;
+    expect(texts.filter(({ text }) => british.test(text))).toEqual([]);
+  });
+
   it("asks every delete or remove confirmation the same way: an infinitive in Italian, the verb first in English", () => {
     const read = (file: string) => JSON.parse(readFileSync(resolve(dir, file), "utf8")) as Record<string, unknown>;
     const titles = (tree: Record<string, unknown>) =>

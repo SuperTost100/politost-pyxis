@@ -5,6 +5,7 @@ import { reportProblemLink } from "@shared/menu";
 import { ControlRow } from "../../components/Controls";
 import { Dialog } from "../../components/Dialog";
 import { invoke } from "../../lib/ipc";
+import { saveErrorKey } from "../../lib/saveError";
 
 type Note = { tone: "done" | "failed"; text: string };
 
@@ -30,16 +31,21 @@ export function useLogsExport(onNote?: (note: Note) => void) {
     setRunning(detailed ? "with" : "without");
     try {
       const out = await invoke("logs.export", { detailed });
-      const saved = await window.pyxis.saveArtifact({ filename: out.filename, base64: out.base64 });
+      const saved = await window.pyxis.saveArtifactWhere({ filename: out.filename, base64: out.base64 });
       setAsking(false);
-      if (saved === "saved")
+      // The message names the folder the student picked, so they know where to find the file to attach. The app log
+      // records the export only now that the file is on disk; a line it cannot write does not undo the saved file.
+      if (saved) {
+        void invoke("logs.saved", { id: out.id }).catch(() => undefined);
+        const where = t("logs.saved", { folder: saved.folder });
         tell({
           tone: "done",
-          text: out.leftOut > 0 ? `${t("logs.saved")} ${t("logs.leftOut", { count: out.leftOut })}` : t("logs.saved"),
+          text: out.leftOut > 0 ? `${where} ${t("logs.leftOut", { count: out.leftOut })}` : where,
         });
-    } catch {
+      }
+    } catch (error) {
       setAsking(false);
-      tell({ tone: "failed", text: t("logs.failed") });
+      tell({ tone: "failed", text: t(saveErrorKey(error, "logs.failed")) });
     } finally {
       setRunning(null);
       busy.current = false;

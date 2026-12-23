@@ -3,7 +3,7 @@ import { lstatSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import { readCapped } from "./capped-body";
+import { idleTimeout, readCapped } from "./capped-body";
 import { sha256 } from "./quality";
 import { putSetting } from "../settings";
 
@@ -247,6 +247,8 @@ export async function downloadOcrLanguage(
     base?: string;
     files?: Record<string, OcrDataFile>;
     io?: OcrDataIo;
+    /** How long the download may wait for the next part of the file. */
+    idleMs?: number;
   } = {},
 ): Promise<void> {
   const files = options.files ?? OCR_DATA_FILES;
@@ -256,29 +258,37 @@ export async function downloadOcrLanguage(
   const found = await check(tess, lang, files, options.io);
   if (typeof found !== "string") return;
   if (found === "unreadable") throw new Error("ocr-data-unreadable");
-  let response: Response;
-  try {
-    response = await (options.fetchImpl ?? fetch)(
-      `${options.base ?? OCR_DATA_BASE}${lang}.traineddata`,
-      {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
-      },
-    );
-  } catch (error) {
-    signal.throwIfAborted();
-    throw new Error("ocr-data-offline", { cause: error });
-  }
-  if (!response.ok || !response.body) throw new Error("ocr-data-download");
+  // A limit on the wait for each part, not on the whole download: a fixed two minutes failed the 4 MB English file on
+  // any connection slower than about 34 KB/s, every time. A stalled connection still ends, as `ocr-data-offline`.
+  const idle = idleTimeout(options.idleMs ?? 120_000, new DOMException("No data arrived in time", "TimeoutError"));
+  const download = AbortSignal.any([signal, idle.signal]);
   let bytes: Uint8Array;
   try {
-    bytes = await readCapped(response.body, pinned.size, () => new Error("ocr-data-too-big"), { signal });
-  } catch (error) {
-    if (
-      signal.aborted ||
-      (error instanceof Error && error.message === "ocr-data-too-big")
-    )
-      throw error;
-    throw new Error("ocr-data-offline", { cause: error });
+    let response: Response;
+    try {
+      response = await (options.fetchImpl ?? fetch)(`${options.base ?? OCR_DATA_BASE}${lang}.traineddata`, {
+        signal: download,
+      });
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new Error("ocr-data-offline", { cause: error });
+    }
+    if (!response.ok || !response.body) {
+      // Nothing aborts an error page's body once the idle timer is cleared, so it is let go here.
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error("ocr-data-download");
+    }
+    try {
+      bytes = await readCapped(response.body, pinned.size, () => new Error("ocr-data-too-big"), {
+        onPart: idle.touch,
+        signal: download,
+      });
+    } catch (error) {
+      if (signal.aborted || (error instanceof Error && error.message === "ocr-data-too-big")) throw error;
+      throw new Error("ocr-data-offline", { cause: error });
+    }
+  } finally {
+    idle.clear();
   }
   if (bytes.length !== pinned.size || sha256(bytes) !== pinned.sha256)
     throw new Error("ocr-data-integrity");
