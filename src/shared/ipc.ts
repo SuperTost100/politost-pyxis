@@ -114,6 +114,9 @@ const locatorSchema = z.object({
   picture: z.number().optional(),
 });
 
+/** The boxes of a free book's paragraph by name and number ("Teorema 2.4"), which its text leaves out: `numberedBoxes`. */
+const boxLabelsSchema = z.array(z.string()).optional();
+
 /** A quiz question as the quiz screen gets it: what to answer and the kind of answer, never the answer itself. */
 const quizQuestionSchema = z.object({
   id: z.string(),
@@ -3796,7 +3799,7 @@ export const requests = {
    */
   "sources.bookChapter": {
     input: z.object({ id: z.string().max(100), chapter: z.number().int(), package: z.string().max(100).nullable().optional() }),
-    output: z.array(z.object({ id: z.string(), text: z.string() })),
+    output: z.array(z.object({ id: z.string(), text: z.string(), boxes: boxLabelsSchema })),
   },
   "sources.linkPreview": {
     // Core checks the address, so text that is not a web link gets the link message rather than a validation error.
@@ -4013,6 +4016,7 @@ export const requests = {
         text: z.string(),
         sectionPath: z.string().nullable(),
         locator: locatorSchema,
+        boxes: boxLabelsSchema,
         current: z.boolean(),
         /** On the current row: the cited passage's own words, which `text` may merge with its neighbours on the page. */
         quote: z.string().optional(),
@@ -4066,6 +4070,7 @@ export const requests = {
         text: z.string(),
         sectionPath: z.string().nullable(),
         locator: locatorSchema,
+        boxes: boxLabelsSchema,
         current: z.boolean(),
       }),
     ),

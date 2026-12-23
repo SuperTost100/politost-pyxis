@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
-import { addSmartbookVersion, importSmartbook, parseSmartbook, passagePlaces, passagesAround, smartbookMeta, storeSmartbook } from "./smartbook";
+import { addSmartbookVersion, chapterPassages, importSmartbook, parsedChapter, parseSmartbook, passagePlaces, passagesAround, smartbookMeta, sourcePassages, storeSmartbook } from "./smartbook";
 import { parseMarkdown } from "../../shared/markdown-tree";
 import { uuidv7 } from "../../shared/ids";
 import { retrieve } from "./retrieve";
@@ -92,6 +92,46 @@ describe("importSmartbook", () => {
     expect(text).toMatch(/^Prima\.\n\n> \*\*Errore tipico:\*\* Il segno di \$W\$\n>\n> Errore\./);
     expect(text).toMatch(/> \$\$\n> W = F s\n> \$\$\n>\n> Fine\.\n\nDopo\.$/);
     expect((db.prepare("SELECT answer FROM exercises").get() as { answer: string }).answer).toBe("> **Osservazione**\n>\n> Due.");
+  });
+
+  it("keeps the boxes' numbers beside the text, for a book added and one read before it is added", () => {
+    const db = openDatabase(":memory:");
+    // Two boxes side by side, long enough for the paragraph to be stored as several passages.
+    const long = (word: string) => Array.from({ length: 30 }, (_, index) => `Frase ${index} ${word} che serve soltanto a riempire il testo.`).join(" ");
+    const bytes = pack({
+      "smartbook.json": JSON.stringify({
+        id: "numbers",
+        title: "Numbers",
+        access: "public",
+        specVersion: "1.3",
+        chapters: [{ id: "c1", number: 1, title: "Limiti", file: "01.md" }],
+      }),
+      "chapters/01.md": `## p1 | Confronto\nPrima.\n\n:::theorem{id="1.1" title="del confronto"}\n${long("enunciato")}\n:::\n\n:::proof\n${long("prova")}\n:::\n\nDopo.\n\n## p2 | Altro\nSenza riquadri.\n`,
+    });
+    const { sourceId } = importSmartbook(db, bytes);
+    const stored = db.prepare("SELECT id, text, locator_json AS locator FROM passages").all() as Array<{ id: string; text: string; locator: string }>;
+    expect(stored.length).toBeGreaterThan(3);
+    expect(stored.some((row) => row.text.includes("1.1"))).toBe(false);
+    expect(stored.map((row) => (JSON.parse(row.locator) as { boxes?: string[] }).boxes)).toEqual([
+      ...stored.slice(1).map(() => ["Teorema 1.1", "Dimostrazione"]),
+      undefined,
+    ]);
+    for (const rows of [chapterPassages(db, sourceId, 1), parsedChapter(parseSmartbook(bytes), 1), passagesAround(db, stored[0]!.id)]) {
+      expect(rows.map((row) => row.boxes)).toEqual([["Teorema 1.1", "Dimostrazione"], undefined]);
+      // The passages are one text again, where each box ends before the next one and before the words after it.
+      const quotes = parseMarkdown(rows[0]!.text).children!.map((node) => node.type);
+      expect(quotes).toEqual(["paragraph", "blockquote", "blockquote", "paragraph"]);
+    }
+  });
+
+  it("stores no box numbers for a paragraph with more boxes than a book has", () => {
+    const boxes = (count: number) => {
+      const chapter = `## p1 | Riquadri\n${Array.from({ length: count }, (_, index) => `:::remark{id="1.${index + 1}"}\nTesto.\n:::`).join("\n\n")}\n`;
+      const book = { id: "many", title: "Many", access: "public", specVersion: "1.3", chapters: [{ id: "c1", number: 1, title: "Uno", file: "01.md" }] };
+      return parseSmartbook(pack({ "smartbook.json": JSON.stringify(book), "chapters/01.md": chapter })).paragraphs[0]!.boxes?.length;
+    };
+    expect(boxes(100)).toBe(100);
+    expect(boxes(101)).toBeUndefined();
   });
 
   it("replaces a {{formula:N}} mention with the formula, in any chapter and in exercises, and keeps one the book lacks", () => {
@@ -273,6 +313,17 @@ describe("importSmartbook", () => {
     expect(current?.text).toContain("L'inizio della pagina");
     expect(current?.quote).toBe("Il brano citato è questo.");
     expect(rows.filter((row) => row.quote !== undefined)).toHaveLength(1);
+  });
+
+  it("reads the text of a source whose passages have no place stored", () => {
+    const db = openDatabase(":memory:");
+    db.exec(`
+      INSERT INTO sources (id, kind, title, status, created_at, updated_at) VALUES ('s', 'excerpt', 'Manuale', 'ready', 1, 1);
+      INSERT INTO source_documents (id, source_id, version, tree_json, created_at) VALUES ('d', 's', 1, '{"kind":"excerpt"}', 1);
+      INSERT INTO passages (id, source_id, document_id, text, created_at) VALUES ('p', 's', 'd', 'Il montaggio.', 1);
+    `);
+    expect(sourcePassages(db, "s")).toMatchObject([{ id: "p", text: "Il montaggio.", locator: {} }]);
+    expect(passagesAround(db, "p")).toMatchObject([{ id: "p", text: "Il montaggio.", locator: {} }]);
   });
 
   it("names the source and place of each passage asked for, without its text, also for a file that left the Library", () => {

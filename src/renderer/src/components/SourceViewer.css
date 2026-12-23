@@ -400,12 +400,12 @@
   overflow-wrap: anywhere;
 }
 
-/* A book's box (a definition, a theorem, a typical mistake: `bookBoxes`): the line at its side shows where it ends. */
-.source-viewer-chapter.is-book blockquote {
+/* A quote in a book that is not one of its boxes (BookBox.css): the line at its side shows where it ends. */
+.source-viewer-chapter.is-book blockquote:not(.px-box) {
   margin: var(--space-4) 0;
   padding-left: var(--space-4);
   border-left: 2px solid var(--border);
 }
-.source-viewer-chapter.is-book blockquote > :last-child {
+.source-viewer-chapter.is-book blockquote:not(.px-box) > :last-child {
   margin-bottom: 0;
 }
