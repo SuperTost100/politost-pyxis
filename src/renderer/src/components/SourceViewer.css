@@ -23,8 +23,8 @@
 .source-panel.is-leaving {
   pointer-events: none;
 }
-/* A window narrower than the panel and the folded sidebar (200% zoom at 960px): the panel starts after the sidebar,
-   which stays usable, instead of going under it. */
+/* A window narrower than the panel and the folded sidebar (the smallest window, or 200% zoom): the panel starts after the
+   sidebar, which stays usable, instead of going under it. */
 @media (max-width: 640px) {
   .source-panel {
     left: 100px;

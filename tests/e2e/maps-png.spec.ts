@@ -81,7 +81,7 @@ function readProbes(page: Page): Promise<Probes> {
     const rgb = (value: string) => (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number) as [number, number, number];
     const inside = (box: DOMRect, x: number, y: number, margin: number) =>
       x > box.left - margin && x < box.right + margin && y > box.top - margin && y < box.bottom + margin;
-    const covers = [...canvas.querySelectorAll(".px-concept-node, .px-map-strip, .px-concept-fold")].map((el) =>
+    const covers = [...canvas.querySelectorAll(".px-concept-node, .px-map-strip, .px-map-levels, .px-concept-fold")].map((el) =>
       el.getBoundingClientRect(),
     );
     const paths = [...canvas.querySelectorAll<SVGPathElement>(".px-tree-edge .react-flow__edge-path")];
@@ -98,7 +98,7 @@ function readProbes(page: Page): Promise<Probes> {
         points.push({ x: x - at.left, y: y - at.top });
       }
     }
-    const controls = [...canvas.querySelectorAll(".px-map-strip, .px-concept-fold")].map((el) => {
+    const controls = [...canvas.querySelectorAll(".px-map-strip, .px-map-levels, .px-concept-fold")].map((el) => {
       const box = el.getBoundingClientRect();
       return {
         what: el.className.toString(),
@@ -366,7 +366,7 @@ async function exportView(page: Page, saved: string) {
 async function plainCanvas(page: Page) {
   await page.addStyleTag({
     content:
-      ".px-map-strip, .px-concept-fold, .react-flow__handle, .ant-message { visibility: hidden !important; } * { transition: none !important; }",
+      ".px-map-strip, .px-map-levels, .px-concept-fold, .react-flow__handle, .ant-message { visibility: hidden !important; } * { transition: none !important; }",
   });
   const session = await page.context().newCDPSession(page);
   try {

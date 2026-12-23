@@ -317,7 +317,13 @@ export function LegacyLessonPage({
           onClick: ({ key: value }) => setChosen(value as Wording),
         }}
       >
-        <Button type="text" className="px-studybar-action" icon={<SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden />} aria-describedby={levelHintId}>
+        <Button
+          type="text"
+          className="px-studybar-action"
+          icon={<SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden />}
+          title={`${t("lesson.level")} ${t(`lesson.wording.${wording}`)}`}
+          aria-describedby={levelHintId}
+        >
           <span className="px-reader-level">
             <span className="ink-muted">{t("lesson.level")}</span>
             {t(`lesson.wording.${wording}`)}

@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -27,6 +28,7 @@ import {
   Position,
   getBezierPath,
   useInternalNode,
+  useViewport,
   type BuiltInEdge,
   type Edge,
   type EdgeProps,
@@ -63,20 +65,26 @@ import { safeFileName } from "@shared/file-name";
 import { MAP_INSTRUCTION_MAX, mapColors as fills, type MapAddress, type MapOp } from "@shared/concept-map";
 import "@xyflow/react/dist/style.css";
 import {
+  CANVAS_MIN_ZOOM,
+  FOLD_OUT,
+  LEVELS_LINE,
   NODE_MIN_HEIGHT,
   NODE_WIDTH,
-  initialCollapsed,
-  layoutTree,
+  REVEAL_MARGIN,
+  TOOLS_STRIP,
+  around,
+  fitViewport,
+  foldBelow,
+  levelsOf,
+  levelsToMeasure,
+  openingOf,
+  outward,
   parentIds,
-  radialDirection,
+  placeMap,
   radialLink,
-  radialPlan,
+  revealViewport,
   smoothPath,
   startViewport,
-  fitViewport,
-  CANVAS_MIN_ZOOM,
-  revealViewport,
-  visibleNodes,
 } from "./mapLayout";
 import { describeChange } from "./mapChange";
 import { MapNameField, useMapActions } from "./MapActions";
@@ -110,8 +118,6 @@ type FlowNode = Node<
 const MOTION_MS = 300;
 type FlowEdge = Edge<{ label?: string; active: boolean }, "cross">;
 type RadialFlowEdge = Edge<{ root: string; band: [number, number] }, "radial">;
-// How far the middle of the fold button stands out from the edge its links leave.
-const FOLD_OUT = 18;
 function ConceptNode({ id, data }: NodeProps<FlowNode>) {
   const { t } = useTranslation();
   // The chevron points away from the node to unfold and back at it to fold: right and left in the tree, along the
@@ -244,6 +250,40 @@ function RadialEdge({ source, target, data, style }: EdgeProps<RadialFlowEdge>) 
   );
 }
 const nodeTypes = { concept: ConceptNode };
+/**
+ * The line in the canvas's corner. While branches are closed it says how many levels show and offers "Apri tutto"; once
+ * the student has opened everything (`whole`), how small that makes the map, and the way back to the readable view. One
+ * button does both, so it keeps the focus. It is drawn inside the flow, where it can read the zoom.
+ */
+function LevelsLine({
+  levels,
+  concepts,
+  whole,
+  onOpenAll,
+  onBack,
+}: {
+  levels: { shown: number; total: number };
+  concepts: number;
+  whole: boolean;
+  onOpenAll: () => void;
+  onBack: () => void;
+}) {
+  const { t } = useTranslation();
+  const { zoom } = useViewport();
+  const count = t("map.concepts", { count: concepts });
+  return (
+    <div className="px-map-levels">
+      <span>
+        {whole
+          ? t("map.conceptsAt", { concepts: count, zoom: Math.round(zoom * 100) })
+          : `${t("map.levels", { count: levels.shown, total: levels.total })} · ${count}`}
+      </span>
+      <button type="button" onClick={whole ? onBack : onOpenAll}>
+        {t(whole ? "map.readable" : "map.openAll")}
+      </button>
+    </div>
+  );
+}
 /** The window's session storage, or nothing where the browser refuses it. */
 function sessionOf(): Storage | undefined {
   try {
@@ -348,6 +388,17 @@ export function MapPage() {
   const [fold, setFold] = useState<{ mapId?: string; ids: Set<string> }>({
     ids: new Set(),
   });
+  // How the map opened, once its concepts are measured: the layout it was worked out for, whether that is the tight one,
+  // and whether the student then opened everything. None of it is stored: the next visit works it out again.
+  const [opening, setOpening] = useState<{ mapId?: string; layout?: string; tight: boolean; whole?: boolean }>({
+    tight: false,
+  });
+  // The map whose opening view is on screen. Until then its concepts are drawn out of sight, to be measured.
+  const [shownMap, setShownMap] = useState<string>();
+  // The student has folded or opened a branch, so a change of layout keeps what they chose.
+  const foldedByHand = useRef(false);
+  // The view "Apri tutto" and its way back move to, once every concept they show is measured.
+  const moveTo = useRef<"whole" | "start" | undefined>(undefined);
   const viewed = useRef("");
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
@@ -429,7 +480,8 @@ export function MapPage() {
   const layoutLabel = useId();
   // Picking another concept meanwhile removes that button, so focus goes to the concept selected now.
   const closeSource = useCallback(() => {
-    setSourceOpen(false);
+    // Drawn closed first: in a narrow window the open panel hides the button that takes the focus back.
+    flushSync(() => setSourceOpen(false));
     const trigger = sourceTrigger.current;
     if (trigger?.isConnected) trigger.focus();
     else
@@ -560,6 +612,9 @@ export function MapPage() {
   useEffect(() => {
     if (!working) return;
     setReady(undefined);
+    setFold({ ids: new Set() });
+    setOpening({ tight: false });
+    setShownMap(undefined);
     viewed.current = "";
   }, [working]);
   // A request whose job is gone (cleared from Attività, or from an older workspace) leaves the scope's normal view.
@@ -631,9 +686,10 @@ export function MapPage() {
     setToolMissing(false);
   }, [building]);
   const radial = graph?.layout === "radial";
+  const opened = opening.mapId === activeId && opening.layout === (graph?.layout ?? "tree");
+  const tight = opening.mapId === activeId && opening.tight;
   const folded = useMemo(
-    () =>
-      fold.mapId === activeId ? fold.ids : initialCollapsed(graph?.nodes ?? []),
+    () => (fold.mapId === activeId ? fold.ids : foldBelow(graph?.nodes ?? [], 1)),
     [fold, activeId, graph],
   );
   const foldedRef = useRef(folded);
@@ -642,6 +698,8 @@ export function MapPage() {
     (id: string) => {
       motion.current.origin = id;
       motion.current.map = activeId;
+      foldedByHand.current = true;
+      setOpening((now) => (now.whole ? { ...now, whole: false } : now));
       const ids = new Set(foldedRef.current);
       if (ids.delete(id)) reveal.current = { id, map: activeId };
       else ids.add(id);
@@ -649,32 +707,43 @@ export function MapPage() {
     },
     [activeId],
   );
-  const shown = useMemo(
-    () => visibleNodes(graph?.nodes ?? [], folded),
-    [graph, folded],
+  const sizes = useMemo(
+    () => new Map([...heights].map(([id, height]) => [id, { width: widths.get(id) ?? NODE_WIDTH, height }])),
+    [heights, widths],
   );
-  // The radial layout also says where each node's links leave it and where they turn.
-  const plan = useMemo(
-    () =>
-      radial
-        ? radialPlan(
-            shown.shown,
-            new Map(
-              shown.shown.map((n) => [
-                n.id,
-                { width: widths.get(n.id) ?? NODE_WIDTH, height: heights.get(n.id) ?? NODE_MIN_HEIGHT },
-              ]),
-            ),
-          )
-        : null,
-    [radial, shown, heights, widths],
+  // Where every concept that shows is drawn, and how many the folded ones hide. The radial layout also says where each
+  // node's links leave it and where they turn.
+  const placing = useMemo(
+    () => placeMap(graph?.nodes ?? [], folded, sizes, { radial, tight }),
+    [graph, folded, sizes, radial, tight],
   );
-  const places = useMemo(
-    () => plan?.places ?? layoutTree(shown.shown, heights),
-    [plan, shown, heights],
-  );
+  const { plan, spots } = placing;
+  const levels = useMemo(() => levelsOf(graph?.nodes ?? [], folded), [graph, folded]);
+  // Works out how the map opens, before it is seen. The levels that could fit are drawn out of sight first; once they are
+  // measured, the deepest ones close until the rest fits at a readable size. A change between the tree and the radial
+  // layout works it out again from the sizes known by then, unless the student chose what is open.
+  useLayoutEffect(() => {
+    const size = canvas.current?.getBoundingClientRect();
+    if (opened || !graph || !size || ready !== activeId) return;
+    const layout = graph.layout ?? "tree";
+    if (opening.mapId !== activeId) {
+      if (fold.mapId !== activeId) {
+        setFold({ mapId: activeId, ids: foldBelow(graph.nodes, levelsToMeasure(graph.nodes, size, radial)) });
+        return;
+      }
+      if (spots.some(({ node }) => !sizes.has(node.id))) return;
+      foldedByHand.current = false;
+    }
+    if (foldedByHand.current || opening.whole) {
+      setOpening({ ...opening, layout });
+      return;
+    }
+    const next = openingOf(graph.nodes, sizes, size, radial);
+    setFold({ mapId: activeId, ids: next.collapsed });
+    setOpening({ mapId: activeId, layout, tight: next.tight });
+  }, [opened, opening, graph, ready, activeId, fold, spots, sizes, radial]);
   const parents = useMemo(() => parentIds(graph?.nodes ?? []), [graph]);
-  const levels = useMemo(() => {
+  const rank = useMemo(() => {
     const byId = new Map((graph?.nodes ?? []).map((n) => [n.id, n]));
     const level = (id: string | null): 0 | 1 | 2 => {
       const parent = id ? byId.get(id)?.parent : null;
@@ -682,28 +751,8 @@ export function MapPage() {
     };
     return new Map((graph?.nodes ?? []).map((n) => [n.id, level(n.id)]));
   }, [graph]);
-  // Dragged nodes keep the spot they were dropped on; the rest follow the layout.
-  const spots = useMemo(
-    () =>
-      shown.shown.map((n) => ({
-        node: n,
-        at: (!n.pinned && places?.get(n.id)) || { x: n.x, y: n.y },
-      })),
-    [shown, places],
-  );
   useEffect(() => {
-    // Where a ray from the root through the node leaves its box, as shares of its size, and the ray's direction.
-    const outward = (angle: number, id: string) => {
-      const way = radialDirection(angle);
-      const width = widths.get(id) ?? NODE_WIDTH;
-      const height = heights.get(id) ?? NODE_MIN_HEIGHT;
-      const t = Math.min(
-        way.x ? width / 2 / Math.abs(way.x) : Infinity,
-        way.y ? height / 2 / Math.abs(way.y) : Infinity,
-      );
-      return { x: 0.5 + (way.x * t) / width, y: 0.5 + (way.y * t) / height, dx: way.x, dy: way.y };
-    };
-    const target: FlowNode[] = 
+    const target: FlowNode[] =
       spots.map(({ node: n, at }) => {
         const height = heights.get(n.id);
         return {
@@ -716,12 +765,14 @@ export function MapPage() {
           ...(height ? { measured: { width: widths.get(n.id) ?? NODE_WIDTH, height } } : {}),
           data: {
             label: n.label,
-            level: levels.get(n.id) ?? 2,
+            level: rank.get(n.id) ?? 2,
             folded: folded.has(n.id),
-            hidden: shown.hidden.get(n.id) ?? 0,
+            hidden: placing.hidden.get(n.id) ?? 0,
             hasChildren: parents.has(n.id),
             toggle,
-            ...(plan && n.parent !== null ? { out: outward(plan.polar.get(n.id)?.angle ?? 0, n.id) } : {}),
+            ...(plan && n.parent !== null ? {
+                  out: outward(plan.polar.get(n.id)?.angle ?? 0, sizes.get(n.id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT }),
+                } : {}),
             // Neutro is the plain node, which differs between the themes.
             color:
               n.color !== "surface-raised" &&
@@ -916,13 +967,30 @@ export function MapPage() {
       cancelAnimationFrame(motion.current.frame);
       canvas.current?.removeAttribute("data-moving");
     };
-  }, [spots, shown, heights, widths, plan, graph, radial, selected, folded, parents, levels, toggle, activeId]);
+  }, [spots, placing, heights, widths, sizes, plan, graph, radial, selected, folded, parents, rank, toggle, activeId]);
+  /** Moves the view as little as it takes to show these concepts with their fold buttons, or as much of them as fits
+   * round `parent`, clear of the levels line above them and the canvas's tools under them. */
+  function bringIntoView(ids: ReadonlySet<string>, parent: (typeof spots)[number]) {
+    const instance = flow.current;
+    const size = canvas.current?.getBoundingClientRect();
+    if (!instance || !size) return;
+    const top = LEVELS_LINE - REVEAL_MARGIN;
+    const now = instance.getViewport();
+    const next = revealViewport(
+      around(placing.boxesOf(ids)),
+      parent.at.y + (heights.get(parent.node.id) ?? NODE_MIN_HEIGHT) / 2,
+      { ...now, y: now.y - top },
+      { width: size.width, height: size.height - top - (TOOLS_STRIP - REVEAL_MARGIN) },
+    );
+    if (next)
+      void instance.setViewport({ ...next, y: next.y + top }, {
+        duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : MOTION_MS,
+      });
+  }
   // After an unfold, the view moves so the branch and its parent are on screen, once the new concepts are measured.
   useEffect(() => {
     const asked = reveal.current;
-    const instance = flow.current;
-    const size = canvas.current?.getBoundingClientRect();
-    if (!asked || asked.map !== activeId || !instance || !size) return;
+    if (!asked || asked.map !== activeId || !flow.current || !canvas.current) return;
     const inside = new Set([asked.id]);
     const members = spots.filter(({ node }) => {
       if (node.id !== asked.id && !(node.parent && inside.has(node.parent))) return false;
@@ -931,26 +999,8 @@ export function MapPage() {
     });
     if (members.length < 2 || members.some(({ node }) => !heights.has(node.id))) return;
     reveal.current = undefined;
-    const boxes = members.map(({ node, at }) => ({ ...at, height: heights.get(node.id)! }));
-    const left = Math.min(...boxes.map((box) => box.x));
-    const top = Math.min(...boxes.map((box) => box.y));
-    const parent = members.find(({ node }) => node.id === asked.id)!;
-    const next = revealViewport(
-      {
-        x: left,
-        y: top,
-        width: Math.max(...boxes.map((box) => box.x)) + NODE_WIDTH - left,
-        height: Math.max(...boxes.map((box) => box.y + box.height)) - top,
-      },
-      parent.at.y + (heights.get(asked.id) ?? NODE_MIN_HEIGHT) / 2,
-      instance.getViewport(),
-      size,
-    );
-    if (next)
-      void instance.setViewport(next, {
-        duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : MOTION_MS,
-      });
-  }, [spots, heights, activeId]);
+    bringIntoView(new Set(members.map(({ node }) => node.id)), members.find(({ node }) => node.id === asked.id)!);
+  }, [spots, placing, heights, activeId]);
   useEffect(() => {
     setSelected(undefined);
     setPaletteOpen(false);
@@ -1003,9 +1053,11 @@ export function MapPage() {
           : tree
             ? {
                 ...base,
-                // Right-angled connectors with rounded elbows in the tree.
+                // Right-angled connectors with rounded elbows in the tree. A tight column is as wide as its widest
+                // concept, so there they turn 12 px before the child: past the concepts beside the parent and past the
+                // counts of the closed ones, which would otherwise look joined to the child.
                 type: "smoothstep",
-                pathOptions: { borderRadius: 9 },
+                pathOptions: { borderRadius: 9, ...(tight ? { offset: 12, stepPosition: 1 } : {}) },
                 className: "px-tree-edge",
               }
             : {
@@ -1016,40 +1068,46 @@ export function MapPage() {
       );
     }
     return result;
-  }, [graph, nodes, selected, radial, plan]);
-  // The boxes of the concepts shown now, in the flow's coordinates, and the canvas's size.
-  function shownBoxes() {
-    const size = canvas.current?.getBoundingClientRect();
-    if (!size || !spots.length) return null;
-    const boxes = spots.map(({ node, at }) => ({
-      ...at,
-      width: radial ? (widths.get(node.id) ?? NODE_WIDTH) : NODE_WIDTH,
-      height: heights.get(node.id) ?? 64,
-    }));
-    return { size, boxes };
-  }
+  }, [graph, nodes, selected, radial, plan, tight]);
+  const levelsLine = folded.size > 0 || Boolean(opening.whole);
   function startView(duration = 0) {
-    const shown = shownBoxes();
-    if (!shown) return;
-    const { size, boxes } = shown;
-    const root = boxes[spots.findIndex(({ node }) => node.parent === null)];
-    void flow.current?.setViewport(startViewport(boxes, root ?? boxes[0]!, size, radial), { duration });
+    const size = canvas.current?.getBoundingClientRect();
+    const root = spots.find(({ node }) => node.parent === null);
+    if (!size || !root) return;
+    const box = { ...root.at, ...(sizes.get(root.node.id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT }) };
+    void flow.current?.setViewport(startViewport(placing.boxes, box, size, { radial, line: levelsLine }), { duration });
   }
   // "Adatta la mappa": the whole map in the window, however small that makes it (see `fitViewport`).
-  function fitMap() {
-    const shown = shownBoxes();
-    if (shown) void flow.current?.setViewport(fitViewport(shown.boxes, shown.size), { duration: 0 });
+  function fitMap(duration = 0) {
+    const size = canvas.current?.getBoundingClientRect();
+    if (size && spots.length) void flow.current?.setViewport(fitViewport(placing.boxes, size, levelsLine), { duration });
   }
-  // Open on the whole map, or on the root at a readable size when it will not fit. A switch between the tree and the
-  // radial layout moves the view there with the nodes.
+  /** Opens every branch, or goes back to the levels that read well, and moves the view there with the concepts. */
+  function showAll(whole: boolean) {
+    const size = canvas.current?.getBoundingClientRect();
+    if (!graph || !size) return;
+    motion.current.all = activeId;
+    foldedByHand.current = false;
+    moveTo.current = whole ? "whole" : "start";
+    const next = whole ? { collapsed: new Set<string>(), tight } : openingOf(graph.nodes, sizes, size, radial);
+    setFold({ mapId: activeId, ids: next.collapsed });
+    setOpening({ mapId: activeId, layout: graph.layout ?? "tree", tight: next.tight, whole });
+  }
+  // The opening view (see `openingOf` and `startViewport`), which also shows the map for the first time. A switch between
+  // the tree and the radial layout moves the view there with the nodes, and so do "Apri tutto" and its way back.
   useEffect(() => {
     const key = `${activeId}:${graph?.layout}`;
-    if (ready !== activeId || !spots.length || viewed.current === key) return;
+    if (ready !== activeId || !opened || !spots.length) return;
+    if (viewed.current === key && !moveTo.current) return;
     if (spots.some(({ node }) => !heights.has(node.id))) return;
-    const switched = viewed.current.startsWith(`${activeId}:`);
+    const again = viewed.current.startsWith(`${activeId}:`);
+    const duration = again && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? MOTION_MS : 0;
+    if (moveTo.current === "whole" || opening.whole) fitMap(duration);
+    else startView(duration);
     viewed.current = key;
-    startView(switched && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? MOTION_MS : 0);
-  }, [ready, spots, heights, activeId, graph?.layout]);
+    moveTo.current = undefined;
+    setShownMap(activeId);
+  }, [ready, opened, opening, spots, heights, activeId, graph?.layout]);
 
   async function commit(
     action: () => Promise<NonNullable<typeof graph>>,
@@ -1079,6 +1137,8 @@ export function MapPage() {
       invoke("maps.patch", { ...address, mapId: activeId, ops }),
     );
   }
+  const placingRef = useRef(placing);
+  placingRef.current = placing;
   const changes = useCallback(
     (changeset: NodeChangeset<FlowNode>) => {
       setNodes((current) => changeset.applyTo(current));
@@ -1111,7 +1171,7 @@ export function MapPage() {
           !activeId
         )
           continue;
-        const { x, y } = change.position;
+        const { x, y } = placingRef.current.stored(change.id, change.position);
         setLastChange(undefined);
         moves.current = moves.current
           .catch(() => undefined)
@@ -1259,8 +1319,12 @@ export function MapPage() {
       element.toggleAttribute("data-exporting", true);
       let png: string;
       try {
-        // Two frames: one to draw without the tools, one so the capture sees that frame.
-        await frame();
+        // The capture takes what the window shows, and a frame callback comes before its frame is drawn: on a slow
+        // machine the picture still had the menu and the tools. An opacity animation is ready once its first frame is
+        // on screen, and with it everything the page changed before.
+        const drawn = element.animate({ opacity: [0.999, 1] }, { duration: 1000 });
+        await drawn.ready;
+        drawn.cancel();
         await frame();
         const box = element.getBoundingClientRect();
         png = await window.pyxis.captureView({ x: box.x, y: box.y, width: box.width, height: box.height });
@@ -1437,7 +1501,7 @@ export function MapPage() {
   // A right-click on the empty canvas opens the same menu at the pointer.
   const canvasMenu = useItemMenu({ menu: actions.menu, region: t("map.more"), disabled: !graph || fresh });
   // A concept keeps what a right-click or the menu key did on it, and the tools on the canvas keep theirs.
-  const onCanvas = (target: EventTarget) => !(target instanceof Element && target.closest(".react-flow__node, .px-map-strip"));
+  const onCanvas = (target: EventTarget) => !(target instanceof Element && target.closest(".react-flow__node, .px-map-strip, .px-map-levels"));
   const canvasBind: typeof canvasMenu.bind = {
     onPointerDown: canvasMenu.bind.onPointerDown,
     onContextMenu: (event) => {
@@ -1559,6 +1623,7 @@ export function MapPage() {
               onClick={makeCards}
               // A narrow head shows the short label; the name stays whole.
               aria-label={t("map.makeCards")}
+              title={t("map.makeCards")}
             >
               <span className="px-map-cards-long">{t("map.makeCards")}</span>
               <span className="px-map-cards-short">{t("map.makeCardsShort")}</span>
@@ -1739,7 +1804,7 @@ export function MapPage() {
           </div>
         ) : (
           <>
-            <div className="px-map-canvas" ref={canvas} {...canvasBind}>
+            <div className={shownMap === activeId ? "px-map-canvas" : "px-map-canvas is-opening"} ref={canvas} {...canvasBind}>
               <ReactFlow<FlowNode>
                 key={activeId}
                 nodes={nodes}
@@ -1761,13 +1826,16 @@ export function MapPage() {
                   setReady(activeId);
                 }}
                 onNodesChange={changes}
+                // The page does this itself (`onFocusCapture`): React Flow moves only to a concept that is wholly outside
+                // the canvas, not to one cut at its edge or under the levels line.
+                autoPanOnNodeFocus={false}
                 onFocusCapture={(event) => {
+                  const target = event.target as HTMLElement;
+                  const id = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+                  const spot = spots.find(({ node }) => node.id === id);
+                  if (spot && target.matches(":focus-visible")) bringIntoView(new Set([spot.node.id]), spot);
                   // Folding a branch leaves the selection as it was.
-                  if ((event.target as HTMLElement).closest(".px-concept-fold"))
-                    return;
-                  const id = (event.target as HTMLElement).closest<HTMLElement>(
-                    ".react-flow__node",
-                  )?.dataset.id;
+                  if (target.closest(".px-concept-fold")) return;
                   if (id) {
                     setSelected(id);
                   }
@@ -1816,7 +1884,17 @@ export function MapPage() {
                     void patch([{ op: "delete", id: selectedNode.id }]);
                   }
                 }}
-              />
+              >
+                {levelsLine ? (
+                  <LevelsLine
+                    levels={levels}
+                    concepts={graph.nodes.length}
+                    whole={Boolean(opening.whole)}
+                    onOpenAll={() => showAll(true)}
+                    onBack={() => showAll(false)}
+                  />
+                ) : null}
+              </ReactFlow>
               {/* The tools that act on the whole canvas sit on it, at its bottom-right corner. */}
               <div className="px-map-strip" role="toolbar" aria-label={t("map.tools")}>
                 <span className="visually-hidden" id={layoutLabel}>
@@ -1836,7 +1914,7 @@ export function MapPage() {
                 <IconButton icon="undo-2" size="sm" variant="ghost" label={t("map.undo")} disabled={disabled || !graph.undo} onClick={undo} />
                 <IconButton icon="redo-2" size="sm" variant="ghost" label={t("map.redo")} disabled={disabled || !graph.redo} onClick={redo} />
                 <span className="px-map-strip-sep" aria-hidden />
-                <IconButton icon="scan" size="sm" variant="ghost" label={t("map.fit")} onClick={fitMap} />
+                <IconButton icon="scan" size="sm" variant="ghost" label={t("map.fit")} onClick={() => fitMap()} />
               </div>
               {canvasMenu.popup}
             </div>
@@ -2064,6 +2142,7 @@ export function MapPage() {
               if (op.op === "add_node" && folded.has(op.parent)) {
                 const ids = new Set(folded);
                 ids.delete(op.parent);
+                foldedByHand.current = true;
                 setFold({ mapId: activeId, ids });
               }
               void patch([op]);

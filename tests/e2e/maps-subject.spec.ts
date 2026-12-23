@@ -158,6 +158,21 @@ test("a map belongs to a subject: built without an exam, listed by subject, with
     await expect(panel).toBeHidden();
     await expect(foot.getByRole("button", { name: "Mazzoldi", exact: true })).toBeFocused();
 
+    // The narrowest window has no room for both: the source lies over the map, as wide as it, and closing it gives the
+    // focus back to its button.
+    await page.setViewportSize({ width: 640, height: 640 });
+    const mapCard = (await page.locator(".px-map-card").boundingBox())!;
+    await foot.getByRole("button", { name: "Mazzoldi", exact: true }).click();
+    await expect(panel).toBeFocused();
+    await expect.poll(async () => Math.abs((await panel.boundingBox())!.width - mapCard.width)).toBeLessThanOrEqual(1);
+    await expect.poll(async () => Math.abs((await panel.boundingBox())!.x - mapCard.x)).toBeLessThanOrEqual(1);
+    await expect(canvas).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(canvas).toBeVisible();
+    await expect(foot.getByRole("button", { name: "Mazzoldi", exact: true })).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 800 });
+
     // Flashcards from a map belong to its subject. Fisica I has no exam, so the dialog only says where they go, and an
     // exam of another subject whose topic cites the same passages is not offered.
     const chem = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
@@ -461,7 +476,7 @@ test("one request makes one map, even when the topic's material is read in three
     expect(graph.nodes.filter((node) => node.label.toLowerCase() === "velocità")).toHaveLength(1);
     await expect(page.getByRole("heading", { level: 1, name: "Moto" })).toBeVisible();
 
-    // More than 25 concepts do not read at once, so it opens as the root and its main branches, folded below them, at a
+    // So many concepts do not read at once, so it opens as the root and its main branches, folded below them, at a
     // size that reads: all of them in view, and the smallest label at 11 px or more on screen.
     const canvas = page.locator(".px-map-canvas");
     const inView = async (label: string) => {

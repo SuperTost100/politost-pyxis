@@ -264,7 +264,7 @@ function SourceBody({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!plan.unit || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target as HTMLElement;
-    // A formula takes the focus only when it scrolls sideways (`fitWideFormulas`), and then the arrows scroll it.
+    // A formula takes the focus only when it scrolls sideways (`reachScrollingFormulas`), and then the arrows scroll it.
     if (target.closest("input, textarea, select, [contenteditable='true'], .px-item-menu, .katex-display")) return;
     const step = pageKey(event.key);
     if (step === null) return;

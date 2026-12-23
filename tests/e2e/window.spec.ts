@@ -88,6 +88,36 @@ test("window CSP: no string eval and no remote images in the main window", async
   }
 });
 
+// Half of a 1280 px screen: Pyxis fits beside another window, and opens again at the width it was left at.
+test("the window goes down to 640 px wide and no further, and keeps that width at the next start", async () => {
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-narrow-window-"));
+  const bounds = join(userData, "window.json");
+  const launch = () => launchPyxis({ userData });
+  const width = (app: Awaited<ReturnType<typeof launch>>) =>
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBounds().width);
+  try {
+    const first = await launch();
+    try {
+      await first.firstWindow();
+      expect(await first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getMinimumSize())).toEqual([640, 640]);
+      await first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(640, 700));
+      await expect.poll(() => width(first)).toBe(640);
+      await expect.poll(() => existsSync(bounds) && (JSON.parse(readFileSync(bounds, "utf8")) as { width: number }).width).toBe(640);
+    } finally {
+      await first.close();
+    }
+    const again = await launch();
+    try {
+      await again.firstWindow();
+      expect(await width(again)).toBe(640);
+    } finally {
+      await again.close();
+    }
+  } finally {
+    removeTestFolder(userData);
+  }
+});
+
 // Up to 0.3.1 the window loaded from file://, so its localStorage (the language, dismissed notices, page settings)
 // belongs to that origin. The update copies it once.
 test("an update from the file:// window keeps what the renderer stored", async () => {

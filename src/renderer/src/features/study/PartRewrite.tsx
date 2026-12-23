@@ -62,7 +62,13 @@ function LevelMenu({ wording, disabled, onChoose }: { wording: Wording; disabled
           onClick: ({ key }) => onChoose(key as Wording),
         }}
       >
-        <Button type="text" className="px-studybar-action" icon={<SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden />} aria-describedby={hintId}>
+        <Button
+          type="text"
+          className="px-studybar-action"
+          icon={<SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden />}
+          title={`${t("lesson.level")} ${t(`lesson.wording.${wording}`)}`}
+          aria-describedby={hintId}
+        >
           <span className="px-reader-level">
             <span className="ink-muted">{t("lesson.level")}</span>
             {t(`lesson.wording.${wording}`)}
