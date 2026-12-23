@@ -617,6 +617,7 @@ export function MapPage() {
     setOpening({ tight: false });
     setShownMap(undefined);
     viewed.current = "";
+    moveTo.current = undefined;
   }, [covered]);
   // A request whose job is gone (cleared from Attività, or from an older workspace) leaves the scope's normal view.
   useEffect(() => {
@@ -1008,6 +1009,8 @@ export function MapPage() {
     setPaletteOpen(false);
     setHeights(new Map());
     setWidths(new Map());
+    // "Apri tutto" pressed on the map before, and not carried out yet, was for that one.
+    moveTo.current = undefined;
   }, [activeId]);
   const edges = useMemo(() => {
     const at = new Map(nodes.map((n) => [n.id, n.position.x]));

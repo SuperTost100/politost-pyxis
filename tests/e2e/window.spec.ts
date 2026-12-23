@@ -92,7 +92,8 @@ test("window CSP: no string eval and no remote images in the main window", async
 test("the window goes down to 640 px wide and no further, and keeps that width at the next start", async () => {
   const userData = mkdtempSync(join(tmpdir(), "pyxis-narrow-window-"));
   const bounds = join(userData, "window.json");
-  const launch = () => launchPyxis({ userData });
+  // The size under test is the one the app keeps, not one the run asks for.
+  const launch = () => launchPyxis({ userData, env: { PYXIS_E2E_WINDOW: undefined } });
   const width = (app: Awaited<ReturnType<typeof launch>>) =>
     app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBounds().width);
   try {
