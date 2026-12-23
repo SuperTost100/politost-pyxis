@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { strokeHits } from "./strokes";
+import { boardPoint, SAME_SIZE, strokeHits, viewOf } from "./strokes";
 
 describe("strokeHits", () => {
   it("hits the middle of a segment, not only the endpoints", () => {
@@ -12,5 +12,45 @@ describe("strokeHits", () => {
     };
     expect(strokeHits(stroke, { x: 50, y: 0 })).toBe(true);
     expect(strokeHits(stroke, { x: 50, y: 40 })).toBe(false);
+  });
+});
+
+describe("viewOf", () => {
+  const line = (...points: Array<[number, number]>) => ({ width: 4, points: points.map(([x, y]) => ({ x, y })) });
+  /** Where a point of the board is drawn on the canvas. */
+  const drawn = (x: number, y: number, view: { scale: number; top: number }) => [x * view.scale, y * view.scale + view.top];
+
+  it("draws at the board's own size whatever fits, and never bigger", () => {
+    expect(viewOf([], { width: 600, height: 500 }, 60)).toEqual(SAME_SIZE);
+    expect(viewOf([line([100, 200], [600, 500])], { width: 600, height: 500 }, 60)).toEqual(SAME_SIZE);
+    expect(viewOf([line([10, 20])], { width: 1200, height: 900 }, 60)).toEqual(SAME_SIZE);
+  });
+
+  it("draws every stroke of a wider and taller board inside the canvas, clear of the toolbar", () => {
+    const strokes = [line([0, 60], [1200, 80]), line([300, 900])];
+    for (const size of [{ width: 600, height: 700 }, { width: 1100, height: 400 }, { width: 300, height: 300 }]) {
+      const view = viewOf(strokes, size, 60);
+      expect(view.scale).toBeLessThan(1);
+      for (const { x, y } of strokes.flatMap((stroke) => stroke.points)) {
+        const [left, top] = drawn(x, y, view);
+        expect(left).toBeLessThanOrEqual(size.width + 0.001);
+        expect(top).toBeLessThanOrEqual(size.height + 0.001);
+        expect(top).toBeGreaterThanOrEqual(59.999);
+      }
+    }
+  });
+
+  it("says nothing about the size before the canvas has one", () => {
+    expect(viewOf([line([300, 900])], { width: 0, height: 0 }, 60)).toEqual(SAME_SIZE);
+  });
+
+  it("turns the pointer's place back into the board's, and stops at the canvas's edges", () => {
+    const size = { width: 600, height: 700 };
+    const view = viewOf([line([1200, 700])], size, 60);
+    expect(view.scale).toBe(0.5);
+    const at = boardPoint({ x: 300, y: 330 }, size, view);
+    expect(at).toEqual({ x: 600, y: 600 });
+    expect(drawn(at.x, at.y, view)).toEqual([300, 330]);
+    expect(boardPoint({ x: 900, y: -40 }, size, view)).toEqual({ x: 1200, y: 0 });
   });
 });

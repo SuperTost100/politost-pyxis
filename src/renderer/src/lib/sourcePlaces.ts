@@ -21,6 +21,8 @@ export type CitedPlace = {
   version?: number;
   /** Shown as the source's name when the title is not known. */
   fallbackTitle?: string;
+  /** For a file attached to the chat, which the Library does not list: what can tell it from one with the same title. */
+  file?: { kind: string; pages: number | null; addedAt: number };
 };
 
 /** How a place is named in the list: a page, a slide, a chapter, a picture, a section, or the passage's place in its source. */

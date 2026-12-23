@@ -34,5 +34,5 @@ A student knows the account, not the program: the tools are Claude, ChatGPT and 
 
 - Write the Italian first. The English says the same thing in natural English, not word for word.
 - Both locale files (`src/renderer/src/locales/it.json` and `en.json`) change in the same pull request. A key that exists in only one language fails review.
-- Italian runs about 20% longer, so every screen is checked in Italian at 960px.
+- Italian runs about 20% longer, so every screen is checked in Italian at 960px and at 640px, the smallest window.
 - _Tu_ in Italian and _you_ in English, never the formal _Lei_.

@@ -12,6 +12,7 @@ import { groupChats, titleMatches, type ChatGroup } from "../features/ask/chatLi
 import { invoke } from "../lib/ipc";
 import { menuTrigger, pointBelow, type MenuPoint } from "../lib/itemMenu";
 import { cardSectionsQuery, useChats, usePlans, useSources } from "../lib/queries";
+import { useSourceNames } from "../lib/sourceNames";
 import "./Finder.css";
 
 /** "all" searches everything; "chats" lists every chat by date, as "All chats" in the sidebar opens it. */
@@ -76,6 +77,7 @@ export function Finder({
   const chats = useChats();
   const plans = usePlans(open && view === "all");
   const sources = useSources(open && view === "all");
+  const names = useSourceNames({ enabled: open && view === "all" });
   const found = useQuery({
     queryKey: ["chats", "search", asked],
     queryFn: () => invoke("chats.search", { query: asked }),
@@ -185,6 +187,7 @@ export function Finder({
           .map((source) => ({
             key: `source:${source.id}`,
             title: source.title,
+            sub: names.mark(source.id),
             go: () => openSourceViewer({ sourceId: source.id }),
           })),
       },

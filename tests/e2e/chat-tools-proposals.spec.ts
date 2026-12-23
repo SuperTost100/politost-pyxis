@@ -131,7 +131,7 @@ test("a change to the path waits for Applica: refused, reviewed, applied, after 
     const card = answer.getByRole("region", { name: "Da confermare: Cambiare il percorso di Fisica 1" });
     // While the reply is still written the card is there, and its buttons wait for it.
     await expect(card).toBeVisible({ timeout: 30000 });
-    await expect(card.getByText("Pronta quando la risposta è finita.")).toBeVisible();
+    await expect(card.getByRole("status")).toHaveText("Sto ancora controllando la proposta.");
     await expect(card.getByRole("button", { name: "Applica" })).toBeDisabled();
     // Saved: the safe choice has the focus, Applica is the primary and Invia is quiet.
     await expect(page.getByRole("button", { name: "Interrompi", exact: true })).toHaveCount(0, { timeout: 30000 });

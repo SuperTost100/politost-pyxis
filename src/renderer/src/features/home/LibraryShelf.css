@@ -146,6 +146,10 @@ input.px-ctl-field.px-shelf-subject-rename {
   align-items: flex-end;
   height: 84px;
 }
+/* As wide as the cover, not as its longest word. */
+.px-cover-caption {
+  min-width: 0;
+}
 /* The title wraps between words, two lines at most; a single word longer than the line still breaks. */
 .px-cover-title {
   display: -webkit-box;

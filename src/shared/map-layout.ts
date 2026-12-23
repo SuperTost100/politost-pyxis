@@ -6,6 +6,10 @@ export const NODE_MIN_HEIGHT = 64;
 // Free space between depth columns and between siblings, on top of the node boxes.
 export const COLUMN_GAP = 140;
 export const SIBLING_GAP = 28;
+// The same two gaps in the tight tree, which a map opens in when it does not fit the window at these ones. The column
+// gap holds the fold button of a concept, 6 px off its edge and up to 49 px wide with a count of three digits.
+export const TIGHT_COLUMN_GAP = 60;
+export const TIGHT_SIBLING_GAP = 10;
 
 export type Item = { id: string; parent: string | null };
 
@@ -24,11 +28,13 @@ export function childrenOf<T extends Item>(nodes: T[]): Map<string, T[]> {
 /**
  * Left-to-right tidy tree. Returns the top-left corner of every node: the root sits at
  * x 0 and each depth column starts NODE_WIDTH + COLUMN_GAP further right. Siblings keep
- * at least SIBLING_GAP between their real boxes, so tall nodes never touch.
+ * at least SIBLING_GAP between their real boxes, so tall nodes never touch. With `widths`, the tree is tight: a column is
+ * as wide as its widest node and the gaps are the tight ones.
  */
 export function layoutTree(
   nodes: Item[],
   heights: ReadonlyMap<string, number>,
+  widths?: ReadonlyMap<string, number>,
 ): Map<string, { x: number; y: number }> {
   const placed = new Map<string, { x: number; y: number }>();
   const root = nodes.find((node) => node.parent === null);
@@ -38,16 +44,26 @@ export function layoutTree(
   const layout = tree<Item>()
     .nodeSize([1, NODE_WIDTH + COLUMN_GAP])
     .separation(
-      (a, b) => (height(a.data.id) + height(b.data.id)) / 2 + SIBLING_GAP,
+      (a, b) => (height(a.data.id) + height(b.data.id)) / 2 + (widths ? TIGHT_SIBLING_GAP : SIBLING_GAP),
     );
-  layout(hierarchy<Item>(root, (node) => children.get(node.id) ?? [])).each(
-    (point) => {
-      placed.set(point.data.id, {
-        x: point.y,
-        y: Math.round(point.x - height(point.data.id) / 2),
-      });
-    },
-  );
+  const points = layout(hierarchy<Item>(root, (node) => children.get(node.id) ?? []));
+  // Where each column of the tight tree starts.
+  const starts = [0];
+  if (widths) {
+    const widest: number[] = [];
+    points.each((point) => {
+      widest[point.depth] = Math.max(widest[point.depth] ?? 0, widths.get(point.data.id) ?? NODE_WIDTH);
+    });
+    widest.forEach((width, depth) => {
+      starts[depth + 1] = starts[depth]! + width + TIGHT_COLUMN_GAP;
+    });
+  }
+  points.each((point) => {
+    placed.set(point.data.id, {
+      x: widths ? starts[point.depth]! : point.y,
+      y: Math.round(point.x - height(point.data.id) / 2),
+    });
+  });
   return placed;
 }
 
@@ -61,6 +77,14 @@ export const RADIAL_SQUASH = 2;
 // the links' turns and the fold buttons, which stand out of a concept on the side its links leave from.
 const RADIAL_GAP = 18;
 const RING_GAP = 64;
+// The tight layout, for a map that does not fit the window at these: less space between neighbours, and a first ring
+// that comes as near the root as this distance on screen allows. Its links are straight. The rings beyond keep their
+// gap, since their links need it to turn.
+const TIGHT_RADIAL_GAP = 10;
+const TIGHT_ROOT_GAP = 24;
+// The root's fold button: how far it reaches past the root's side, and its height.
+const ROOT_FOLD = 30;
+const FOLD_HEIGHT = 24;
 // How far a link's turn keeps from the boxes of the rings on either side.
 const BAND_MARGIN = 6;
 
@@ -98,9 +122,11 @@ const ANGLE_SLACK = 0.06;
  * its side of the map instead of wrapping round the root. Spare room is left as even gaps between the main branches,
  * so a branch's children stay close to it. The first branch starts at twelve o'clock and the others follow clockwise;
  * a map with one branch points it to the right, as the tree does. Sizes are the measured boxes, so a long label gets
- * its room.
+ * its room. `tight` keeps the same rules with less free space between neighbours, and then brings the first ring in until
+ * a box on it is TIGHT_ROOT_GAP from the root or fills its sector.
  */
-export function radialPlan(nodes: Item[], sizes: ReadonlyMap<string, Size>): RadialPlan {
+export function radialPlan(nodes: Item[], sizes: ReadonlyMap<string, Size>, tight = false): RadialPlan {
+  const gapOf = tight ? TIGHT_RADIAL_GAP : RADIAL_GAP;
   const root = nodes.find((node) => node.parent === null);
   if (!root) return { places: new Map(), polar: new Map(), bands: new Map() };
   const children = childrenOf(nodes);
@@ -108,8 +134,8 @@ export function radialPlan(nodes: Item[], sizes: ReadonlyMap<string, Size>): Rad
   const reach = (id: string) => Math.hypot(size(id).width / RADIAL_SQUASH, size(id).height) / 2;
   // Half the box in the squashed plane, with half the gap to its neighbours around it.
   const half = (id: string) => ({
-    x: size(id).width / RADIAL_SQUASH / 2 + RADIAL_GAP / 2,
-    y: size(id).height / 2 + RADIAL_GAP / 2,
+    x: size(id).width / RADIAL_SQUASH / 2 + gapOf / 2,
+    y: size(id).height / 2 + gapOf / 2,
   });
   const depth = new Map([[root.id, 0]]);
   const ringReach = [reach(root.id)];
@@ -171,7 +197,7 @@ export function radialPlan(nodes: Item[], sizes: ReadonlyMap<string, Size>): Rad
   // One pass of the layout. Without `angles`, each box counts as the circle round it, which fits whatever its angle.
   // With the angles of an earlier pass, it counts as its own rectangle at that angle, which needs less room on the
   // left and right of the map, where boxes stack. The pass is `fits` when every box lies inside its sector.
-  const pass = (angles?: ReadonlyMap<string, number>, kept?: { first: number; out: number[] }) => {
+  const pass = (angles?: ReadonlyMap<string, number>, kept?: { first: number; out?: number[] }) => {
     const plan: RadialPlan = { places: new Map(), polar: new Map(), bands: new Map() };
     // The angle a concept's own box needs on its ring.
     const own = (node: Item, radii: number[]) => {
@@ -206,7 +232,7 @@ export function radialPlan(nodes: Item[], sizes: ReadonlyMap<string, Size>): Rad
     const outs: number[] = [];
     const sectors = branches.map((order) => ask(order, rings(first)));
     const gap = (full - sectors.reduce((sum, sector) => sum + sector, 0)) / Math.max(1, branches.length);
-    let fits = true;
+    let fits = gap > -1e-9;
     const placeOne = (node: Item, sector: [number, number], radii: number[], need: Map<string, number>) => {
       const d = depth.get(node.id)!;
       const angle = d === 0 ? 0 : (sector[0] + sector[1]) / 2;
@@ -244,7 +270,7 @@ export function radialPlan(nodes: Item[], sizes: ReadonlyMap<string, Size>): Rad
       const sector: [number, number] = [cursor, cursor + sectors[b]!];
       // The branch's deeper rings move out as far as its concepts need to fit in its sector.
       const out =
-        kept?.out[b] ?? least(0, (value) => needs(order, rings(first, value)).get(order[0]!.id)! <= sectors[b]! + 1e-9);
+        kept?.out?.[b] ?? least(0, (value) => needs(order, rings(first, value)).get(order[0]!.id)! <= sectors[b]! + 1e-9);
       outs.push(out);
       const radii = rings(first, out);
       placeOne(order[0]!, sector, radii, needs(order, radii));
@@ -261,6 +287,28 @@ export function radialPlan(nodes: Item[], sizes: ReadonlyMap<string, Size>): Rad
     const next = pass(new Map([...angles].map(([id, place]) => [id, place.angle])), circles.rings);
     angles = next.plan.polar;
     if (next.fits) plan = next.plan;
+  }
+  if (!tight || !branches.length) return plan;
+  // The circles keep a wide box further from the root than it has to be when it sits above or below it.
+  const { width, height } = size(root.id);
+  const clear = ({ places }: RadialPlan) =>
+    branches.every(([branch]) => {
+      const box = size(branch!.id);
+      const at = places.get(branch!.id)!;
+      const away = (w: number, h: number) =>
+        Math.abs(at.x + box.width / 2) >= (w + box.width) / 2 + TIGHT_ROOT_GAP ||
+        Math.abs(at.y + box.height / 2) >= (h + box.height) / 2 + TIGHT_ROOT_GAP;
+      // The root's fold button stands at its right, and the same room is kept at its left.
+      return away(width, height) && away(width + 2 * ROOT_FOLD, FOLD_HEIGHT);
+    });
+  let [near, far] = [0, circles.rings.first];
+  for (let step = 0; step < 8; step++) {
+    const first = (near + far) / 2;
+    const next = pass(new Map([...plan.polar].map(([id, place]) => [id, place.angle])), { first });
+    if (next.fits && clear(next.plan)) {
+      plan = next.plan;
+      far = first;
+    } else near = first;
   }
   return plan;
 }

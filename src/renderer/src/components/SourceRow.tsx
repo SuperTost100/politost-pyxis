@@ -32,6 +32,8 @@ export type SourceRowData = {
   subject?: string | null;
   /** The job reading this scan, whose progress the row shows. */
   scanJobId?: string;
+  /** What tells it from another source with the same title and type (`useSourceNames`). */
+  beyondType?: string[];
 };
 
 /** How far a scan's reading is. Only a row being read renders it, so the other rows skip job updates. */
@@ -64,6 +66,7 @@ export function SourceRow(props: {
   const { source } = props;
   const meta = [
     t(`sources.kind.${source.kind}`, { defaultValue: source.kind }),
+    ...(source.beyondType ?? []),
     source.subject ?? null,
     source.sections == null
       ? null

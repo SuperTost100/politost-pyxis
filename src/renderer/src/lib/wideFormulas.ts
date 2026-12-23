@@ -10,10 +10,6 @@ export function fitWideFormulas(sheet: HTMLElement) {
     const wide = pieces.filter((piece) => piece.getBoundingClientRect().width > (piece.closest("p, li, td, th, h1, h2, h3, h4")?.clientWidth ?? Infinity) + 1);
     for (const piece of wide)
       piece.style.cssText = "display: inline-block; max-width: 100%; overflow: auto hidden; vertical-align: bottom";
-    // A formula on its own line that is wider than the page scrolls by itself, so the arrow keys have to reach it too.
-    for (const display of sheet.querySelectorAll<HTMLElement>(".katex-display"))
-      if (display.scrollWidth > display.clientWidth + 1) display.tabIndex = 0;
-      else display.removeAttribute("tabindex");
   };
   const watch = new ResizeObserver(fit);
   watch.observe(sheet);

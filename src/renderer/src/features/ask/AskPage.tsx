@@ -211,6 +211,7 @@ const Reply = memo(function Reply({
         passageId: cite.passageId,
         sourceId: cite.sourceId || undefined,
         title: cite.sourceTitle,
+        file: cite.file,
         page: cite.locator.page,
         slide: cite.locator.slide,
         chapter: cite.locator.chapter,
@@ -448,6 +449,8 @@ export function AskPage() {
   // A new chat that just moved to its own address while streaming already has its question on screen, so no skeleton flashes.
   const threadLoading = Boolean(chatId) && thread.isPending && !(streamHere && pendingQuestion !== null);
   const threadFailed = Boolean(chatId) && thread.isError && !thread.data;
+  // A message sent before its chat was read. It goes as soon as the chat is there, unless the student changed it meanwhile.
+  const sendOnceRead = useRef<{ chat: string; text: string } | null>(null);
 
   // Notices belong to the chat they were raised in; a new chat moving in place (or returning on failure) keeps its own.
   useEffect(() => {
@@ -662,7 +665,10 @@ export function AskPage() {
   ) {
     const trimmed = text.trim();
     if (!trimmed || turns.get()) return;
-    if (chatId && !thread.data) return;
+    if (chatId && !thread.data) {
+      sendOnceRead.current = { chat: chatId, text: trimmed };
+      return;
+    }
     const startedIn = chatId ?? "";
     /** The draft's files that go with the question, as the question shows them. */
     const sentFiles = () =>
@@ -1012,6 +1018,12 @@ export function AskPage() {
     // The place to return to may have set the range since this was drawn.
     setRange((now) => (now.chat === chatId ? now : { chat: chatId, from }));
   }, [chatId, thread.data, range.chat]);
+  useEffect(() => {
+    const waiting = sendOnceRead.current;
+    if (!waiting || (waiting.chat === chatId && !thread.data && !thread.isError)) return;
+    sendOnceRead.current = null;
+    if (waiting.chat === chatId && thread.data && waiting.text === draft.trim()) void send(draft);
+  }, [chatId, thread.data, thread.isError]);
   const showEarlier = useStable(() =>
     setRange({ chat: chatId, from: Math.max(0, firstShown - RECENT) }),
   );

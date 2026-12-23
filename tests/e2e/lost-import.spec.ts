@@ -2,6 +2,7 @@ import { expect, test, type ElectronApplication, type Page } from "@playwright/t
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { launchPyxis } from "./app-under-test";
 import { killPyxis } from "./app-exit";
 import { expectNoAxeViolations } from "./axe";
@@ -119,6 +120,7 @@ test("lost files set aside wait in Attività across restarts, also when one of t
   const { userData, paths, start, app: first, page: before, letIn } = await setUp(["limiti", "serie", "derivate"]);
   let app: ElectronApplication = first;
   let closed = false;
+  let db: DatabaseSync | undefined;
   try {
     await drop(before, paths);
     await letIn(["limiti"]);
@@ -162,9 +164,20 @@ test("lost files set aside wait in Attività across restarts, also when one of t
     await expect(row.getByRole("status")).toHaveText("1 file aggiunto alla Libreria. 1 file non è stato aggiunto.");
     await expect(row.getByRole("listitem")).toHaveText("derivate.txtNon si trova più dove l'avevi scelto.");
     expect(await titles(page)).toEqual(["limiti", "serie"]);
+    // The student stops the sort of the two that are in: its files wait, and its job is cancelled.
+    db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10_000 });
+    const sort = db.prepare("SELECT state FROM jobs WHERE kind = 'library-sort'");
+    await expect.poll(() => sort.get()?.["state"]).toBe("succeeded");
+    db.exec("UPDATE jobs SET state = 'cancelled' WHERE kind = 'library-sort'; UPDATE sources SET subject_sort = 'waiting'");
     writeFileSync(paths[2]!, "La derivata è la pendenza della retta tangente al grafico in un punto.\n");
     await row.getByRole("button", { name: "Riprova" }).press("Enter");
     await expect(row.getByRole("status")).toHaveText("1 file aggiunto alla Libreria.");
+    // Trying again looks for the new file's subject only, and leaves the sort the student stopped as it was.
+    const sorted = db.prepare(
+      `SELECT (SELECT group_concat(title, ', ') FROM (SELECT title FROM sources, json_each(jobs.params_json, '$.sourceIds')
+         WHERE sources.id = value ORDER BY title)) AS titles FROM jobs WHERE kind = 'library-sort' ORDER BY jobs.rowid`,
+    );
+    await expect.poll(() => sorted.all().map((row) => row["titles"])).toEqual(["limiti, serie", "derivate"]);
     // The row would leave after 6 seconds; the keyboard is on it, so it stays until the student closes it.
     await expect(row.getByRole("button", { name: "Chiudi" })).toBeFocused();
     await page.waitForTimeout(7000);
@@ -172,6 +185,7 @@ test("lost files set aside wait in Attività across restarts, also when one of t
     expect(await titles(page)).toEqual(["derivate", "limiti", "serie"]);
     expect(await page.evaluate(() => window.pyxis.invoke("sources.lostImports", {}))).toEqual([]);
   } finally {
+    if (db?.isOpen) db.close();
     await app.close().catch(() => undefined);
     removeTestFolder(userData);
   }

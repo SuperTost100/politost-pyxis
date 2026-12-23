@@ -3,6 +3,7 @@ import { Button, Select } from "antd";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PlanFile, PlanFilePart, PlanFileReason } from "@shared/plan-file";
+import { ButtonReason } from "../../components/ButtonReason";
 import { Dialog } from "../../components/Dialog";
 import { FileIcon } from "../../components/FileIcon";
 import { Icon, type IconName } from "../../components/Icon";
@@ -411,6 +412,8 @@ export function ImportReview({
       <div className="px-import-foot" role="region" aria-label={t("shared.review.footer")} aria-busy={review.busy}>
         {review.busy ? (
           <Working className="px-import-working" line={t("shared.review.adding")} />
+        ) : review.unresolved ? (
+          <ButtonReason id={`${titleId}-why`}>{t("shared.review.unresolved")}</ButtonReason>
         ) : (
           <p className="px-import-note">{t("shared.review.note")}</p>
         )}
@@ -418,7 +421,7 @@ export function ImportReview({
           <Button type="text" shape="round" disabled={review.busy} onClick={onCancel}>
             {t("shared.review.cancel")}
           </Button>
-          <Button type="primary" shape="round" size="large" loading={review.busy} disabled={review.unresolved} onClick={review.submit}>
+          <Button type="primary" shape="round" size="large" loading={review.busy} disabled={review.unresolved} aria-describedby={review.unresolved ? `${titleId}-why` : undefined} onClick={review.submit}>
             {review.confirm}
           </Button>
         </div>
@@ -458,6 +461,7 @@ export function ImportReviewDialog({
       actions={[
         { label: review.confirm, disabled: review.unresolved, working: review.busy, onClick: review.submit },
       ]}
+      reason={review.unresolved ? t("shared.review.unresolved") : undefined}
     >
       <section className="px-import-review" aria-labelledby="import-review-title">
         <h3 id="import-review-title" className="title-3">

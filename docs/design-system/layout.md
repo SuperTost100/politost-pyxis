@@ -4,7 +4,7 @@ The shapes every screen is built from. A new screen picks from these before it i
 
 ## The page column
 
-Every page of the shell sits in one column, `--page-width` wide (920px, in `tokens.css`) and starting at `--page-start` (`global.css`). The way back above a title, the title, the line under it and the right end of the head, where the page's menu and main action are, therefore land on the same x on every page: with the sidebar open or folded, at 1280 and at 960, and with large text. `tests/e2e/page-column.spec.ts` measures them.
+Every page of the shell sits in one column, `--page-width` wide (920px, in `tokens.css`) and starting at `--page-start` (`global.css`). The way back above a title, the title, the line under it and the right end of the head, where the page's menu and main action are, therefore land on the same x on every page: with the sidebar open or folded, at 1280, at 960 and at 640, and with large text. `tests/e2e/page-column.spec.ts` measures them.
 
 | Part       | Rule                                                                                                                                                                                                                                                                                                                                                 |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -15,6 +15,15 @@ Every page of the shell sits in one column, `--page-width` wide (920px, in `toke
 | Own layout | Chiedi runs edge to edge beside the sidebar with a 768px reading column (`AskPage.css`). A map fills the window's height (`px-shell-fill`). The study pages, the new exam, the guided exam and the tools have their own bar and are not in the shell. Setup keeps its own step widths, centred in the column                                         |
 
 A new page uses the column as it is. When something inside it does not fit at 920px, change that thing, and ask before widening the column for one page.
+
+## The smallest window
+
+The window goes down to 640 × 640 px (`minWidth` and `minHeight` in `src/main/index.ts`), so Pyxis fits in half of a 1280 px screen beside another window. The folded sidebar stays there as its column of icons.
+
+- **The study bar** gives its room to the title: up to 760 px the way back and a lesson's level are icons with their name as the tooltip, and a long title takes a second line before it is cut.
+- **A map** opens with as many levels as fit (`docs/architecture.md`, "Concept maps").
+- **The whiteboard** keeps every stroke stored where it was drawn. A window too small for the drawing shows all of it smaller, and the pen and the eraser follow that scale (`viewOf` in `features/tools/strokes.ts`). Resizing the window never writes to the strokes.
+- **The graph** stays beside its controls. Only a page narrower than any window, as at 200% zoom, puts it under them.
 
 ## Page head
 

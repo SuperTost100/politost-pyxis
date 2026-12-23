@@ -67,9 +67,15 @@ describe("prompt templates", () => {
     // read_flashcards and propose_card_edit: read the cards before changing them, and "the cards you made" means any chat's.
     // Version 19 has the model give create_quiz the kinds of question the student named, and write the sentence after a
     // map or a quiz so that it holds when the build fails. Version 20 keeps a practice question from naming an option by
-    // its letter or position, and version 21 has the model give create_quiz how many questions of each kind.
+    // its letter or position, and version 21 has the model give create_quiz how many questions of each kind. Version 24
+    // opens every answer with what was asked and lets the question set the rest: a fixed order of parts did worse.
     expect(loadTemplate("chat.tutor").version).toBe("25");
+    expect(loadTemplate("chat.tutor").body).toContain("When the question comes from a common mistake");
     expect(loadTemplate("chat.tutor").body).toContain("Never ask the student for today's date or the exam's date");
+    // A number written before it is worked out was wrong in one bare answer of two, and a rule stated too widely was the
+    // error a second judge found most.
+    expect(loadTemplate("chat.tutor").body).toContain("comes after the calculation, never before it");
+    expect(loadTemplate("chat.tutor").body).toContain("check on a simple case every general claim");
     expect(loadTemplate("chat.tutor").body).toContain("Read the cards before you propose to rewrite or delete cards you have not read");
     expect(loadTemplate("chat.tutor").body).toContain("point them to the Settings path named in the context block");
     expect(loadTemplate("chat.tutor").body).toContain("Never draw a diagram, graph, plot or schema with ASCII art");
@@ -108,7 +114,11 @@ describe("prompt templates", () => {
       expect(loadTemplate(id).version, id).toBe("2");
     }
     // Version 6: a focused request includes only what it asks for, and a part with nothing for it says so.
-    expect(loadTemplate("map.generate").version).toBe("6");
+    // Version 7 reads a whole chapter in one call, lists what an exam asks before it places the concepts, and writes each
+    // link between branches as one line of text: as objects they took keys of the model's own, and the tool had the whole
+    // map written again.
+    expect(loadTemplate("map.generate").version).toBe("7");
+    expect(loadTemplate("map.generate").body).toContain('"edges": ["full statement | n2 -> n9: label"]');
     expect(loadTemplate("map.generate").body).toContain("one main branch");
     const mapPrompt = loadTemplate("map.generate").body;
     expect(mapPrompt).toContain("`instruction`");
@@ -121,7 +131,9 @@ describe("prompt templates", () => {
     expect(loadTemplate("map.generate").body).not.toContain("title that distinguishes");
     // Version 3 reads the SymPy mathCheck.
     expect(loadTemplate("simulation.grade").version).toBe("4");
-    expect(loadTemplate("plan.topics").version).toBe("3");
+    // Version 4 says what makes one topic and puts it after the topics it relies on.
+    expect(loadTemplate("plan.topics").version).toBe("4");
+    expect(loadTemplate("plan.topics").body).toContain("after every topic whose concepts it uses");
     // Diagnostic passages now name their topic, so citations can match the question's topic. Version 5 asks the
     // model to vary the correct option's position and not to refer to options by letter.
     expect(loadTemplate("plan.diagnostic").version).toBe("6");

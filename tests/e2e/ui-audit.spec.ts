@@ -1,4 +1,4 @@
-import { axeViolations } from "./axe";
+import { axeViolations, faintDisabledButtons } from "./axe";
 import {
   expect,
   test,
@@ -87,6 +87,8 @@ const routes = [
   ["exams", "/exams"],
   ["exams-empty", "/exams"],
   ["exams-import-menu", "/exams"],
+  // An exam's own menu, from the dots on its card.
+  ["exams-card-menu", "/exams"],
   // The page's menu, opened from the dots in the head of the exam page, the Library and the flashcard browser.
   ["plan-menu", "/plans/audit-plan"],
   ["library-menu", "/exams/library"],
@@ -3867,6 +3869,12 @@ async function openState(page: Page, name: string) {
     }
     case "ask-outline": {
       const outline = page.getByRole("navigation", { name: both("Indice della conversazione", "Conversation outline") });
+      // The smallest window has no margin beside the answers for it.
+      if (page.viewportSize()!.width < 760) {
+        await expect(page.locator(".px-msg-text").last()).toBeVisible();
+        await expect(outline).toHaveCount(0);
+        break;
+      }
       await expect(outline).toBeVisible();
       const box = await outline.boundingBox();
       const pane = await page.locator(".ask-page").boundingBox();
@@ -3991,7 +3999,8 @@ async function openState(page: Page, name: string) {
       break;
     case "ask-sources-tall": {
       const reply = page.locator(".px-msg:not(.px-msg-user)").last();
-      const place = reply.getByRole("button", { name: /^Analisi matematica 2, (cap|ch)\. 5$/ });
+      // The other sources chats cite a book with this title too, so its name goes on with what tells the two apart.
+      const place = reply.getByRole("button", { name: /^Analisi matematica 2 · PDF[^,]*, (cap|ch)\. 5$/ });
       await atRest(place);
       // From the keyboard: the place's card quotes the eight passages, stays inside the window and scrolls.
       await place.focus();
@@ -5202,6 +5211,9 @@ async function openState(page: Page, name: string) {
       break;
     }
     case "map-radial-film":
+      // It opens on its main branches; "Apri tutto" shows all of it, with the line in the corner that leads back.
+      await expect(page.locator(".react-flow__node")).toHaveCount(1 + radialFixtures.filmHistory.nodes.filter((node) => node.parent === "root").length);
+      await page.getByRole("button", { name: both("Apri tutto", "Open all") }).click();
       await expect(page.locator(".react-flow__node")).toHaveCount(radialFixtures.filmHistory.nodes.length);
       await expect(page.getByRole("radio", { name: both("Radiale", "Radial") })).toHaveAttribute("aria-checked", "true");
       break;
@@ -5304,6 +5316,10 @@ async function openState(page: Page, name: string) {
     case "exams-import-menu":
       await page.getByRole("button", { name: both("Altro su Esami", "More for Exams") }).click();
       await expect(page.getByRole("menuitem").first()).toBeVisible();
+      break;
+    case "exams-card-menu":
+      await page.locator(".px-exams-menu").first().click();
+      await expect(page.getByRole("menuitem", { name: both("Impostazioni dell'esame", "Exam settings") })).toBeVisible();
       break;
     case "plan-menu":
       await page.locator(".px-exam-head").getByRole("button", { name: both("Altro sull'esame", "More for this exam") }).click();
@@ -6439,7 +6455,7 @@ async function walk(slice: typeof auditRoutes) {
   try {
     for (const language of ["it", "en"] as const)
       for (const theme of ["dark", "light"] as const)
-        for (const width of [1280, 960]) {
+        for (const width of [1280, 960, 640]) {
           if (
             process.env.PYXIS_UI_COMBO &&
             process.env.PYXIS_UI_COMBO !== `${language}-${theme}-${width}`
@@ -6534,6 +6550,7 @@ async function walk(slice: typeof auditRoutes) {
                   name === "library-subject-menu" ||
                   name === "library-empty-subject" ||
                   name === "exams-import-menu" ||
+                  name === "exams-card-menu" ||
                   name === "plan-menu" ||
                   name === "library-menu" ||
                   name === "cards-browser-menu" ||
@@ -6591,6 +6608,8 @@ async function walk(slice: typeof auditRoutes) {
               // Without PYXIS_SHOTS (every CI run) nothing keeps it, and the full-page capture has already ended the animations.
               if (SHOTS) await saveShot(page, `m14/${key}.viewport.png`, { fullPage: false, animations: "disabled" });
               const errors = pageErrors.slice(before);
+              const faint = await faintDisabledButtons(page);
+              if (faint.length) errors.push(`Disabled buttons hard to read: ${faint.join(", ")}`);
               const untranslated = (await page.locator("body").innerText())
                 .match(untranslatedKey)
                 ?.filter((match) => !notKeys.has(match.replace(/\.+$/, "")));
@@ -6719,7 +6738,7 @@ async function walk(slice: typeof auditRoutes) {
 
 // A part gets the share of the old 25 minutes for the whole walk that its states are of the list, at least two minutes.
 const STATES_PER_PART = 80;
-const combos = process.env.PYXIS_UI_COMBO ? 1 : 8;
+const combos = process.env.PYXIS_UI_COMBO ? 1 : 12;
 const parts = Math.max(1, Math.ceil(auditRoutes.length / STATES_PER_PART));
 for (let part = 0; part < parts; part += 1) {
   const slice = auditRoutes.slice(
