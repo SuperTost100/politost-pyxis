@@ -849,6 +849,7 @@ test("First setup: cancelling one tool's install leaves another's sign-in alone,
     held.set("sign-in.hold");
     await clickSettled(page, aiRow(page, "Claude").getByRole("button", { name: /^Accedi (con|a) Claude$/ }));
     const code = steps(page, "Claude").getByRole("textbox", { name: "Codice di accesso" });
+    await expect(steps(page, "Claude").getByRole("status")).toHaveText(/codice/);
     await code.fill("vecchio");
     await button(aiRow(page, "ChatGPT"), "Accedi a ChatGPT").click();
     await button(aiRow(page, "Claude"), "Accedi a Claude").click();

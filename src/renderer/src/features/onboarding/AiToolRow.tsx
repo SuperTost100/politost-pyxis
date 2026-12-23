@@ -368,12 +368,13 @@ function SignInStep({
           ) : null}
           {cancel}
         </div>
-        {signIn.codeForm ? (
-          <div className="px-ai-code">
-            <p>{t("setup.signIn.codeHint")}</p>
-            {signIn.codeForm}
-          </div>
-        ) : null}
+        <div className={signIn.codeForm ? "px-ai-code" : undefined}>
+          {/* Always present, so screen readers announce that a code is asked for. */}
+          <p role="status">
+            {signIn.codeForm ? t("setup.signIn.codeHint") : null}
+          </p>
+          {signIn.codeForm}
+        </div>
       </Step>
     );
 
