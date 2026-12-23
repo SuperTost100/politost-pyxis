@@ -238,7 +238,7 @@ export function WhiteboardPage() {
         sessionStorage.setItem("pyxis-board-file", staged.path);
       } else {
         const saved = await window.pyxis.saveArtifact({
-          filename: "whiteboard.png",
+          filename: `${t("tools.boardFile")}.png`,
           base64: url.split(",")[1]!,
         });
         if (saved === "cancelled") return;

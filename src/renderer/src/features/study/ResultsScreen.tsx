@@ -9,11 +9,14 @@ import { openMakeCards } from "../../components/MakeCardsDialog";
 import { MarkdownView } from "../../components/MarkdownView";
 import { CitedText } from "../../components/CitedText";
 import { openSourceViewer } from "../../components/SourceViewer";
+import { Working } from "../../components/Working";
 import type { RequestOutput } from "@shared/ipc";
 import { currentToolLabel } from "@shared/tool-names";
 import { cutLine } from "../../lib/cutLine";
 import { invoke } from "../../lib/ipc";
+import { useJobs } from "../jobs/queries";
 import { DrillStopped } from "../plans/DrillStopped";
+import { insightRunning } from "../plans/gapList";
 import { useGapDrill } from "../plans/useGapDrill";
 import { useGradeScale, type GradeFormat } from "../../lib/useGradeScale";
 import { questionPoints, stemText, type AnswerSource, type Citation } from "./quizText";
@@ -153,6 +156,9 @@ export function ResultsScreen({
   const deciding = graded && Boolean(review) && outcome.isPending;
   const fallback = outcome.data?.fallback;
   const gap = graded && outcome.data ? drillGap(outcome.data.gaps) : undefined;
+  // The model reads the mistakes after the grade is in: its sentence takes the place of this line.
+  const jobs = useJobs();
+  const reading = Boolean(gap && insightRunning(jobs.data ?? [], null, gap.topicTitle));
   const parts = tally(items);
   // The way back to the exam as a quiet second action, under the step that follows.
   const exam = graded && toExam ? (
@@ -245,7 +251,11 @@ export function ResultsScreen({
             <h3 id={`${titleId}-changes`} className="px-res-changes-title">
               {t("results.changes")}
             </h3>
-            {gap.misconception ? <p className="px-res-changes-text">{gap.misconception}</p> : null}
+            {gap.misconception ? (
+              <p className="px-res-changes-text">{gap.misconception}</p>
+            ) : reading ? (
+              <Working line={t("gaps.reading")} />
+            ) : null}
             <div className="px-res-newstep">
               <Icon name="rotate-ccw" size={18} />
               <div>

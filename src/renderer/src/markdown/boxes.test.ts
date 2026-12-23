@@ -79,10 +79,20 @@ describe("a book's boxes, drawn", () => {
       expect(draw(quote)).toMatch(/Esempio<\/strong><\/header><div class="px-box-body"><p>[Ll]a molla si allunga/);
   });
 
+  it("are drawn when the bold words are the box's own title, as a chat quotes it", () => {
+    for (const quote of ["> **Teorema dell'impulso.** La variazione è uguale all'impulso.", "> **Teorema dell'impulso**: La variazione è uguale all'impulso.", "> **Teorema dell'impulso**\n>\n> La variazione è uguale all'impulso."]) {
+      const html = draw(quote);
+      expect(html).toContain('<blockquote class="px-box is-statement" role="group"');
+      expect(html).toMatch(/px-box-name">Teorema dell(?:'|&#x27;|’)impulso<\/strong><\/header>\s*<div class="px-box-body"><p>La variazione/);
+    }
+    expect(draw("> **Definizione 2.1.** Un insieme è aperto se…")).toContain(`${frame("panel", "Definizione 2.1")}`);
+  });
+
   it("are never made from any other quote, nor from HTML in the text", () => {
     for (const text of [
       "> Una citazione.",
       "> **Teorema** è una parola greca.",
+      "> **Teorema di Rolle** e teorema di Lagrange sono parenti.",
       "> **Nota:** attenzione.",
       "> Il **Teorema:** del confronto",
       "**Teorema:** del confronto",

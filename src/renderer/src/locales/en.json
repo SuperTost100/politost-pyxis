@@ -3535,7 +3535,7 @@
     "effortAuto": "Automatic · {{level}}",
     "effortNone": "Not adjustable",
     "effortFellBack": "This model does not offer {{level}}, so Pyxis uses the automatic level.",
-    "effortAdvice": "Pyxis sets the reasoning effort by task: low for chat and maps, medium for lessons, quizzes, photos and grading, high for building exams and for hard exercises. Pick a level to override it for one task. Models without effort settings run as they are.",
+    "effortAdvice": "Pyxis sets the reasoning effort by task: usually low for maps and flashcards, medium for chat, lessons, quizzes, photos and grading, high for building exams and for hard exercises. Pick a level to override it for one task. Models without effort settings run as they are.",
     "effortLevel": {
       "none": "None",
       "minimal": "Minimal",
@@ -3842,6 +3842,7 @@
     "noModelsPinned": "The models you pinned stay saved."
   },
   "graph": {
+    "file": "graph",
     "title": "Graph",
     "plot": "Plot",
     "invalid": "This formula could not be read.",
@@ -3923,6 +3924,7 @@
     "whiteboardTitle": "Whiteboard",
     "penWidth": "Pen width {{size}}",
     "boardTools": "Drawing tools",
+    "boardFile": "whiteboard",
     "boardFailed": "The drawing could not be saved or attached. Try again.",
     "leaveBody": "The drawing since your last save will be lost."
   },
@@ -4345,7 +4347,7 @@
     "title": "Set up {{name}}",
     "plan": {
       "claude": "Needs a Claude Pro or Max plan.",
-      "codex": "Needs ChatGPT Plus or a higher plan.",
+      "codex": "Needs a ChatGPT account. The free plan gives you a few requests a day, Plus gives you many more.",
       "antigravity": "Works with any Google account. Free accounts have a weekly limit."
     },
     "stepDone": "done",

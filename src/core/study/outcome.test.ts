@@ -73,6 +73,33 @@ describe("attemptOutcome", () => {
     expect(outcome.fallback).toEqual({ from: "Claude Code", to: "Codex", reason: "limit" });
   });
 
+  it("leaves out what an older gap's text says until this attempt's own mistakes have been read", () => {
+    const db = fixture();
+    db.prepare(
+      "INSERT INTO gaps (id, plan_id, topic_id, opened_at, origin, misconception, severity) VALUES ('old', 'plan', 'limits', ?, 'answers', 'Confondi 0·∞ con 0.', 'minor')",
+    ).run(SUBMITTED - 60_000);
+    db.prepare("INSERT INTO gap_answers (gap_id, attempt_id, question_id) VALUES ('old', 'a1', 'q1')").run();
+    // The text is about an earlier quiz, so this one's results don't say it.
+    expect(attemptOutcome(db, "a1").gaps).toEqual([expect.objectContaining({ id: "old", misconception: null })]);
+    // The analysis of this attempt found the same misunderstanding: now the text is about its answers too.
+    db.prepare(
+      "INSERT INTO jobs (id, kind, params_json, state, progress, created_at, updated_at) VALUES ('read', 'gap-insight', ?, 'succeeded', 1, 1, 1)",
+    ).run(JSON.stringify({ planId: "plan", topicId: "limits", attemptId: "a1", analysis: { gapId: "old" } }));
+    expect(attemptOutcome(db, "a1").gaps).toEqual([expect.objectContaining({ id: "old", misconception: "Confondi 0·∞ con 0." })]);
+  });
+
+  it("calls a gap serious exactly when the exam page does", () => {
+    const db = fixture();
+    // The model said minor, and Limiti stands under half the target: the exam page and the path count it as serious.
+    db.prepare(
+      "INSERT INTO gaps (id, plan_id, topic_id, opened_at, origin, severity) VALUES ('g3', 'plan', 'limits', ?, 'answers', 'minor')",
+    ).run(SUBMITTED);
+    db.prepare("INSERT INTO gap_answers (gap_id, attempt_id, question_id) VALUES ('g3', 'a1', 'q1')").run();
+    expect(attemptOutcome(db, "a1").gaps[0]?.severity).toBe("severe");
+    db.prepare("UPDATE plans SET target = 0 WHERE id = 'plan'").run();
+    expect(attemptOutcome(db, "a1").gaps[0]?.severity).toBe("minor");
+  });
+
   it("names a gap's topic when the attempt left that topic's level where it was", () => {
     const db = fixture();
     // Integrali has no answer of this attempt, so its level does not move and it is not among the topics that changed.

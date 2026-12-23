@@ -1823,7 +1823,7 @@ export const requests = {
           id: z.string(),
           topicId: z.string(),
           topicTitle: z.string(),
-          severity: z.enum(["severe", "minor"]).nullable(),
+          severity: z.enum(["severe", "minor"]),
           misconception: z.string().nullable(),
           open: z.boolean(),
         }),

@@ -40,13 +40,24 @@ describe("viewOf", () => {
     }
   });
 
+  it("keeps the whole width of the outermost strokes in sight", () => {
+    const stroke = line([100, 200], [1200, 900]);
+    const size = { width: 600, height: 700 };
+    const view = viewOf([stroke], size, 60);
+    const half = (stroke.width / 2) * view.scale;
+    const [left, top] = drawn(1200, 900, view);
+    expect(left! + half).toBeLessThanOrEqual(size.width + 0.001);
+    expect(top! + half).toBeLessThanOrEqual(size.height + 0.001);
+  });
+
   it("says nothing about the size before the canvas has one", () => {
     expect(viewOf([line([300, 900])], { width: 0, height: 0 }, 60)).toEqual(SAME_SIZE);
   });
 
   it("turns the pointer's place back into the board's, and stops at the canvas's edges", () => {
     const size = { width: 600, height: 700 };
-    const view = viewOf([line([1200, 700])], size, 60);
+    // The line is 4 wide, so its right edge is at 1200.
+    const view = viewOf([line([1198, 700])], size, 60);
     expect(view.scale).toBe(0.5);
     const at = boardPoint({ x: 300, y: 330 }, size, view);
     expect(at).toEqual({ x: 600, y: 600 });

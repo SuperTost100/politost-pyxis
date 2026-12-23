@@ -33,11 +33,19 @@ export const SAME_SIZE: BoardView = { scale: 1, top: 0 };
 export function viewOf(strokes: BoardStroke[], size: BoardSize, toolbar: number): BoardView {
   let right = 0;
   let bottom = 0;
-  for (const stroke of strokes)
+  let half = 0;
+  for (const stroke of strokes) {
+    half = Math.max(half, stroke.width / 2);
     for (const point of stroke.points) {
       right = Math.max(right, point.x);
       bottom = Math.max(bottom, point.y);
     }
+  }
+  // A board that fits keeps its size, also with a stroke right on the edge. One drawn smaller leaves room for its lines' width.
+  if (right > size.width || bottom > size.height) {
+    right += half;
+    bottom += half;
+  }
   const scale = Math.min(
     1,
     right > 0 ? size.width / right : 1,

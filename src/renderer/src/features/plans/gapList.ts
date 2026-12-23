@@ -2,13 +2,13 @@ import type { JobView, RequestOutput } from "../../../../shared/ipc";
 
 type Gaps = RequestOutput<"plans.openGaps">;
 
-/** Whether a `gap-insight` job is reading this exam's answers on the gap's topic, which is what writes its sentence. */
-export function insightRunning(jobs: ReadonlyArray<JobView>, exam: string, topic: string): boolean {
+/** Whether a `gap-insight` job is reading this exam's answers on the gap's topic, which is what writes its sentence. Any exam's when none is named. */
+export function insightRunning(jobs: ReadonlyArray<JobView>, exam: string | null, topic: string): boolean {
   return jobs.some(
     (job) =>
       job.kind === "gap-insight" &&
       (job.state === "queued" || job.state === "running") &&
-      job.exam === exam &&
+      (exam === null || job.exam === exam) &&
       job.topic === topic,
   );
 }

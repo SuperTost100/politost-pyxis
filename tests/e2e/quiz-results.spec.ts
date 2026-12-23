@@ -362,6 +362,33 @@ test("the change in the path shows a gap's later description without a reload on
   }
 });
 
+test("the results say the mistakes are being read, and not what an older quiz's gap said", async () => {
+  test.setTimeout(120_000);
+  const { page, userData, done } = await launch();
+  try {
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    try {
+      db.exec("UPDATE gaps SET opened_at = opened_at - 86400000 WHERE id = 'g-1'");
+      db.prepare("INSERT INTO jobs(id,kind,params_json,state,progress,created_at,updated_at) VALUES('j-insight','gap-insight',?,'running',0,?,?)").run(
+        JSON.stringify({ planId: "p-fis", topicId: "t-kin", attemptId: "a-quiz" }),
+        Date.now(),
+        Date.now(),
+      );
+    } finally {
+      db.close();
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page);
+    const changes = page.locator(".px-res-changes");
+    await expect(changes).toContainText("Pyxis sta leggendo le risposte");
+    await expect(changes).toContainText("Cinematica");
+    await expect(changes).not.toContainText("confondi lo spostamento con la distanza percorsa");
+    if (process.env.PYXIS_SHOTS) await page.screenshot({ path: join(process.env.PYXIS_SHOTS, "results-reading.png") });
+  } finally {
+    await done();
+  }
+});
+
 test("the exam page's cleanup of `?drill=` never lands on the page opened right after it", async () => {
   test.setTimeout(120_000);
   const { page, done } = await launch();

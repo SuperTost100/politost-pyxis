@@ -180,7 +180,7 @@ export function GraphPage() {
         back?.go();
       } else {
         const saved = await window.pyxis.saveArtifact({
-          filename: "graph.png",
+          filename: `${t("graph.file")}.png`,
           base64: dataUrl.split(",")[1]!,
         });
         if (saved === "saved") setNotice(t("graph.saved"));
