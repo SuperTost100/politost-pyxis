@@ -24,7 +24,7 @@ type Lost = {
   sort: boolean;
   total: number;
   waiting: Array<{ id: string; name: string; bytes: number | null }>;
-  added: Array<{ name: string; sourceId: string }>;
+  added: Array<{ name: string; sourceId: string; reused: boolean }>;
   failed: Array<{ name: string; key: string }>;
 };
 
@@ -122,6 +122,23 @@ describe("files an import lost to a shutdown", () => {
     // Asked again, a file that is settled adds nothing.
     expect(await app.again(ids[2]!)).toMatchObject({ ok: true, value: null });
     expect(app.titles()).toHaveLength(3);
+  });
+
+  it("tells a file the import brought in from one that was in the Library before it", async () => {
+    const app = core();
+    const [old, fresh, last] = ["vecchio.txt", "nuovo.txt", "ultimo.txt"].map((name) => app.write(name));
+    addFileGrants([pickedFileGrant(old!)]);
+    const before = (await app.request("sources.import", { path: old })).value.sourceId;
+    app.db().prepare("UPDATE sources SET created_at = created_at - 1000 WHERE id = ?").run(before);
+    const ids = await app.begin([old!, fresh!, last!], { id: "b1", sort: true });
+    await app.request("sources.importSettle", { file: ids[0], sourceId: before });
+    await app.request("sources.import", { path: fresh, file: ids[1], sort: true });
+    app.restart();
+
+    expect((await app.lost())[0]!.added.map((file) => [file.name, file.reused])).toEqual([
+      ["vecchio.txt", true],
+      ["nuovo.txt", false],
+    ]);
   });
 
   it("reads a file only by its record: a path the student did not pick is never written there", async () => {

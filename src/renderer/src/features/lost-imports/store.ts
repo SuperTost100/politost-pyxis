@@ -136,9 +136,10 @@ async function addAgain(client: QueryClient, place: LostPlace): Promise<void> {
   } finally {
     setImportsLeft("lost", 0);
   }
-  // The subjects are chosen as they would have been: also for the files that got in before the import was cut short.
+  // The subjects are chosen as they would have been: also for the files that got in before the import was cut short, but
+  // not for one that was in the Library already, whose subject the student may have stopped Pyxis from choosing.
   const cut = batches.filter((batch) => offer.ids.includes(batch.id) && batch.sort);
-  const sorting = cut.length ? [...added, ...cut.flatMap((batch) => batch.added.map((file) => file.sourceId))] : [];
+  const sorting = cut.length ? [...added, ...cut.flatMap((batch) => batch.added.filter((file) => !file.reused).map((file) => file.sourceId))] : [];
   for (let from = 0; from < sorting.length; from += 2000)
     await invoke("sources.sortSubjects", { sourceIds: sorting.slice(from, from + 2000) }).catch(reportError);
   void client.invalidateQueries({ queryKey: ["sources"] });

@@ -3359,7 +3359,8 @@ export const requests = {
         sort: z.boolean(),
         total: z.number().int(),
         waiting: z.array(z.object({ id: z.string(), name: z.string(), bytes: z.number().nullable() })),
-        added: z.array(z.object({ name: z.string(), sourceId: z.string() })),
+        /** `reused`: the same file was in the Library before this import, so its subject is not this import's to choose. */
+        added: z.array(z.object({ name: z.string(), sourceId: z.string(), reused: z.boolean() })),
         failed: z.array(z.object({ name: z.string(), key: z.string() })),
       }),
     ),

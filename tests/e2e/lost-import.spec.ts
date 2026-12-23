@@ -32,7 +32,7 @@ async function drop(page: Page, paths: string[]) {
 const titles = async (page: Page) =>
   (await page.evaluate(() => window.pyxis.invoke("sources.list", {}))).map((row) => row.title).sort();
 
-/** Writes one text per name, each different, and starts Pyxis with every file held for a while before it goes in. */
+/** Writes one text per name, each different, and starts Pyxis with every file held until `letIn` lets the next one in. */
 async function setUp(names: string[]) {
   const userData = mkdtempSync(join(tmpdir(), "pyxis-lost-import-"));
   const paths = names.map((name) => {
@@ -42,22 +42,29 @@ async function setUp(names: string[]) {
   });
   const start = (delay: string) =>
     launchPyxis({ userData, env: { PYXIS_E2E_FILE: undefined, PYXIS_E2E_READ_DELAY: delay } });
-  const app = await start("sources.preview=2500");
+  const gate = join(userData, "next-file");
+  const app = await start(`sources.preview=each:${gate}`);
   const page = await app.firstWindow();
   await page.getByRole("button", { name: "Salta" }).click();
   await fromChiediToExams(page);
   await toLibrary(page);
-  return { userData, paths, start, app, page };
+  /** Lets the next file in and waits for the Library to hold these. The one after it stays held, however slow the machine. */
+  const letIn = async (expected: string[]) => {
+    writeFileSync(gate, "");
+    await expect.poll(() => titles(page), { timeout: 30000 }).toEqual(expected);
+  };
+  return { userData, paths, start, app, page, letIn };
 }
 
 test("files a crash left out of an import are offered at the next start, and go in without picking them again", async () => {
   test.setTimeout(180000);
-  const { userData, paths, start, app: first, page: before } = await setUp(["limiti", "serie", "derivate", "integrali"]);
+  const { userData, paths, start, app: first, page: before, letIn } = await setUp(["limiti", "serie", "derivate", "integrali"]);
   let app: ElectronApplication | null = first;
   try {
     await drop(before, paths);
     // Two are in and the third is being read when everything stops.
-    await expect.poll(() => titles(before), { timeout: 30000 }).toEqual(["limiti", "serie"]);
+    await letIn(["limiti"]);
+    await letIn(["limiti", "serie"]);
     await killPyxis(app);
 
     app = await start("sources.importLost=1500");
@@ -103,12 +110,12 @@ test("files a crash left out of an import are offered at the next start, and go 
 
 test("lost files set aside wait in Attività across restarts, also when one of them is gone", async () => {
   test.setTimeout(180000);
-  const { userData, paths, start, app: first, page: before } = await setUp(["limiti", "serie", "derivate"]);
+  const { userData, paths, start, app: first, page: before, letIn } = await setUp(["limiti", "serie", "derivate"]);
   let app: ElectronApplication = first;
   let closed = false;
   try {
     await drop(before, paths);
-    await expect.poll(() => titles(before), { timeout: 30000 }).toEqual(["limiti"]);
+    await letIn(["limiti"]);
     // The student agrees to close with files still to add, which counts as cut short too.
     app.on("close", () => {
       closed = true;

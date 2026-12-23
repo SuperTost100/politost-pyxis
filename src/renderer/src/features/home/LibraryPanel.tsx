@@ -293,6 +293,8 @@ export function LibraryPanel({
     // Files added together are one request, which Attività shows as one row.
     const request = { id: crypto.randomUUID(), ...(input.folder ? { folder: input.folder } : {}) };
     const batch = paths.length > 1 ? request : undefined;
+    // Before the list is on record, so a close while core writes it asks too.
+    setImportsLeft(run, paths.length);
     // Core keeps the list and ticks each file off, so the ones a shutdown leaves out are offered at the next start.
     const files = paths.length
       ? await recordImport({ ...request, paths, ...(sortsSubjects ? { sort: true } : {}) })

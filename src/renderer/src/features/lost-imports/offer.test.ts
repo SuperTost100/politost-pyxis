@@ -8,7 +8,7 @@ const batch = (id: string, over: Partial<Batch> = {}): Batch => ({
   sort: false,
   total: 3,
   waiting: [{ id: `${id}-w`, name: `${id}.pdf`, bytes: 10 }],
-  added: [{ name: `${id}-in.pdf`, sourceId: `${id}-s` }],
+  added: [{ name: `${id}-in.pdf`, sourceId: `${id}-s`, reused: false }],
   failed: [],
   ...over,
 });

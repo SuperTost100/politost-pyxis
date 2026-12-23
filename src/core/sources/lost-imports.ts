@@ -88,6 +88,7 @@ type FileRow = {
   sourceId: string | null;
   error: string | null;
   inLibrary: number;
+  reused: number;
 };
 
 /**
@@ -102,8 +103,9 @@ export async function lostImports(db: Database.Database) {
   const rows = db
     .prepare(
       `SELECT f.id, f.batch_id AS batchId, f.path, f.state, f.source_id AS sourceId, f.error,
-              EXISTS(SELECT 1 FROM sources s WHERE s.id = f.source_id AND s.status != 'removed') AS inLibrary
-       FROM import_files f ORDER BY f.batch_id, f.position`,
+              EXISTS(SELECT 1 FROM sources s WHERE s.id = f.source_id AND s.status != 'removed') AS inLibrary,
+              EXISTS(SELECT 1 FROM sources s WHERE s.id = f.source_id AND s.created_at < b.created_at) AS reused
+       FROM import_files f JOIN import_batches b ON b.id = f.batch_id ORDER BY f.batch_id, f.position`,
     )
     .all() as FileRow[];
   const bytes = new Map(
@@ -128,7 +130,9 @@ export async function lostImports(db: Database.Database) {
         .map((row) => ({ id: row.id, name: basename(row.path), bytes: bytes.get(row.id) ?? null })),
       // A file that got in and was deleted since is not said to be there.
       added: mine.flatMap((row) =>
-        row.state === "added" && row.sourceId && row.inLibrary ? [{ name: basename(row.path), sourceId: row.sourceId }] : [],
+        row.state === "added" && row.sourceId && row.inLibrary
+          ? [{ name: basename(row.path), sourceId: row.sourceId, reused: row.reused === 1 }]
+          : [],
       ),
       failed: mine.flatMap((row) => (row.state === "failed" && row.error ? [{ name: basename(row.path), key: row.error }] : [])),
     };
