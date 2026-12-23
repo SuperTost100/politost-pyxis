@@ -46,6 +46,7 @@ import {
   Repeat,
   Search,
   Send,
+  Share,
   Settings,
   Sigma,
   Signature,
@@ -73,6 +74,7 @@ import {
   Lock,
   Pencil,
   Archive,
+  ArchiveRestore,
   ArrowRight,
   Diamond,
   RotateCcw,
@@ -159,6 +161,8 @@ export type IconName =
   | "lock"
   | "pencil"
   | "archive"
+  | "archive-restore"
+  | "share"
   | "arrow-right"
   | "diamond"
   | "rotate-ccw"
@@ -242,6 +246,8 @@ export const ICON_MAP: Record<IconName, LucideIcon> = {
   lock: Lock,
   pencil: Pencil,
   archive: Archive,
+  "archive-restore": ArchiveRestore,
+  share: Share,
   "arrow-right": ArrowRight,
   diamond: Diamond,
   "rotate-ccw": RotateCcw,

@@ -16,7 +16,7 @@ function rows(title: string, list: Array<[string, string | null, string]>, links
 
 /**
  * Seven main branches of very uneven size, three levels below the root, labels of two and three lines, four links
- * across branches. 25 concepts, so it opens unfolded.
+ * across branches. 25 concepts, too many to read at once, so it opens on its main branches.
  */
 export const filmHistory = rows(
   "Storia del cinema",

@@ -815,6 +815,20 @@ test("proposals name their source, a dropped one can no longer be saved, and Pyx
     expect(await cut.evaluate((node) => node.scrollWidth > node.clientWidth), "the long name is cut with an ellipsis").toBe(true);
     expect(await cut.evaluate((node) => getComputedStyle(node).textOverflow)).toBe("ellipsis");
 
+    // With a face left empty Salva waits, and the dialog says why over its buttons, since the card may be out of sight.
+    const front = list.nth(0).getByRole("textbox").first();
+    const save = dialog.getByRole("button", { name: "Salva 3 flashcard" });
+    const why = "Scrivi fronte e retro di ogni flashcard per salvare.";
+    await front.fill("");
+    await expect(save).toBeDisabled();
+    await expect(save).toHaveAccessibleDescription(why);
+    await expect(dialog.getByText(why)).toBeVisible();
+    await animationsSettled(page);
+    await shot(page, "save-waits-light");
+    await front.fill("Primo?");
+    await expect(save).toBeEnabled();
+    await expect(dialog.getByText(why)).toHaveCount(0);
+
     // Finding 5: with the exit slowed down, the dropped card is out of what Salva will save and of its count at once.
     await page.evaluate(() => {
       const real = Element.prototype.animate;

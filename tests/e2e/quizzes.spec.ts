@@ -651,11 +651,14 @@ test("while the later batches of a quiz are written, the answer sheet says what 
       timerMinutes: 10,
     });
     await go(page, `/plans/${planId}/quiz/${topics[0]!.id}?attempt=${quiz.attemptId}`);
-    const count = sheet(page).locator(".px-qz-busy");
-    await expect(count).toContainText("2 domande pronte su 10");
+    await expect(sheet(page).locator(".px-qz-count")).toHaveText("0 di 2 date · 8 in arrivo");
+    // A timed quiz cannot be answered yet, and the line under Consegna says when the clock starts.
+    const reason = sheet(page).getByRole("status");
+    await expect(reason).toHaveText("Potrai rispondere quando tutte le domande saranno pronte. Il tempo parte in quel momento.");
+    await expect(reason.locator(".px-logo-working")).toBeVisible();
     const note = sheet(page).locator(".px-activity-note");
     await expect(note).toHaveText(/^Ci sto ragionando · \d+:\d\d$/);
-    // The count is the live region; the seconds are not.
+    // The reason is the live region; the seconds are not.
     await expect(page.getByRole("status").filter({ hasText: "Ci sto ragionando" })).toHaveCount(0);
     await saveShot(page, "quiz-later-batch-it-light.png", { animations: "disabled" });
     for (const theme of ["light", "dark"] as const) {
@@ -684,11 +687,11 @@ test("open answer: written with formulas, graded by the AI tool after Consegna w
     // While the questions are written, the sheet shows the work in place: the working mark in the question's card, or
     // beside the numbers once some questions are ready, with the ones still to come drawn and Consegna waiting.
     await go(page, `/plans/${planId}/quiz/${topics[0]!.id}?attempt=${quiz.attemptId}`);
-    await expect(page.locator(".px-qz-sheet .px-working-slot, .px-qz-busy").first()).toBeVisible();
+    await expect(page.locator(".px-qz-sheet .px-working-slot, .px-qz-reason .px-logo-working").first()).toBeVisible();
     const waiting = page.locator(".px-qz-num.is-waiting");
     await expect(waiting.first()).toBeVisible();
     await expect(sheet(page).getByRole("button", { name: "Consegna", exact: true })).toBeDisabled();
-    await expect(sheet(page)).toContainText("Potrai consegnare quando tutte le domande saranno pronte.");
+    await expect(sheet(page)).toContainText(/Sto scrivendo le (ultime \d+ )?domande: potrai consegnare quando sono pronte\./);
     await saveShot(page, "quiz-writing-it-light.png", { animations: "disabled" });
     // A number still to come is text the student reads, so it keeps 4.5:1 in both themes. The release loop met these
     // numbers only when its first answer beat the rest of the questions; here they are on screen on purpose.

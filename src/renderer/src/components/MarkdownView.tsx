@@ -1,8 +1,9 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { stripCheckFences, type AnchoredCheck, type MathCheck } from "@shared/math-check";
-import { createContext, isValidElement, memo, useContext, useMemo, type ReactNode } from "react";
+import { createContext, isValidElement, memo, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import { checkQuery, textClaims } from "../lib/mathChecks";
+import { reachScrollingFormulas } from "../lib/scrollingFormulas";
 import { citedPassage, type KnownPassage } from "../markdown/citations";
 import { KnownPassages } from "../markdown/knownPassages";
 import { rehypeBoxes } from "../markdown/boxes";
@@ -220,8 +221,11 @@ export const MarkdownView = memo(function MarkdownView({
     [source],
   );
 
+  const text = useRef<HTMLDivElement>(null);
+  useEffect(() => (text.current ? reachScrollingFormulas(text.current) : undefined), [tree]);
+
   return (
-    <div className={["px-markdown", `is-${variant}`].join(" ")}>
+    <div ref={text} className={["px-markdown", `is-${variant}`].join(" ")}>
       <Scope.Provider value={scope}>{tree}</Scope.Provider>
     </div>
   );

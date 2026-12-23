@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import type { RequestInput, RequestOutput } from "@shared/ipc";
 import { useTranslation } from "react-i18next";
 import { Navigate, useLocation, useNavigate } from "react-router";
-import { RadioRows } from "../../components/Controls";
+import { ButtonReason } from "../../components/ButtonReason";
+import { RadioRows, Reveal } from "../../components/Controls";
 import { Notice } from "../../components/Notice";
 import { StepLines } from "../../components/StepLines";
 import { StudyLayout } from "../study/StudyBar";
@@ -236,6 +237,7 @@ function Guided({ seed }: { seed: WizardSeed }) {
       type="primary"
       shape="round"
       disabled={creating || !toDraftTopics(nodes).length}
+      aria-describedby={toDraftTopics(nodes).length ? undefined : "guided-create-why"}
       onClick={() => void create()}
     >
       {t("wizard.create")}
@@ -406,6 +408,11 @@ function Guided({ seed }: { seed: WizardSeed }) {
                   setExpanded((list) => [...new Set([...list, parent])]);
               }}
             />
+            {toDraftTopics(nodes).length ? null : (
+              <Reveal>
+                <ButtonReason id="guided-create-why">{t("wizard.guided.needsTopic")}</ButtonReason>
+              </Reveal>
+            )}
             {error ? (
               <Notice tone={failure?.missing ? "warning" : "danger"} action={failure?.action}>
                 {failure?.action ? failure.text : t(error, { defaultValue: t("wizard.guided.failed") })}

@@ -209,3 +209,54 @@ test("a refused link is said in the add dialog only, and goes when the dialog cl
     removeTestFolder(userData);
   }
 });
+
+test("quitting while core still writes down the picked files asks first too", async () => {
+  test.setTimeout(120000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-library-quit-picked-"));
+  const file = join(userData, "limiti.txt");
+  writeFileSync(file, "Appunti sui limiti. Una successione converge quando ha un limite finito.\n");
+  const gate = join(userData, "recorded");
+  const app = await launchPyxis({
+    userData,
+    env: { PYXIS_E2E_FILE: file, PYXIS_E2E_READ_DELAY: `sources.importBegin=until:${gate}` },
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await toLibrary(page);
+    await app.evaluate(({ dialog, ipcMain }) => {
+      const seen = globalThis as unknown as { asked: string[]; answer: number; left: number };
+      seen.asked = [];
+      seen.left = 0;
+      ipcMain.on("sources:importing", (_event, left: number) => {
+        seen.left = left;
+      });
+      seen.answer = 0;
+      dialog.showMessageBox = (async (...args: unknown[]) => {
+        seen.asked.push((args.at(-1) as { message: string }).message);
+        return { response: seen.answer, checkboxChecked: false };
+      }) as typeof dialog.showMessageBox;
+    });
+    await page.getByRole("button", { name: "Aggiungi fonti", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Aggiungi fonti" });
+    await dialog.getByRole("button", { name: "Scegli i file", exact: true }).click();
+    // Core has not answered yet, and main already knows a file is on its way in.
+    await expect.poll(() => app.evaluate(() => (globalThis as unknown as { left: number }).left)).toBe(1);
+    await app.evaluate(({ app }) => app.quit());
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked))
+      .toEqual(["Pyxis sta ancora aggiungendo una fonte"]);
+    writeFileSync(gate, "");
+    await expect.poll(() => page.evaluate(async () => (await window.pyxis.invoke("sources.list", {})).length)).toBe(1);
+  } finally {
+    // The question must not hold the close of a test that failed before the file was in.
+    await app
+      .evaluate(() => {
+        (globalThis as unknown as { answer: number }).answer = 1;
+      })
+      .catch(() => undefined);
+    await app.close().catch(() => undefined);
+    removeTestFolder(userData);
+  }
+});

@@ -415,6 +415,7 @@ export function listSources(db: Database.Database) {
   const rows = db
     .prepare(
       `SELECT sources.id, title, kind, status, blob_sha AS blobSha, origin_url AS originUrl, fetched_at AS fetchedAt,
+         sources.created_at AS addedAt,
          ${latestDocument("sources.id")} AS documentId,
          (SELECT count(*) FROM plan_sources ps WHERE ps.source_id = sources.id) AS planCount,
          EXISTS (SELECT 1 FROM plan_sources ps WHERE ps.source_id = sources.id AND ps.role = 'past_paper') AS pastPaper,
@@ -437,6 +438,7 @@ export function listSources(db: Database.Database) {
     blobSha: string | null;
     originUrl: string | null;
     fetchedAt: number | null;
+    addedAt: number;
     documentId: string | null;
     planCount: number;
     pastPaper: number;
@@ -450,13 +452,10 @@ export function listSources(db: Database.Database) {
     linkedPath: string | null;
     folderKinds: string | null;
   }>;
-  // The last page a document's passages point at: its length, for the rule that tells a book from a handout.
-  const lastPage = db.prepare(
-    `SELECT MAX(CAST(json_extract(locator_json, '$.page') AS INTEGER)) FROM passages WHERE document_id = ?`,
-  );
+  const lastPage = lastPageReader(db);
   // The figure is the one the source panel shows for the current version, not a count of passages or of saved versions.
   return rows.map(({ documentId, linkedFolderId, linkedMissingAt, linkedRoot, linkedPath, folderKinds, pastPaper, chosenKind, ...source }) => {
-    const pages = documentId ? pageCount(lastPage.pluck().get(documentId)) : null;
+    const pages = documentId ? lastPage(documentId) : null;
     const kindChosen = isFileKind(chosenKind);
     return {
     ...source,
@@ -482,6 +481,14 @@ export function listSources(db: Database.Database) {
         : null,
   };
   });
+}
+
+/** Reads the last page a document's passages point at: its length, for the rule that tells a book from a handout. */
+export function lastPageReader(db: Database.Database): (documentId: string) => number | null {
+  const lastPage = db
+    .prepare(`SELECT MAX(CAST(json_extract(locator_json, '$.page') AS INTEGER)) FROM passages WHERE document_id = ?`)
+    .pluck();
+  return (documentId) => pageCount(lastPage.get(documentId));
 }
 
 /** A stored page number as a count, or null when the document has no pages. */

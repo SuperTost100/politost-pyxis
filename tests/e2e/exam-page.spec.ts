@@ -389,8 +389,10 @@ async function shootZoomedWindow(app: ElectronApplication, name: string) {
   writeFileSync(path, Buffer.from(png, "base64"));
 }
 
-// 960 px is the smallest window; at 200% zoom its page is 480 CSS pixels wide.
+// 640 px is the smallest window; a window of 960 px at 200% zoom has a page 480 CSS pixels wide.
 const narrowCases = [
+  { name: "640 px", width: 640, zoom: 1, text: "md" },
+  { name: "640 px, large text", width: 640, zoom: 1, text: "lg" },
   { name: "960 px", width: 960, zoom: 1, text: "md" },
   { name: "960 px, 200% zoom", width: 960, zoom: 2, text: "md" },
   { name: "1280 px, 200% zoom", width: 1280, zoom: 2, text: "md" },

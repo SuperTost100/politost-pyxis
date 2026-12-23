@@ -262,6 +262,7 @@ export function MakeCardsDialog() {
       outside={working ? "none" : "auto"}
       onClose={close}
       actions={actions}
+      reason={step === "review" && incomplete ? t("makeCards.incomplete") : undefined}
     >
       {shown ? (
         <div className="px-mc-body">
