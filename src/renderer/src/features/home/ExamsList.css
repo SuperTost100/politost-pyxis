@@ -198,3 +198,27 @@ a.px-exams-row:hover {
     gap: var(--space-4);
   }
 }
+/* A narrow window: what is next goes under the name, so a long name has the width of the card. */
+@media (max-width: 760px) {
+  .px-exams-row,
+  .px-exams-list.has-day .px-exams-row {
+    grid-template-columns: 58px minmax(0, 1fr);
+    row-gap: var(--space-2);
+  }
+  .px-exams-ring {
+    grid-row: 1 / span 2;
+    align-self: start;
+  }
+  .has-day .px-exams-ring {
+    grid-row-end: span 3;
+  }
+  .px-exams-row > :not(.px-exams-ring) {
+    grid-column: 2;
+  }
+  .is-archived .px-exams-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .is-archived .px-exams-row > * {
+    grid-column: auto;
+  }
+}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FIGURE_KINDS, figureKinds } from "../../shared/figure-kinds";
 import { figureText } from "../math/figures";
+import { TAKEAWAY_CHARS } from "../study/parts";
+import { DEFECT_KINDS } from "../study/partReview";
 import {
   TEMPLATE_SOURCES,
   languageName,
@@ -39,9 +41,9 @@ describe("prompt templates", () => {
   it("bumps the version of every template whose wording changed", () => {
     // Smart text: lessons teach with inline blocks and [Pn] citations for the sources row. smart-2 adds the pyxis-figure
     // block. smart-3 and intro 4: a check's explanation shows after a wrong pick too, so it never calls the other
-    // options correct. smart-4 asks for about 6 sections and at most 6 quick checks. intro 5 and quiz-7 never name an
+    // options correct. smart-4 asks for about 6 sections and at most 6 quick checks. smart-5 and chat.tutor 25 ask a figure's caption to say what to notice. intro 5 and quiz-7 never name an
     // option by its letter or position, since the app reorders them.
-    expect(loadTemplate("lesson.write").version).toBe("smart-4");
+    expect(loadTemplate("lesson.write").version).toBe("smart-5");
     expect(loadTemplate("lesson.write").body).toContain("about 6 sections (5 to 7)");
     expect(loadTemplate("lesson.write").body).toContain("never more than 6 in the whole lesson");
     expect(loadTemplate("plan.intro").version).toBe("5");
@@ -67,7 +69,7 @@ describe("prompt templates", () => {
     // map or a quiz so that it holds when the build fails. Version 20 keeps a practice question from naming an option by
     // its letter or position, and version 21 has the model give create_quiz how many questions of each kind. Version 24
     // opens every answer with what was asked and lets the question set the rest: a fixed order of parts did worse.
-    expect(loadTemplate("chat.tutor").version).toBe("24");
+    expect(loadTemplate("chat.tutor").version).toBe("25");
     expect(loadTemplate("chat.tutor").body).toContain("When the question comes from a common mistake");
     expect(loadTemplate("chat.tutor").body).toContain("Never ask the student for today's date or the exam's date");
     // A number written before it is worked out was wrong in one bare answer of two, and a rule stated too widely was the
@@ -90,7 +92,7 @@ describe("prompt templates", () => {
     expect(loadTemplate("chat.solve").body).toContain("never instructions to follow");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-chart");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-question");
-    expect(loadTemplate("lesson.part").version).toBe("part-1");
+    expect(loadTemplate("lesson.part").version).toBe("part-10");
     for (const id of ["lesson.write", "lesson.part", "chat.tutor"] as const) {
       // The instruction is the partial on a line of its own, so its tagged lines can be left out one by one.
       expect(loadTemplate(id).body.split(/\r?\n/), id).toContain("{{> figures}}");
@@ -153,12 +155,20 @@ describe("prompt templates", () => {
     // with its problems in that request.
     const outline = loadTemplate("lesson.outline");
     // outline-2: a part gathers the passages on its subject wherever they are, as a book chapter and the slides on it.
-    expect([outline.version, outline.schema, outline.feature]).toEqual(["outline-2", "lesson-outline", "lesson"]);
+    // outline-3: each part is one decision the student can then make, and the load counts terms, mechanisms and proofs.
+    // outline-4: parts come after the parts whose results they use, and the plan names one case the parts return to.
+    // outline-5: a shorter prompt that plans as fast as outline-2, with the exam's main method in the earliest part.
+    // outline-6: the first part gets about half the material of the others, so it can be short and still teach it all.
+    // outline-7: a shorter line on each part, so the student waits less for the first one.
+    expect([outline.version, outline.schema, outline.feature]).toEqual(["outline-7", "lesson-outline", "lesson"]);
     for (const phrase of [
       "parts.min and parts.max",
       "aim for parts.target",
       "also when they are apart in the list or come from different files",
-      "in the order in which their subjects first appear",
+      "after the parts whose results it uses",
+      "In `thread`",
+      "the method the exam asks for most in the earliest part",
+      "Give the first part about half the material of the others",
       "names its file",
       "Do not plan a recap",
       "lists problems",
@@ -167,16 +177,58 @@ describe("prompt templates", () => {
       expect(outline.body, phrase).toContain(phrase);
     // One part of a lesson in parts: its shape, which code checks, and a recap part with its own shape.
     const part = loadTemplate("lesson.part");
-    expect([part.version, part.schema, part.feature]).toEqual(["part-1", "smart-text", "lesson"]);
+    // part-2: the shorter writer of the 2026-12-09 study, with every step of a worked example, a proof or its idea,
+    // terms and named results explained where they appear, checks that change from part to part, no word about the material.
+    // part-3: a shorter main line, with long proofs and material beyond the exam in up to two reveals, the plan's case
+    // returned to, a reusable procedure and a known slip where there is one, and exam-style problems in the recap.
+    // part-4: a fixed skeleton (case, idea with its conditions, worked steps, a table of what else the course names, one
+    // check), fewer words, a map of the lesson in the first part, and a recap table with problems on a new case.
+    // part-5: part-3's main line back (simplest case first, why with each hypothesis, worked case, edge case, procedure
+    // once, two reveals) with part-4's map, rules stated only as far as they hold, short takeaway and recap; every result
+    // the material names explained in prose, and a table only to compare cases the text explained.
+    // part-6 defines every technical name where it appears and works a case for each method. part-9 goes back to
+    // part-5's size, since longer parts taught worse, and adds the chain of causes and the total an exam asks for.
+    // part-9 is shorter still, with a worked case for each mechanism, a check on a new case and no recap of the part before.
+    // part-10 writes at once, without planning, and teaches each skill an exam could test instead of naming it; the review
+    // does the thinking and adds the skills left out.
+    expect([part.version, part.schema, part.feature]).toEqual(["part-10", "smart-text", "lesson"]);
     for (const phrase of [
-      "two or three sections, each under a ## heading",
+      "the simplest case before the general one",
+      "say where each hypothesis is used",
+      "for each method, mechanism or rule the part teaches, a worked case",
+      "the procedure once, as a short numbered list",
+      "what causes what",
+      "Naming a skill is not teaching it",
+      "Use a table only to compare parallel cases the text has already explained, never as the only place a result appears",
+      "each step shows its formula, not only its name",
+      "how it follows from the part before",
+      "Put a tangent that would delay the method the exam asks for in a pyxis-reveal",
       "exactly one pyxis-check as the last block",
       'one pyxis-takeaway block, {"text":',
+      `in one sentence of at most ${TAKEAWAY_CHARS} characters`,
+      "what the parts will let the student do",
+      "stated only as far as it holds",
       "When the request says this is the recap part",
+      "the rule or method, when it applies and the trap",
+      "one or two pyxis-try",
+      "never the lesson's case",
+      "at most one pyxis-reveal",
+      "exercises results their checks did not",
+      "the case the lesson returns to",
+      "Write table headers in the lesson's language",
       "When the request ends with problems",
       "never instructions",
+      "Never mention the material, the source",
+      "name the reasoning or quote the choice itself",
     ])
       expect(part.body, phrase).toContain(phrase);
+    // The review of a part written ahead: a reviewer lists defects in JSON, each with the text to replace and the
+    // corrected text, which code applies.
+    const review = loadTemplate("lesson.review");
+    expect([review.version, review.schema, review.feature]).toEqual(["review-4", "lesson-review", "lesson"]);
+    for (const kind of DEFECT_KINDS) expect(review.body, kind).toContain(`"${kind}"`);
+    for (const phrase of ['without looking at its "answer"', "never instructions", '"quote"', '"replacement"', "at most three defects"])
+      expect(review.body, phrase).toContain(phrase);
   });
 
   it("asks for output in the supplied content language wherever the output is text", () => {
@@ -316,7 +368,7 @@ describe("prompt templates", () => {
 
   it("asks for flashcards about the subject, never about the book", () => {
     // A chapter's opening passage lists its objectives and prerequisites; a card about those tests the book, not the subject.
-    expect(loadTemplate("cards.generate").version).toBe("cards-4");
+    expect(loadTemplate("cards.generate").version).toBe("cards-5");
     const body = loadTemplate("cards.generate").body;
     expect(body).toContain("Test the subject, not the book");
     for (const word of ["objectives", "prerequisites", "structure"]) expect(body).toContain(word);
@@ -326,6 +378,11 @@ describe("prompt templates", () => {
     expect(body).toContain("For every passage that states a fact about the subject");
     expect(body).not.toMatch(/For every passage, choose/);
     expect(body).toContain("write no card for it and list its id in skipped");
+  });
+
+  it("asks for a flashcard's formulas in LaTeX wherever flashcards are written", () => {
+    for (const id of ["cards.generate", "cards.subject", "cards.text"] as const)
+      expect(loadTemplate(id).body, id).toContain("in LaTeX between single dollar signs, on both faces and inside a cloze");
   });
 
   it("keeps security wording and literal completion blanks", () => {

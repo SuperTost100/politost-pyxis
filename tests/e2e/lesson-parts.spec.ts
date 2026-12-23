@@ -16,10 +16,10 @@ import { saveShot } from "./shots";
 // that is not ready yet, a write that fails and Riprova, the recap, a topic of one part, a part without an AI tool, and
 // the keys and the narrow window's list.
 
-/** Eight passages of about 3,000 characters: a topic of about 24,000, which Pyxis plans in 3 to 5 parts. */
+/** Eight passages of about 3,600 characters: a topic of about 29,000, which Pyxis plans in 3 or 4 parts. */
 const passages = Array.from({ length: 8 }, (_, i) => ({
   id: `pa-${i + 1}`,
-  text: `Passaggio ${i + 1} del capitolo sulle funzioni di più variabili. `.repeat(46),
+  text: `Passaggio ${i + 1} del capitolo sulle funzioni di più variabili. `.repeat(62),
   section: `2.${Math.floor(i / 2) + 1}`,
 }));
 

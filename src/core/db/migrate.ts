@@ -642,6 +642,9 @@ CREATE TABLE import_files (
 );
 CREATE INDEX import_files_batch ON import_files(batch_id, position);`,
   },
+  // The concrete case a lesson's parts return to, as its outline named it. NULL for every outline planned before it, and
+  // for one cut by code or a reply that named none: its parts are written without one.
+  { version: 43, sql: `ALTER TABLE lesson_outlines ADD COLUMN thread TEXT;` },
 ] satisfies Array<{
   version: number;
   sql: string;

@@ -12,6 +12,19 @@ import { selectionFor } from "../engine/selection";
 import { figureFixer, figureRunner, type FigureRunner } from "../math/figures";
 import { interestsLine } from "../profile/context";
 import { cacheKey, itemBody, loadLessonById, saveLesson } from "./lesson";
+import { isSelfTalk, textFlaws, type TextFlaw } from "./partChecks";
+import {
+  PART_REVIEW,
+  REVIEW_MS,
+  applyDefects,
+  notReviewed,
+  reviewReply,
+  reviewRequest,
+  reviewSystem,
+  withTakeaway,
+  type PartReview,
+  type ReviewReply,
+} from "./partReview";
 import {
   CONTEXT_CHARS,
   lessonSystem,
@@ -28,10 +41,10 @@ import {
 // A topic's lesson in short parts: how many parts, the plan of them (the outline) and its checks, then writing one part
 // and checking its shape. The job that writes a part, and the rule that keeps it to one part ahead, are in partJobs.ts.
 
-/** A topic with at most this many characters of material is one part, made with no planning call. */
+/** A topic weighing at most this many characters (`passageLoad`) is one part, made with no planning call. */
 export const ONE_PART_CHARS = 7_000;
 /** The material one teaching part aims at: the target number of parts is the topic's characters over this, rounded. */
-export const PART_CHARS = 6_000;
+export const PART_CHARS = 7_500;
 /** Fewest and most teaching parts of a planned topic. The cap keeps a long topic from becoming 20 parts. */
 export const MIN_PARTS = 2;
 export const MAX_PARTS = 8;
@@ -51,6 +64,8 @@ export const ESTIMATE_CHARS_PER_MINUTE = 1_500;
 export const ESTIMATE_EXTRA_MINUTES = 3;
 export const ESTIMATE_MIN_MINUTES = 4;
 export const ESTIMATE_MAX_MINUTES = 8;
+/** Longest thread case kept from the plan: one sentence. */
+export const THREAD_CHARS = 300;
 /** The recap's minutes until it is written. */
 export const RECAP_MINUTES = 4;
 /** The fallback prefers a cut where the section changes when the part is within this share of its target size. */
@@ -74,7 +89,7 @@ export function partBounds(chars: number, passages: number): PartBounds | null {
   return {
     target,
     min: Math.max(MIN_PARTS, target - PART_SLACK),
-    max: Math.min(most, target + PART_SLACK),
+    max: target,
   };
 }
 
@@ -87,7 +102,23 @@ export function estimateMinutes(chars: number): number {
   );
 }
 
-/** The planning call's reply. The first property is `lessonParts`, so the recorded engine answers it by name. */
+// The weight of a passage for planning: its characters, plus some for formulas and proofs, which take longer to teach
+// than prose of the same length. At most a quarter more than its characters.
+const MATH_SPAN = /\$[^$\n]+\$/g;
+const MATH_OP = /\\(?:int|sum|frac|tfrac|lim|prod|sqrt|partial|nabla|infty|le|ge|neq|to|rightarrow|longrightarrow)\b/g;
+const PROOF_CUE = /\b(?:teorema|dimostrazione|lemma|corollario|proposizione|theorem|proof|corollary|proposition)\b/gi;
+
+/** A passage's weight in characters: dense formulas and proofs count more than plain prose. */
+export function passageLoad(text: string): number {
+  const extra =
+    (text.match(MATH_SPAN)?.length ?? 0) * 4 + (text.match(MATH_OP)?.length ?? 0) * 5 + (text.match(PROOF_CUE)?.length ?? 0) * 35;
+  return text.length + Math.min(Math.round(text.length * 0.25), extra);
+}
+
+/**
+ * The planning call's reply. The first property is `lessonParts`, so the recorded engine answers it by name. `thread` is
+ * one concrete case the parts can return to; a reply without it is still a plan.
+ */
 export const outlineReply = z.object({
   lessonParts: z
     .array(
@@ -99,6 +130,7 @@ export const outlineReply = z.object({
     )
     .min(1)
     .max(MAX_PARTS + PART_SLACK),
+  thread: z.string().trim().optional(),
 });
 export type OutlineReply = z.infer<typeof outlineReply>;
 
@@ -117,13 +149,13 @@ const foldTitle = (title: string) => title.normalize("NFC").toLocaleLowerCase().
  * A part may gather passages that are apart. A topic often holds several files on the same subjects (a book chapter,
  * then the course slides on that chapter), and parts cut only from runs of neighbouring passages would teach the
  * slides' subjects again after the book's. So what an accepted outline holds is: every passage in exactly one part,
- * each part's passages in reading order, and the parts ordered by their first passage, where their subject first
- * appears.
+ * each part's passages in reading order, and the parts in the reply's order, which puts a part after the parts whose
+ * results it uses.
  *
  * Repairs: an unknown label is dropped; a passage in two parts stays in the first part that lists it; a part's passages
- * are sorted into reading order and the parts by their first passage; a part left with no passage is dropped; a passage
- * in no part joins the part of the nearest earlier passage, or the first part. Rejections: fewer than `min` or more than
- * `max` parts after the repairs, and an empty or repeated title.
+ * are sorted into reading order; a part left with no passage is dropped; a passage in no part joins the part of the
+ * nearest earlier passage, or the first part. Rejections: fewer than `min` or more than `max` parts after the repairs,
+ * and an empty or repeated title.
  */
 export function checkOutline(
   reply: OutlineReply,
@@ -142,8 +174,6 @@ export function checkOutline(
     }
   });
   const parts = listed.filter((part) => part.indexes.length > 0);
-  for (const part of parts) part.indexes.sort((a, b) => a - b);
-  parts.sort((a, b) => a.indexes[0]! - b.indexes[0]!);
   let previous = parts[0];
   for (let index = 0; previous && index < passageIds.length; index++) {
     const part = owner.get(index);
@@ -212,7 +242,7 @@ function headingTitle(section: string): string {
 /**
  * Cuts a topic into at most `count` parts without a model. Unlike a model's outline, each part is a run of neighbouring
  * passages, because code cannot tell which passages of two files treat the same subject. It walks the passages in
- * reading order and closes a part once it holds its share of what is left, never splitting a passage and never leaving
+ * reading order and closes a part once it holds its share of what is left, by weight (`passageLoad`), never splitting a passage and never leaving
  * a part empty. Within
  * `SECTION_SLACK` of that share it cuts where the section changes instead. Each part is titled with the heading of its
  * first passage, or "Parte N" ("Part N") when it has none, and a repeated title gets its number, as in "Intorni (2)".
@@ -228,8 +258,9 @@ export function fallbackOutline(passages: readonly OutlinePassage[], count: numb
     starts.push(passage.section !== null && passage.section !== heading);
     heading = passage.section ?? heading;
   }
+  const loads = passages.map((passage) => passageLoad(passage.text));
   const groups: OutlinePassage[][] = [];
-  let left = passages.reduce((sum, passage) => sum + passage.text.length, 0);
+  let left = loads.reduce((sum, load) => sum + load, 0);
   let current: OutlinePassage[] = [];
   let size = 0;
   let share = left / most;
@@ -237,7 +268,7 @@ export function fallbackOutline(passages: readonly OutlinePassage[], count: numb
     let grown = size;
     for (let index = from; index < passages.length; index++) {
       if (index > from && starts[index]) return true;
-      grown += passages[index]!.text.length;
+      grown += loads[index]!;
       if (grown > share * (1 + SECTION_SLACK)) return false;
     }
     return false;
@@ -255,7 +286,7 @@ export function fallbackOutline(passages: readonly OutlinePassage[], count: numb
       share = left / (most - groups.length);
     }
     current.push(passage);
-    size += passage.text.length;
+    size += loads[index]!;
   });
   groups.push(current);
   const used = new Set<string>();
@@ -394,6 +425,8 @@ export type Outline = {
   origin: "model" | "fallback" | "single";
   wording: string | null;
   replacesItemId: string | null;
+  /** The concrete case the parts return to, or null for a plan without one. */
+  thread: string | null;
   passageKey: string;
   createdAt: number;
   /** In reading order, the recap last. */
@@ -409,7 +442,7 @@ export function passageKey(passageIds: readonly string[]): string {
 
 /** A topic's live outline, found through the partial unique index `lesson_outlines_live`. */
 export const LIVE_OUTLINE_SQL = `SELECT id, plan_id AS planId, topic_id AS topicId, origin, wording,
-  replaces_item_id AS replacesItemId, passage_key AS passageKey, created_at AS createdAt
+  replaces_item_id AS replacesItemId, thread, passage_key AS passageKey, created_at AS createdAt
   FROM lesson_outlines WHERE topic_id = ? AND retired_at IS NULL`;
 
 /**
@@ -478,6 +511,7 @@ export function liveOutline(db: Database.Database, topicId: string): Outline | n
 type Plan = {
   origin: Outline["origin"];
   parts: PlannedPart[];
+  thread?: string;
   engine?: { provider: string; model: string };
 };
 
@@ -515,9 +549,9 @@ function saveOutline(
           | undefined) ?? null)
       : null;
     db.prepare(
-      `INSERT INTO lesson_outlines (id, plan_id, topic_id, passage_key, origin, replaces_item_id, engine_provider, model_id,
-         model_source, prompt_template, prompt_version, grounding, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO lesson_outlines (id, plan_id, topic_id, passage_key, origin, replaces_item_id, thread, engine_provider,
+         model_id, model_source, prompt_template, prompt_version, grounding, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       input.planId,
@@ -525,6 +559,7 @@ function saveOutline(
       passageKey(passages.map((passage) => passage.id)),
       plan.origin,
       replaces,
+      plan.thread ? cutText(plan.thread, THREAD_CHARS) : null,
       plan.engine?.provider ?? null,
       plan.engine?.model ?? null,
       plan.engine ? "reported" : null,
@@ -616,8 +651,10 @@ export async function planParts(db: Database.Database, input: PlanPartsInput): P
   const passages = outlinePassages(db, input.topicId);
   const language = planLanguage(db, input.planId);
   const passageIds = passages.map((passage) => passage.id);
-  const chars = passages.reduce((sum, passage) => sum + passage.text.length, 0);
-  const bounds = partBounds(chars, passages.length);
+  const bounds = partBounds(
+    passages.reduce((sum, passage) => sum + passageLoad(passage.text), 0),
+    passages.length,
+  );
   if (!bounds)
     return saveOutline(db, input, passages, { origin: "single", parts: [{ title: topic.title, about: "", passageIds }] }, language);
   const fallback = () =>
@@ -654,7 +691,12 @@ export async function planParts(db: Database.Database, input: PlanPartsInput): P
         db,
         input,
         passages,
-        { origin: "model", parts: checked.parts, engine: { provider: result.provider, model: result.model } },
+        {
+          origin: "model",
+          parts: checked.parts,
+          thread: (result.data as OutlineReply).thread,
+          engine: { provider: result.provider, model: result.model },
+        },
         language,
       );
     problems = checked.problems;
@@ -668,15 +710,28 @@ export async function planParts(db: Database.Database, input: PlanPartsInput): P
 
 /** Teaching sections a part must have, and the recap's one. */
 export const PART_SECTIONS = { min: 2, max: 3 } as const;
-/** Words of a teaching part. The prompt asks for at most 1,200; the check leaves some room above that. */
-export const PART_WORDS = { min: 250, max: 1_400 } as const;
+/**
+ * Words of a teaching part, as `partWords` counts them, so a reveal's hidden answer is not counted. The prompt asks for
+ * at most `PART_WORDS_ASKED`; the check leaves some room above that.
+ */
+export const PART_WORDS = { min: 150, max: 1000 } as const;
+export const PART_WORDS_ASKED = 800;
 /** What a second reply may still be: sections and words a page can show, though off the shape asked for. */
 export const LENIENT_SECTIONS = { min: 1, max: 4 } as const;
 export const LENIENT_WORDS = 2_000;
-/** Longest takeaway, which becomes the part's two-line summary. */
-export const SUMMARY_CHARS = 300;
+/**
+ * The takeaway becomes the part's summary. The prompt asks for at most `TAKEAWAY_CHARS`; one up to `SUMMARY_CHARS` is
+ * kept whole, since a model counts characters badly and math markup is long. A longer one is sent back on the first
+ * reply, and on the second loses its last sentences, never part of one.
+ */
+export const TAKEAWAY_CHARS = 160;
+export const SUMMARY_CHARS = 400;
 /** Questions of the recap part's closing pyxis-recap. */
 export const RECAP_QUESTIONS = 3;
+/** Most pyxis-reveal blocks in a teaching part, where a long proof or an aside waits until the student opens it. */
+export const PART_REVEALS = 2;
+/** Most pyxis-try blocks in the recap: mixed exam-style problems before its pyxis-recap. */
+export const RECAP_TRIES = 2;
 /** A written part's minutes: its words at this pace, plus one for the question, kept in bounds. */
 export const WORDS_PER_MINUTE = 200;
 export const PART_MIN_MINUTES = 2;
@@ -689,6 +744,8 @@ export const MATERIAL_HEADING_CHARS = OUTLINE_LABEL_CHARS;
 const HEADING_CHARS = 120;
 /** The topic's title and a part's line on what it teaches, as the request lists them. */
 const TOPIC_CHARS = 200;
+/** Section headings of the material listed for each other part. */
+const OWNED_HEADINGS = 6;
 /** Material a section rewrite keeps room for before it shortens the part it sends. */
 const SECTION_MATERIAL_CHARS = 4_000;
 const ABOUT_CHARS = 200;
@@ -745,6 +802,8 @@ export type PartShapeContext = {
   headings: readonly string[];
   /** The second reply: accept what a page can show instead of asking again. */
   last: boolean;
+  /** The review follows and corrects the text's flaws in place, so they do not send the reply back. */
+  reviewed?: boolean;
 };
 
 export type PartShape =
@@ -756,6 +815,8 @@ export type PartShape =
       words: number;
       /** Whether the part ends with its question: a pyxis-check, or the recap's pyxis-recap. */
       question: boolean;
+      /** Flaws the text was accepted with: a second reply's, or those of a part the review corrects. */
+      flaws: TextFlaw[];
     }
   | { ok: false; problems: string[] };
 
@@ -791,31 +852,28 @@ function takeawayText(body: string): string | null {
   return clean || null;
 }
 
-/**
- * A summary cut to `SUMMARY_CHARS`: after the last sentence that fits, when that keeps more than half of it, else at a
- * word with an ellipsis.
- */
-function cutSummary(text: string): string {
+/** A summary within `SUMMARY_CHARS`: whole, or its whole sentences that fit, or none when not even the first fits. */
+function fitSummary(text: string): string | null {
   if (text.length <= SUMMARY_CHARS) return text;
-  const ends = [...text.slice(0, SUMMARY_CHARS + 1).matchAll(/[.!?](?=\s)/g)];
-  const end = ends.at(-1)?.index;
-  if (end !== undefined && end + 1 > SUMMARY_CHARS / 2) return text.slice(0, end + 1);
-  const cut = text.slice(0, SUMMARY_CHARS - 1);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > SUMMARY_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  const end = [...text.slice(0, SUMMARY_CHARS + 1).matchAll(/[.!?](?=\s)/g)].at(-1)?.index;
+  return end === undefined ? null : text.slice(0, end + 1);
 }
 
 /**
  * Checks a part's reply before it is saved, and repairs what it can. Always repaired: the whole reply in one fence, a
  * leading # title (removed), recap blocks in a teaching part and checks in the recap part (removed), every question
- * block but the last one that parses (removed), and the pyxis-takeaway, which leaves the text and becomes the summary.
+ * block but the last one that parses (removed; a teaching part keeps its first check too, a prediction, when text
+ * separates it from the last), and the pyxis-takeaway, which leaves the text and becomes the summary.
  * Rejected, with one line per broken rule for the second ask: the wrong number of ## sections (2 or 3, the recap 1), a
- * part that does not end with its question (a pyxis-check, or a pyxis-recap of 3 questions), a teaching part under 250
- * or any part over 1,400 words, a heading another written part already has (case, accents and punctuation ignored), and
- * a missing takeaway. A takeaway over 300 characters is cut on either reply, after its last whole sentence that fits when
- * that keeps more than half of it. The second reply (`last`) is accepted when it has 1 to 4 sections and at most 2,000
- * words, with no question or with its question as the last block (a recap of any number of questions). A question
- * followed by more text is refused on either reply, since the question is what finishes the part.
+ * part that does not end with its question (a pyxis-check, or a pyxis-recap of 3 questions), a teaching part under 150
+ * or any part over 800 words, more than 1 pyxis-reveal in a teaching part or 2 pyxis-try in the recap, a heading
+ * another written part already has (case, accents and punctuation ignored), a missing takeaway or one over
+ * `SUMMARY_CHARS`, and the flaws `textFlaws` finds: text about the material the part was written from, an option named
+ * by its place, two options that read the same. A part the review follows (`reviewed`) is not sent back for those
+ * flaws or for a fourth section. The second reply (`last`) is accepted
+ * when it has 1 to 4 sections and at most 2,000 words, with no question or with its question as the last block (a recap
+ * of any number of questions); its flaws are returned with it, and a takeaway over the limit keeps its whole sentences
+ * that fit. A question followed by more text is refused on either reply, since the question is what finishes the part.
  */
 export function partShape(reply: string, context: PartShapeContext): PartShape {
   const lines = lessonText(reply).replace(/\r\n?/g, "\n").split("\n");
@@ -840,10 +898,20 @@ export function partShape(reply: string, context: PartShapeContext): PartShape {
       block.info === asked &&
       parseSmartText(lines.slice(block.from, block.to + 1).join("\n")).some((segment) => segment.type === "block"),
   );
-  for (const block of blocks)
-    if (block.info === asked && block !== questions.at(-1)) remove(block.from, block.to);
+  const kept = new Set(questions.slice(-1));
+  // A teaching part may ask a prediction before it explains: its first check stays when text separates it from the last.
+  const [opening, closing] = [questions[0], questions.at(-1)];
+  if (context.kind === "part" && opening && closing && opening !== closing)
+    if (lines.slice(opening.to + 1, closing.from).some((line) => line.trim() !== "")) kept.add(opening);
+  for (const block of blocks) if (block.info === asked && !kept.has(block)) remove(block.from, block.to);
   const first = lines.findIndex((line, index) => !drop.has(index) && line.trim() !== "");
   if (first >= 0 && /^ {0,3}#(?!#)\s/.test(lines[first]!)) remove(first, first);
+  // A reply written again may open with a note on what changed, which the student must not read.
+  const start = lines.findIndex((line, index) => !drop.has(index) && line.trim() !== "");
+  if (context.last && start >= 0 && !/^ {0,3}(?:#|[`~]{3})/.test(lines[start]!)) {
+    const blank = lines.findIndex((line, index) => index > start && line.trim() === "");
+    if (blank > 0 && isSelfTalk(lines.slice(start, blank).join(" "))) remove(start, blank - 1);
+  }
   const markdown = lines
     .filter((_, index) => !drop.has(index))
     .join("\n")
@@ -863,16 +931,19 @@ export function partShape(reply: string, context: PartShapeContext): PartShape {
   const closes = last?.type === "block" && last.block.kind === (context.kind === "recap" ? "recap" : "check");
   const sections = smartSections(markdown);
   const words = partWords(markdown);
+  const flaws = textFlaws(markdown, summary);
 
   if (context.last) {
     if (!markdown || sections.length < LENIENT_SECTIONS.min || sections.length > LENIENT_SECTIONS.max || words > LENIENT_WORDS)
       return { ok: false, problems: [`The reply has ${sections.length} sections and ${words} words.`] };
     if (question && !closes) return { ok: false, problems: ["The reply has text after its question."] };
-    return { ok: true, markdown, summary: summary === null ? null : cutSummary(summary), words, question };
+    return { ok: true, markdown, summary: summary === null ? null : fitSummary(summary), words, question, flaws };
   }
 
   const problems: string[] = [];
-  const wanted = context.kind === "recap" ? { min: 1, max: 1 } : PART_SECTIONS;
+  // One section too many is not worth writing a part again that the student is not waiting for.
+  const wanted =
+    context.kind === "recap" ? { min: 1, max: 1 } : context.reviewed ? { ...PART_SECTIONS, max: LENIENT_SECTIONS.max } : PART_SECTIONS;
   if (sections.length < wanted.min || sections.length > wanted.max)
     problems.push(
       `The part has ${sections.length} ## sections. Write ${
@@ -886,17 +957,24 @@ export function partShape(reply: string, context: PartShapeContext): PartShape {
         : "The part does not end with one pyxis-check. End it with exactly one pyxis-check, then the pyxis-takeaway.",
     );
   if (words > PART_WORDS.max || (context.kind === "part" && words < PART_WORDS.min))
-    problems.push(`The part has ${words} words. Write between ${PART_WORDS.min} and 1,200.`);
+    problems.push(`The part has ${words} words. Write between ${PART_WORDS.min} and ${PART_WORDS_ASKED.toLocaleString("en-US")}.`);
+  const [kind, most] = context.kind === "recap" ? (["try", RECAP_TRIES] as const) : (["reveal", PART_REVEALS] as const);
+  const count = segments.filter((segment) => segment.type === "block" && segment.block.kind === kind).length;
+  if (count > most) problems.push(`The part has ${count} pyxis-${kind} blocks. Use at most ${most}.`);
   const taken = new Set(context.headings.map(foldHeading));
   for (const section of sections)
     if (taken.has(foldHeading(section.title)))
       problems.push(
         `The section "${section.title}" has the heading of a section of another part. Teach this part's own step, under a heading of its own.`,
       );
-  // A takeaway over the limit is cut, not sent back: a model counts characters badly, and a rewrite of the whole part
-  // takes as long as the part did.
   if (summary === null) problems.push('The pyxis-takeaway block is missing. End the part with {"text": "..."} in it.');
-  return problems.length > 0 || summary === null ? { ok: false, problems } : { ok: true, markdown, summary: cutSummary(summary), words, question };
+  else if (summary.length > SUMMARY_CHARS)
+    problems.push(`The takeaway has ${summary.length} characters. Write it in one sentence of at most ${TAKEAWAY_CHARS} characters.`);
+  // A few are enough for the second ask, which lists every problem within `PROBLEMS_CHARS`.
+  if (!context.reviewed) for (const flaw of flaws.slice(0, 4)) problems.push(flaw.problem);
+  return problems.length > 0 || summary === null
+    ? { ok: false, problems }
+    : { ok: true, markdown, summary, words, question, flaws };
 }
 
 /** The ## headings of a saved lesson item, in order. */
@@ -950,6 +1028,11 @@ export type PartRequestInput = {
   part: OutlinePart;
   /** The headings of each written part, by position. */
   headings: ReadonlyMap<number, readonly string[]>;
+  /**
+   * The material's own section headings each other teaching part teaches from, by position, so the writer neither
+   * teaches early what another part owns nor misses a link to it.
+   */
+  owned?: ReadonlyMap<number, readonly string[]>;
   /** This part's passages, in reading order; the recap has none. */
   passages: readonly OutlinePassage[];
   /**
@@ -1009,12 +1092,20 @@ export function partRequest(input: PartRequestInput): string {
     input.session === "behind"
       ? "Earlier in this conversation you wrote parts of this lesson. This is what the lesson holds now. Where it differs from what you remember, this is right."
       : undefined;
+  const owned = outline.parts
+    .filter((entry) => entry.kind === "part" && entry.position !== part.position)
+    .flatMap((entry) => {
+      const list = (input.owned?.get(entry.position) ?? []).slice(0, OWNED_HEADINGS).map((heading) => cutText(heading, 60));
+      return list.length ? [`- Part ${entry.position}: ${cutText(list.join("; "), 200)}`] : [];
+    });
   const head = [
     behind,
     `Topic: ${cutText(input.topic, TOPIC_CHARS)}`,
     place,
     input.again ? "This part is written again. Drop the text you wrote for it before: only the one you write now stays." : undefined,
     `The lesson's parts:\n${plan}`,
+    outline.thread ? `The case the lesson returns to: ${cutText(outline.thread, THREAD_CHARS)}` : undefined,
+    owned.length ? `What the other parts teach from (leave it to them, and link to it in a few words where it helps):\n${owned.join("\n")}` : undefined,
     held ?? (written.length ? `Parts already written:\n\n${written.join("\n\n")}` : "No part is written yet."),
   ]
     .filter((line): line is string => line !== undefined)
@@ -1045,7 +1136,7 @@ export function partRetry(request: string, problems: readonly string[]): string 
 
 /** The second ask in the session that holds the first reply and the request it answers: only the problems. */
 export function partProblems(problems: readonly string[]): string {
-  return `${problemList(problems)}\n\nWrite the part again.`;
+  return `${problemList(problems)}\n\nWrite the part again, from its first sentence to its last block, with no word about what you changed.`;
 }
 
 export type WritePartInput = {
@@ -1068,6 +1159,10 @@ export type WritePartInput = {
   signal?: AbortSignal;
   /** Runs figure code, as for `writeLesson`; null turns figures off. */
   python?: FigureRunner | null;
+  /** Whether a part after the first gets the review; `PART_REVIEW` when left out. */
+  review?: boolean;
+  /** Told what the pass did, once the part's text is final and before it is saved. */
+  onReview?: (report: PartReview) => void;
 };
 
 const PART_VERSION = templateVersion("lesson.part");
@@ -1075,7 +1170,11 @@ const PART_VERSION = templateVersion("lesson.part");
 /**
  * Writes the part at `position` of the topic's live outline and returns the outline with it, or returns the outline as
  * it is when that part is already written. One call, and one more with the problems when `partShape` rejects the
- * reply; a second reply it cannot accept fails with `lesson-part-invalid`. The part is saved as a lesson item (template
+ * reply; a second reply it cannot accept fails with `lesson-part-invalid`. A part after the first, unless it is a rewrite
+ * the student waits for, then gets the review (`partReview.ts`): a reviewer call lists defects, each with the exact
+ * text to replace and its corrected text, and code applies each correction that leaves a part `partShape` accepts. A
+ * failure or a timeout keeps the part as written, and only the student's Stop ends the write. The part is saved as a
+ * lesson item (template
  * `lesson.part`, the part's id in its cache key) together with the part's item, summary and measured minutes, in one
  * transaction once figures are drawn, so an engine error, a cancel or a quit before that leaves nothing of it.
  */
@@ -1115,7 +1214,7 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
   const system = [lessonSystem(context, grounded, drawer?.kinds ?? [], "lesson.part"), interestsLine(db)]
     .filter(Boolean)
     .join("\n");
-  const base = { topic, outline, part, headings, passages };
+  const base = { topic, outline, part, headings, owned: ownedHeadings(db, input.topicId, outline, part), passages };
   // The lesson as the messages below describe it, which is what the session knows once this part is in it.
   const known = lessonEntries(db, outline);
   // A session that holds the lesson as it is now needs only the part's place and material; one that does not is told
@@ -1133,9 +1232,13 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
    */
   let basis: "all" | "kept" | "none" = "none";
   const selection = input.selection ?? selectionFor(db, "lesson");
+  // The review follows on a part the student is not waiting for.
+  const reviewed = (input.review ?? PART_REVIEW) && part.position > 1 && !(input.rewrite && !input.ahead);
   let problems: string[] = [];
   let shaped: Extract<PartShape, { ok: true }> | null = null;
   let engine: { provider: string; model: string } | null = null;
+  /** Whether the reply was accepted as a second reply. */
+  let lenient = false;
   for (let ask = 0; ask < 2 && !shaped; ask++) {
     const retry = problems.length > 0;
     // Every bound above keeps a request within this; a request over it is a bug, and no call is made.
@@ -1143,6 +1246,9 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
       throw new Error("lesson-part-too-long");
     const result = await session.generate({
       selection,
+      // Writing at low effort is where the time goes down; the review after every later part is the careful second look,
+      // at the chosen effort.
+      ...(input.rewrite ? {} : { lowEffort: "part" }),
       run: input.run,
       signal: input.signal,
       system,
@@ -1158,13 +1264,78 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
       kind: part.kind,
       headings: [...headings.values()].flat(),
       last: ask === 1,
+      reviewed,
     });
     if (checked.ok) {
       shaped = checked;
       engine = { provider: result.provider, model: result.model };
+      lenient = ask === 1;
     } else problems = checked.problems;
   }
   if (!shaped || !engine) throw new Error("lesson-part-invalid");
+
+  // The review's corrections are applied by code, so the session's last
+  // reply stays the part as written.
+  const review = notReviewed();
+  /** The part saved differs from the session's last reply: a correction was applied. */
+  let unsaved = false;
+  if (reviewed) {
+    review.ran = true;
+    const started = Date.now();
+    try {
+      const result = await generate({
+        selection,
+        run: input.run,
+        signal: input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(REVIEW_MS)]) : AbortSignal.timeout(REVIEW_MS),
+        schema: reviewReply,
+        // The parts are written at low effort with no planning, so this call, made while the student reads the part before,
+        // is where the thinking goes: at the chosen effort it left two major errors in two runs of nine lessons, at low effort
+        // four in one.
+        system: reviewSystem(context.language),
+        prompt: reviewPrompt(topic, outline, part, shaped, passages),
+      });
+      const asWritten = shaped;
+      const blocks = (text: string) =>
+        parseSmartText(text).flatMap((segment) => (segment.type === "block" ? [segment.block.kind] : []));
+      // A correction must leave a part `partShape` takes as it took the part, with its question and its takeaway.
+      const check = (text: string) => {
+        const checked = partShape(text, { kind: part.kind, headings: [...headings.values()].flat(), last: lenient, reviewed });
+        return checked.ok && checked.flaws.length <= asWritten.flaws.length && (checked.question || !asWritten.question) && (checked.summary !== null || asWritten.summary === null)
+          ? checked
+          : null;
+      };
+      // It must also keep every block, of its kind, that the corrections before it left: a block whose JSON no longer reads
+      // is dropped from the page without a word.
+      let kept = blocks(asWritten.markdown);
+      const accept = (text: string) => {
+        const checked = check(text);
+        if (!checked) return false;
+        const now = blocks(checked.markdown);
+        const count = (kinds: string[], kind: string) => kinds.filter((other) => other === kind).length;
+        if (kept.some((kind) => count(now, kind) < count(kept, kind))) return false;
+        kept = now;
+        return true;
+      };
+      const patched = applyDefects(
+        withTakeaway(asWritten.markdown, asWritten.summary),
+        result.data as ReviewReply,
+        accept,
+        asWritten.flaws.length,
+      );
+      review.listed = patched.listed;
+      const corrected = patched.listed.some((defect) => defect.status === "applied") ? check(patched.text) : null;
+      if (corrected) {
+        shaped = corrected;
+        unsaved = true;
+      }
+    } catch (error) {
+      // Only the student's Stop ends the write; any other failure keeps the part as written.
+      if (input.signal?.aborted) throw error;
+      review.reviewError = error instanceof Error ? error.message : String(error);
+    }
+    review.reviewMs = Date.now() - started;
+  }
+  input.onReview?.(review);
   const { markdown, figures } = await withFigures(shaped.markdown, drawer, {
     signal: input.signal,
     fix: figureFixer({ selection, run: input.run, signal: input.signal }),
@@ -1213,7 +1384,7 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
           outline.id,
           withText(known).map(([position, itemId, text]): HeldEntries[number] =>
             position === input.position
-              ? [position, written, contextHash(itemBody(db, written) ?? "")]
+              ? [position, written, unsaved ? SUMMARY_ONLY : contextHash(itemBody(db, written) ?? "")]
               : !itemId || basis === "all" || (basis === "kept" && earlier.get(position) === `${itemId}:${text}`)
                 ? [position, itemId, text]
                 : [position, itemId, SUMMARY_ONLY],
@@ -1265,6 +1436,57 @@ function otherHeadings(db: Database.Database, outline: Outline, part: OutlinePar
       entry.itemId && entry.position !== part.position ? [[entry.position, itemHeadings(db, entry.itemId)] as const] : [],
     ),
   );
+}
+
+/** The material's section headings each other teaching part teaches from, by position, each heading once. */
+function ownedHeadings(db: Database.Database, topicId: string, outline: Outline, part: OutlinePart): Map<number, string[]> {
+  const sections = new Map(outlinePassages(db, topicId).map((passage) => [passage.id, passage.section]));
+  return new Map(
+    outline.parts.flatMap((entry) => {
+      if (entry.kind !== "part" || entry.position === part.position) return [];
+      const seen = new Set<string>();
+      const list = entry.passageIds.flatMap((id) => {
+        const section = sections.get(id)?.trim();
+        const key = section ? foldHeading(section) : "";
+        if (!section || !key || seen.has(key)) return [];
+        seen.add(key);
+        return [section];
+      });
+      return list.length ? [[entry.position, list] as const] : [];
+    }),
+  );
+}
+
+/**
+ * The reviewer's request for a part: its place and plan, what the written parts before it taught, the part with its
+ * takeaway, and its material in what the bound leaves (at least `SECTION_MATERIAL_CHARS`).
+ */
+function reviewPrompt(
+  topic: string,
+  outline: Outline,
+  part: OutlinePart,
+  shaped: Extract<PartShape, { ok: true }>,
+  passages: readonly OutlinePassage[],
+): string {
+  const teaching = outline.parts.filter((entry) => entry.kind === "part").length;
+  const place =
+    part.kind === "recap"
+      ? `This is the recap part, after the ${teaching} parts: it recaps the whole topic.`
+      : `Part ${part.position} of ${teaching}: ${cutText(part.title, TITLE_CHARS)}.${part.about ? ` Its plan: ${cutText(part.about, ABOUT_CHARS)}` : ""}`;
+  const earlier = outline.parts
+    .filter((entry) => entry.itemId && entry.position < part.position)
+    .map((entry) => `Part ${entry.position}, ${cutText(entry.title, TITLE_CHARS)}: ${entry.summary ? cutText(entry.summary, SUMMARY_CHARS) : "(no summary)"}`);
+  const draft = {
+    topic: cutText(topic, TOPIC_CHARS),
+    place,
+    earlier,
+    part: shaped.markdown,
+    takeaway: shaped.summary,
+    flaws: shaped.flaws,
+  };
+  if (passages.length === 0) return reviewRequest({ ...draft, material: "" });
+  const room = Math.max(SECTION_MATERIAL_CHARS, CONTEXT_CHARS - reviewRequest({ ...draft, material: "" }).length);
+  return reviewRequest({ ...draft, material: fittedMaterial(passages, room) });
 }
 
 /**
@@ -1529,12 +1751,16 @@ export function partsMarkdown(db: Database.Database, topicId: string): { markdow
   for (const part of written) {
     const markdown = read.get(part.itemId) as string | null | undefined;
     if (!markdown) continue;
-    texts.push(single ? markdown : `## ${part.title}\n\n${demoteHeadings(markdown)}`);
+    texts.push(partSection(part.title, markdown, single));
     for (const id of cited.all(part.itemId) as string[]) passageIds.add(id);
   }
   if (texts.length === 0) return null;
   return { markdown: texts.join("\n\n"), passageIds: [...passageIds] };
 }
+
+/** A part as the exported lesson shows it: under its title, or as it is when it is the whole lesson. */
+export const partSection = (title: string, markdown: string, single: boolean): string =>
+  single ? markdown : `## ${title}\n\n${demoteHeadings(markdown)}`;
 
 /** Every Markdown heading outside code one level down, so a part's sections sit under the part's title. */
 function demoteHeadings(markdown: string): string {

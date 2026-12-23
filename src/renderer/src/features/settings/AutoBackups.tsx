@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { AutoBackupStatus } from "../../../../shared/bridge";
 import { ControlGroup, ControlList, ControlRow, Reveal, SwitchRow } from "../../components/Controls";
 import { Notice } from "../../components/Notice";
+import { Working } from "../../components/Working";
 import { router } from "../../app/router";
 import type { Locale } from "../../locales/i18n";
 import "./AutoBackups.css";
@@ -40,13 +41,11 @@ export type Archiving = "backup" | "restore" | null;
  */
 export function BackupsGroup({
   formatSize,
-  workspaceName,
   moving,
   archiving,
   setArchiving,
 }: {
   formatSize: (bytes: number) => string;
-  workspaceName: string;
   /** The workspace is moving: nothing else may touch it. */
   moving: boolean;
   archiving: Archiving;
@@ -119,16 +118,23 @@ export function BackupsGroup({
 
   /** The confirmation that opens under the Restore that was clicked. */
   const confirm = (name?: string) => (
-    <Reveal className="px-ctl-confirm">
-      <p role="alert">{t("settings.restoreConfirm", { workspace: workspaceName })}</p>
+    <Reveal className="px-ctl-confirm" follow>
+      <p role="alert">{t("settings.restoreConfirm")}</p>
       <div className="px-ctl-confirm-acts">
         <Button size="small" type="primary" danger disabled={busy} onClick={() => restore(name)}>
-          {t("settings.restoreReplace", { workspace: workspaceName })}
+          {t("settings.restoreReplace")}
         </Button>
         <Button size="small" type="text" onClick={() => setArmed(null)}>
           {t("wizard.cancel")}
         </Button>
       </div>
+    </Reveal>
+  );
+
+  /** What a restore is doing, where its confirmation was. A big copy takes a minute. */
+  const working = (
+    <Reveal className="px-ctl-confirm" follow>
+      <Working line={t(restoring === "file" ? "settings.restoringFile" : "settings.restoring")} />
     </Reveal>
   );
 
@@ -266,7 +272,7 @@ export function BackupsGroup({
                     description={`${formatSize(file.size)} · ${t(
                       file.verified ? "settings.autoBackup.list.verified" : "settings.autoBackup.list.unverified",
                     )}`}
-                    below={isArmed ? confirm(file.name) : null}
+                    below={isArmed ? confirm(file.name) : restoring === file.name ? working : null}
                   >
                     <Button
                       size="small"
@@ -342,7 +348,7 @@ export function BackupsGroup({
           {t("settings.restore")}
         </Button>
       </div>
-      {armed === "file" ? confirm() : null}
+      {armed === "file" ? confirm() : restoring === "file" ? working : null}
       {line ? (
         <p className="px-ctl-note" role="status">
           {line}

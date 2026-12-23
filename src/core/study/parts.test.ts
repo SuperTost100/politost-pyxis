@@ -16,6 +16,8 @@ import {
   MAX_PARTS,
   OUTLINE_LABEL_CHARS,
   OUTLINE_PROMPT_CHARS,
+  SUMMARY_CHARS,
+  TAKEAWAY_CHARS,
   checkOutline,
   estimateMinutes,
   fallbackOutline,
@@ -26,6 +28,7 @@ import {
   partBounds,
   partMinutes,
   partShape,
+  passageLoad,
   partsMarkdown,
   planParts,
   rewritePartSection,
@@ -36,6 +39,7 @@ import {
   type PlannedPart,
 } from "./parts";
 import { partOfText } from "./partText";
+import { applyDefects, type PartReview } from "./partReview";
 
 /** Passages of `sizes` characters each, under the given headings (null for none), all from one file unless `files` says. */
 function passages(
@@ -70,6 +74,19 @@ const reply = (...parts: Array<[string, string[]]>): OutlineReply => ({
 
 const ids = ["a", "b", "c", "d", "e", "f"];
 
+describe("passageLoad", () => {
+  it("weighs formulas and proofs above prose of the same length, by at most a quarter", () => {
+    const prose = "a".repeat(400);
+    expect(passageLoad(prose)).toBe(400);
+    // Two spans (4 each), two operators (5 each), one proof cue (35), well under a quarter of the length.
+    const dense = "Dimostrazione: $\\int f$ e $\\sum a$. " + "a".repeat(400);
+    expect(passageLoad(dense)).toBe(dense.length + 8 + 10 + 35);
+    const proofs = "Teorema. Lemma. Dimostrazione. " + "a".repeat(100);
+    expect(passageLoad(proofs)).toBe(proofs.length + Math.round(proofs.length * 0.25));
+    expect(passageLoad("$x$ e $y$" + "a".repeat(1_000))).toBe(1_009 + 8);
+  });
+});
+
 describe("partBounds", () => {
   it("makes a topic of up to 7,000 characters, or of one passage, one part with no planning call", () => {
     expect(partBounds(0, 0)).toBeNull();
@@ -78,10 +95,11 @@ describe("partBounds", () => {
     expect(partBounds(7_001, 2)).toEqual({ target: 2, min: 2, max: 2 });
   });
 
-  it("aims at one part per 6,000 characters, between 2 and 8, and lets the reply move it by one", () => {
-    expect(partBounds(7_001, 20)).toEqual({ target: 2, min: 2, max: 3 });
-    expect(partBounds(20_000, 20)).toEqual({ target: 3, min: 2, max: 4 });
-    expect(partBounds(48_000, 20)).toEqual({ target: 8, min: 7, max: 8 });
+  it("aims at one part per 7,500 characters, between 2 and 8, and lets the reply use one fewer but never more", () => {
+    expect(partBounds(7_001, 20)).toEqual({ target: 2, min: 2, max: 2 });
+    expect(partBounds(22_500, 20)).toEqual({ target: 3, min: 2, max: 3 });
+    expect(partBounds(30_000, 20)).toEqual({ target: 4, min: 3, max: 4 });
+    expect(partBounds(60_000, 20)).toEqual({ target: 8, min: 7, max: 8 });
     expect(partBounds(200_000, 300)).toEqual({ target: 8, min: 7, max: 8 });
   });
 
@@ -150,19 +168,20 @@ describe("checkOutline", () => {
     expect(checked.ok && checked.parts.map((part) => part.passageIds)).toEqual([["a", "b", "c"], ["d", "e", "f"]]);
   });
 
-  it("sorts a part's passages into reading order and the parts by their first passage", () => {
+  it("sorts a part's passages into reading order and keeps the parts in the reply's order", () => {
+    // The reply puts a part after the parts whose results it uses, even where the material treats it first.
     const checked = checkOutline(reply(["Chiusi", ["P6", "P5"]], ["Intorni", ["P2", "P1"]], ["Aperti", ["P4", "P3"]]), ids, bounds);
     expect(checked.ok && checked.parts.map((part) => [part.title, part.passageIds])).toEqual([
+      ["Chiusi", ["e", "f"]],
       ["Intorni", ["a", "b"]],
       ["Aperti", ["c", "d"]],
-      ["Chiusi", ["e", "f"]],
     ]);
   });
 
   it("lets a part gather passages on its subject that are apart, as a book chapter and the slides on it", () => {
     // P1 and P3 are the book's and the slides' pages on neighbourhoods, P2 and P4 on open sets.
     const four = ["book-intorni", "book-aperti", "slides-intorni", "slides-aperti"];
-    const checked = checkOutline(reply(["Aperti", ["P4", "P2"]], ["Intorni", ["P3", "P1"]]), four, { min: 2, max: 3 });
+    const checked = checkOutline(reply(["Intorni", ["P3", "P1"]], ["Aperti", ["P4", "P2"]]), four, { min: 2, max: 3 });
     expect(checked).toEqual({
       ok: true,
       parts: [
@@ -214,7 +233,7 @@ describe("checkOutline", () => {
     expect(!checked.ok && checked.problems).toHaveLength(3);
   });
 
-  it("never accepts a reply that leaves a passage out, uses one twice or breaks the order", () => {
+  it("never accepts a reply that leaves a passage out, uses one twice or breaks a part's order", () => {
     // Replies made at random from a fixed seed: whatever is accepted gives every passage to one part, in order.
     let seed = 7;
     const random = () => ((seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648);
@@ -243,8 +262,6 @@ describe("checkOutline", () => {
       expect(checked.parts.length).toBeGreaterThanOrEqual(3);
       expect(checked.parts.length).toBeLessThanOrEqual(5);
       expect(checked.parts.flatMap((part) => part.passageIds).sort()).toEqual([...twelve].sort());
-      const firsts = checked.parts.map((part) => twelve.indexOf(part.passageIds[0]!));
-      expect(firsts).toEqual([...firsts].sort((a, b) => a - b));
       for (const part of checked.parts) {
         const order = part.passageIds.map((id) => twelve.indexOf(id));
         expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -450,7 +467,7 @@ describe("planParts", () => {
 
   it("asks for the outline at the lowest effort the model lists", async () => {
     rememberModels("claude", [{ id: "test-model", efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }] }]);
-    const db = workspace(Array(6).fill(4_000), ["2.1 Intorni", null, "2.2 Aperti", null, "2.3 Compatti", null]);
+    const db = workspace(Array(6).fill(5_000), ["2.1 Intorni", null, "2.2 Aperti", null, "2.3 Compatti", null]);
     const engine = recorded(reply(["Intorni", ["P1", "P2"]], ["Aperti", ["P3"]], ["Chiusi", ["P4"]], ["Compatti", ["P5", "P6"]]));
     await planParts(db, { planId: "p", topicId: "t", selection: { provider: "claude", model: "test-model", effort: "high" }, run: engine.run });
     expect(engine.calls).toHaveLength(1);
@@ -467,15 +484,15 @@ describe("planParts", () => {
   });
 
   it("plans the parts with the model, adds the recap and estimates the minutes", async () => {
-    // 24,000 characters in six passages: a target of 4 parts, 3 to 5 allowed.
-    const db = workspace(Array(6).fill(4_000), ["2.1 Intorni", null, "2.2 Aperti", null, "2.3 Compatti", null]);
+    // 30,000 characters in six passages: a target of 4 parts, 3 to 4 allowed.
+    const db = workspace(Array(6).fill(5_000), ["2.1 Intorni", null, "2.2 Aperti", null, "2.3 Compatti", null]);
     const engine = recorded(
       reply(["Intorni e distanza", ["P1", "P2"]], ["Insiemi aperti", ["P3"]], ["Insiemi chiusi", ["P4"]], ["Compatti", ["P5", "P6"]]),
     );
     const outline = await planParts(db, { planId: "p", topicId: "t", run: engine.run });
     expect(engine.calls).toHaveLength(1);
     const request = engine.requests()[0]!;
-    expect(request.parts).toEqual({ target: 4, min: 3, max: 5 });
+    expect(request.parts).toEqual({ target: 4, min: 3, max: 4 });
     expect(request.passages.map((passage) => passage.label)).toEqual(["P1", "P2", "P3", "P4", "P5", "P6"]);
     expect(request.problems).toBeUndefined();
     expect(engine.calls[0]!.system).toContain("Write all output in Italian.");
@@ -495,7 +512,7 @@ describe("planParts", () => {
       model_id: "test-model",
       model_source: "reported",
       prompt_template: "lesson.outline",
-      prompt_version: "outline-2",
+      prompt_version: "outline-7",
       grounding: "sources",
     });
     // Planning again returns the saved outline without a call.
@@ -509,6 +526,16 @@ describe("planParts", () => {
     expect(outline.parts.map((part) => part.kind)).toEqual(["part", "part"]);
   });
 
+  it("keeps the case the plan names for the parts to return to, and plans without one", async () => {
+    const db = workspace([4_000, 4_000]);
+    const thread = "Una lastra di metallo scaldata al centro, la cui temperatura dipende da due coordinate.";
+    const outline = await planParts(db, { planId: "p", topicId: "t", run: recorded({ ...reply(["Uno", ["P1"]], ["Due", ["P2"]]), thread }).run });
+    expect(outline.thread).toBe(thread);
+    expect(outlineReply.safeParse(reply(["Uno", ["P1"]])).success).toBe(true);
+    const bare = workspace([4_000, 4_000]);
+    expect((await planParts(bare, { planId: "p", topicId: "t", run: recorded(reply(["Uno", ["P1"]], ["Due", ["P2"]])).run })).thread).toBeNull();
+  });
+
   it("reads a reply with prose and a fence around the JSON", async () => {
     const db = workspace([4_000, 4_000]);
     const text = `Ecco il piano:\n\`\`\`json\n${JSON.stringify(reply(["Uno", ["P1"]], ["Due", ["P2"]]))}\n\`\`\`\nBuono studio!`;
@@ -518,7 +545,7 @@ describe("planParts", () => {
   });
 
   it("asks once more with the problems, and keeps the second reply when it is sound", async () => {
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(5_000));
     const engine = recorded(
       reply(["Tutto", ["P1", "P2", "P3", "P4", "P5", "P6"]]),
       reply(["Uno", ["P1", "P2"]], ["Due", ["P3", "P4"]], ["Tre", ["P5", "P6"]]),
@@ -527,7 +554,7 @@ describe("planParts", () => {
     expect(engine.calls).toHaveLength(2);
     const [first, second] = engine.requests();
     expect(first!.problems).toBeUndefined();
-    expect(second!.problems).toEqual(["The reply had 1 parts with passages from the list. Use between 3 and 5."]);
+    expect(second!.problems).toEqual(["The reply had 1 parts with passages from the list. Use between 3 and 4."]);
     // The same request but for the problems: the excerpts may only be shorter, to leave room for them.
     const bare = (request: OutlineRequest) => request.passages.map(({ excerpt: _, ...entry }) => entry);
     expect([second!.topic, second!.parts, bare(second!)]).toEqual([first!.topic, first!.parts, bare(first!)]);
@@ -541,7 +568,7 @@ describe("planParts", () => {
   it("plans a topic whose headings and title are long with the model, within the bound", async () => {
     // 60 passages, each under its own heading of 1,000 characters: the headings alone would be 60,000 characters.
     const headings = Array.from({ length: 60 }, (_, index) => `${index + 1}.1 ${"Teorema di Weierstrass ".repeat(44)}`);
-    const db = workspace(Array(60).fill(500), headings);
+    const db = workspace(Array(60).fill(750), headings);
     db.prepare("UPDATE topics SET title = ?").run(`Funzioni ${"di più variabili ".repeat(2_000)}`);
     const parts = Array.from({ length: 5 }, (_, index): [string, string[]] => [
       `Idea ${index + 1}`,
@@ -564,7 +591,7 @@ describe("planParts", () => {
   });
 
   it("cuts the topic in code after a second rejected reply", async () => {
-    const db = workspace(Array(6).fill(4_000), ["2.1 Intorni", null, null, "2.2 Aperti", null, null]);
+    const db = workspace(Array(6).fill(5_000), ["2.1 Intorni", null, null, "2.2 Aperti", null, null]);
     const twice = reply(["Uguale", ["P1", "P2", "P3"]], ["uguale", ["P4", "P5"]], ["Altro", ["P6"]]);
     const engine = recorded(twice, twice);
     const outline = await planParts(db, { planId: "p", topicId: "t", run: engine.run });
@@ -580,7 +607,7 @@ describe("planParts", () => {
   });
 
   it("cuts the topic in code when the schema repair cannot fix the reply", async () => {
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(5_000));
     const ten = { lessonParts: Array.from({ length: 10 }, (_, index) => ({ title: `Idea ${index}`, about: "", passages: [`P${index + 1}`] })) };
     const engine = recorded(ten);
     const outline = await planParts(db, { planId: "p", topicId: "t", run: engine.run });
@@ -593,7 +620,7 @@ describe("planParts", () => {
   });
 
   it("cuts a topic whose passage list cannot fit the call in code, without a call", async () => {
-    const db = workspace(Array(800).fill(60));
+    const db = workspace(Array(800).fill(90));
     const engine = recorded(new Error("no call expected"));
     const outline = await planParts(db, { planId: "p", topicId: "t", run: engine.run });
     expect(engine.calls).toHaveLength(0);
@@ -602,7 +629,7 @@ describe("planParts", () => {
   });
 
   it("names the fallback's parts and recap in English for English material", async () => {
-    const db = workspace([4_000, 4_000, 4_000, 4_000], [], "en");
+    const db = workspace([6_000, 6_000, 6_000, 6_000], [], "en");
     const bad = reply(["Same", ["P1"]], ["Same", ["P2", "P3", "P4"]]);
     const engine = recorded(bad, bad);
     const outline = await planParts(db, { planId: "p", topicId: "t", run: engine.run });
@@ -611,7 +638,7 @@ describe("planParts", () => {
   });
 
   it("saves nothing when the engine fails, so the next open tries again", async () => {
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(5_000));
     const failing = recorded(new IpcError("signed-out", "engines.errors.signed-out", { provider: "claude" }));
     await expect(planParts(db, { planId: "p", topicId: "t", run: failing.run })).rejects.toMatchObject({
       messageKey: "engines.errors.signed-out",
@@ -711,6 +738,20 @@ const recapText = (count = 3) =>
 
 const first = { kind: "part", headings: [], last: false } as const;
 
+/** `count` reveals, each a two-word question over a 200-word answer. */
+const reveals = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, i) => `\`\`\`pyxis-reveal\n${JSON.stringify({ style: "why", front: `Perché ${i}?`, back: words(`r${i}`, 200) })}\n\`\`\``,
+  ).join("\n\n");
+/** `count` exam-style problems with hint, steps and answer. */
+const tries = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, i) =>
+      `\`\`\`pyxis-try\n${JSON.stringify({ prompt: `Problema ${i}.`, hint: "Parti dal primo passo.", steps: ["Primo.", "Secondo."], answer: "42" })}\n\`\`\``,
+  ).join("\n\n");
+
 describe("partShape", () => {
   it("accepts a sound part and keeps its takeaway as the summary", () => {
     const shape = partShape(partText("1"), first);
@@ -722,7 +763,7 @@ describe("partShape", () => {
     expect(shape.words).toBe(300 + 4 + 6 + 2 + 3);
   });
 
-  it("repairs a fence around the reply, a title, a recap block and checks before the last one", () => {
+  it("repairs a fence around the reply, a title, a recap block and checks between the first and the last", () => {
     const reply = [
       "```markdown",
       "# Insiemi aperti",
@@ -732,6 +773,7 @@ describe("partShape", () => {
       checkBlock("presto"),
       section("Secondo passo"),
       recapBlock(3),
+      checkBlock("mezzo"),
       "```pyxis-check\n{not json at all\n```",
       checkBlock("finale"),
       takeawayBlock("Sai riconoscere un insieme aperto."),
@@ -743,17 +785,24 @@ describe("partShape", () => {
     expect(shape.markdown.startsWith("Riprendiamo.")).toBe(true);
     expect(shape.markdown).not.toContain("# Insiemi aperti");
     expect(shape.markdown).not.toContain("pyxis-recap");
-    expect(shape.markdown.match(/pyxis-check/g)).toHaveLength(1);
+    // The first check, which text separates from the last, stays as a prediction; the ones between go.
+    expect(shape.markdown.match(/pyxis-check/g)).toHaveLength(2);
+    expect(shape.markdown).toContain("Domanda presto?");
     expect(shape.markdown).toContain("Domanda finale?");
-    expect(shape.markdown).not.toContain("Domanda presto?");
+    expect(shape.markdown).not.toContain("Domanda mezzo?");
     expect(shape.markdown).not.toMatch(/\n{3,}/);
+    // Two checks with nothing between them are one question asked twice: only the last stays.
+    const twice = partShape([section("A"), section("B"), checkBlock("uno"), checkBlock("due"), takeawayBlock("Fatto.")].join("\n\n"), first);
+    expect(twice.ok && twice.markdown.match(/pyxis-check/g)).toHaveLength(1);
+    expect(twice.ok && twice.markdown).toContain("Domanda due?");
+    // The recap part keeps no check at all.
   });
 
   it.each([
     ["one section", [section("Solo", 300), checkBlock("a"), takeawayBlock("Fatto.")], /has 1 ## sections\. Write 2 or 3\./],
     [
       "four sections",
-      [section("A", 80), section("B", 80), section("C", 80), section("D", 80), checkBlock("a"), takeawayBlock("Fatto.")],
+      [section("A", 60), section("B", 60), section("C", 80), section("D", 80), checkBlock("a"), takeawayBlock("Fatto.")],
       /has 4 ## sections/,
     ],
     ["no check", [section("A"), section("B"), takeawayBlock("Fatto.")], /does not end with one pyxis-check/],
@@ -762,8 +811,13 @@ describe("partShape", () => {
       [section("A"), section("B"), checkBlock("a"), "E adesso un'ultima cosa.", takeawayBlock("Fatto.")],
       /does not end with one pyxis-check/,
     ],
-    ["too few words", [section("A", 100), section("B", 100), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 250/],
-    ["too many words", [section("A", 750), section("B", 750), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 250/],
+    ["too few words", [section("A", 60), section("B", 60), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 150/],
+    ["too many words", [section("A", 550), section("B", 550), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 150/],
+    [
+      "three reveals",
+      [section("A"), reveals(1), section("B"), reveals(2), checkBlock("a"), takeawayBlock("Fatto.")],
+      /has 3 pyxis-reveal blocks\. Use at most 2\./,
+    ],
     ["no takeaway", [section("A"), section("B"), checkBlock("a")], /pyxis-takeaway block is missing/],
   ])("rejects a part with %s, naming that rule alone", (_, blocks, problem) => {
     const shape = partShape(blocks.join("\n\n"), first);
@@ -773,18 +827,63 @@ describe("partShape", () => {
     expect(shape.problems[0]).toMatch(problem);
   });
 
-  it("cuts a takeaway that is too long at its last whole sentence instead of writing the part again", () => {
+  it("keeps a takeaway a little over the asked length whole, and never cuts one inside a sentence", () => {
     // Measured on Gemini 3.8 Flash: the takeaway came back at 355 characters on the first reply of the first part in
-    // every run, and each rewrite of the whole part cost 14 to 25 seconds.
+    // every run, and each rewrite of the whole part cost 14 to 25 seconds. The prompt asks for 160; up to 400 is kept.
     const first1 = `${"La cinematica descrive il moto legando posizione, velocità e accelerazione".padEnd(170, " nel tempo")}.`;
     const second = `${"Il segno della velocità determina il verso del moto".padEnd(180, " e dell'accelerazione")}.`;
-    expect(first1.length + 1 + second.length).toBeGreaterThan(300);
-    const shape = partShape([section("A"), section("B"), checkBlock("a"), takeawayBlock(`${first1} ${second}`)].join("\n\n"), first);
-    expect(shape).toMatchObject({ ok: true, summary: first1, question: true });
-    // With no sentence end in the first 300 characters, it is cut at a word.
-    const run = partShape([section("A"), section("B"), checkBlock("a"), takeawayBlock("x ".repeat(200))].join("\n\n"), first);
-    expect(run.ok && run.summary!.length).toBeLessThanOrEqual(300);
-    expect(run.ok && run.summary!.endsWith("…")).toBe(true);
+    const whole = `${first1} ${second}`;
+    expect(whole.length).toBeGreaterThan(TAKEAWAY_CHARS);
+    expect(whole.length).toBeLessThanOrEqual(SUMMARY_CHARS);
+    const part = (takeaway: string) => [section("A"), section("B"), checkBlock("a"), takeawayBlock(takeaway)].join("\n\n");
+    expect(partShape(part(whole), first)).toMatchObject({ ok: true, summary: whole, question: true });
+    // Over the limit, the first reply is asked again, and the second keeps the whole sentences that fit, or none.
+    const long = `${whole} ${second}`;
+    expect(partShape(part(long), first)).toMatchObject({
+      ok: false,
+      problems: [`The takeaway has ${long.length} characters. Write it in one sentence of at most 160 characters.`],
+    });
+    expect(partShape(part(long), { ...first, last: true })).toMatchObject({ ok: true, summary: whole });
+    expect(partShape(part("x ".repeat(250)), { ...first, last: true })).toMatchObject({ ok: true, summary: null });
+  });
+
+  it("asks again for a part that talks about its material, names an option by its place or repeats an option", () => {
+    const part = (check: string, prose = "Il gradiente indica la direzione di massima crescita.") =>
+      ["Riprendiamo.", section("A"), `## B\n\n${prose}\n\n${words("b", 150)}`, check, takeawayBlock("Fatto.")].join("\n\n");
+    const check = (over: Record<string, unknown>) =>
+      `\`\`\`pyxis-check\n${JSON.stringify({ question: "Quale?", options: ["uno", "due", "tre"], answer: 1, explanation: "Perché.", ...over })}\n\`\`\``;
+    expect(partShape(part(check({})), first).ok).toBe(true);
+    const source = partShape(part(check({}), "Il materiale dice che il gradiente è nullo, ma non è così."), first);
+    expect(source.ok === false && source.problems).toEqual([expect.stringContaining('"Il materiale dice che il gradiente')]);
+    const numbered = partShape(part(check({}), "Come mostra la figura 7.8, il lavoro è nullo."), first);
+    expect(numbered.ok === false && numbered.problems).toEqual([expect.stringContaining("figura 7.8")]);
+    const place = partShape(part(check({ explanation: "L'ultima opzione confonde il segno." })), first);
+    expect(place.ok === false && place.problems).toEqual([expect.stringContaining("refers to an option by its place")]);
+    const same = partShape(part(check({ options: ["uno", "Uno ", "tre"] })), first);
+    expect(same.ok === false && same.problems).toEqual([expect.stringContaining('has the option "uno" twice')]);
+    // A second reply is accepted with its flaws, which the review pass then asks the writer to fix.
+    const accepted = partShape(part(check({}), "Il testo fornito sbaglia il segno."), { ...first, last: true });
+    expect(accepted).toMatchObject({ ok: true, flaws: [{ quote: expect.stringContaining("testo fornito") }] });
+  });
+
+  it("leaves a flaw or a fourth section to the review that follows, and still sends back a part without its check", () => {
+    const sections = ["A", "B", "C", "D"].map((title) => section(title, 60));
+    const reply = [...sections, checkBlock("a"), takeawayBlock("Fatto.")].join("\n\n").replace("## B", "Il materiale dice altro.\n\n## B");
+    expect(partShape(reply, first)).toMatchObject({ ok: false, problems: [expect.stringContaining("4 ## sections"), expect.any(String)] });
+    expect(partShape(reply, { ...first, reviewed: true })).toMatchObject({ ok: true, flaws: [{ quote: expect.stringContaining("Il materiale dice") }] });
+    expect(partShape([...sections, takeawayBlock("Fatto.")].join("\n\n"), { ...first, reviewed: true }).ok).toBe(false);
+  });
+
+  it("finds a writer's note on its own text, and drops one that opens a second reply", () => {
+    const body = [section("A"), section("B"), checkBlock("a"), takeawayBlock("Fatto.")].join("\n\n");
+    const note = "The explanation named an option by its position, so I've rewritten it.";
+    const second = partShape(`${note}\n\n${body}`, { ...first, last: true });
+    expect(second).toMatchObject({ ok: true, flaws: [] });
+    expect(second.ok && second.markdown.startsWith("## A")).toBe(true);
+    const restarted = partShape(body.replace("## B", "Sia $f(x)=x$... più semplicemente, sia $h=1$.\n\n## B"), first);
+    expect(restarted).toMatchObject({ ok: false, problems: [expect.stringContaining("note on the writing itself")] });
+    // Ordinary sentences with the same words stay out.
+    expect(partShape(body.replace("## B", "I limiti sono 1, 2, ... e il meglio che si ottiene è 3.\n\n## B"), first).ok).toBe(true);
   });
 
   it("rejects a heading another part already has, with case, accents and punctuation ignored", () => {
@@ -796,6 +895,20 @@ describe("partShape", () => {
         'The section "Insièmi APERTI!" has the heading of a section of another part. Teach this part\'s own step, under a heading of its own.',
       ],
     });
+  });
+
+  it("lets a teaching part hide a long proof and an aside in two reveals, whose answers are not counted as words", () => {
+    const shape = partShape([section("A"), reveals(2), section("B"), checkBlock("a"), takeawayBlock("Fatto.")].join("\n\n"), first);
+    expect(shape).toMatchObject({ ok: true });
+    // The two fronts add 4 words; the backs, 200 words each, stay closed until the student opens them.
+    expect(shape.ok && shape.words).toBe(300 + 2 + 2 + 3 + 4);
+  });
+
+  it("lets the recap give two exam-style problems before its questions, and refuses a third", () => {
+    const recap = { kind: "recap", headings: [], last: false } as const;
+    const withTries = (count: number) => recapText().replace("\n\n```pyxis-recap", `\n\n${tries(count)}\n\n\`\`\`pyxis-recap`);
+    expect(partShape(withTries(2), recap)).toMatchObject({ ok: true, question: true });
+    expect(partShape(withTries(3), recap)).toEqual({ ok: false, problems: ["The part has 3 pyxis-try blocks. Use at most 2."] });
   });
 
   it("wants one section and a recap of 3 questions in the recap part, and removes its checks", () => {
@@ -817,9 +930,9 @@ describe("partShape", () => {
     const last = { ...first, last: true };
     const bare = partShape(section("Solo", 300), last);
     expect(bare).toMatchObject({ ok: true, question: false, summary: null });
+    // A takeaway too long for the summary, with no sentence that fits, gives none rather than half a sentence.
     const long = partShape([section("A"), section("B"), checkBlock("a"), takeawayBlock("parola ".repeat(80))].join("\n\n"), last);
-    expect(long.ok && long.summary!.length).toBeLessThanOrEqual(300);
-    expect(long.ok && long.summary!.endsWith("…")).toBe(true);
+    expect(long).toMatchObject({ ok: true, summary: null });
     expect(partShape(["A", "B", "C", "D", "E"].map((title) => section(title, 50)).join("\n\n"), last).ok).toBe(false);
     expect(partShape([section("A", 1_100), section("B", 1_000)].join("\n\n"), last).ok).toBe(false);
     expect(partShape("", last).ok).toBe(false);
@@ -836,9 +949,9 @@ describe("partMinutes", () => {
 });
 
 describe("writePart", () => {
-  /** Six passages of 4,000 characters, each starting with its own marker, planned in four parts and a recap. */
+  /** Six passages of 5,000 characters, each starting with its own marker, planned in four parts and a recap. */
   async function planned() {
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(5_000));
     db.exec("UPDATE passages SET text = 'MARK-' || id || ' ' || text");
     await planParts(db, {
       planId: "p",
@@ -849,7 +962,7 @@ describe("writePart", () => {
   }
   const write = (db: ReturnType<typeof workspace>, position: number, ...replies: string[]) => {
     const engine = recorded(...replies);
-    return { engine, done: writePart(db, { planId: "p", topicId: "t", position, run: engine.run, python: null }) };
+    return { engine, done: writePart(db, { planId: "p", topicId: "t", position, run: engine.run, python: null, review: false }) };
   };
 
   it("gives the call the outline, the written parts and only this part's passages, and saves the part", async () => {
@@ -872,6 +985,8 @@ describe("writePart", () => {
     expect(prompt).toContain(
       'Part 1, Uno (before this part). Sections: "Passo 1 primo", "Passo 1 secondo".\nWhat it taught: Hai imparato il passo 1.',
     );
+    // The plan names no case to return to, so the request names none.
+    expect(prompt).not.toContain("The case the lesson returns to");
     expect(prompt.match(/MARK-\w+/g)).toEqual(["MARK-ps003", "MARK-ps004"]);
     expect(prompt).toContain("[P1] ");
     expect(prompt).toContain("[P2] ");
@@ -890,7 +1005,7 @@ describe("writePart", () => {
     expect([item.kind, item.prompt_template, item.prompt_version, item.engine_provider]).toEqual([
       "lesson",
       "lesson.part",
-      "part-1",
+      "part-10",
       "claude",
     ]);
     const body = JSON.parse(item.body_json) as { cacheKey: string; markdown: string };
@@ -906,6 +1021,17 @@ describe("writePart", () => {
     const again = write(db, 2, "no call");
     await again.done;
     expect(again.engine.calls).toHaveLength(0);
+  });
+
+  it("names the case the plan chose in every part's request, the recap's too", async () => {
+    const db = await planned();
+    db.prepare("UPDATE lesson_outlines SET thread = ?").run("Un'onda quadra di periodo $2\\pi$.");
+    const { engine, done } = write(db, 1, partText("1"));
+    await done;
+    expect(engine.calls[0]!.prompt).toContain("The case the lesson returns to: Un'onda quadra di periodo $2\\pi$.");
+    const recap = write(db, 5, recapText());
+    await recap.done;
+    expect(recap.engine.calls[0]!.prompt).toContain("The case the lesson returns to:");
   });
 
   it("asks once more with the problems, and keeps the second reply", async () => {
@@ -1071,7 +1197,7 @@ describe("figures in a part", () => {
     return { engine, fixes, run };
   }
   async function planned() {
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(5_000));
     await planParts(db, {
       planId: "p",
       topicId: "t",
@@ -1219,11 +1345,12 @@ describe("a lesson in one tool session", () => {
   const outlineOf = reply(["Uno", ["P1", "P2"]], ["Due", ["P3", "P4"]], ["Tre", ["P5"]], ["Quattro", ["P6"]]);
   /** The outline planned in a call of its own, then each part written in the topic's session. */
   async function lesson(...partReplies: Array<string | Error | { api: string }>) {
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(5_000));
     db.exec("UPDATE passages SET text = 'MARK-' || id || ' ' || text");
     const tool = toolRun(outlineOf, ...partReplies);
     await planParts(db, { planId: "p", topicId: "t", run: tool.run });
-    const write = (position: number) => writePart(db, { planId: "p", topicId: "t", position, run: tool.run, python: null });
+    const write = (position: number) =>
+      writePart(db, { planId: "p", topicId: "t", position, run: tool.run, python: null, review: false });
     return { db, tool, write };
   }
   const session = (db: ReturnType<typeof workspace>) =>
@@ -1274,7 +1401,7 @@ describe("a lesson in one tool session", () => {
     await write(1);
     const retry = tool.calls[2]!;
     expect(retry.followUp).toMatch(/^Problems with your previous reply:\n- /);
-    expect(retry.followUp).toContain("Write the part again.");
+    expect(retry.followUp).toContain("Write the part again, from its first sentence");
     expect(retry.followUp).not.toContain("MARK-");
     expect(retry.session).toMatchObject({ id: "tool-session-1" });
     // A session the tool lost gets the request itself with the problems, as a one-shot always does.
@@ -1414,7 +1541,7 @@ describe("a lesson in one tool session", () => {
   it("starts a new session for a part asked under other rules, such as another level, and ends the old one", async () => {
     const { db, tool, write } = await lesson(partText("1"), partText("2"), partText("3"));
     await write(1);
-    await writePart(db, { planId: "p", topicId: "t", position: 2, wording: "technical", run: tool.run, python: null });
+    await writePart(db, { planId: "p", topicId: "t", position: 2, wording: "technical", run: tool.run, python: null, review: false });
     // The first session keeps the rules it was opened under, so the part at the other level goes to a new one, whole.
     const other = tool.calls[2]!;
     expect(other.session).toBeNull();
@@ -1501,5 +1628,258 @@ describe("a lesson in one tool session", () => {
     if (shaped.ok) {
       expect(shaped.summary).toBe("Il fattore integrante è $e^{A(x)}$ e risolve l’equazione.");
     }
+  });
+});
+
+describe("the other parts' headings", () => {
+  it("tells each part the sections the other teaching parts teach from, once each, not its own", async () => {
+    const db = workspace(Array(6).fill(5_000), ["Serie", "Serie", "Trasformata", "Proprietà", "Esempi", null]);
+    const tool = toolRun(reply(["Uno", ["P1", "P2"]], ["Due", ["P3", "P4"]], ["Tre", ["P5"]], ["Quattro", ["P6"]]), partText("1"));
+    await planParts(db, { planId: "p", topicId: "t", run: tool.run });
+    await writePart(db, { planId: "p", topicId: "t", position: 1, run: tool.run, python: null, review: false });
+    const prompt = tool.calls[1]!.prompt;
+    expect(prompt).toContain("What the other parts teach from");
+    expect(prompt).toContain("- Part 2: Trasformata; Proprietà");
+    expect(prompt).toContain("- Part 3: Esempi");
+    expect(prompt).not.toContain("- Part 1:");
+    expect(prompt).not.toContain("- Part 4:");
+    db.close();
+  });
+});
+
+describe("the review pass", () => {
+  const outlineOf = reply(["Uno", ["P1", "P2"]], ["Due", ["P3", "P4"]], ["Tre", ["P5"]], ["Quattro", ["P6"]]);
+  async function lesson(...replies: Array<unknown | string | Error>) {
+    const db = workspace(Array(6).fill(5_000));
+    db.exec("UPDATE passages SET text = 'MARK-' || id || ' ' || text");
+    const tool = toolRun(outlineOf, ...replies);
+    await planParts(db, { planId: "p", topicId: "t", run: tool.run });
+    const reports: PartReview[] = [];
+    const write = (position: number, signal?: AbortSignal) =>
+      writePart(db, {
+        planId: "p",
+        topicId: "t",
+        position,
+        run: tool.run,
+        python: null,
+        review: true,
+        signal,
+        onReview: (report) => reports.push(report),
+      });
+    const body = (outline: Awaited<ReturnType<typeof write>>, position: number) =>
+      (
+        JSON.parse(
+          (
+            db.prepare("SELECT body_json FROM items WHERE id = ?").get(outline.parts[position - 1]!.itemId) as {
+              body_json: string;
+            }
+          ).body_json,
+        ) as { markdown: string }
+      ).markdown;
+    const summary = (outline: Awaited<ReturnType<typeof write>>, position: number) => outline.parts[position - 1]!.summary;
+    return { db, tool, write, reports, body, summary };
+  }
+  const opening = "Riprendiamo da dove eravamo.";
+  const defect = (quote: string, replacement = "Ora passiamo al secondo passo.") => ({ kind: "wrong", quote, replacement });
+
+  it("does not review the first part, and applies a later part's corrections without another writing call", async () => {
+    const { db, tool, write, reports, body } = await lesson(
+      partText("1"),
+      partText("2"),
+      { defects: [defect(opening), defect("una frase che la parte non contiene")] },
+      partText("3"),
+      { defects: [] },
+    );
+    await write(1);
+    expect(tool.calls).toHaveLength(2);
+    expect(reports[0]).toMatchObject({ ran: false, listed: [] });
+    const outline = await write(2);
+    expect(tool.calls).toHaveLength(4);
+    const review = tool.calls[3]!;
+    expect(review.kept).toBe(false);
+    expect(review.prompt).toContain(opening);
+    expect(review.prompt).toContain("MARK-ps003");
+    expect(review.prompt).toContain("Hai imparato il passo 1.");
+    expect(reports[1]).toMatchObject({ ran: true, reviewError: null });
+    expect(reports[1]!.listed.map((listed) => listed.status)).toEqual(["applied", "not-found"]);
+    expect(body(outline, 2)).toContain("Ora passiamo al secondo passo.");
+    expect(body(outline, 2)).not.toContain(opening);
+    // The session's last reply is the part as written, not as saved, so the next request says what the lesson holds.
+    const next = await write(3);
+    expect(tool.calls[4]!.followUp).toContain("Earlier in this conversation you wrote parts of this lesson.");
+    expect(reports[2]).toMatchObject({ ran: true, listed: [] });
+    expect(body(next, 3)).toContain(opening);
+    db.close();
+  });
+
+  it("corrects a whole string of a block whose LaTeX lost its doubled backslashes on the way back", () => {
+    const text = 'Testo.\n\n```pyxis-check\n{"question": "Q?", "options": ["$\\\\frac{1}{2}$", "b"], "answer": 0}\n```';
+    const reply = { defects: [{ kind: "wrong" as const, quote: '["$\\frac{1}{2}$", "b"]', replacement: '["$\\frac{1}{3}$", "b"]' }] };
+    const patched = applyDefects(text, reply, () => true);
+    expect(patched.listed[0]!.status).toBe("applied");
+    expect(patched.text).toContain('["$\\\\frac{1}{3}$", "b"]');
+  });
+
+  it("refuses a correction that would make an exercise of the part disappear", async () => {
+    const exercise = '```pyxis-try\n{"prompt": "Calcola $x$.", "hint": "Isola $x$.", "steps": ["Dividi per due."], "answer": "3"}\n```';
+    const { db, write, reports, body } = await lesson(
+      partText("1"),
+      partText("2").replace(opening, `${opening}\n\n${exercise}`),
+      { defects: [defect('"answer": "3"', '"answer": "3')] },
+    );
+    await write(1);
+    const outline = await write(2);
+    expect(reports[1]!.listed.map((listed) => listed.status)).toEqual(["refused"]);
+    expect(body(outline, 2)).toContain('"answer": "3"}');
+    db.close();
+  });
+
+  it("refuses a correction that costs the part an exercise, also when another correction added a block or it becomes another block", async () => {
+    const exercise = '```pyxis-try\n{"prompt": "Calcola $x$.", "hint": "Isola $x$.", "steps": ["Dividi per due."], "answer": "3"}\n```';
+    const example = '```pyxis-example\n{"title": "Esempio", "body": "Dividi per due."}\n```';
+    const { db, write, reports, body } = await lesson(partText("1"), partText("2").replace(opening, `${opening}\n\n${exercise}`), {
+      defects: [
+        defect(opening, `${opening}\n\n${example}`),
+        defect('{"prompt": "Calcola $x$."', '"prompt": "Calcola $x$."'),
+        defect(exercise, example.replace("Esempio", "Altro")),
+      ],
+    });
+    await write(1);
+    const outline = await write(2);
+    expect(reports[1]!.listed.map((listed) => listed.status)).toEqual(["applied", "refused", "refused"]);
+    expect(body(outline, 2)).toContain("pyxis-example");
+    expect(body(outline, 2)).toContain("pyxis-try");
+    db.close();
+  });
+
+  it("corrects nothing when a quote stands in the text and, escaped, in a block", () => {
+    const text = 'Vale $\\frac{1}{2}$.\n\n```pyxis-check\n{"question": "$\\\\frac{1}{2}$?", "options": ["a", "b"], "answer": 0}\n```';
+    const defects = (quote: string) => ({ defects: [{ kind: "wrong" as const, quote, replacement: "$\\frac{1}{3} \\cdot 2$" }] });
+    expect(applyDefects(text, defects("$\\frac{1}{2}$"), () => true)).toMatchObject({ text, listed: [{ status: "not-found" }] });
+    // Only in the block: its backslashes are doubled in the replacement too, also when the quote starts at one.
+    const block = text.slice(text.indexOf("```"));
+    const patched = applyDefects(block, { defects: [{ kind: "wrong", quote: "\\frac{1}{2}", replacement: "\\frac{1}{3} \\cdot 2" }] }, () => true);
+    expect(patched.text).toContain("$\\\\frac{1}{3} \\\\cdot 2$?");
+  });
+
+  it("applies the corrections of the flaws code found besides the reviewer's own", () => {
+    const text = Array.from({ length: 8 }, (_, i) => `Frase numero ${i}.`).join(" ");
+    const reply = { defects: Array.from({ length: 8 }, (_, i) => ({ kind: "wrong" as const, quote: `numero ${i}.`, replacement: `corretta ${i}.` })) };
+    expect(applyDefects(text, reply, () => true).listed).toHaveLength(5);
+    expect(applyDefects(text, reply, () => true, 2).listed).toHaveLength(7);
+  });
+
+  it("writes every part at the lowest effort and reviews it at the chosen one", async () => {
+    rememberModels("claude", [{ id: "test-model", efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }] }]);
+    const db = workspace(Array(6).fill(5_000));
+    const engine = recorded(outlineOf, partText("1"), partText("2"), { defects: [] });
+    const selection = { provider: "claude", model: "test-model", effort: "medium" } as const;
+    await planParts(db, { planId: "p", topicId: "t", selection, run: engine.run });
+    for (const position of [1, 2]) await writePart(db, { planId: "p", topicId: "t", position, selection, run: engine.run, python: null, review: true });
+    expect(engine.calls.map((call) => call.selection.effort)).toEqual(["low", "low", "low", "medium"]);
+    forgetModels();
+    db.close();
+  });
+
+  it("finds a quote copied from a block without its JSON escapes, and corrects the takeaway too", async () => {
+    // The JSON of the check holds the formula with its backslash doubled.
+    const check = "\\\\frac{1}{2}";
+    const written = partText("2").replace("Domanda 2?", `Quanto vale $${check}$?`);
+    const { db, write, reports, body, summary } = await lesson(partText("1"), written, {
+      defects: [
+        // As read inside the JSON string: one backslash.
+        defect("Quanto vale $\\frac{1}{2}$?", 'Quanto vale $\\frac{1}{3}$ "circa"?'),
+        defect("Hai imparato il passo 2.", "Hai imparato il passo due."),
+      ],
+    });
+    await write(1);
+    const outline = await write(2);
+    expect(reports[1]!.listed.map((listed) => listed.status)).toEqual(["applied", "applied"]);
+    // The replacement is escaped as the JSON string needs, so the check still parses.
+    expect(body(outline, 2)).toContain('Quanto vale $\\\\frac{1}{3}$ \\"circa\\"?');
+    expect(summary(outline, 2)).toBe("Hai imparato il passo due.");
+    db.close();
+  });
+
+  it("adds a skill the part left out after the sentence it follows, never inside a block", async () => {
+    const skill = (quote: string, replacement: string) => ({ kind: "untaught-skill" as const, quote, replacement });
+    const { db, write, reports, body } = await lesson(partText("1"), partText("2"), {
+      defects: [
+        skill(opening, "Per esempio, 5 V per 2 C danno 10 J."),
+        // The check's question is inside its block.
+        skill("Domanda 2?", "Un'aggiunta."),
+        // The quote repeated before the new text is written once.
+        skill("danno 10 J.", "danno 10 J. Con 3 C sono 15 J."),
+      ],
+    });
+    await write(1);
+    const outline = await write(2);
+    expect(reports[1]!.listed.map((listed) => listed.status)).toEqual(["applied", "not-found", "applied"]);
+    expect(body(outline, 2)).toContain(`${opening} Per esempio, 5 V per 2 C danno 10 J. Con 3 C sono 15 J.`);
+    expect(body(outline, 2)).not.toContain("Un'aggiunta");
+    db.close();
+  });
+
+  it("refuses a correction that breaks the part's shape and keeps the others", async () => {
+    const { db, write, reports, body } = await lesson(partText("1"), partText("2"), {
+      defects: [
+        // Cuts the check's JSON in half.
+        defect('"answer":1', '"answer":'),
+        defect(opening),
+        // The quote is in the part twice.
+        defect("parola"),
+      ],
+    });
+    await write(1);
+    const outline = await write(2);
+    expect(reports[1]!.listed.map((listed) => listed.status)).toEqual(["refused", "applied", "not-found"]);
+    expect(body(outline, 2)).toContain("Ora passiamo al secondo passo.");
+    expect(body(outline, 2)).toContain('"answer":1');
+    db.close();
+  });
+
+  it("keeps the part as written when the review fails", async () => {
+    const { db, tool, write, reports, body } = await lesson(partText("1"), partText("2"), new Error("review offline"), partText("3"));
+    await write(1);
+    const second = await write(2);
+    expect(tool.calls).toHaveLength(4);
+    expect(reports[1]).toMatchObject({ ran: true, reviewError: "review offline", listed: [] });
+    expect(body(second, 2)).toContain(opening);
+    db.close();
+  });
+
+  it("sends the checks' own findings to the review, which corrects them", async () => {
+    const flawed = partText("2").replace(opening, "Il materiale dice che si riparte da qui.");
+    const { db, tool, write, reports, body } = await lesson(partText("1"), flawed, {
+      defects: [defect("Il materiale dice che si riparte da qui.")],
+    });
+    await write(1);
+    const outline = await write(2);
+    // The part is not written again for the flaw: the review is told about it.
+    expect(tool.calls).toHaveLength(4);
+    expect(tool.calls[3]!.prompt).toContain("Problems code found in the part");
+    expect(tool.calls[3]!.prompt).toContain("Il materiale dice che");
+    expect(reports[1]!.listed.map((listed) => listed.status)).toEqual(["applied"]);
+    expect(body(outline, 2)).not.toContain("Il materiale dice");
+    db.close();
+  });
+
+  it("ends the write, saving nothing, when the student stops it during the review", async () => {
+    const { db, tool, write } = await lesson(partText("1"), partText("2"), { defects: [] });
+    await write(1);
+    const stop = new AbortController();
+    const run: GenerateInput["run"] = async (input) => {
+      if (input.prompt.includes("<part>")) {
+        stop.abort();
+        throw new DOMException("Stopped", "AbortError");
+      }
+      return tool.run(input);
+    };
+    await expect(
+      writePart(db, { planId: "p", topicId: "t", position: 2, run, python: null, review: true, signal: stop.signal }),
+    ).rejects.toThrow();
+    const saved = db.prepare("SELECT COUNT(*) AS n FROM lesson_parts WHERE item_id IS NOT NULL").get() as { n: number };
+    expect(saved.n).toBe(1);
+    db.close();
   });
 });

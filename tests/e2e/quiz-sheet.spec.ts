@@ -662,3 +662,30 @@ test("the Domande card becomes a strip over the question when the page is narrow
     await done();
   }
 });
+
+test("a quiz with no AI connected says so in amber, over its button, and an empty diagnostic leads back to the exam", async () => {
+  test.setTimeout(120_000);
+  const { page, done } = await launch();
+  try {
+    await go(page, "/plans/p-fis/quiz/t-din");
+    const start = page.getByRole("button", { name: "Inizia", exact: true });
+    await start.click();
+    const notice = page.locator(".px-intro .px-notice.is-warning");
+    await expect(notice).toContainText("Nessuno strumento AI è collegato");
+    await expect(notice.getByRole("button", { name: "Collega uno strumento" })).toBeVisible();
+    await expect(page.locator(".px-notice")).toHaveCount(1);
+    const box = (await notice.boundingBox())!;
+    expect((await start.boundingBox())!.y - (box.y + box.height)).toBeGreaterThanOrEqual(16);
+    await saveShot(page, "quiz-sheet/no-tool.png");
+
+    // An exam with no exercises, such as one from a file: its test has nothing to ask, and says where to start.
+    await go(page, "/plans/p-fis/diagnostic");
+    await start.click();
+    await expect(page.getByText("Questo esame non ha ancora domande per il test. Parti dalla prima lezione.")).toBeVisible();
+    await saveShot(page, "quiz-sheet/empty-diagnostic.png");
+    await page.getByRole("button", { name: "Torna all'esame" }).last().click();
+    await expect(page).toHaveURL(/#\/plans\/p-fis$/);
+  } finally {
+    await done();
+  }
+});

@@ -312,7 +312,7 @@ test("a map belongs to a subject: built without an exam, listed by subject, with
       page,
       page.locator('.ant-select-dropdown:visible .ant-select-item-option[title="Moto · 1 mappa"]'),
     );
-    await clickSettled(page, dialog.getByRole("button", { name: "Crea la mappa" }));
+    await clickSettled(page, dialog.getByRole("button", { name: "Apri la mappa" }));
     await expect(page).toHaveURL(/#\/maps\/phys\/t-motion\?from=maps$/);
     await expect(page.locator(".react-flow__node")).toHaveCount(3);
 

@@ -23,7 +23,7 @@ const file = parsePlanText(
     cards: [{ front: "a", back: "b", topic: 0 }],
     passages: [],
     sources: [
-      { id: "a", title: "Dispense", sha: HELLO_SHA, bytes: 5 },
+      { id: "a", kind: "pdf", title: "Dispense", sha: HELLO_SHA, bytes: 5 },
       { id: "b", title: "Libro", sha: null, bytes: 9, data: "AAAA" },
     ],
   }),
@@ -55,6 +55,7 @@ describe("plan import preview", () => {
     expect(draft.generalTopics).toBe(1);
     expect(preview.sources.map((s) => s.embedded)).toEqual([false, true]);
     expect(preview.missing).toHaveLength(1);
+    expect(preview.sources.map((s) => s.kind)).toEqual(["pdf", undefined]);
     expect(defaultChoices(preview)).toEqual({ 0: "library" });
     expect(defaultChoices(previewPlan(file, []))).toEqual({ 0: "excerpts" });
   });
