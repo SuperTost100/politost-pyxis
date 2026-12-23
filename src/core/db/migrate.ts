@@ -617,6 +617,31 @@ CREATE TRIGGER cards_removed_by_clear AFTER UPDATE OF removed ON cards
   UPDATE cards SET removed_by = NULL WHERE id = new.id;
 END;`,
   },
+  // The files an import still has to add (`sources/lost-imports.ts`), written when it starts and ticked off one by one, so
+  // a shutdown in the middle leaves the ones it lost. `path` is the file as it was picked and `real_path` where it led,
+  // both checked by core before they are stored. `later` is set once the student moved the offer to Attività. A batch
+  // goes with its last waiting file, so an import that ran to its end leaves nothing here.
+  {
+    version: 42,
+    sql: `CREATE TABLE import_batches (
+  id TEXT PRIMARY KEY,
+  folder TEXT,
+  sort INTEGER NOT NULL DEFAULT 0,
+  later INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE import_files (
+  id TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL REFERENCES import_batches(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  real_path TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'added', 'failed')),
+  source_id TEXT,
+  error TEXT
+);
+CREATE INDEX import_files_batch ON import_files(batch_id, position);`,
+  },
 ] satisfies Array<{
   version: number;
   sql: string;

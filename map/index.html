@@ -139,7 +139,7 @@ button:disabled { opacity: .35; cursor: default; }
 const MAP = {
   title: "Pyxis internals",
   intro: "The window and the main process on top, core below, and what the app reaches outside itself on the right. Each lane reads left to right. Pick a replay above, or select any card to see what it does.",
-  asOf: "2026-12-08",
+  asOf: "2026-12-23",
   w: 1800, h: 1095,
   zones: [
     { x: 200, y: 20, w: 1150, h: 450, label: "Window and main process", sub: "Electron's privileged side" },
@@ -180,7 +180,7 @@ const MAP = {
     { id: "chat", slim: 1, x: 500, y: 565, w: 200, h: 72, t: "Chat turn", s: "Ask: search, session, tools",
       what: "Runs one turn of an Ask chat: picks the subject, searches the Library's passages, continues the chat's session with the AI tool and stores the reply with its sources and tool blocks.", doc: "src/core/chat/turn.ts" },
     { id: "sources", slim: 1, x: 500, y: 647, w: 200, h: 72, t: "Sources", s: "import, OCR, index",
-      what: "Imports PDFs, Office files, photos, links and smartbooks as jobs: extract, store the passages, then index them for search. A scanned PDF goes to the source-ocr job.", doc: "src/core/sources" },
+      what: "Imports PDFs, Office files, photos, links and smartbooks as jobs: extract, store the passages, then index them for search. A scanned PDF goes to the source-ocr job. It also records the files an import still has to add, so the ones a shutdown leaves out are offered at the next start.", doc: "src/core/sources" },
     { id: "study", slim: 1, x: 500, y: 729, w: 200, h: 72, t: "Study", s: "plans, lessons, quizzes, maps, cards",
       what: "Builds exam plans and paths, writes lessons, quizzes and simulations, grades them, plans the day in Oggi and schedules flashcards.", doc: "docs/mastery.md" },
     { id: "generate", x: 790, y: 640, w: 200, h: 100, t: "generate()", s: "prompt, schema, up to two repairs",
@@ -280,6 +280,7 @@ const MAP = {
       { n: ["main", "ipc", "funnel", "choice"], e: ["main-ipc", "funnel-choice"], c: "Main sends the stored API keys, which starts the one provider scan of the launch. Core reads the login shell's PATH in the background so cli-funnel finds the CLIs." },
       { n: ["choice", "modelfile", "claude", "codex", "agy"], e: [], c: "The engine choice gives each feature a tool, model and effort from the ready tools and the model file, which is refreshed from GitHub once a day." },
       { n: ["jobs", "sources", "extract"], e: ["jobs-feat", "feat-work"], c: "The job runner resumes interrupted local steps on its own, such as an import or an OCR run. A step that calls a model waits for the student's Resume." },
+      { n: ["db", "sources", "ipc", "window"], e: ["feat-store", "ipc-feat", "win-ipc"], rev: true, c: "If Pyxis closed in the middle of an import, the first screen says how many files are missing and offers to add them again. The window names each by its id in the record, and core reads the path it recorded." },
       { n: ["main", "releases"], e: ["main-rel"], c: "Main checks GitHub for a newer stable release, using the answer it cached if that is less than a day old." },
     ]},
     { name: "A chat makes a quiz", steps: [

@@ -27,6 +27,7 @@ import { planHandlers } from "../plans/handlers";
 import { studyHandlers } from "../study/handlers";
 import { profileHandlers } from "../profile/handlers";
 import { sourceHandlers } from "../sources/handlers";
+import { recordedFileGrant } from "../sources/lost-imports";
 import type { BooksTransport } from "../sources/books";
 import type { ProviderId } from "../engine/funnel";
 import { jobHandlers } from "../jobs/handlers";
@@ -67,12 +68,13 @@ export function setJobHandlers(next: HandlerMap): void {
 }
 
 /** How a request is held before it is answered, by request name: for some milliseconds, or until a file exists. Set only by the end-to-end seam. */
-const readDelays = new Map<string, number | { until: string }>();
+const readDelays = new Map<string, number | { until: string; each: boolean }>();
 
 /**
  * End-to-end seam (PYXIS_E2E_READ_DELAY, `study.attemptOutcome=1500,study.quizGrading=600`): holds those requests back
  * so a spec can look at a screen while the data it waits for is still on its way. Each wait is capped at 15 seconds.
  * `tools.runtime=until:/tmp/go` holds the request until that file exists, so a spec decides when it is answered; a minute at most.
+ * `sources.preview=each:/tmp/go` also removes the file as it lets one request through, so the next one waits for it again.
  */
 export function holdReads(spec: string): void {
   readDelays.clear();
@@ -81,7 +83,8 @@ export function holdReads(spec: string): void {
     if (at <= 0) continue;
     const name = entry.slice(0, at).trim();
     const value = entry.slice(at + 1).trim();
-    if (value.startsWith("until:")) readDelays.set(name, { until: value.slice("until:".length) });
+    const gate = /^(until|each):(.+)$/.exec(value);
+    if (gate) readDelays.set(name, { until: gate[2]!, each: gate[1] === "each" });
     else {
       const delay = Math.min(Number(value) || 0, 15_000);
       if (delay > 0) readDelays.set(name, delay);
@@ -149,9 +152,11 @@ async function onRendererMessage(from: CorePort, data: unknown): Promise<void> {
   try {
     const hold = readDelays.get(message.name);
     if (typeof hold === "number") await new Promise((resolve) => setTimeout(resolve, hold));
-    else if (hold)
+    else if (hold) {
       for (let waited = 0; !existsSync(hold.until) && waited < 60_000; waited += 20)
         await new Promise((resolve) => setTimeout(resolve, 20));
+      if (hold.each) rmSync(hold.until, { force: true });
+    }
     const finished = (message.input as { finished?: unknown } | null)?.finished === true;
     const lose = (finished ? readFailures.get(`${message.name}?finished`) : undefined) ?? readFailures.get(message.name);
     if (lose && existsSync(lose)) {
@@ -238,10 +243,24 @@ async function dispatch(
     parsed = requests[name].input.parse(input);
   const paths = parsed?.path ? [parsed.path] : (parsed?.files ?? []);
   if (!paths.length) return dispatchValidated(name, input, signal, emit);
+  return withSnapshots(name, paths, fileGrants, (snapshots) => {
+    if (parsed?.path) parsed.path = snapshots[0]!;
+    else if (parsed) parsed.files = snapshots;
+    return dispatchValidated(name, parsed, signal, emit);
+  });
+}
+
+/** Reads the granted files into copies of their own and runs `use` on those, so nothing swapped in later is read. */
+async function withSnapshots<T>(
+  name: string,
+  paths: string[],
+  grants: FileGrants,
+  use: (snapshots: string[]) => T | Promise<T>,
+): Promise<T> {
   let temporary: string | undefined;
   try {
     if (process.env.PYXIS_E2E === "1") console.error("pyxis-e2e: file boundary read start", name);
-    const bytes = paths.map((path) => fileGrants.read(path, maxSourceBytes(extname(path))));
+    const bytes = paths.map((path) => grants.read(path, maxSourceBytes(extname(path))));
     if (process.env.PYXIS_E2E === "1") console.error("pyxis-e2e: file boundary snapshot start", name);
     temporary = mkdtempSync(join(fileScratch, "picked-"));
     const snapshots = paths.map((path, index) => {
@@ -251,10 +270,8 @@ async function dispatch(
       writeFileSync(snapshot, bytes[index]!, { mode: 0o600, flag: "wx" });
       return snapshot;
     });
-    if (parsed?.path) parsed.path = snapshots[0]!;
-    else if (parsed) parsed.files = snapshots;
     if (process.env.PYXIS_E2E === "1") console.error("pyxis-e2e: file boundary dispatch", name);
-    return await dispatchValidated(name, parsed, signal, emit);
+    return await use(snapshots);
   } catch (error) {
     if (error instanceof Error && error.message === "file-access-denied")
       throw new IpcError("file-access-denied", "errors.fileAccessDenied");
@@ -264,6 +281,43 @@ async function dispatch(
   } finally {
     if (temporary) rmSync(temporary, { recursive: true, force: true });
   }
+}
+
+/**
+ * Records an import's files. Only a path the picker or a drop granted goes on record, because the record is what lets a
+ * later session read the file again.
+ */
+function beginImport({ paths, ...batch }: z.output<(typeof requests)["sources.importBegin"]["input"]>) {
+  return sources?.importBegin({
+    ...batch,
+    files: paths.map((path) => {
+      try {
+        return { path, realPath: fileGrants.file(path) };
+      } catch {
+        return null;
+      }
+    }),
+  });
+}
+
+/**
+ * Adds again a file an interrupted import lost. The window names it by its id: the path comes from the record, is checked
+ * again (`recordedFileGrant`) and is granted for this one read only.
+ */
+async function importLost(fileId: string, signal?: AbortSignal) {
+  const lost = sources?.lostFile(fileId);
+  if (!lost) return null;
+  const grants = new FileGrants();
+  try {
+    grants.add(recordedFileGrant(lost));
+  } catch (error) {
+    if (error instanceof Error && error.message === "import-file-missing")
+      throw new IpcError("source-missing", "sources.lost.missing");
+    throw new IpcError("file-access-denied", "errors.fileAccessDenied");
+  }
+  return withSnapshots("sources.importLost", [lost.path], grants, ([path]) =>
+    sources?.importLost({ file: fileId, path: path! }, signal),
+  );
 }
 
 /** The handler groups a request can be routed to, by name. */
@@ -469,6 +523,10 @@ const routes = {
   "chats.export": ["chats", "exportChat"],
   "sources.list": ["sources", "list", "bare"],
   "sources.import": ["sources", "importFile"],
+  "sources.importSettle": ["sources", "importSettle"],
+  "sources.importForget": ["sources", "importForget"],
+  "sources.importsAside": ["sources", "importsAside"],
+  "sources.lostImports": ["sources", "lostImports", "bare"],
   "sources.search": ["sources", "search", "signal"],
   "sources.chapters": ["sources", "chapters"],
   "sources.meta": ["sources", "meta"],
@@ -554,6 +612,8 @@ const explicitRequests = [
   "chats.ask",
   "chats.regenerate",
   "sources.books",
+  "sources.importBegin",
+  "sources.importLost",
 ] as const;
 type ExplicitRequest = (typeof explicitRequests)[number];
 
@@ -775,6 +835,10 @@ async function dispatchValidated(
     case "sources.books":
       requests["sources.books"].input.parse(input);
       return sources?.books(signal);
+    case "sources.importBegin":
+      return beginImport(requests["sources.importBegin"].input.parse(input));
+    case "sources.importLost":
+      return importLost(requests["sources.importLost"].input.parse(input).file, signal);
     default: {
       const unhandled: never = request;
       void unhandled;
