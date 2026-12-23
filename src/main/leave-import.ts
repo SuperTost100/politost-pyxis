@@ -16,11 +16,11 @@ export function leaveImportDialog(language: MenuLanguage, left: number) {
         : "Pyxis is still adding a source",
     detail: italian
       ? many
-        ? "Se chiudi adesso, le fonti che mancano non entrano nella Libreria e devi aggiungerle di nuovo."
-        : "Se chiudi adesso, la fonte non entra nella Libreria e devi aggiungerla di nuovo."
+        ? "Se chiudi adesso, le fonti che mancano non entrano nella Libreria. Potrai aggiungerle di nuovo quando riapri Pyxis."
+        : "Se chiudi adesso, la fonte non entra nella Libreria. Potrai aggiungerla di nuovo quando riapri Pyxis."
       : many
-        ? "If you close now, the ones left don't get into the Library and you have to add them again."
-        : "If you close now, it doesn't get into the Library and you have to add it again.",
+        ? "If you close now, the ones left don't get into the Library. You can add them again when you reopen Pyxis."
+        : "If you close now, it doesn't get into the Library. You can add it again when you reopen Pyxis.",
     buttons: italian ? ["Continua ad aggiungere", "Chiudi lo stesso"] : ["Keep adding", "Close anyway"],
     defaultId: 0,
     cancelId: 0,

@@ -1,0 +1,177 @@
+/* The files a shutdown left out of an import: the line at the top of the first screen, and its row in Attività. */
+.px-lost {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: 1fr;
+  flex: none;
+  width: 100%;
+  max-width: 960px;
+  margin: 4px auto 0;
+  padding-inline: 24px;
+}
+.px-lost-clip {
+  min-width: 0;
+  min-height: 0;
+}
+.px-lost-card {
+  padding: 13px 15px 13px 17px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+}
+.px-lost-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.px-lost-line > p {
+  flex: 1 1 320px;
+  min-width: 0;
+  margin: 0;
+  font-size: calc(14px * var(--text-scale));
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.px-lost-line > :is(svg, .px-logo) {
+  flex: none;
+}
+.px-lost-mark.px-icon {
+  color: var(--warning);
+}
+.px-lost-mark.is-done.px-icon {
+  color: var(--primary-text);
+}
+.px-lost-acts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+/* The files, in line with the sentence above them. */
+.px-lost-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--duration-small) var(--ease-out);
+}
+.px-lost-fold.is-open {
+  grid-template-rows: 1fr;
+}
+.px-lost-fold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.px-lost-fold ul {
+  display: grid;
+  gap: 7px;
+  max-height: 232px;
+  margin: 0;
+  padding: 12px 0 2px;
+  overflow-y: auto;
+  list-style: none;
+  font-size: calc(13.5px * var(--text-scale));
+  line-height: 1.4;
+}
+.px-lost-card .px-lost-fold ul {
+  padding-left: 28px;
+}
+.px-lost-fold li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  min-width: 0;
+}
+.px-lost-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.px-lost-fold small {
+  color: var(--ink-subtle);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.px-lost-fold li.is-quiet {
+  color: var(--ink-subtle);
+}
+
+.px-lost-bar {
+  margin-top: 10px;
+}
+.px-lost-card > .px-lost-bar {
+  margin-left: 28px;
+}
+
+/* A line whose answer came after the page opens in height first, so the greeting under it moves down with it. */
+@keyframes px-lost-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+.px-lost.is-late:not(.is-leaving) {
+  animation: px-lost-in var(--duration-small) var(--ease-out);
+}
+/* Clipped only while its height changes: at rest the clip would cut the card's shadow. */
+@keyframes px-lost-clip {
+  from,
+  to {
+    overflow: hidden;
+  }
+}
+.px-lost.is-late:not(.is-leaving) > .px-lost-clip {
+  animation: px-lost-clip var(--duration-small);
+}
+.px-lost.is-leaving > .px-lost-clip {
+  overflow: hidden;
+}
+/* It leaves the way it came: the greeting takes the room back as it goes. */
+.px-lost.is-leaving {
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--duration-small) var(--ease-out),
+    margin-top var(--duration-small) var(--ease-out),
+    opacity var(--duration-small) var(--ease-out);
+}
+/* Set aside, it shrinks into Attività's button, which counts it from then on. */
+.px-lost.is-leaving.is-aside {
+  opacity: 1;
+}
+.px-lost.is-leaving.is-aside > .px-lost-clip {
+  position: relative;
+  z-index: 6;
+  overflow: visible;
+}
+@keyframes px-lost-aside {
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--to-x), var(--to-y)) scale(0.06);
+  }
+}
+.px-lost.is-leaving.is-aside .px-lost-card {
+  transform-origin: 100% 0;
+  animation: px-lost-aside var(--duration-large) var(--ease-in-out) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .px-lost-fold,
+  .px-lost.is-leaving {
+    transition: none;
+  }
+  .px-lost.is-late:not(.is-leaving),
+  .px-lost.is-late:not(.is-leaving) > .px-lost-clip,
+  .px-lost.is-leaving.is-aside .px-lost-card {
+    animation: none;
+  }
+  .px-lost.is-leaving.is-aside {
+    opacity: 0;
+  }
+}
