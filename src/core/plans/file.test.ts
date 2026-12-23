@@ -1869,7 +1869,7 @@ describe("a source shared with its file arrives with its text", () => {
       INSERT INTO source_documents (id,source_id,version,tree_json,created_at) VALUES
         ('a1','a',1,'{"kind":"text"}',1),('a2','a',2,'{"kind":"text"}',2),('b1','b',1,'{"kind":"text"}',1),('o1','other',1,'{"kind":"text"}',1);
       INSERT INTO passages (id,source_id,document_id,version,text,created_at) VALUES
-        ('p-old','a','a1',1,'Vecchia lettura.',1),
+        ('p-0-old','a','a1',1,'Vecchia lettura.',1),
         ('p-cited','a','a2',2,'Il lavoro vale F per s.',2),
         ('p-rest','a','a2',2,'La potenza è lavoro nel tempo.',2),
         ('p-b1','b','b1',1,'Primo appunto.',1),
@@ -1919,7 +1919,7 @@ describe("a source shared with its file arrives with its text", () => {
       UPDATE sources SET kind='smartbook' WHERE id='a';
       UPDATE source_documents SET tree_json='{"chapters":[{"number":1,"title":"Lavoro"}]}' WHERE id='a1';
       UPDATE source_documents SET tree_json='{"chapters":[{"number":2,"title":"Lavoro"}]}' WHERE id='a2';
-      INSERT INTO topic_passages (topic_id,passage_id) VALUES ('topic','p-old');
+      INSERT INTO topic_passages (topic_id,passage_id) VALUES ('topic','p-0-old');
       INSERT INTO learning_events (id,plan_id,topic_id,kind,payload_json,created_at) VALUES ('e','plan','topic','lesson_opened','{"passageId":"p-b1"}',1);
     `);
     const file = planFileSchema.parse(
