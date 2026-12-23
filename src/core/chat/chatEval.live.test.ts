@@ -11,6 +11,7 @@ import {
   type EngineResult,
   type TurnInput,
 } from "../engine/funnel";
+import { translateEngineError } from "../engine/errors";
 import { systemPrompt } from "../engine/prompts";
 import { setFeatureOff } from "../engine/selection";
 import { isFigureFixCall } from "../engine/recorded-plan";
@@ -38,7 +39,8 @@ import { askTurn, readChat, settleChecks } from "./turn";
  *
  * Each case writes <out>/<id>.json with every turn's reply and its calls (kind, time, time to the first streamed text,
  * tokens). A case whose file exists is skipped, so a stopped run goes on where it was. PYXIS_EVAL_ONLY limits the run to
- * a comma-separated list of case ids. A usage or quota limit stops the run and is recorded in the case file.
+ * a comma-separated list of case ids. A usage or quota limit stops the run, prints `stopped`
+ * and writes no file for the case it hit, so the next run asks that case again.
  */
 const live = process.env["PYXIS_LIVE_CHAT_EVAL"] === "1";
 
@@ -59,8 +61,7 @@ type CallRecord = {
 };
 
 const isLimit = (text: string, limit: unknown) =>
-  Boolean(limit) ||
-  /\b(?:quota|rate[ _-]?limit|usage[ _-]limit|too many requests|resource[_ ]exhausted|429|out of credits)\b/i.test(text);
+  Boolean(limit) || translateEngineError(new Error(text)).code === "quota";
 
 function callKind(input: TurnInput): CallRecord["kind"] {
   if (isSolverCall(input.system)) return "solve";
