@@ -102,6 +102,8 @@ describe("textFlaws", () => {
   it("keeps options that differ only in a capital, since $x$ and $X$ or mW and MW are two answers", () => {
     const check = JSON.stringify({ question: "Quale?", options: ["5 mW", "5 MW", "5 W"], answer: 0, explanation: "Perché sì." });
     expect(textFlaws(`\`\`\`pyxis-check\n${check}\n\`\`\``, null)).toEqual([]);
+    const greek = JSON.stringify({ question: "Quale?", options: ["\\(\\Gamma\\)", "\\(\\gamma\\)", "\\(x\\)"], answer: 0, explanation: "Perché sì." });
+    expect(textFlaws(`\`\`\`pyxis-check\n${greek}\n\`\`\``, null)).toEqual([]);
   });
 
   it("finds two options that read the same once trimmed, also in a recap", () => {
