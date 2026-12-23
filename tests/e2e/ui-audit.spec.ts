@@ -30,7 +30,7 @@ import { manyPagePdf } from "../../src/core/sources/test-pdf";
 import { launchPyxis } from "./app-under-test";
 import { packServer } from "./pack-server";
 import { AuditRecord } from "./audit-record";
-import { makeBook } from "./book";
+import { BOXES_CHAPTER, BOXES_REPLY, makeBook } from "./book";
 import { seedPlan, seedSource, seedSubjects } from "./seed";
 import { atRest, clickSettled } from "./settled";
 import { SHOTS, saveShot } from "./shots";
@@ -445,6 +445,9 @@ const routes = [
   ["library-book-offer", "/exams/library"],
   ["library-book-reader", "/exams/library"],
   ["library-book-reader-added", "/exams/library"],
+  // The boxes of a book (definition, theorem, proof, example, mistake) in the reader, and quoted in a chat reply.
+  ["library-book-boxes", "/exams/library"],
+  ["ask-book-boxes", "/ask/look-book-boxes"],
   ["library-books-open", "/exams/library"],
   // The same book offered as a ticked source: in a new exam named like it, read first from there, and with the first file
   // of a new subject.
@@ -5027,6 +5030,25 @@ async function openState(page: Page, name: string) {
       }
       break;
     }
+    case "library-book-boxes": {
+      await page
+        .getByRole("group", { name: both("C'è un libro PoliTost per questa materia", "There is a PoliTost book for this subject") })
+        .getByRole("button", { name: both("Apri il libro Fisica di prova", "Open the book Fisica di prova") })
+        .click();
+      const reader = page.getByRole("complementary", { name: "Fisica di prova" });
+      const next = reader.getByRole("button", { name: both("Capitolo successivo", "Next chapter") });
+      for (const text of ["La velocità media è lo spazio percorso", "La forza risultante", "Il lavoro è forza per spostamento"]) {
+        await expect(reader.getByText(text)).toBeVisible();
+        await next.click();
+      }
+      await expect(reader.getByRole("group", { name: "Teorema 1.2" })).toBeVisible();
+      await expect(reader.getByRole("group", { name: "Errore tipico 1.4" })).toBeVisible();
+      break;
+    }
+    case "ask-book-boxes":
+      await expect(page.getByRole("group", { name: "Teorema", exact: true })).toBeVisible();
+      await expect(page.getByRole("group", { name: "Errore tipico" })).toBeVisible();
+      break;
     case "wizard-book-offer":
     case "wizard-book-reader": {
       await page.getByRole("textbox", { name: both("Nome dell'esame", "Exam name"), exact: true }).fill("Fisica di prova");
@@ -6132,6 +6154,7 @@ test.beforeAll(async () => {
       { title: "Moti", text: "## p1 | Velocità\nLa velocità media è lo spazio percorso diviso il tempo impiegato, $v = s / t$.\n\n## p2 | Accelerazione\nL'accelerazione è la variazione di velocità nel tempo.\n" },
       { title: "Forze", text: "## p1 | Dinamica\nLa forza risultante è uguale alla massa per l'accelerazione.\n" },
       { title: "Energia", text: "## p1 | Lavoro\nIl lavoro è forza per spostamento.\n" },
+      { title: "Limiti", text: BOXES_CHAPTER },
     ],
   });
   mkdirSync(join(booksSite, "books"));
@@ -6147,7 +6170,7 @@ test.beforeAll(async () => {
           subject: "Fisica",
           authors: ["PoliTost"],
           version: "1.1.0",
-          chapters: 3,
+          chapters: 4,
           package: "books/fisica-demo@1.1.0.ptsb",
           bytes: auditBook.byteLength,
           sha256: createHash("sha256").update(auditBook).digest("hex"),
@@ -6344,6 +6367,12 @@ function lookChats(name: string) {
     else if (name === "ask-question" || name === "ask-question-picked") seedBlocksChat(db, "question");
     else if (name === "ask-question-done") seedBlocksChat(db, "question", 0);
     else if (name === "ask-outline") seedOutlineChat(db);
+    else if (name === "ask-book-boxes") {
+      db.prepare("INSERT INTO chats(id,title,created_at,updated_at) VALUES('look-book-boxes','Teorema del confronto',1,2)").run();
+      const message = db.prepare("INSERT INTO messages(id,chat_id,role,body,created_at) VALUES(?,'look-book-boxes',?,?,?)");
+      message.run("lbb-q", "user", "Che cosa dice il teorema del confronto?", 1);
+      message.run("lbb-a", "assistant", BOXES_REPLY, 2);
+    }
     else if (name === "ask-stopped") seedStoppedChat(db);
     else if (name === "ask-photo-viewer") seedSentFilesChat(db, auditUserData);
   } finally {

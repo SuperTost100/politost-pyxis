@@ -478,7 +478,7 @@ export function sourceHandlers(
       try {
         const found = await resolveBook(input.id, signal, input.package);
         return found.from === "library" || found.from === "stored"
-          ? chapterPassages(db, found.sourceId, input.chapter).map(({ id, text }) => ({ id, text }))
+          ? chapterPassages(db, found.sourceId, input.chapter).map(({ id, text, boxes }) => ({ id, text, boxes }))
           : parsedChapter(found.parsed, input.chapter);
       } catch (err) {
         sourceError(err);
