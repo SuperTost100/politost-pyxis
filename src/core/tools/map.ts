@@ -9,7 +9,7 @@ import { startChatMap } from "../maps/generate";
 import { mapShape } from "../maps/library";
 import { deleteMap, readStoredMap, storeMap, type StoredMap } from "../maps/store";
 import { filePassages } from "../maps/subject-sources";
-import { askForSubject, filedSubject, guessedNote, looseNames } from "./flashcards";
+import { askForFile, askForSubject, fileNames, filedSubject, guessedNote, looseNames } from "./flashcards";
 import { goOnWithJob, hideJob, jobRow, jobState, showJob, stopJob, toolRunner } from "./jobs";
 import type { FilePlace, Tool, ToolTurn } from "./server";
 
@@ -91,6 +91,7 @@ export function mapTool(db: Database.Database): Tool {
           text: "This answer already created a map, and one answer may create one. Nothing more was created: tell the student they can ask for another map in their next message.",
         };
       const filed: FilePlace = turn.fileIn?.([args.topic]) ?? turn.place();
+      if (filed.unclear) return { declined: true, text: askForFile("the map", filed.unclear) };
       const subject = mapSubject(db, filed);
       if (!subject)
         return {
@@ -99,8 +100,10 @@ export function mapTool(db: Database.Database): Tool {
         };
       turn.tally.maps = 1;
       const topic = asTitle(args.topic);
-      // A subject the student named for a book that has none: the map goes there, and is still a map of the book.
-      const book = filed.loose?.length ? filePassages(db, filed.loose.map((file) => file.id), topic) : [];
+      // A map of the file the chat is about reads that file, and so does one of a book that has no subject, wherever the
+      // student has it put.
+      const read = filed.files ?? filed.loose ?? [];
+      const book = read.length ? filePassages(db, read.map((file) => file.id), topic) : [];
       const resultId = db.transaction(() => {
         const { jobId, mapId } = startChatMap(db, toolRunner(), subject.id, topic, book);
         const id = uuidv7();
@@ -112,7 +115,7 @@ export function mapTool(db: Database.Database): Tool {
         return id;
       })();
       return {
-        text: `Pyxis started building the concept map "${topic}" in Mappe, under ${subject.name}.${book.length ? ` It reads ${looseNames(filed.loose!)}, since ${subject.name} has no material closer to this.` : ""} The student sees it as a card at work and then finished. The card appears in your answer where you made the call, so never say where it is on the page: words such as below or above are often wrong. Write one short sentence that is true whatever the build comes to: ready, still at work or failed, such as that its card follows the map and opens it once it is ready. Do not say that the map is ready or made, that it is or was put in ${subject.name}, or that they can open it now: the build can still fail, and only its card shows how it ended. To name the subject, say that the map will be in ${subject.name} once it is ready. Mention nothing else about it: never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.${guessedNote(filed, "the map", true)}`,
+        text: `Pyxis started building the concept map "${topic}" in Mappe, under ${subject.name}.${!book.length ? "" : filed.loose?.length ? ` It reads ${looseNames(filed.loose)}, since ${subject.name} has no material closer to this.` : ` It reads ${fileNames(read)}.`} The student sees it as a card at work and then finished. The card appears in your answer where you made the call, so never say where it is on the page: words such as below or above are often wrong. Write one short sentence that is true whatever the build comes to: ready, still at work or failed, such as that its card follows the map and opens it once it is ready. Do not say that the map is ready or made, that it is or was put in ${subject.name}, or that they can open it now: the build can still fail, and only its card shows how it ended. To name the subject, say that the map will be in ${subject.name} once it is ready. Mention nothing else about it: never that you are preparing it, and never how long it takes. Do not draw the map or list its concepts.${guessedNote(filed, "the map", true)}`,
         shown: { resultId },
       };
     },

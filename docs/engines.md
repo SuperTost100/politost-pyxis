@@ -309,7 +309,7 @@ The row follows the tool: when its requests are back (the time passes, or a call
 
 ## What a chat searches
 
-Pyxis decides where a question looks and files the chat under a subject; the composer has no subject, source or mode control. Each turn searches one of these, in order (`answer()` in `src/core/chat/turn.ts`):
+Pyxis decides where a question looks and files the chat under a subject; the composer has no subject, source or mode control. Unless it is about [a file of the student's](#a-question-about-a-file), each turn searches one of these, in order (`answer()` in `src/core/chat/turn.ts`):
 
 | The chat has                                                          | The turn searches                                                |
 | --------------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -322,6 +322,21 @@ The chat's attachments always come along. A subject with nothing relevant on a q
 ### A follow-up question
 
 A message that names no topic of its own ("Fammi un esempio numerico breve del teorema", "Riassumi in una sola riga", "give me just the formula") is searched by the latest earlier question of the chat that does name one (`refersBack()` in `src/core/chat/follow-up.ts`, `topicBefore()` in `src/core/chat/turn.ts`). Its own words are in every book, so a search for them could bring passages of another subject. When the earlier question finds nothing either, the turn carries the passages the chat already cited. The word list only decides what is searched: the model always gets the message as the student wrote it.
+
+### A question about a file
+
+A message that names one of the student's files is answered from that file, whatever the chat's subject (`namedFiles()` in `src/core/chat/named-files.ts`). These rules decide what counts as naming one:
+
+- A whole title names its file when it follows a word such as "file", "PDF" or "libro", stands between quotes, carries its extension, or is joined to another named file ("i file X e Y"). After "file", "documento" or a format, a part of the title is enough.
+- A title inside a longer title that the message says does not count, so "Conduzione del calore" never names a file called "Conduzione".
+- A title of two words or more said without any of those marks may be only the topic. The file's relevant passages then go first, up to 8 of the 12 (`FILE_FIRST`), and its subject decides where things are filed. A title of one word ("Energia"), or one that is a subject's name or a part of it, counts for nothing without a mark.
+- When a name fits several files, the ones in the chat's own subject or exam win. If more than one is still left, the turn searches nothing, the tools make nothing and the model asks which file the student means. The next message picks one of them by its title or subject. Files with the same title in the same subject are read together.
+
+The chat then stays on that file (`filesOfTurn()`). A follow-up is searched only in it while it names no topic of its own, or while the file holds the topic's words (`staysOnFiles()`), so the words it shares with a longer file do not bring that one in. In a chat with no subject where no file was named, the one file the answers cite plays the same part. Naming another file, asking about something the file does not hold but another file does, an answer that cites only other files, or a message with files attached ends it.
+
+`passagesOfFiles()` chooses what is sent. Files the message names go whole when together they are at most 18,000 characters (`FILE_CHARS`), and so do the chat's files for a request to make something or to sum up. From longer files, such a request gets up to 24 passages (12 for the model on this computer): the ones on its topic, and the openings of sections from the first to the last. Any other question gets the 12 nearest passages.
+
+The `<passages>` block opens with the files its passages come from, each marked "whole" or "extract, 4 of its 10 passages", and every passage carries its file's title after its section. The chat prompt forbids saying that a file lacks something when only an extract was sent.
 
 ### A question with files
 
@@ -339,7 +354,7 @@ A chat with no subject, which the student has not set either, gets one from its 
 
 A chat that already has an answer citing the student's files gets a subject only when the files its latest such answer cites belong to that subject too (`lastCitedSubjects()`). A chat about a book with no subject therefore does not move because one search matched another subject's files, and a real change of topic is followed from its second question on: the first is answered from the new subject's files, and the second files the chat there.
 
-The subject is stored with the reply only when the reply is saved whole: a turn that fails or is stopped leaves the chat as it was. `scope_json` then records `subjectBy: "pyxis"`. The student can change the subject from the chip in the chat's header at any time, or choose the whole Library, which sets `subjectBy: "student"`; Pyxis never changes a subject the student set. On a new chat's first page the chip offers the same choice before anything is sent, and the first question carries it. A chat saved with a subject before `subjectBy` existed counts as the student's.
+The subject is stored with the reply only when the reply is saved whole: a turn that fails or is stopped leaves the chat as it was. `scope_json` then records `subjectBy: "pyxis"`. A message that names a file, in a chat whose subject the student has not set, files the chat under that file's subject, as naming the subject does. The student can change the subject from the chip in the chat's header at any time, or choose the whole Library, which sets `subjectBy: "student"`; Pyxis never changes a subject the student set. On a new chat's first page the chip offers the same choice before anything is sent, and the first question carries it. A chat saved with a subject before `subjectBy` existed counts as the student's.
 
 An older chat whose sources were picked by hand keeps answering from them, and its chip shows how many. Choosing a subject or the whole Library from the chip replaces them; the chat's attachments stay.
 

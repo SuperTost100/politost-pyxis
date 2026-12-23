@@ -66,7 +66,8 @@ import {
   dataBlock,
 } from "./prompts";
 import { POINTING, refersBack } from "./follow-up";
-import { askedSubject, guessSubject, lastCitedSubjects, liveSubject, liveSubjectName, looseMaterial, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
+import { askedSubject, guessSubject, lastCitedSubjects, liveSubject, liveSubjectName, looseMaterial, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy, type SubjectGuess } from "./subject";
+import { filesOfTurn, filesRead, namedFiles, passagesOfFiles, staysOnFiles, type TurnFiles } from "./named-files";
 import {
   contextHash,
   currentSession,
@@ -227,6 +228,8 @@ function keptPassages(
 
 /** Passages a chat turn sends to the model. Questions that ask for a full explanation need more than the default eight. */
 const CHAT_PASSAGES = 12;
+/** Of those, the most that go first to the chat's file when a message may have moved on from it. */
+const FILE_FIRST = 8;
 /** Passages of the documents attached to this turn, shared evenly among them: at most 8 files leave each 1 or more. */
 const ATTACHED_TOTAL = 12;
 /** How much of the files' text joins the question in the Library search of a message with files. */
@@ -874,6 +877,31 @@ async function gather(
   return found ?? own();
 }
 
+/**
+ * The passages of the files a turn is about (`passagesOfFiles`). A message that asks nothing of its own about them goes
+ * back to the earlier question that did, and one nothing in the files matches gets the passages the chat cited last.
+ */
+async function gatherFiles(
+  db: Database.Database,
+  chatId: string,
+  files: string[],
+  about: TurnFiles,
+  embed: AskInput["embed"],
+  provider: string,
+): Promise<{ hits: PassageHit[]; covered: boolean; usedVectors: boolean; relevant: string[] }> {
+  const earlier = !about.named && refersBack(about.rest) ? topicBefore(db, chatId, about.request).question : undefined;
+  const hits = await passagesOfFiles(db, files, {
+    text: about.request,
+    query: earlier ? namedFiles(db, earlier).rest : about.rest,
+    named: about.named,
+    limit: CHAT_PASSAGES,
+    most: provider === LOCAL_PROVIDER ? CHAT_PASSAGES : undefined,
+    embed,
+  });
+  const sent = hits.length > 0 ? hits : priorPassages(db, chatId, files);
+  return { hits: sent, covered: sent.length > 0, usedVectors: false, relevant: sent.map((hit) => hit.id) };
+}
+
 function requireTutorAvailable(db: Database.Database) {
   if (activeSimulation(db))
     throw new IpcError("exam-active", "simulation.tutorLocked");
@@ -1299,7 +1327,17 @@ async function answer(
     // without an exam whose subject the student has not set: the turn searches it, its tools use it, and the chat takes it
     // with the reply. The chip's choice and an exam's chat stay as they are.
     const allSubjects = () => db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE").pluck().all() as string[];
-    const inQuestion = chosen === undefined && !planId && subjectBy !== "student" ? askedSubject(allSubjects(), input.text) : null;
+    // So is one that names a file, about the file's subject; a subject's name inside the file's name does not count.
+    const chatFiles = [...(planId ? planSourceIds(db, planId) : []), ...(subject ? subjectSourceIds(db, subject) : [])];
+    const about = filesOfTurn(db, chatId, input.text, {
+      here: chatFiles,
+      loose: !subject && !planId && picked.length === hidden.length,
+      except: [replacing?.userId ?? "", replacing?.assistantId ?? "", reusedQuestion],
+    });
+    const fileSubjects = about.named ? [...new Set(sourceSubjects(db, about.ids).values())] : [];
+    const asks = fileSubjects.some(Boolean) ? about.rest : input.text;
+    const free = chosen === undefined && !planId && subjectBy !== "student";
+    const inQuestion = free ? (askedSubject(allSubjects(), asks) ?? (fileSubjects.length === 1 ? fileSubjects[0]! : null)) : null;
     const namedSubject = inQuestion && inQuestion.toLocaleLowerCase() !== subject.toLocaleLowerCase() ? inQuestion : null;
     // The text of the question is what the student typed. What OCR read from a photo is kept beside the file.
     const userBody = input.text;
@@ -1367,6 +1405,8 @@ async function answer(
       subject: namedSubject ?? subject,
       subjectBy: namedSubject ? ("pyxis" as const) : subjectBy,
       named: namedSubject,
+      asks,
+      about,
       namedNow: liveSubjectName(db, namedSubject),
       userMessageId,
       attachedIds,
@@ -1374,7 +1414,7 @@ async function answer(
       before,
     };
   };
-  const { sourceIds, subject, subjectBy, named, namedNow, userMessageId, attachedIds, inserted, before } = commitStaged(db, input.workspace ?? "", blobs, () =>
+  const { sourceIds, subject, subjectBy, named, asks, about, namedNow, userMessageId, attachedIds, inserted, before } = commitStaged(db, input.workspace ?? "", blobs, () =>
     persist(reused),
   );
   // The files are tied to the question they went with, whatever the send does next.
@@ -1407,10 +1447,12 @@ async function answer(
     ? { sourceIds: [...new Set([...chosen, ...subjectFiles, ...attachments])], withLibrary: false }
     : { sourceIds: attachments, withLibrary: true };
   // A turn that only brings a file, in a chat with nothing chosen, is about that file: the Library is left out of it.
-  // An empty Library has nothing to search, so its replies make no claim about the student's material.
+  // An empty Library has nothing to search, so its replies make no claim about the student's material. A name that fits
+  // several files searches none of them: the reply asks which one.
   const searches =
     !kept &&
-    !(input.allowGeneral || (thisTurnFile && !narrowed)) &&
+    about.unclear.length === 0 &&
+    !(input.allowGeneral || (thisTurnFile && !narrowed && !about.named)) &&
     (narrowed || attachments.length > 0 || libraryHasPassages(db));
   // The question is embedded once, for its own search and for the search within each attached document.
   const questionEmbed =
@@ -1421,6 +1463,13 @@ async function answer(
   // what the files say as well as for the question, and only what is relevant comes along.
   const withFiles = !kept && (attachedIds.length > 0 || thisTurnFile);
   const filesText = withFiles ? filesOpening(db, attachedIds, notes) : "";
+  // The files of the student's this turn is about (see docs/engines.md, "A question about a file"): the ones the message
+  // names, or the ones the chat is about while the message still asks about them.
+  const unnamed = named ? topicWords(asks, new Set(topicWords(named, new Set()).map((word) => word.toLocaleLowerCase("it")))).join(" ") : asks;
+  const inReach = scope.withLibrary || about.ids.every((id) => scope.sourceIds.includes(id));
+  const chatFiles = about.named || (!withFiles && (inReach || refersBack(unnamed))) ? about.ids : [];
+  const onFiles =
+    chatFiles.length > 0 && (about.named || staysOnFiles(db, chatFiles, unnamed, scope.withLibrary ? null : scope.sourceIds)) ? chatFiles : [];
   const search = (where: SearchScope) =>
     withFiles
       ? gatherWithFiles(db, input.text, filesText, where, input.embed, questionEmbed, attachedIds)
@@ -1429,29 +1478,47 @@ async function answer(
     ? { hits: kept.hits, covered: true, usedVectors: false, relevant: [] as string[] }
     : !searches
       ? { hits: [] as PassageHit[], covered: true, usedVectors: false, relevant: [] as string[] }
-      : await search(scope);
+      : onFiles.length > 0
+        ? await (withFiles ? search({ sourceIds: onFiles, withLibrary: false }) : gatherFiles(db, chatId, onFiles, about, input.embed, selection.provider))
+        : await search(scope);
   // A subject with nothing relevant on this question: the whole Library is searched, and the reply says it looked wider.
   let widened = false;
-  if (searches && subject && gathered.relevant.length === 0) {
+  if (searches && subject && onFiles.length === 0 && gathered.relevant.length === 0) {
     const wider = await search({ sourceIds: attachments, withLibrary: true });
     if (wider.relevant.length > 0) {
       gathered = wider;
       widened = true;
     }
   }
+  // The message may have moved on from the chat's file, or have its title only as a topic: what that file has on it comes
+  // first, and the rest of the search after it.
+  const first = onFiles.length > 0 || withFiles ? [] : chatFiles.length > 0 ? chatFiles : about.said.filter((id) => scope.withLibrary || scope.sourceIds.includes(id));
+  if (searches && first.length > 0) {
+    const near = await retrieveWithModel(db, input.text, { sourceIds: first, limit: CHAT_PASSAGES, embed: questionEmbed });
+    const ahead = near.hits.filter((hit) => near.relevant.includes(hit.id)).slice(0, FILE_FIRST);
+    const ids = new Set(ahead.map((hit) => hit.id));
+    gathered = {
+      ...gathered,
+      hits: [...ahead, ...gathered.hits.filter((hit) => !ids.has(hit.id))].slice(0, CHAT_PASSAGES),
+      relevant: [...new Set([...ids, ...gathered.relevant])],
+    };
+  }
   // What the search did, kept with a reply that cites nothing: a chat with a subject widens to the whole Library before
   // it gives up, and one limited to files looks only in them. A Continue searches nothing.
   const searched: SearchNote | undefined =
     searches && !kept
-      ? { found: gathered.relevant.length > 0, where: subject || !narrowed ? "library" : "files" }
+      ? { found: gathered.relevant.length > 0, where: onFiles.length === 0 && (subject || !narrowed) ? "library" : "files" }
       : undefined;
   // Pyxis picks the chat's subject from a search of the whole Library, unless the student already chose (see subject.ts).
   const subjects = sourceSubjects(db, gathered.hits.map((hit) => hit.sourceId));
-  const votes = gathered.hits.map((hit) => ({
+  const passageVotes = gathered.hits.map((hit) => ({
     subject: subjects.get(hit.sourceId) ?? null,
     relevant: gathered.relevant.includes(hit.id),
     source: hit.sourceId,
   }));
+  // A file whose title is in the message says more about its subject than how many passages elsewhere share its words.
+  const titled = [...sourceSubjects(db, about.said)].map(([source, of]) => ({ subject: of, relevant: true, source }));
+  const votes = onFiles.length === 0 && titled.length > 0 ? titled : passageVotes;
   // A chat already answered from files of another subject, or of none, does not move on one search: the new subject has
   // to be the one its latest answer cites too, so a real change of topic is followed from its second question on.
   const cited = lastCitedSubjects(db, chatId, replacing?.assistantId ?? "");
@@ -1494,16 +1561,26 @@ async function answer(
     locator: hit.locator,
   }));
   input.onPassages?.(passageLabels(citations));
-  const passage = (cite: ChatCitation, index: number, name?: string) =>
-    `[P${cite.index}] ${oneLine(name ? `${name}, ${cite.label}` : cite.label)}\n${ordered[index]?.hit.text ?? ""}`;
-  const libraryPassages = citations.flatMap((cite, index) => (ofFiles(ordered[index]!.hit) ? [] : [passage(cite, index)]));
-  const passageBlock = libraryPassages.length > 0 ? dataBlock("passages", libraryPassages.join("\n\n")) : "";
+  const passage = (cite: ChatCitation, index: number, name: string) => `[P${cite.index}] ${oneLine(name)}\n${ordered[index]?.hit.text ?? ""}`;
+  // Each Library passage carries its file's name, and the block opens with how much of each file is in it: without them
+  // the model takes two passages for the whole file, and one file's words for another's.
+  const libraryHits = ordered.map((item) => item.hit).filter((hit) => !ofFiles(hit));
+  const libraryTitle = db.prepare("SELECT title FROM sources WHERE id = ?").pluck();
+  const libraryPassages = citations.flatMap((cite, index) =>
+    ofFiles(ordered[index]!.hit) ? [] : [passage(cite, index, `${cite.label} (from "${String(libraryTitle.get(cite.sourceId) ?? "")}")`)],
+  );
+  const passageBlock =
+    libraryPassages.length > 0
+      ? dataBlock("passages", [filesRead(db, libraryHits, chatFiles), ...libraryPassages].join("\n\n"))
+      : about.unclear.length > 0
+        ? dataBlock("passages", `No passage is here: the name of the file in the question fits more than one file.\n${about.unclear.map((file) => `- "${oneLine(file.title)}"${file.subject ? `, in ${oneLine(file.subject)}` : ", in no subject"}`).join("\n")}`)
+        : "";
   // The files the question carried, named, before it: what was read from each sits in <attached>, so "this" has a referent.
   const files = messageFiles(db, userMessageId);
   const fileName = new Map(files.flatMap((file) => (file.sourceId ? [[file.sourceId, file.name] as const] : [])));
   const fromFiles = [
     ...citations.flatMap((cite, index) =>
-      ofFiles(ordered[index]!.hit) ? [passage(cite, index, fileName.get(cite.sourceId))] : [],
+      ofFiles(ordered[index]!.hit) ? [passage(cite, index, fileName.has(cite.sourceId) ? `${fileName.get(cite.sourceId)}, ${cite.label}` : cite.label)] : [],
     ),
     ...files.flatMap((file) => (file.recognised ? [`Text read from ${oneLine(file.name)}:\n${file.recognised}`] : [])),
   ];
@@ -1519,7 +1596,7 @@ async function answer(
   const subjectLine = subject
     ? `Subject: ${oneLine(subject)}.${
         named
-          ? " The student named it in this message: when they name another subject, your tools put what they make there."
+          ? ` The student named ${askedSubject([named], asks) ? "it" : "a file of it"} in this message: when they name another subject, your tools put what they make there.`
           : subjectBy === "pyxis"
             ? " Pyxis chose it from the student's material, not the student: when the student names another subject, your tools put what they make there."
             : ""
@@ -1548,7 +1625,7 @@ async function answer(
   })}\n${pinnedBlock}`;
   const told = contextHash(header);
   const noPassages =
-    selected && !input.allowGeneral && !thisTurnFile && files.length === 0 && citations.length === 0
+    selected && !input.allowGeneral && !thisTurnFile && files.length === 0 && citations.length === 0 && about.unclear.length === 0
       ? "No passage matches this question."
       : "";
   // What is new for this question goes last, after the parts that stay the same from turn to turn. Continue sends the
@@ -1662,7 +1739,7 @@ async function answer(
   /** A tool other than the stronger model was called, made something or not: the turn asked for an action. */
   let acted = false;
   /** The turn was about something other than the Library: an action, or a file it brought, read or not. */
-  const aside = () => acted || attachedIds.length > 0 || thisTurnFile || (taken?.leftOut.length ?? 0) > 0;
+  const aside = () => acted || about.unclear.length > 0 || attachedIds.length > 0 || thisTurnFile || (taken?.leftOut.length ?? 0) > 0;
   const asked = /\?["»”)]*\s*$/.test(input.text);
   // The subject is read again at each call, so a rename during the reply files under the current name.
   const subjectNow = liveSubjectName(db, subject || null);
@@ -1679,17 +1756,28 @@ async function answer(
     // no subject (`looseMaterial`), any subject Pyxis could guess is another one's, the only one there is included: the
     // model asks, and in a subject the student chose the tool is told which files hold the material.
     fileIn: (words) => {
+      if (about.unclear.length > 0) return { planId: null, subject: null, unclear: about.unclear };
       const subjects = db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE").pluck().all() as string[];
+      // The files this turn is about, as they are now: what is made reads them, and goes to their subject.
+      const theirSubjects = sourceSubjects(db, onFiles);
+      const title = db.prepare("SELECT title FROM sources WHERE id = ?").pluck();
+      const turnFiles = onFiles.map((id) => ({ id, title: String(title.get(id) ?? "") }));
+      const fromFiles = new Set(theirSubjects.values());
+      // A subject Pyxis chose that has nothing on this message, when all that was found is another subject's.
+      const moved = widened ? liveSubject(db, settledSubject(votes)) : null;
       const guess = (): FilePlace => {
         const here = place();
         if (here.planId || (subject && subjectBy !== "pyxis")) return here;
         if (subject) {
-          const asked = askedSubject(subjects, input.text);
+          const asked = askedSubject(subjects, asks);
           return asked && asked.toLocaleLowerCase() !== (here.subject ?? subject).toLocaleLowerCase()
             ? { planId: null, subject: asked, guessed: "asked" }
-            : here;
+            : moved && moved.toLocaleLowerCase() !== (here.subject ?? subject).toLocaleLowerCase()
+              ? { planId: null, subject: moved, guessed: "passages", moved: true }
+              : here;
         }
-        const guess = guessSubject(subjects, votes, [input.text, ...words]);
+        const ofFiles = fromFiles.size === 1 ? [...fromFiles][0]! : null;
+        const guess: SubjectGuess = ofFiles && !askedSubject(subjects, asks) ? { subject: ofFiles, by: "passages" } : guessSubject(subjects, votes, [asks, ...words]);
         if (guess.subject === null) return { planId: null, subject: null, candidates: guess.candidates };
         // The subject this turn's search settled on, reached by the passages alone, is where the chat already files.
         if (settled && guess.subject === settled && (guess.by === "passages" || guess.by === "only")) return here;
@@ -1699,8 +1787,12 @@ async function answer(
       const theirs =
         Boolean(filed.planId) ||
         filed.guessed === "asked" ||
-        (Boolean(subject) && (subjectBy !== "pyxis" || Boolean(askedSubject(subjects, input.text))));
-      const loose = looseMaterial(db, filed, input.text, words, theirs ? [] : votes);
+        (Boolean(subject) && (subjectBy !== "pyxis" || Boolean(askedSubject(subjects, asks))));
+      const loose =
+        turnFiles.length > 0
+          ? turnFiles.filter((file) => !theirSubjects.get(file.id))
+          : looseMaterial(db, filed, input.text, words, theirs ? [] : votes);
+      if (turnFiles.length > 0) filed.files = turnFiles;
       if (loose.length === 0) return filed;
       return theirs ? { ...filed, loose } : { planId: null, subject: null, candidates: subjects, loose };
     },

@@ -82,8 +82,14 @@ export type ToolTurn = {
  */
 export type FilePlace = ReturnType<ToolTurn["place"]> & {
   guessed?: "only" | "asked" | "passages" | "named";
+  /** The chat has a subject Pyxis chose, and what the student asked for is another one's. */
+  moved?: true;
   candidates?: readonly string[];
   loose?: ReadonlyArray<{ id: string; title: string }>;
+  /** The files the turn is about (`filesOfTurn` in `chat/named-files.ts`): what a tool makes is made from them. */
+  files?: ReadonlyArray<{ id: string; title: string }>;
+  /** The files a name in the question fits, when nothing says which: the tool makes nothing and the model asks. */
+  unclear?: ReadonlyArray<{ title: string; subject: string | null }>;
 };
 
 /** A result the chat shows where the tool was called: its stored id. */

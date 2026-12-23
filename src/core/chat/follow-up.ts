@@ -22,7 +22,8 @@ export const POINTING = new Set([
 
 /**
  * POINTING and the words that say what the student wants done with what was just discussed, or name a part of it without
- * saying of what: "fammi un esempio numerico breve del teorema", "dammi solo la formula finale", "fammi una mappa". A
+ * saying of what: "fammi un esempio numerico breve del teorema", "dammi solo la formula finale", "fammi una mappa", "cosa
+ * succede se raddoppia?". A
  * message made only of these names no topic of its own. A word that is mostly a topic stays out ("limite", "serie",
  * "integrale"). Neither mistake is costly: a word missing here has the message searched by its own words, and one too
  * many brings the passages of the question before, while the model reads the message itself either way.
@@ -32,7 +33,7 @@ export const REFERRING = new Set([
   // Italian
   "esempio", "esempi", "ancora", "spiega", "spiegalo", "spiegala", "rispiega", "rispiegami", "rispiegamelo", "altro", "altra",
   "altri", "altre", "dettaglio", "dettagli", "dettagliato", "dettagliata", "continua", "prosegui", "procedi", "avanti", "vai",
-  "dammi", "dammene", "fanne", "fai", "fare", "farmi", "fammelo", "fammela", "fammene", "scrivi", "scrivimi", "scrivilo",
+  "dammi", "dammene", "fanne", "fai", "fare", "farmi", "fammelo", "fammela", "mettila", "mettilo", "mettile", "mettili", "fammene", "scrivi", "scrivimi", "scrivilo",
   "ripeti", "ripetimi", "riscrivi", "riscrivilo", "mostra", "enuncia", "enunciato", "dimostra", "dimostralo", "dimostrazione",
   "risolvi", "risolvilo", "calcola", "calcolalo", "crea", "creami", "prepara", "preparami", "interrogami", "verifica",
   "correggi", "controlla", "parla", "parliamo", "parlare", "passiamo", "torniamo", "vediamo", "solo", "sola", "soltanto",
@@ -44,6 +45,8 @@ export const REFERRING = new Set([
   "esercizi", "problema", "domanda", "domande", "quiz", "mappa", "flashcard", "schema", "tabella", "grafico", "disegno",
   "argomento", "argomenti", "tema", "concetto", "concetti", "capitolo", "capitoli", "libro", "dispensa", "materia", "prima",
   "dopo", "poi", "ora", "adesso", "invece", "anche", "perché", "quando", "dove", "quale", "quali", "qual", "quanto", "sia",
+  "succede", "succederebbe", "cambia", "cambiano", "cambierebbe", "raddoppio", "raddoppia", "raddoppiamo", "dimezzo", "dimezza",
+  "aumento", "aumenta", "aumentano", "diminuisce", "diminuiscono",
   "sono", "era", "hai", "detto", "capito", "certo", "esatto", "perfetto", "okay", "più", "meno", "molto", "dell", "nell", "sull",
   "dall", "della", "delle", "degli", "dello", "nel", "nella", "nelle", "dal", "dalla", "alla", "alle", "agli", "mia", "mio",
   "miei", "mie",
@@ -53,6 +56,7 @@ export const REFERRING = new Set([
   "sentence", "word", "words", "step", "steps", "part", "formula", "theorem", "law", "rule", "proof", "prove", "statement",
   "result", "solution", "solve", "exercise", "problem", "question", "questions", "map", "flashcards", "topic", "chapter",
   "chapters", "book", "make", "write", "create", "let", "talk", "now", "then", "why", "when", "where", "which", "who", "are",
+  "happens", "changes", "double", "doubles", "halve", "halves", "increase", "increases", "decrease", "decreases",
   "was", "for", "from", "with", "all", "one", "yes", "sure", "same", "previous", "last",
 ]);
 

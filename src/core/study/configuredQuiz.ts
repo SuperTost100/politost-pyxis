@@ -146,6 +146,8 @@ export type QuizInput = {
    * than the title of the topic their route opens.
    */
   title?: string;
+  /** The files a quiz across the exam is written from, for a quiz asked for in a chat about them. Absent, all of them. */
+  sourceIds?: string[];
 };
 export type QuizSnapshot = {
   config: z.infer<typeof quizConfig>;
@@ -165,6 +167,21 @@ export type QuizSnapshot = {
   focus?: string;
   provenance?: { provider: string; model: string };
 };
+
+/** Whether passage `p` is from one of the files bound twice as a JSON array, or from an exam's own copy of one. */
+const OF_FILES = `(p.source_id IN (SELECT value FROM json_each(?))
+  OR p.source_id IN (SELECT copy.id FROM sources copy JOIN sources file ON file.blob_sha = copy.blob_sha WHERE file.id IN (SELECT value FROM json_each(?))))`;
+
+/** Whether the exam's topics have any passage of the files. */
+export function examReads(db: Database.Database, planId: string, sourceIds: readonly string[]): boolean {
+  const files = JSON.stringify(sourceIds);
+  return !!db
+    .prepare(
+      `SELECT 1 FROM topics t JOIN topic_passages tp ON tp.topic_id = t.id JOIN passages p ON p.id = tp.passage_id
+        WHERE t.plan_id = ? AND t.archived_at IS NULL AND ${OF_FILES} LIMIT 1`,
+    )
+    .get(planId, files, files);
+}
 
 export function prepareQuiz(
   db: Database.Database,
@@ -205,6 +222,7 @@ export function prepareQuiz(
           grade: { kind: "open" as const, answer: "", reference: row.answer! },
         }))
     : [];
+  const files = input.sourceIds?.length ? JSON.stringify(input.sourceIds) : null;
   const allPassages = (
     config.scope === "topic"
       ? db
@@ -216,6 +234,7 @@ export function prepareQuiz(
           .prepare(
             `SELECT DISTINCT p.id, p.text, p.created_at FROM topics t JOIN topic_passages tp ON tp.topic_id = t.id JOIN passages p ON p.id = tp.passage_id
              WHERE t.plan_id = ? AND t.archived_at IS NULL AND (? = 'plan' OR (p.source_id = ? AND json_extract(p.locator_json, '$.page') = ?))
+               AND (? IS NULL OR ${OF_FILES})
              ORDER BY p.created_at, p.id`,
           )
           .all(
@@ -223,6 +242,9 @@ export function prepareQuiz(
             config.scope,
             config.sourceId ?? null,
             config.page ?? null,
+            files,
+            files,
+            files,
           )
   ) as Array<{ id: string; text: string }>;
   // A page quiz without that page's text would silently turn into general knowledge.

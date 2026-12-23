@@ -69,7 +69,9 @@ describe("prompt templates", () => {
     // map or a quiz so that it holds when the build fails. Version 20 keeps a practice question from naming an option by
     // its letter or position, and version 21 has the model give create_quiz how many questions of each kind. Version 24
     // opens every answer with what was asked and lets the question set the rest: a fixed order of parts did worse.
-    expect(loadTemplate("chat.tutor").version).toBe("25");
+    // Version 26: a few passages of a file are an extract, never the file, and a name that fits several files is asked about.
+    expect(loadTemplate("chat.tutor").version).toBe("26");
+    expect(loadTemplate("chat.tutor").body).toContain("never say or imply that the file lacks something");
     expect(loadTemplate("chat.tutor").body).toContain("When the question comes from a common mistake");
     expect(loadTemplate("chat.tutor").body).toContain("Never ask the student for today's date or the exam's date");
     // A number written before it is worked out was wrong in one bare answer of two, and a rule stated too widely was the
