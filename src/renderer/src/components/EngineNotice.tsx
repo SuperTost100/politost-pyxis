@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Button } from "antd";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { EngineProvider } from "@shared/limits";
 import { invoke } from "../lib/ipc";
+import { Button } from "./Button";
 import { Dialog } from "./Dialog";
+import { Icon } from "./Icon";
 import "./EngineNotice.css";
 
 const vendors: Record<EngineProvider, string> = {
@@ -75,6 +76,28 @@ function useAcknowledge(onDone: () => void) {
   return { acknowledge, busy, failed };
 }
 
+/** Who gets it: one line for each engine, with the company behind it. */
+function Recipients({ engines }: { engines: readonly NoticeEngine[] }) {
+  const { t } = useTranslation();
+  return (
+    <ul className="engine-notice-list">
+      {engines.map((engine) => {
+        const vendor = vendors[engine.id as EngineProvider] ?? engine.name;
+        return (
+          <li key={engine.id}>
+            {t("engines.notice.item", {
+              name: engine.name,
+              vendor,
+              // Italian says "ad Anthropic" before a vowel; the `_vowel` strings carry that.
+              context: /^[aeiouàèéìòù]/i.test(vendor) ? "vowel" : undefined,
+            })}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** One panel for all engines: what leaves the computer, and where each engine sends it. */
 function EngineNoticeBody({
   engines,
@@ -87,51 +110,128 @@ function EngineNoticeBody({
   return (
     <>
       <p className="body">{t("engines.notice.intro")}</p>
-      <ul className="engine-notice-list">
-        {engines.map((engine) => {
-          const vendor = vendors[engine.id as EngineProvider] ?? engine.name;
-          return (
-            <li key={engine.id}>
-              {t("engines.notice.item", {
-                name: engine.name,
-                vendor,
-                // Italian says "ad Anthropic" before a vowel; the `_vowel` strings carry that.
-                context: /^[aeiouàèéìòù]/i.test(vendor) ? "vowel" : undefined,
-              })}
-            </li>
-          );
-        })}
-      </ul>
+      <Recipients engines={engines} />
       {failed ? <p role="alert">{t("engines.disclosureFailed")}</p> : null}
     </>
   );
 }
 
-/** The same notice as a card, for the setup step. */
+/**
+ * The same facts as a panel of the setup step, there from the start. With no tool connected it says what will leave;
+ * with one connected (`waiting`) it names the company and asks to confirm; once every tool in use is confirmed
+ * (`confirmed`) it folds to one line that opens again. The facts are those of `engines.notice.intro`: a change to one
+ * is a change to both.
+ */
 export function EngineNoticePanel({
-  engines,
-  onDone,
+  waiting,
+  confirmed,
 }: {
-  engines: readonly NoticeEngine[];
-  onDone: () => void;
+  waiting: readonly NoticeEngine[];
+  confirmed: readonly NoticeEngine[];
 }) {
-  const { t } = useTranslation();
-  const { acknowledge, busy, failed } = useAcknowledge(onDone);
+  const { t, i18n } = useTranslation();
+  const [reading, setReading] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  const again = useRef(false);
+  const { acknowledge, busy, failed } = useAcknowledge(() => {
+    again.current = true;
+  });
+  const asks = waiting.length > 0;
+  const folded = !asks && confirmed.length > 0;
+  const factsId = useId();
+  // A tool that has just connected brings the question: it scrolls into view, as it can be below the window's edge.
+  const asked = useRef(asks);
+  useEffect(() => {
+    if (asks && !asked.current)
+      root.current?.scrollIntoView({ block: "nearest" });
+    asked.current = asks;
+    if (asks) setReading(false);
+  }, [asks]);
+  // The button that confirmed is gone with the panel, so the focus goes to the one that took its place.
+  useEffect(() => {
+    if (!folded || !again.current) return;
+    again.current = false;
+    root.current
+      ?.querySelector<HTMLElement>(".engine-notice-again")
+      ?.focus({ preventScroll: true });
+  }, [folded]);
+  const facts = (
+    <>
+      <p>{t("engines.notice.leaves")}</p>
+      <ul className="engine-notice-what">
+        {(["text", "passages", "attachments", "results"] as const).map(
+          (item) => (
+            <li key={item}>{t(`engines.notice.what.${item}`)}</li>
+          ),
+        )}
+      </ul>
+    </>
+  );
   return (
     <section
-      className="px-card engine-notice"
+      ref={root}
+      className="engine-notice"
       aria-label={t("engines.notice.title")}
     >
-      <h2 className="engines-summary-title">{t("engines.notice.title")}</h2>
-      <EngineNoticeBody engines={engines} failed={failed} />
-      <Button
-        type="primary"
-        shape="round"
-        loading={busy}
-        onClick={() => void acknowledge(engines)}
-      >
-        {t("engines.acknowledge")}
-      </Button>
+      {folded ? (
+        <>
+          <div className="engine-notice-done">
+            <Icon name="circle-check" size={18} />
+            <p>{t("engines.notice.confirmed")}</p>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="engine-notice-again"
+              expanded={reading}
+              controls={factsId}
+              onClick={() => setReading(!reading)}
+            >
+              {t(reading ? "engines.notice.close" : "engines.notice.again")}
+            </Button>
+          </div>
+          {reading ? (
+            <div className="engine-notice-facts" id={factsId}>
+              {facts}
+              <Recipients engines={confirmed} />
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <h2 className="engines-summary-title">
+            {t("engines.notice.title")}
+          </h2>
+          {facts}
+          {asks ? (
+            <div className="engine-notice-ask">
+              <Recipients engines={waiting} />
+              <p>
+                {confirmed.length
+                  ? t("engines.notice.waitsNamed", {
+                      count: waiting.length,
+                      names: new Intl.ListFormat(
+                        i18n.language.startsWith("it") ? "it" : "en-GB",
+                        { style: "long", type: "conjunction" },
+                      ).format(waiting.map((engine) => engine.name)),
+                    })
+                  : t("engines.notice.waits")}
+              </p>
+              {failed ? (
+                <p role="alert">{t("engines.disclosureFailed")}</p>
+              ) : null}
+              <Button
+                variant="primary"
+                disabled={busy}
+                onClick={() => void acknowledge(waiting)}
+              >
+                {t("engines.acknowledge")}
+              </Button>
+            </div>
+          ) : (
+            <p>{t("engines.notice.nothingYet")}</p>
+          )}
+        </>
+      )}
     </section>
   );
 }
