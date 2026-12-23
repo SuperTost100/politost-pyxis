@@ -110,9 +110,14 @@ test("a right-click on an answer opens its menu, except on selected text, a link
         { capture: true },
       );
     });
-    await page.mouse.click(box.x + 30, box.y + 8, { button: "right" });
+    // On a Mac, Chromium can drop a right-click sent within milliseconds of the system menu above closing: the page never
+    // hears it. Only then is it sent again; once the page heard one, the menu has to open.
+    const macWord = () => page.evaluate(() => (window as unknown as { macWord?: string }).macWord?.trim());
+    await expect(async () => {
+      await page.mouse.click(box.x + 30, box.y + 8, { button: "right" });
+      await expect.poll(macWord, { timeout: 1_000 }).toBeTruthy();
+    }).toPass({ timeout: 15_000 });
     expect(await answerItems(page)).toEqual([STRONGER]);
-    expect(await page.evaluate(() => (window as unknown as { macWord?: string }).macWord?.trim())).toBeTruthy();
     expect(await page.evaluate(() => getSelection()!.toString())).toBe("");
     await page.keyboard.press("Escape");
 
