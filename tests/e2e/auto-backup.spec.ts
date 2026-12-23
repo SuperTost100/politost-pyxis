@@ -346,7 +346,7 @@ test("quitting during an automatic backup stops it and leaves no Pyxis process b
     await quitPyxis(app);
 
     // 128 MB of random bytes take a few seconds to compress, long enough to quit in the middle of the copy.
-    const db = new DatabaseSync(join(workspace, "pyxis.db"));
+    const db = new DatabaseSync(join(workspace, "pyxis.db"), { timeout: 10000 });
     db.exec(
       "CREATE TABLE ballast (data BLOB); WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 128) INSERT INTO ballast SELECT randomblob(1048576) FROM n",
     );
