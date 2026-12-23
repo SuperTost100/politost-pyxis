@@ -2024,7 +2024,7 @@ function prepareEngines(name: string) {
     if (CONNECTED_TOOLS.includes(name))
       for (const provider of ["claude", "antigravity"])
         // The current notice's version (`DISCLOSURE_VERSION`): an older one would bring the notice back over the state.
-        db.prepare("INSERT INTO settings(key,value_json,updated_at) VALUES(?,'2',?)").run(
+        db.prepare("INSERT INTO settings(key,value_json,updated_at) VALUES(?,'3',?)").run(
           `engine-disclosure:${provider}`,
           Date.now(),
         );

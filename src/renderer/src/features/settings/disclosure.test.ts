@@ -34,7 +34,7 @@ describe("what leaves this computer", () => {
   it("keeps the vendor line while no task uses the local model", async () => {
     const t = await translator("en");
     expect(disclosureText({ t, language: "en", features: all("claude") })).toBe(
-      "The text, the retrieved passages, the attachments and, when you ask about your results, the quiz grades and topic states of that exam leave this computer and go to that AI tool's vendor.",
+      "The text, the retrieved passages and the attachments leave this computer and go to that AI tool's vendor. The tool also receives your flashcards, when it writes new ones or you ask about them, and the quiz grades and topic states of an exam, when you ask about your results.",
     );
     expect(disclosureText({ t, language: "en", features: undefined })).toBe(
       t("engines.disclosure"),
@@ -70,11 +70,11 @@ describe("what leaves this computer", () => {
     };
     const en = await translator("en");
     expect(disclosureText({ t: en, language: "en", features })).toBe(
-      "Chat and maps run on this computer, so nothing leaves it for them. For exams, lessons, flashcards, photos and grading, the text, the retrieved passages, the attachments and, when you ask about your results, the quiz grades and topic states of that exam go to that AI tool's vendor.",
+      "Chat and maps run on this computer, so nothing leaves it for them. For exams, lessons, flashcards, photos and grading, the text, the retrieved passages and the attachments go to that AI tool's vendor. When that tool writes flashcards or you ask it about yours, it also receives the ones you have. When you ask it about your results, it receives the quiz grades and topic states of an exam.",
     );
     const it_ = await translator("it");
     expect(disclosureText({ t: it_, language: "it", features })).toBe(
-      "La chat e le mappe girano su questo computer, quindi per queste non esce nulla. Per gli esami, le lezioni, le flashcard, le foto e le correzioni, il testo, i brani recuperati, gli allegati e, quando chiedi dei tuoi risultati, i voti dei quiz e lo stato degli argomenti di quell'esame arrivano al fornitore dello strumento.",
+      "La chat e le mappe girano su questo computer, quindi per queste non esce nulla. Per gli esami, le lezioni, le flashcard, le foto e le correzioni, il testo, i brani recuperati e gli allegati arrivano al fornitore dello strumento. Quando quello strumento scrive flashcard o gli chiedi delle tue, riceve anche quelle che hai. Quando gli chiedi dei tuoi risultati, riceve i voti dei quiz e lo stato degli argomenti di un esame.",
     );
     expect(
       disclosureText({

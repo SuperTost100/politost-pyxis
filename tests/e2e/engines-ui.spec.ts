@@ -378,14 +378,17 @@ test("A tool confirmed before the notice named the student's results gets the no
     await page.reload();
     const notice = page.getByRole("dialog", { name: "Cosa esce da questo computer" });
     await expect(notice).toBeVisible({ timeout: 30000 });
-    await expect(notice).toContainText("quando chiedi dei tuoi risultati, i voti dei quiz e lo stato degli argomenti di quell'esame");
+    await expect(notice).toContainText("le tue flashcard, quando ne scrive di nuove o chiedi di quelle che hai, e i voti dei quiz e lo stato degli argomenti di un esame");
     await expect(notice.getByText("Claude li invia ad Anthropic.")).toBeVisible();
+    // Claude keeps working without this confirmation, so the notice must not say that nothing is sent.
+    await expect(notice).toContainText("i tuoi strumenti AI continuano a funzionare anche se non confermi questa");
+    await expect(notice).not.toContainText("non invia niente");
     await saveShot(page, "engines-notice-results-it.png");
     await clickSettled(page, notice.getByRole("button", { name: "Ho capito" }));
     await expect(notice).toHaveCount(0);
     const stored = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     try {
-      expect(stored.prepare("SELECT value_json FROM settings WHERE key = 'engine-disclosure:claude'").get()).toEqual({ value_json: "2" });
+      expect(stored.prepare("SELECT value_json FROM settings WHERE key = 'engine-disclosure:claude'").get()).toEqual({ value_json: "3" });
     } finally {
       stored.close();
     }

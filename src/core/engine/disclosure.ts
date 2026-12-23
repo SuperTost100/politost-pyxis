@@ -9,9 +9,13 @@ export const DISCLOSURE_REQUIRED = "engine-disclosure-required";
  * The notice the student confirms. Version 1 (stored as `true`) named the text, the passages and the attachments.
  * Version 2 adds the student's own results (quiz grades and the state of each topic of the exam asked about), which
  * the chat's `read_progress` tool sends. A tool confirmed at version 1 goes on working, without that tool, until the
- * student confirms the new notice.
+ * student confirms the new notice. Version 3 adds the flashcards already there: their fronts go along when new ones are
+ * written, so that none repeats them, and the chat's `read_flashcards` tool sends whole cards. Every version since the first keeps a tool working, and the notice comes back once.
  */
-export const DISCLOSURE_VERSION = 2;
+export const DISCLOSURE_VERSION = 3;
+
+/** The first version that names the student's results. */
+const NAMES_RESULTS = 2;
 
 const key = (provider: string) => `engine-disclosure:${provider}`;
 
@@ -32,13 +36,17 @@ export function createDisclosure(db: Database.Database) {
     }
   };
   const isAcknowledged = (provider: string) => version(provider) >= 1;
+  /**
+   * The student confirmed a notice of at least this version. The model on this computer sends nothing anywhere, so it
+   * needs no such confirmation: its download consent covers it.
+   */
+  const confirmed = (provider: string, from: number) => provider === tierData.local.provider || version(provider) >= from;
   return {
     isAcknowledged,
-    /**
-     * The student confirmed the notice as it is now. The model on this computer sends nothing anywhere, so it needs no
-     * such confirmation: its download consent covers it.
-     */
-    isCurrent: (provider: string) => provider === tierData.local.provider || version(provider) >= DISCLOSURE_VERSION,
+    /** The student confirmed the notice as it is now. */
+    isCurrent: (provider: string) => confirmed(provider, DISCLOSURE_VERSION),
+    /** The student confirmed a notice that names their results. */
+    coversResults: (provider: string) => confirmed(provider, NAMES_RESULTS),
     acknowledge(providers: readonly string[]) {
       const now = Date.now();
       db.transaction(() => {
