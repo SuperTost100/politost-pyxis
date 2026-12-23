@@ -127,6 +127,7 @@ test("Sources that share a title say what tells them apart wherever they are lis
     await go("/plans/imp/settings");
     await expect(page.locator(".px-set-sources li").filter({ hasText: "PDF · n. 2 · " })).toHaveCount(1);
     await go("/exams/library");
+    await expect(page.getByText("Dispensa").first()).toBeVisible();
 
     // Search, the exam's own material and the picker that adds to it say the same.
     await page.keyboard.press("ControlOrMeta+k");
