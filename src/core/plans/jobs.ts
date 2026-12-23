@@ -30,7 +30,7 @@ import { queueSyllabusChecks } from "../sources/syllabus";
 import { aboutPlan } from "../study/jobAbout";
 import { shuffleChoices } from "../../shared/choices";
 import { topicTitle } from "../../shared/book-text";
-import { stripPassageRefs } from "../../shared/smart-text";
+import { stripPassageRefs, stripPassageRefsOutsideCode } from "../../shared/smart-text";
 import { saveSessions, sessionsFromInput } from "./sessions";
 
 const randomUnit = () => randomInt(2 ** 32) / 2 ** 32;
@@ -602,9 +602,10 @@ export function registerPlanJobs(
         const shown = shuffleChoices(q.options, q.correct, randomUnit);
         return {
           id: uuidv7(),
-          stem: q.stem,
-          options: shown.options,
-          explanation: q.explanation,
+          // The passages are in `sourceIds`; a mark such as [P1] in the text would show as it is.
+          stem: stripPassageRefsOutsideCode(q.stem),
+          options: shown.options.map((option) => stripPassageRefsOutsideCode(option)),
+          explanation: stripPassageRefsOutsideCode(q.explanation),
           topicId: topics[q.topicIndex]!.id,
           sourceIds: q.passageIds,
           answer: { kind: "mcq", picked: -1, correct: shown.correct },

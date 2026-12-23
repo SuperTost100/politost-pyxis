@@ -280,7 +280,7 @@ describe("PLAN-21 durable plan build", () => {
     });
     db.close();
   });
-  it("names each file once in the topic request", async () => {
+  it("names each file once in the topic request and takes passage marks out of the diagnostic's text", async () => {
     const db = openDatabase(":memory:");
     db.prepare(
       "INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('default', ?, 1)",
@@ -300,7 +300,15 @@ describe("PLAN-21 durable plan build", () => {
         return response({ topics: [{ title: "Moto", summary: "Velocità", subtopics: ["Tempo"], segmentIds: asked.map((segment) => segment.segmentId) }] });
       }
       if (input.system?.startsWith("Write")) return response({ markdown: "Introduzione" });
-      return response(diagnostic(input.prompt));
+      const { questions } = diagnostic(input.prompt);
+      return response({
+        questions: questions.map((q) => ({
+          ...q,
+          stem: "Quanto vale $A[P1]$? [P2]",
+          options: ["a [P1]", "b", "c", "d"],
+          explanation: "La velocità è costante [P1].",
+        })),
+      });
     };
     const runner = createRunner(db, () => {});
     registerPlanJobs(db, runner, run);
@@ -308,6 +316,12 @@ describe("PLAN-21 durable plan build", () => {
     await until(db, built.planId, "succeeded");
     expect(asked.map((segment) => segment.file)).toEqual(["Capitolo 7", undefined, "Slide", undefined]);
     expect(asked.every((segment) => segment.sourceId === undefined)).toBe(true);
+    const { questions } = JSON.parse(
+      db.prepare("SELECT body_json FROM items WHERE kind = 'diagnostic'").pluck().get() as string,
+    ) as { questions: Array<{ stem: string; options: string[]; explanation: string }> };
+    expect(questions[0]!.stem).toBe("Quanto vale $A[P1]$?");
+    expect(questions[0]!.options.toSorted()).toEqual(["a", "b", "c", "d"]);
+    expect(questions[0]!.explanation).toBe("La velocità è costante.");
     db.close();
   });
   it("consolidates document sections and keeps their captured version on retry", async () => {
