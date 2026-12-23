@@ -549,7 +549,8 @@ const rows: Row[] = [
       await openSettings(page);
     },
     label: "Esami",
-    lit: "Esami",
+    // Settings lights no study row: no study page shows while it is open, and Back still leads to Esami.
+    lit: null,
     leadsTo: "/exams",
     focus: "Esami",
   },
@@ -562,7 +563,8 @@ const rows: Row[] = [
       await expect(walk.page.getByRole("heading", { level: 1, name: "Profilo" })).toBeVisible();
     },
     label: "Esami",
-    lit: "Esami",
+    // Settings lights no study row: no study page shows while it is open, and Back still leads to Esami.
+    lit: null,
     leadsTo: "/exams",
     focus: "Esami",
   },
@@ -1013,13 +1015,14 @@ test("the sidebar lights the section the page came from, and every row opens its
   const { page } = walk;
   const sections = page.getByRole("navigation", { name: "Sezioni" });
   const row = (name: string) => sections.getByRole("link", { name, exact: true });
-  // A map opened from an exam keeps Esami lit, and Settings opened over that map does too.
+  // A map opened from an exam keeps Esami lit. Settings opened over that map lights no study row, since no study page
+  // shows while it is open.
   await rows[1]!.reach(walk);
   await expect(lit(page)).toHaveAccessibleName("Esami");
   await page.getByRole("button", { name: /^Profilo/ }).click();
   await clickSettled(page, page.getByRole("menuitem", { name: "Impostazioni" }));
   await expect(page).toHaveURL(/#\/settings$/);
-  await expect(lit(page)).toHaveAccessibleName("Esami");
+  await expect(lit(page)).toHaveCount(0);
   // The rows go to the sections' main pages, whatever page the student left them on.
   await row("Mappe").click();
   await expect(page).toHaveURL(/#\/maps$/);
@@ -1326,4 +1329,38 @@ test("every page with a back control has a row", () => {
     "/plans/:planId/exam/:attemptId",
   ]);
   expect(routes.filter((route) => !walked.has(route) && !none.has(route) && !shared.has(route))).toEqual([]);
+});
+
+test("a page reached with nothing to return to puts the focus on its heading with no box around it, and Tab still draws the ring", async () => {
+  test.setTimeout(90_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-heading-focus-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    const side = page.getByRole("complementary", { name: "Barra laterale" });
+    await side.getByRole("link", { name: /^Flashcard/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Flashcard" })).toBeVisible();
+    // A student on the keyboard, whose focus rings show, reaches an address with no control to return to, as a link
+    // from outside the page: the heading takes the focus for a screen reader.
+    await page.keyboard.press("Tab");
+    await page.evaluate(() => {
+      location.hash = "#/exams";
+    });
+    const heading = page.getByRole("heading", { level: 1, name: "Esami" });
+    await expect(heading).toBeFocused();
+    expect(await heading.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
+    // The student's own Tab lands on a control, which draws the ring.
+    await page.keyboard.press("Tab");
+    const ring = await page.evaluate(() => {
+      const active = document.activeElement as HTMLElement;
+      return active === document.body ? null : getComputedStyle(active).outlineStyle;
+    });
+    expect(ring).toBe("solid");
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
 });

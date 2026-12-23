@@ -18,7 +18,7 @@ import { Download } from "lucide-react";
 import { MenuButton } from "../../components/ItemMenu";
 import { ExportButton } from "../share/ExportButton";
 import { errorDetails } from "../../lib/errorDetails";
-import { errorProvider, useEngineError } from "../../lib/engineError";
+import { errorParams, errorProvider, useEngineError } from "../../lib/engineError";
 import { useEngineNames } from "../../lib/useEngineNames";
 import { jobErrorEngine, jobErrorKey } from "../jobs/jobErrors";
 import { invoke } from "../../lib/ipc";
@@ -65,6 +65,7 @@ import "./QuizPage.css";
 import { gapStateQuery, openGapsQuery, pastPapersQuery, usePlan, useSources } from "../../lib/queries";
 import { Logo } from "../../components/Logo";
 import { Working } from "../../components/Working";
+import { dateFormat } from "../../lib/dates";
 
 const KINDS = ["mcq", "completion", "matching", "tf", "open"] as const;
 type Kind = (typeof KINDS)[number];
@@ -485,9 +486,9 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
     canFinish,
     session.data?.submittedAt,
   ]);
-  // The page goes by its topic elsewhere. Leaving it never loses work: the answers are saved first, and a save that
-  // fails keeps the student here, under the page's notice that saving failed.
-  const topicName = topicId ? plan.data?.topics.find((row) => row.id === topicId)?.title : undefined;
+  // The page goes by its topic elsewhere, or by its own name for a quiz asked for in a chat. Leaving it never loses work:
+  // the answers are saved first, and a save that fails keeps the student here, under the page's notice that saving failed.
+  const topicName = session.data?.title ?? (topicId ? plan.data?.topics.find((row) => row.id === topicId)?.title : undefined);
   const back = usePlace({
     name: topicName ? { text: topicName } : null,
     parent: plan.data ? { name: { text: plan.data.title } } : undefined,
@@ -755,7 +756,7 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
         : "quiz.error";
   // A refused sign-in names its engine and offers its sign-in.
   const engineFailure = error
-    ? describeEngineError(errorKey, errorProvider(error))
+    ? describeEngineError(errorKey, errorProvider(error), errorParams(error))
     : undefined;
   // A mixed review counts its cards and questions as one queue, so the position and bar cover both.
   const wholeReview =
@@ -764,6 +765,8 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
       : undefined;
   const answered = questions.filter((row) => checked[row.id]).length;
   const topic = plan.data?.topics.find((row) => row.id === topicId);
+  // A quiz asked for in a chat has its card's name; the topic its route opens may be another one of the exam's.
+  const quizTitle = session.data?.title ?? topic?.title;
   const showIntro = !start.data && !savedAttempt;
   // A question is on screen and being answered: the bar counts it.
   const inQuestions = Boolean(question) && !finalResult && !showIntro && !noAnswers && !gradingStarted;
@@ -856,7 +859,8 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
         ? t("quiz.buildCancelled")
         : buildFailure
           ? `${t("quiz.buildStopped")} ${buildFailure.text}`
-          : t("quiz.buildFailed")}
+          : // A quiz that came with an exam from elsewhere has no job to run again.
+            t(session.data?.jobId ? "quiz.buildFailed" : "quiz.buildUnfinished")}
     </ErrorState>
   ) : null;
   // The results screen: the score counts every answer not marked wrong by the student.
@@ -1274,7 +1278,7 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
                 ? t("quiz.diagnosticTitle")
                 : past
                   ? t("pastPapers.practiceTitle")
-                  : (topic?.title ?? t("quiz.title"))
+                  : (quizTitle ?? t("quiz.title"))
       }
       subtitle={gapId && !finalResult && !gradingStarted ? t("gaps.barLine") : quizLine(t, {
         stage: finalResult || gradingStarted ? "results" : showIntro ? "intro" : "questions",
@@ -1359,7 +1363,7 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
               ? t("pastPapers.practiceTitle")
               : diagnostic
                 ? t("quiz.diagnostic")
-                : (topic?.title ?? t("quiz.title"))
+                : (quizTitle ?? t("quiz.title"))
           }
           sentence={t(
             past
@@ -1511,11 +1515,11 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
               ? t("results.result")
               : reopened && session.data?.submittedAt
                 ? t("quiz.answeredOn", {
-                    date: new Date(session.data.submittedAt).toLocaleDateString(i18n.language, {
+                    date: dateFormat(i18n.language, {
                       day: "numeric",
                       month: "long",
                       year: "numeric",
-                    }),
+                    })(session.data.submittedAt),
                   })
                 : t(diagnostic && !review ? "quiz.diagnosticDone" : "quiz.resultLabel")
           }

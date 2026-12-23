@@ -3,12 +3,14 @@ import type { MenuProps } from "antd";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { bookBoxes } from "@shared/book-boxes";
 import { topicTitle } from "@shared/book-text";
 import { spokenText } from "@shared/spoken-math";
 import { bookErrorKey } from "../lib/bookErrors";
 import { invoke } from "../lib/ipc";
 import { useSources } from "../lib/queries";
 import { localizeSection } from "../lib/sourcePlaces";
+import { fitWideFormulas } from "../lib/wideFormulas";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
@@ -584,12 +586,13 @@ function TextView({
     void client.invalidateQueries({ queryKey: ["book-preview", bookId] }).then(() => rows.refetch());
   }, [changed]);
   const list = rows.data ?? [];
+  useEffect(() => (holder.current ? fitWideFormulas(holder.current) : undefined), [rows.data, markdownReady]);
   useEffect(() => {
     holder.current?.querySelector(".is-current")?.scrollIntoView({ block: "center" });
   }, [rows.data, markdownReady]);
   const own = plan.body.show === "text" ? plan.body.ownApp : null;
   const sheet = (
-    <div ref={holder} className="source-paper source-viewer-chapter">
+    <div ref={holder} className={`source-paper source-viewer-chapter${plan.unit === "chapter" ? " is-book" : ""}`}>
       {list.length === 0 && rows.isSuccess ? <p className="source-read-line">{t("sources.viewer.noReadText")}</p> : null}
       {list.map((row) => (
         <section
@@ -597,7 +600,7 @@ function TextView({
           className={row.current ? "source-viewer-paragraph is-current" : "source-viewer-paragraph"}
           aria-label={row.current ? t("sources.viewer.cited") : spokenText(topicTitle(row.text, 70)) || undefined}
         >
-          {markdown ? <markdown.MarkdownView>{row.text}</markdown.MarkdownView> : null}
+          {markdown ? <markdown.MarkdownView>{plan.unit === "chapter" ? bookBoxes(row.text) : row.text}</markdown.MarkdownView> : null}
         </section>
       ))}
     </div>

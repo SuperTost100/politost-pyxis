@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Chip } from "./Chip";
 import { InlineMarkdown } from "./InlineMarkdown";
 import { IconButton } from "./IconButton";
-import { MenuButton } from "./ItemMenu";
+import { MenuButton, useItemMenu } from "./ItemMenu";
 import { Logo } from "./Logo";
 import { RunnablePython } from "./PythonBlock";
 import { Tag } from "./Tag";
@@ -67,6 +67,18 @@ export function ChatMessage({
   streaming?: boolean;
 }) {
   const { t } = useTranslation();
+  // The answer's menu opens from its dots and from a right-click on the answer, except on selected text, a link or a
+  // formula, which keep the system's menu, and on a figure or chart, which has its own.
+  const menu = {
+    items: [{ key: "strong", label: t("components.chat.answerStronger") }],
+    onClick: () => onAnswerStronger?.(),
+  };
+  const answerMenu = useItemMenu({
+    menu,
+    region: t("components.chat.more"),
+    disabled: role === "user" || !onAnswerStronger || regenerateDisabled || streaming,
+    reading: true,
+  });
   const [copied, setCopied] = useState<"done" | "failed" | null>(null);
   useEffect(() => {
     if (!copied) return;
@@ -122,7 +134,7 @@ export function ChatMessage({
     );
   }
   return (
-    <div className="px-msg">
+    <div className="px-msg" {...answerMenu.bind}>
       <span className="px-msg-avatar" aria-hidden>
         <Logo size={22} />
       </span>
@@ -194,17 +206,7 @@ export function ChatMessage({
               />
             ) : null}
             {onAnswerStronger ? (
-              <MenuButton
-                rightClick
-                size="sm"
-                align="start"
-                label={t("components.chat.more")}
-                disabled={regenerateDisabled}
-                menu={{
-                  items: [{ key: "strong", label: t("components.chat.answerStronger") }],
-                  onClick: () => onAnswerStronger(),
-                }}
-              />
+              <MenuButton rightClick size="sm" align="start" label={t("components.chat.more")} disabled={regenerateDisabled} menu={menu} />
             ) : null}
             {engine ? <span className="px-msg-engine">{engine}</span> : null}
           </div>
@@ -219,6 +221,7 @@ export function ChatMessage({
           </div>
         ) : null}
       </div>
+      {answerMenu.popup}
     </div>
   );
 }

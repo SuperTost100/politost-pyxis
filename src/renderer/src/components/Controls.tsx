@@ -398,11 +398,14 @@ export function Stepper({
   decreaseLabel,
   increaseLabel,
   disabled = false,
+  placeholder = "–",
   onChange,
 }: {
   /** The id of the text that names the number. */
   label: string;
   value: number | null;
+  /** What the empty field shows while `value` is null, such as an example of the number it takes. */
+  placeholder?: string;
   /** Until the stored number has loaded, so a step can't start from a guess. */
   disabled?: boolean;
   min: number;
@@ -434,7 +437,7 @@ export function Stepper({
         inputMode="numeric"
         aria-labelledby={label}
         disabled={disabled}
-        placeholder="–"
+        placeholder={placeholder}
         value={draft ?? (value === null ? "" : String(value))}
         onChange={(event) => setDraft(event.target.value.replace(/[^\d]/g, "").slice(0, 3))}
         onBlur={() => {

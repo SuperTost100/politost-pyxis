@@ -201,11 +201,11 @@ test("Sources picked or taken out while the book downloads are the ones the exam
   }
 });
 
-test("After a creation that failed the book is among the sources, in the reader too, which can take it out", async () => {
+test("After a creation that failed the book is taken back out, offered and ticked as before, and the reader still acts on it", async () => {
   test.setTimeout(180_000);
   const lose = join(tmpdir(), `pyxis-exam-books-lose-${process.pid}-${Date.now()}`);
   const run = await start({ PYXIS_E2E_READ_FAIL: `plans.create=${lose}` });
-  const { page } = run;
+  const { page, userData } = run;
   try {
     await toMaterial(page, "Fisica 1");
     await expect(row(page)).toBeVisible({ timeout: 30_000 });
@@ -216,27 +216,57 @@ test("After a creation that failed the book is among the sources, in the reader 
     writeFileSync(lose, "");
     await page.getByRole("button", { name: "Crea l'esame" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Qualcosa non ha funzionato" })).toBeVisible({ timeout: 30_000 });
-    // The book is now a source of the form, and the reader says so and acts on that source.
-    const sourcesList = page.getByRole("list", { name: "Fonti dell'esame" });
-    await expect(sourcesList.getByText("Fisica 1")).toBeVisible();
+    // The failed creation leaves nothing behind: the book is out of the Library and of the form's sources, and it is
+    // offered again, ticked as the student left it.
+    await expect.poll(() => smartbooks(userData), { timeout: 30_000 }).toEqual([]);
+    await expect(page.getByRole("list", { name: "Fonti dell'esame" })).toHaveCount(0);
+    await expect(row(page).getByRole("checkbox")).toBeChecked();
+    // The reader still shows the book and its switch acts on the offer.
     await expect(panel.getByText("È tra le fonti di questo esame.")).toBeVisible();
     await panel.getByRole("button", { name: "Togli dalle fonti" }).click();
     await expect(panel.getByText("Non è tra le fonti di questo esame.")).toBeVisible();
-    await expect(sourcesList).toHaveCount(0);
+    await expect(row(page).getByRole("checkbox")).not.toBeChecked();
     await panel.getByRole("button", { name: "Aggiungi alle fonti" }).click();
     await expect(panel.getByText("È tra le fonti di questo esame.")).toBeVisible();
-    await expect(sourcesList.getByText("Fisica 1")).toBeVisible();
+    await expect(row(page).getByRole("checkbox")).toBeChecked();
   } finally {
     await finish(run);
     rmSync(lose, { force: true });
   }
 });
 
-test("A reader stays on the book it was opened for when adding that book exposes another offer", async () => {
+test("A failed creation leaves the book where it was when the add found it already here", async () => {
   test.setTimeout(180_000);
   const lose = join(tmpdir(), `pyxis-exam-books-lose-${process.pid}-${Date.now()}`);
   const run = await start({ PYXIS_E2E_READ_FAIL: `plans.create=${lose}` });
-  const { page } = run;
+  const { page, userData } = run;
+  try {
+    // A copy of the book a chat brought in: it is not in the Library, so the form still offers the book.
+    const seed = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10_000 });
+    seed.exec(`INSERT INTO sources (id, kind, title, status, library, catalog_id, created_at, updated_at)
+      VALUES ('chat-copy', 'smartbook', 'Fisica 1', 'ready', 0, 'fisica-1', 1, 1);`);
+    seed.close();
+    await toMaterial(page, "Fisica 1");
+    await expect(row(page)).toBeVisible({ timeout: 30_000 });
+    writeFileSync(lose, "");
+    await page.getByRole("button", { name: "Crea l'esame" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Qualcosa non ha funzionato" })).toBeVisible({ timeout: 30_000 });
+    // The add took that copy instead of downloading the book, so undoing the failed creation does not remove it.
+    await expect
+      .poll(() => db<{ id: string; status: string }>(userData, "SELECT id, status FROM sources WHERE kind = 'smartbook'"), { timeout: 30_000 })
+      .toEqual([{ id: "chat-copy", status: "ready" }]);
+    expect(db(userData, "SELECT id FROM plans")).toEqual([]);
+  } finally {
+    await finish(run);
+    rmSync(lose, { force: true });
+  }
+});
+
+test("A reader stays on the book it was opened for when a failed creation takes that book back out", async () => {
+  test.setTimeout(180_000);
+  const lose = join(tmpdir(), `pyxis-exam-books-lose-${process.pid}-${Date.now()}`);
+  const run = await start({ PYXIS_E2E_READ_FAIL: `plans.create=${lose}` });
+  const { page, userData } = run;
   try {
     // The exam's name is one book's and its subject another's: the first is offered, and the second once it is in.
     await toMaterial(page, "Chimica", "Fisica 1");
@@ -246,23 +276,23 @@ test("A reader stays on the book it was opened for when adding that book exposes
     await physics.getByRole("button", { name: "Apri il libro Fisica 1" }).click();
     const panel = reader(page, "Fisica 1");
     await expect(panel.getByText("È tra le fonti di questo esame.")).toBeVisible();
-    // The book is added and the exam then fails to be made: Fisica 1 is a source and Chimica is offered.
+    // The book is added, which offers Chimica, and the exam then fails to be made: Fisica 1 goes back out and is offered,
+    // ticked, again.
     writeFileSync(lose, "");
     await page.getByRole("button", { name: "Crea l'esame" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Qualcosa non ha funzionato" })).toBeVisible({ timeout: 30_000 });
-    const sourcesList = page.getByRole("list", { name: "Fonti dell'esame" });
-    await expect(sourcesList.getByText("Fisica 1")).toBeVisible();
-    await expect(chemistry.getByRole("checkbox")).toBeChecked();
-    // The reader still shows Fisica 1, and its switch changes Fisica 1 and leaves the other offer as it was.
+    await expect.poll(() => smartbooks(userData), { timeout: 30_000 }).toEqual([]);
+    await expect(physics.getByRole("checkbox")).toBeChecked();
+    // Chimica was offered only while Fisica 1 was in, so it goes with it.
+    await expect(chemistry).toHaveCount(0);
+    // The reader still shows Fisica 1, and its switch changes Fisica 1.
     await expect(panel.getByText("È tra le fonti di questo esame.")).toBeVisible();
     await panel.getByRole("button", { name: "Togli dalle fonti" }).click();
     await expect(panel.getByText("Non è tra le fonti di questo esame.")).toBeVisible();
-    await expect(sourcesList).toHaveCount(0);
-    await expect(chemistry.getByRole("checkbox")).toBeChecked();
+    await expect(physics.getByRole("checkbox")).not.toBeChecked();
     await panel.getByRole("button", { name: "Aggiungi alle fonti" }).click();
     await expect(panel.getByText("È tra le fonti di questo esame.")).toBeVisible();
-    await expect(sourcesList.getByText("Fisica 1")).toBeVisible();
-    await expect(chemistry.getByRole("checkbox")).toBeChecked();
+    await expect(physics.getByRole("checkbox")).toBeChecked();
   } finally {
     await finish(run);
     rmSync(lose, { force: true });
@@ -424,6 +454,34 @@ test("Unticked, the book of a new subject is not added", async () => {
     // The shelf's own quiet row still offers it, so leaving it out here cost nothing.
     await expect(shelf.getByRole("group", { name: "C'è un libro PoliTost per questa materia" })).toBeVisible({ timeout: 30_000 });
     expect(smartbooks(userData)).toEqual([]);
+  } finally {
+    await finish(run);
+  }
+});
+
+test("With no AI tool connected, creating the exam says so with the way to Settings, and leaves no book and no exam behind", async () => {
+  test.setTimeout(180_000);
+  // No stand-in replies: core refuses the exam as it does on a computer with no AI tool.
+  const run = await start({ PYXIS_E2E_PLAN_REPLIES: undefined });
+  const { page, userData } = run;
+  try {
+    await toMaterial(page, "Fisica 1");
+    await expect(row(page)).toBeVisible({ timeout: 30_000 });
+    const tick = row(page).getByRole("checkbox", { name: /Fisica 1, libro PoliTost/ });
+    await expect(tick).toBeChecked();
+    await page.getByRole("button", { name: "Crea l'esame" }).click();
+    const notice = page.locator(".px-plan-wizard .px-notice");
+    await expect(notice).toContainText("Nessuno strumento AI è collegato, e a Pyxis ne serve uno per farlo.");
+    await expect(notice).toHaveClass(/\bis-warning\b/);
+    // The book downloaded for the exam goes again, and the offer is back, still ticked, for the next try.
+    await expect.poll(() => smartbooks(userData)).toEqual([]);
+    expect(db(userData, "SELECT id FROM plans")).toEqual([]);
+    await expect(tick).toBeChecked();
+    await expectNoAxeViolations(page);
+    // The form holds answers, so leaving for Settings asks first, as any way out of it does.
+    await notice.getByRole("button", { name: "Collega uno strumento" }).click();
+    await page.getByRole("dialog", { name: "Uscire senza salvare?" }).getByRole("button", { name: "Esci senza salvare" }).click();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/settings/engines");
   } finally {
     await finish(run);
   }

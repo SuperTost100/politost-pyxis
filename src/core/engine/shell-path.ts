@@ -12,6 +12,9 @@ export function parseShellPath(output: string): string[] {
   return line ? line.slice(5).split(":").filter(Boolean) : [];
 }
 
+/** How long the output may still arrive after the shell has exited, before a job it left behind is not waited for. */
+const AFTER_EXIT_MS = 250;
+
 function readLoginShell(shell: string, timeoutMs: number): Promise<string> {
   return new Promise((resolve) => {
     const child = spawn(
@@ -20,16 +23,26 @@ function readLoginShell(shell: string, timeoutMs: number): Promise<string> {
       { stdio: ["ignore", "pipe", "ignore"] },
     );
     let out = "";
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    let grace: NodeJS.Timeout | undefined;
+    // `close` waits for every process holding the output pipe, and a job the shell started in the background without
+    // redirecting its output (a .zshrc that runs something offline) can hold it for good. So the read also ends a moment
+    // after the shell exits, and at the timeout, and the pipe is let go.
+    const finish = (value: string) => {
+      clearTimeout(timer);
+      clearTimeout(grace);
+      child.stdout.destroy();
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(out);
+    }, timeoutMs);
     child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
-    child.on("error", () => {
-      clearTimeout(timer);
-      resolve("");
+    child.on("error", () => finish(""));
+    child.on("exit", () => {
+      grace = setTimeout(() => finish(out), AFTER_EXIT_MS);
     });
-    child.on("close", () => {
-      clearTimeout(timer);
-      resolve(out);
-    });
+    child.on("close", () => finish(out));
   });
 }
 

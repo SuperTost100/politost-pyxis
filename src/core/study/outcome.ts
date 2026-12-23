@@ -8,6 +8,8 @@ export type AttemptOutcome = {
   gaps: Array<{
     id: string;
     topicId: string;
+    /** The topic's title, which `topics` lacks when the attempt left the topic's level where it was (0 before and after). */
+    topicTitle: string;
     severity: "severe" | "minor" | null;
     misconception: string | null;
     open: boolean;
@@ -68,14 +70,15 @@ export function attemptOutcome(
   const gaps = (
     db
       .prepare(
-        `SELECT DISTINCT g.id, g.topic_id, g.severity, g.misconception, g.closed_at
-         FROM gap_answers ga JOIN gaps g ON g.id = ga.gap_id
+        `SELECT DISTINCT g.id, g.topic_id, t.title, g.severity, g.misconception, g.closed_at
+         FROM gap_answers ga JOIN gaps g ON g.id = ga.gap_id JOIN topics t ON t.id = g.topic_id
          WHERE ga.attempt_id = ? AND g.topic_id IS NOT NULL AND g.merged_into IS NULL
          ORDER BY g.opened_at`,
       )
       .all(attemptId) as Array<{
       id: string;
       topic_id: string;
+      title: string;
       severity: "severe" | "minor" | null;
       misconception: string | null;
       closed_at: number | null;
@@ -83,6 +86,7 @@ export function attemptOutcome(
   ).map((gap) => ({
     id: gap.id,
     topicId: gap.topic_id,
+    topicTitle: gap.title,
     severity: gap.severity,
     misconception: gap.misconception,
     open: gap.closed_at == null,

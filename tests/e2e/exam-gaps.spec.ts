@@ -103,18 +103,19 @@ function drillReply() {
 type Run = { app: ElectronApplication; page: Page; userData: string; release: string; db: <T>(use: (db: DatabaseSync) => T) => T };
 
 /** One app with one exam and its recorded drill replies; the questions wait for the test to create `release`. */
-async function start(extra: object = {}): Promise<Run> {
+/** `extra: null` records no replies: nothing can answer, as on a computer with no AI tool. */
+async function start(extra: object | null = {}): Promise<Run> {
   const userData = mkdtempSync(join(tmpdir(), "pyxis-exam-gaps-"));
   const release = join(userData, "release-drill");
   const app = await launchPyxis({
     userData,
-    env: {
+    env: extra ? {
       PYXIS_E2E_PLAN_REPLIES: JSON.stringify({
         markdown: { markdown: "## Ripasso\nUsa le formule [P1]." },
         explanation: { explanation: EXPLANATION },
         quizQuestions: { ...drillReply(), hold: release, ...extra },
       }),
-    },
+    } : undefined,
   });
   return setUp(app, userData, async () => {
     const page = await app.firstWindow();
@@ -597,5 +598,75 @@ test("a drill that fails shows the notice with Riprova in place of the working m
     expect(existsSync(failing.release)).toBe(true);
   } finally {
     await stop(failing);
+  }
+});
+
+test("with no AI tool connected, Colma says so and leads to Settings › AI tools", async () => {
+  test.setTimeout(120_000);
+  const run = await start(null);
+  try {
+    const { page } = run;
+    run.db((handle) => setGaps(handle, [EIGHT[0]!]));
+    await openExam(page);
+    await page.getByRole("button", { name: /^Colma: Confondi/ }).click();
+    const notice = page.locator(".px-gp-sheet .px-notice");
+    await expect(notice).toContainText("Nessuno strumento AI è collegato, e a Pyxis ne serve uno per farlo.");
+    await expect(notice).toHaveClass(/\bis-warning\b/);
+    await expect(notice.getByRole("button", { name: "Riprova", exact: true })).toHaveCount(0);
+    await notice.getByRole("button", { name: "Collega uno strumento" }).click();
+    await expect(page).toHaveURL(/#\/settings\/engines$/);
+  } finally {
+    await stop(run);
+  }
+});
+
+test("with no AI tool connected, Rivedi gli errori pressed far down the exam's path brings its notice into view", async () => {
+  test.setTimeout(120_000);
+  const run = await start(null);
+  try {
+    const { app, page } = run;
+    run.db((handle) => setGaps(handle, [EIGHT[0]!, EIGHT[3]!, EIGHT[6]!]));
+    const path = page.getByRole("region", { name: "Percorso" });
+    const notice = path.locator(".px-notice").filter({ hasText: "Nessuno strumento AI è collegato" });
+    for (const width of [1280, 960]) {
+      await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]!.setContentSize(w, 800), width);
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
+      await openExam(page);
+      // The step of an open topic, at the end of the path: what is above the list has scrolled away.
+      await path.getByRole("button", { name: /^Massimi e minimi vincolati/ }).click();
+      const step = path.getByRole("button", { name: /^Rivedi gli errori, / }).last();
+      const list = path.getByRole("list", { name: /^Percorso/ }).first();
+      const pressAtTheTop = async () => {
+        await step.evaluate((element) => window.scrollBy({ top: element.getBoundingClientRect().top - 120, behavior: "instant" }));
+        expect(await list.evaluate((element) => element.getBoundingClientRect().top)).toBeLessThan(0);
+        await step.click();
+      };
+      await pressAtTheTop();
+      await expect(notice).toBeInViewport({ ratio: 1 });
+      await saveShot(page, `drill-notice/step-it-${width}.png`, { animations: "disabled" });
+      // Pressed again after scrolling back down, the notice comes into view again.
+      await pressAtTheTop();
+      await expect(notice).toBeInViewport({ ratio: 1 });
+    }
+  } finally {
+    await stop(run);
+  }
+});
+
+test("a drill whose AI tool has gone from the computer says which one, and leads to choosing another", async () => {
+  test.setTimeout(120_000);
+  const run = await start({ fail: "not-installed [claude]: spawn claude ENOENT" });
+  try {
+    const { page } = run;
+    run.db((handle) => setGaps(handle, [EIGHT[0]!]));
+    await openExam(page);
+    await page.getByRole("button", { name: /^Colma: Confondi/ }).click();
+    writeFileSync(run.release, "");
+    const notice = page.locator(".px-gp-sheet .px-notice");
+    await expect(notice).toContainText("Claude non è più su questo computer.");
+    await notice.getByRole("button", { name: "Scegli un altro strumento" }).click();
+    await expect(page).toHaveURL(/#\/settings\/engines$/);
+  } finally {
+    await stop(run);
   }
 });

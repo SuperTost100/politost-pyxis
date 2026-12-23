@@ -17,6 +17,7 @@ import {
   type RatingName,
   type SeenCard,
 } from "./sessionSummary";
+import { dateFormat } from "../../lib/dates";
 
 /** When the reviewed cards that are not due yet come back (`study.dueLater`), or what is known of it. */
 export type Upcoming =
@@ -90,8 +91,8 @@ export function SessionEnd({
     return () => window.clearInterval(tick);
   }, [soonest != null]);
 
-  const clock = new Intl.DateTimeFormat(i18n.language, { hour: "numeric", minute: "2-digit" });
-  const dayName = new Intl.DateTimeFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" });
+  const clock = dateFormat(i18n.language, { hour: "numeric", minute: "2-digit" });
+  const dayName = dateFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" });
   const later = upcoming.status === "ready" ? upcoming.later : [];
   const next = upcoming.status === "ready" ? upcoming.next : null;
   const laterTotal = later.reduce((sum, row) => sum + row.count, 0);
@@ -126,14 +127,14 @@ export function SessionEnd({
             : "cards.endReviewDone",
       );
     if (phase === "unknown") return t("cards.endUnknown");
-    if (phase === "later") return t("cards.endLater", { count: laterTotal, time: clock.format(later[0]!.at) });
+    if (phase === "later") return t("cards.endLater", { count: laterTotal, time: clock(later[0]!.at) });
     if (!next) return "";
     return t("cards.endNext", {
       count: next.count,
       when:
         daysBetween(now, next.at) === 1
           ? t("cards.endTomorrow")
-          : t("cards.endOnDay", { day: dayName.format(next.at) }),
+          : t("cards.endOnDay", { day: dayName(next.at) }),
     });
   };
   const text =
@@ -253,7 +254,7 @@ export function SessionEnd({
                     ? t("cards.endLaterIn", { count: row.count, subject: row.subject })
                     : t("cards.endLaterNoSubject", { count: row.count })}
                 </span>
-                <span className="px-end-aside">{clock.format(row.at)}</span>
+                <span className="px-end-aside">{clock(row.at)}</span>
               </li>
             ))}
           </Group>

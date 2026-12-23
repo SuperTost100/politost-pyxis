@@ -5,6 +5,7 @@ import dateEn from "antd/es/date-picker/locale/en_GB";
 import { Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SESSION_LABEL_MAX, SESSION_PLACE_MAX } from "@shared/exam-sessions";
+import { PICKER_DATE_FORMATS, PICKER_TIME_FORMATS } from "../../lib/dates";
 import { emptyDraft, MAX_EXAM_SESSIONS, type SessionDraft } from "./examSessions";
 import "./ExamSessionsField.css";
 
@@ -71,7 +72,8 @@ export function ExamSessionsField({
               </div>
             ) : null}
             <div className="px-session-grid">
-              <div className="px-form-field">
+              {/* The month is an abbreviation ("apr"), which the spell checker would underline. */}
+              <div className="px-form-field" spellCheck={false}>
                 <label className="label" htmlFor={`${id}-date`}>
                   {index === 0 ? dateLabel : t("sessions.date")}
                 </label>
@@ -79,13 +81,13 @@ export function ExamSessionsField({
                   id={`${id}-date`}
                   value={row.date ? dayjs(row.date) : null}
                   locale={locale}
-                  format="DD/MM/YYYY"
+                  format={PICKER_DATE_FORMATS}
                   disabled={disabled}
                   disabledDate={(day) => day.startOf("day").isBefore(dayjs().startOf("day"))}
                   onChange={(day) => change(row.key, { date: day ? day.format("YYYY-MM-DD") : "" })}
                 />
               </div>
-              <div className="px-form-field">
+              <div className="px-form-field" spellCheck={false}>
                 <label className="label" htmlFor={`${id}-time`}>
                   {t("sessions.time")}
                 </label>
@@ -93,7 +95,7 @@ export function ExamSessionsField({
                   id={`${id}-time`}
                   value={row.time ? dayjs().hour(Number(row.time.slice(0, 2))).minute(Number(row.time.slice(3))) : null}
                   locale={locale}
-                  format="HH:mm"
+                  format={PICKER_TIME_FORMATS}
                   minuteStep={5}
                   showNow={false}
                   needConfirm={false}

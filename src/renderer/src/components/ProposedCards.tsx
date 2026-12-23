@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { isCloze } from "../../../core/study/cloze";
+import { clozeAnswer, isCloze } from "../../../core/study/cloze";
 import { CitationChip } from "./CitationChip";
 import { FormulaPreview } from "./FormulaPreview";
 import { IconButton } from "./IconButton";
@@ -114,7 +114,7 @@ export function ProposedCards({
           disabled={disabled || gone}
           onChange={(event) => onChange(row.key, { front: event.target.value })}
         />
-        <FormulaPreview label={t("makeCards.preview")} value={row.front} />
+        <FormulaPreview label={t("makeCards.preview")} value={clozeAnswer(row.front)} />
         {isCloze(row.front) ? (
           <p className="small px-pc-cloze">{t("makeCards.cloze", { markup: "{{c1::…}}" })}</p>
         ) : null}

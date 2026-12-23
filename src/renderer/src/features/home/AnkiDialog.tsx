@@ -7,6 +7,7 @@ import { Notice } from "../../components/Notice";
 import { invoke } from "../../lib/ipc";
 import "./AnkiDialog.css";
 import { usePlan, usePlans } from "../../lib/queries";
+import { saveErrorKey } from "../../lib/saveError";
 
 type Preview = RequestOutput<"study.ankiPreview">;
 type Result = RequestOutput<"study.ankiImport">;
@@ -122,7 +123,7 @@ export function AnkiDialog({
         }
       }
     } catch (err) {
-      setErrorKey(importing ? messageKeyOf(err) : "export.failed");
+      setErrorKey(importing ? messageKeyOf(err) : saveErrorKey(err, "export.failed"));
     } finally {
       setBusy(false);
     }

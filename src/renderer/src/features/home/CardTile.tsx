@@ -8,6 +8,7 @@ import { MarkdownView } from "../../components/MarkdownView";
 import { Notice } from "../../components/Notice";
 import { i18n } from "../../locales/i18n";
 import { cardFlag, cardName, frontText, type BrowsedCard } from "./cardBrowserLogic";
+import { dateFormat } from "../../lib/dates";
 
 /** What a card's controls do. The browser keeps these the same for as long as it is open, so a tile re-renders only for its own card. */
 export type CardActions = {
@@ -21,11 +22,11 @@ export type CardActions = {
 function dateText(at: number) {
   const date = new Date(at);
   const year = date.getFullYear() === new Date().getFullYear();
-  return new Intl.DateTimeFormat(i18n.language, {
+  return dateFormat(i18n.language, {
     day: "numeric",
     month: "short",
     ...(year ? {} : { year: "numeric" }),
-  }).format(date);
+  })(date);
 }
 
 /**

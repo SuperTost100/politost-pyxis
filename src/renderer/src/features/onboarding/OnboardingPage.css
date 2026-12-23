@@ -23,9 +23,6 @@
 .px-onboarding p {
   margin: 0;
 }
-.px-onboarding h1:focus-visible {
-  outline: none;
-}
 .px-onboarding-head {
   display: flex;
   align-items: center;

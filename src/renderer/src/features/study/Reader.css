@@ -25,7 +25,9 @@
   gap: var(--space-1);
 }
 
+/* The word follows its button's colour, which changes on hover and while the menu is open. */
 .px-reader-level .ink-muted {
+  color: inherit;
   font-weight: 400;
 }
 
@@ -196,10 +198,6 @@
   color: inherit;
 }
 
-/* The title takes the focus when a part opens from Continua: the page moves on, and no box is drawn around it. */
-.px-reader-head h1[tabindex="-1"]:focus {
-  outline: none;
-}
 
 .px-reader-note {
   display: flex;

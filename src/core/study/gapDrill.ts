@@ -4,6 +4,7 @@ import { generate, type GenerateInput } from "../engine/generate";
 import { runTurn } from "../engine/funnel";
 import { planLanguage, systemPrompt, templateVersion } from "../engine/prompts";
 import { selectionFor } from "../engine/selection";
+import { IpcError } from "../../shared/ipc";
 import type { Runner } from "../jobs/runner";
 import { aboutPlan } from "./jobAbout";
 import { generateQuiz, prepareQuiz, saveQuizSnapshot, type QuizSnapshot } from "./configuredQuiz";
@@ -241,7 +242,7 @@ export function readGapDrill(
   topicId: string,
   gapId?: string,
   now = Date.now(),
-): { jobId: string; state: string; attemptId: string | null } | null {
+): { jobId: string; state: string; attemptId: string | null; error: string | null } | null {
   // A gap that merged while its drill was written hands the drill to the gap that absorbed it, which is the one asked about.
   const gap = openGap(db, planId, topicId, gapId ? (successor(db, gapId) ?? gapId) : undefined);
   if (!gap) return null;
@@ -250,14 +251,14 @@ export function readGapDrill(
     .prepare(
       `WITH RECURSIVE merged(id) AS (
          SELECT ? UNION SELECT g.id FROM gaps g JOIN merged m ON g.merged_into = m.id)
-       SELECT id, state, params_json FROM jobs WHERE kind = 'gap-drill'
+       SELECT id, state, error, params_json FROM jobs WHERE kind = 'gap-drill'
          AND json_extract(params_json, '$.planId') = ? AND json_extract(params_json, '$.topicId') = ?
          AND (json_extract(params_json, '$.gapId') IN (SELECT id FROM merged)
               OR (json_extract(params_json, '$.gapId') IS NULL AND created_at >= ?))
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
     .get(gap.id, planId, topicId, gap.openedAt) as
-    | { id: string; state: string; params_json: string }
+    | { id: string; state: string; error: string | null; params_json: string }
     | undefined;
   if (!row) return null;
   const { attemptId } = JSON.parse(row.params_json) as Params;
@@ -270,7 +271,7 @@ export function readGapDrill(
     if (!attempt || attempt.submitted_at != null) return null;
     if (adoptedJobs(db, planId, now).has(row.id)) return null;
   }
-  return { jobId: row.id, state: row.state, attemptId: attemptId ?? null };
+  return { jobId: row.id, state: row.state, attemptId: attemptId ?? null, error: row.error };
 }
 
 /**
@@ -281,23 +282,28 @@ export function readGapDrillJob(
   db: Database.Database,
   planId: string,
   jobId: string,
-): { jobId: string; state: string; attemptId: string | null } | null {
+): { jobId: string; state: string; attemptId: string | null; error: string | null } | null {
   const row = db
     .prepare(
-      `SELECT id, state, params_json FROM jobs
+      `SELECT id, state, error, params_json FROM jobs
        WHERE id = ? AND kind = 'gap-drill' AND json_extract(params_json, '$.planId') = ?`,
     )
-    .get(jobId, planId) as { id: string; state: string; params_json: string } | undefined;
+    .get(jobId, planId) as { id: string; state: string; error: string | null; params_json: string } | undefined;
   if (!row) return null;
   const { attemptId } = JSON.parse(row.params_json) as Params;
-  return { jobId: row.id, state: row.state, attemptId: attemptId ?? null };
+  return { jobId: row.id, state: row.state, attemptId: attemptId ?? null, error: row.error };
 }
 
-/** Reuses a running or untaken drill instead of generating (and paying for) another. */
+/**
+ * Reuses a running or untaken drill instead of generating (and paying for) another. With no AI tool connected it
+ * refuses with `engine-missing`, unless `withoutEngine` is set: the job is then queued with no engine and fails as
+ * `engine-missing` when it runs, so a review that asked for it keeps a drill it can show the connect notice for.
+ */
 export function enqueueGapDrill(
   db: Database.Database,
   runner: Runner,
   input: { planId: string; topicId: string; gapId?: string },
+  options: { withoutEngine?: boolean } = {},
 ): { jobId: string } {
   // As in `readGapDrill`: a page that opened for a gap that has merged since asks again for the same one, and its drill is the survivor's.
   const gap = openGap(db, input.planId, input.topicId, input.gapId ? (successor(db, input.gapId) ?? input.gapId) : undefined);
@@ -315,8 +321,18 @@ export function enqueueGapDrill(
     jobId: runner.start("gap-drill", {
       planId: input.planId,
       topicId: input.topicId,
-      selection: selectionFor(db, "lesson"),
+      selection: options.withoutEngine ? engineIfAny(db) : selectionFor(db, "lesson"),
       gapId: gap.id,
     } satisfies Params),
   };
+}
+
+/** The engine for a new drill, or none when no AI tool is connected. */
+function engineIfAny(db: Database.Database): Params["selection"] {
+  try {
+    return selectionFor(db, "lesson");
+  } catch (error) {
+    if (error instanceof IpcError && error.code === "engine-missing") return undefined;
+    throw error;
+  }
 }

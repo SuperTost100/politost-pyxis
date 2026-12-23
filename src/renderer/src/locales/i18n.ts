@@ -1,9 +1,9 @@
 import dayjs from "dayjs";
-import "dayjs/locale/it";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import en from "./en.json";
 import it from "./it.json";
+import { dayjsLocale } from "../lib/dates";
 
 export type Locale = "it" | "en";
 
@@ -24,11 +24,11 @@ function storedLocale(): Locale {
   return window.pyxis.systemLanguage;
 }
 
-// The one place that sets the page language; English is dayjs's built-in locale.
+// The one place that sets the page language. Dates follow `lib/dates`: English ones as in British English.
 function applyLocale(lng: string): void {
   const locale: Locale = lng === "en" ? "en" : "it";
   document.documentElement.lang = locale;
-  dayjs.locale(locale);
+  dayjs.locale(dayjsLocale(locale));
 }
 
 void i18n.use(initReactI18next).init({

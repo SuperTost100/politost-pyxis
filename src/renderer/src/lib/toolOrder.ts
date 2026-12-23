@@ -1,4 +1,6 @@
+import type { TFunction } from "i18next";
 import { daysBetween } from "../../../shared/local-day";
+import { dateFormat } from "./dates";
 import type { RequestOutput } from "../../../shared/ipc";
 
 type Tool = RequestOutput<"engines.overview">[number];
@@ -77,6 +79,40 @@ export function limitWhen(
 ): "today" | "tomorrow" | "later" {
   const days = daysBetween(now, until);
   return days <= 0 ? "today" : days === 1 ? "tomorrow" : "later";
+}
+
+/**
+ * When a tool that is out of requests has them again, as its row in Settings says it: at a time today, tomorrow at a
+ * time, or on a day for a limit that lasts longer, such as a weekly one. A limit that came without a reset has only
+ * the wait Pyxis guessed, which is no time to tell the student, so the row says the requests come back later.
+ */
+export function limitText(t: TFunction, language: string, until: number, now = Date.now(), guessed = false): string {
+  if (guessed) return t("engines.limit.unknown");
+  const when = limitWhen(until, now);
+  const time = dateFormat(language, { hour: "2-digit", minute: "2-digit" })(until);
+  if (when !== "later") return t(`engines.limit.${when}`, { time });
+  return t("engines.limit.later", {
+    day: dateFormat(language, { weekday: "long", day: "numeric", month: "long" })(until),
+  });
+}
+
+/**
+ * When a tool that is out of requests has them again, said after a sentence that names it: `text` is "Tornano domani
+ * alle 06:00.", `at` is "domani alle 06:00", to follow a verb. When the provider gave no reset, `until` is only when
+ * Pyxis tries again: `text` then says the tool did not say when, and `at` is that try, for a sentence about it.
+ */
+export function limitBack(t: TFunction, language: string, until: number, now = Date.now(), guessed = false) {
+  const when = limitWhen(until, now);
+  const time = dateFormat(language, { hour: "2-digit", minute: "2-digit" })(until);
+  const day = dateFormat(language, { weekday: "long", day: "numeric", month: "long" })(until);
+  return {
+    when,
+    time,
+    day,
+    guessed,
+    text: guessed ? t("jobs.out.backUnknown") : t(`jobs.out.back.${when}`, { time, day }),
+    at: t(`jobs.out.at.${when}`, { time, day }),
+  };
 }
 
 /** When each tool that is out of requests has them again, in ms since the epoch. A tool with requests left is not in it. */

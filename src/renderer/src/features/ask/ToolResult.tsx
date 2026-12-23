@@ -7,8 +7,10 @@ import { Button } from "../../components/Button";
 import { Icon } from "../../components/Icon";
 import { ActivityNote, elapsedText } from "../../components/ActivityNote";
 import { InlineMarkdown } from "../../components/InlineMarkdown";
+import { cutLine } from "../../lib/cutLine";
 import { invoke } from "../../lib/ipc";
 import { useEngineError } from "../../lib/engineError";
+import { frontText } from "../home/cardBrowserLogic";
 import { jobErrorEngine, jobErrorKey } from "../jobs/jobErrors";
 import { MapThumb } from "../maps/MapThumb";
 import { mapPath } from "../maps/mapPath";
@@ -316,8 +318,8 @@ function Flashcards({
       </p>
       <ul className="px-toolres-fronts">
         {view.fronts.map((front, index) => (
-          <li key={index} className="body px-toolres-front">
-            <InlineMarkdown>{front}</InlineMarkdown>
+          <li key={index} ref={cutLine} className="body px-toolres-front">
+            <InlineMarkdown>{frontText({ front })}</InlineMarkdown>
           </li>
         ))}
       </ul>

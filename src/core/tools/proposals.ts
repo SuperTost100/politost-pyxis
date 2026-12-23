@@ -25,6 +25,18 @@ import type { ToolTurn } from "./server";
  * turn (`decidedSince`), in the message, as a short fixed line.
  */
 
+/**
+ * What the model writes beside a proposal's card, for every `propose_*` tool. The reply keeps its text after the student
+ * decides, while the card turns into one line that says what was chosen: a sentence saying nothing changes until they
+ * apply it would then sit above the change already made. So the model says only what it prepared.
+ */
+export const AFTER_PROPOSAL =
+  "After the call, say in one short sentence what you prepared, in words that stay true after the student decides: the card shows that it waits for them and then what they chose, so never say that nothing has happened yet or what they still have to press, and never say it is done. You will be told what the student chose in their next message.";
+
+/** The same instruction at the end of a proposal's result, which the model reads right before it writes that sentence. */
+export const PROPOSAL_REPLY =
+  "In one short sentence say what you prepared, in words that stay true after they decide: never say that nothing has happened yet or what they still have to press, and never say it is done.";
+
 export const PROPOSAL_TOOLS = ["propose_path_change", "propose_exam", "propose_delete", "propose_card_edit"] as const;
 export type ProposalTool = (typeof PROPOSAL_TOOLS)[number];
 

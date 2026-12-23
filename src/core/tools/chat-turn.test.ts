@@ -13,6 +13,7 @@ import { tempDir } from "../test-temp";
 import { heldFilesFor } from "../chat/test-attach";
 import { createPlan } from "../plans/create";
 import { decideProposal } from "./proposals";
+import { renameSubject } from "../plans/subjects";
 
 afterEach(async () => {
   await stopToolServer();
@@ -44,6 +45,23 @@ const cards = [
 ];
 
 describe("a chat turn with tools", () => {
+  it("files what a tool makes under the subject's current name when the subject is renamed during the reply", async () => {
+    const db = setup();
+    const first = await askTurn(db, {
+      text: "Fammi 2 flashcard sui principi.",
+      subject: "Fisica 1",
+      run: async (input): Promise<EngineResult> => {
+        renameSubject(db, "phys", "Fisica uno");
+        const answer = await callTool(input.tools!, "create_flashcards", { cards, title: "sui principi" });
+        expect(answer.result.isError).toBeUndefined();
+        return { text: "Le trovi nel mazzo.", model: "claude-sonnet-5", provider: "claude", inputTokens: 1 };
+      },
+    });
+    const [resultId] = toolBlockIds(first.message!.body);
+    expect(first.message!.tools?.[resultId!]).toMatchObject({ count: 2, deck: "Fisica uno" });
+    expect(chatSubject(db, first.chatId)).toBe("Fisica uno");
+    db.close();
+  });
   it("places the result where the model called the tool, stores it with the reply and tells the next turn", async () => {
     const db = setup();
     let seen: TurnInput["tools"];
@@ -321,8 +339,8 @@ describe("a chat turn with tools", () => {
        VALUES ('guessed', 'Flashcard', '{"sourceIds":[],"subjectBy":"pyxis"}', 'Analisi matematica I', 1, 1)`,
     ).run();
     const answer = await cardsTurn(db, "Analisi matematica II", bothTitle, "guessed");
-    // The model is told the subject was Pyxis's choice, so it does not send the student to another chat.
-    expect(answer.prompt).toContain("Subject: Analisi matematica I. Pyxis chose it from the student's material, not the student");
+    // The turn is already in the subject the student named, and the model is told so.
+    expect(answer.prompt).toContain("Subject: Analisi matematica II. The student named it in this message");
     expect(answer.told).toMatch(/^Created 2 flashcards in the deck of Analisi matematica II\./);
     expect(chatSubject(db, "guessed")).toBe("Analisi matematica II");
     expect(chatSubjectBy(db, "guessed")).toBe("pyxis");
@@ -340,6 +358,8 @@ describe("a chat turn with tools", () => {
     ).run();
     const article = await cardsTurn(db, "Fammi flashcard di fisica: i principi della dinamica", undefined, "physics");
     expect(article.told).toMatch(/ in the deck of Fisica 2[.,]/);
+    // The model is told the subject was Pyxis's choice, so it does not send the student to another chat.
+    expect(article.prompt).toContain("Subject: Fisica 2. Pyxis chose it from the student's material, not the student");
     expect(chatSubject(db, "physics")).toBe("Fisica 2");
     const kept = await cardsTurn(db, "Analisi matematica II", undefined, "chosen");
     expect(kept.prompt).toContain("Subject: Analisi matematica I.");

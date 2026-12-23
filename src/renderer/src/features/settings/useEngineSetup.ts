@@ -25,20 +25,14 @@ export function useEngineSetup() {
   const overview = useQuery({ ...enginesQuery, refetchOnWindowFocus: true, refetchInterval: OVERVIEW_REFRESH_MS });
   const features = useQuery(engineFeaturesQuery);
   const choice = useQuery(engineChoiceQuery);
-  useEffect(() => {
-    // The plan was made again, which a scan that found another set of tools does: the list and the choices follow.
-    const offAuto = onBroadcast("engine.auto", () => {
-      for (const { queryKey } of [enginesQuery, engineFeaturesQuery, engineChoiceQuery])
-        void client.invalidateQueries({ queryKey });
-    });
-    const offStatus = onBroadcast("engine.status", () => {
-      void client.invalidateQueries({ queryKey: enginesQuery.queryKey });
-    });
-    return () => {
-      offAuto();
-      offStatus();
-    };
-  }, [client]);
+  // A new plan (`engine.auto`) is read again by the app's `EnginesSync`; a tool's status changes only the list.
+  useEffect(
+    () =>
+      onBroadcast("engine.status", () => {
+        void client.invalidateQueries({ queryKey: enginesQuery.queryKey });
+      }),
+    [client],
+  );
   function refresh() {
     for (const { queryKey } of [enginesQuery, engineFeaturesQuery, engineChoiceQuery])
       void client.invalidateQueries({ queryKey });

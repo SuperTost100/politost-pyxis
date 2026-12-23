@@ -120,7 +120,7 @@ test("an edit of flashcards shows the text now and after, changes nothing until 
       `@@tool read_flashcards ${JSON.stringify({ topic: "Cinematica", _hold: hold })}`,
       "Ho preparato due correzioni.",
       `@@tool propose_card_edit ${JSON.stringify(EDIT_ARGS)}`,
-      "Non cambia niente finché non applichi le modifiche.",
+      "Le trovi nella scheda qui sopra, con il testo di adesso e quello nuovo.",
     ].join("\n"),
   };
   const { app, page } = await start(userData, env);

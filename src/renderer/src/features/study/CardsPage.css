@@ -57,7 +57,9 @@
   position: relative;
   display: grid;
   align-content: center;
-  min-height: 340px;
+  /* 340px of room in a window tall enough; in a shorter one the room gives way first, so the card and its answers
+     still fit. The 336px is what sits above and below the card on today's flashcards, padding included. */
+  min-height: min(340px, calc(100dvh - 336px));
   /* The top leaves room for the card's menu button in the corner. */
   padding: 52px 48px 40px;
   border-radius: var(--radius-xl);
@@ -184,6 +186,18 @@
 }
 .px-cards-flip > .ant-btn {
   min-width: 220px;
+}
+/* In a short window a tall card pushes the page past the fold: the row under it sticks to the window's bottom edge on
+   the page's own ground, so Gira and the four answers stay in reach while the card scrolls with the page. */
+.px-cards .px-cards-flip,
+.px-cards .px-cards-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  /* The padding is the ground around the buttons once they stick; the margin takes it back so the spacing is the same. */
+  margin-block: -8px calc(-1 * var(--space-3));
+  padding-block: 8px var(--space-3);
+  background: var(--bg);
 }
 .px-cards .px-cards-actions {
   display: grid;

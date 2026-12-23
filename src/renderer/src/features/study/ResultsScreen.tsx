@@ -8,11 +8,12 @@ import { Logo } from "../../components/Logo";
 import { openMakeCards } from "../../components/MakeCardsDialog";
 import { MarkdownView } from "../../components/MarkdownView";
 import { CitedText } from "../../components/CitedText";
-import { Notice } from "../../components/Notice";
 import { openSourceViewer } from "../../components/SourceViewer";
 import type { RequestOutput } from "@shared/ipc";
 import { currentToolLabel } from "@shared/tool-names";
+import { cutLine } from "../../lib/cutLine";
 import { invoke } from "../../lib/ipc";
+import { DrillStopped } from "../plans/DrillStopped";
 import { useGapDrill } from "../plans/useGapDrill";
 import { useGradeScale, type GradeFormat } from "../../lib/useGradeScale";
 import { questionPoints, stemText, type AnswerSource, type Citation } from "./quizText";
@@ -152,7 +153,6 @@ export function ResultsScreen({
   const deciding = graded && Boolean(review) && outcome.isPending;
   const fallback = outcome.data?.fallback;
   const gap = graded && outcome.data ? drillGap(outcome.data.gaps) : undefined;
-  const gapTopic = gap ? outcome.data?.topics.find((topic) => topic.id === gap.topicId)?.title : undefined;
   const parts = tally(items);
   // The way back to the exam as a quiet second action, under the step that follows.
   const exam = graded && toExam ? (
@@ -251,7 +251,7 @@ export function ResultsScreen({
               <div>
                 <b>{t("results.newStep")}</b>
                 <span>
-                  {[gapTopic, t(gap.severity === "severe" ? "results.gapSevereShort" : "results.gapShort")]
+                  {[gap.topicTitle, t(gap.severity === "severe" ? "results.gapSevereShort" : "results.gapShort")]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
@@ -312,11 +312,7 @@ export function ResultsScreen({
           )}
           {secondary}
         </div>
-        {drill.stopped !== null ? (
-          <Notice tone="danger" action={{ label: t("components.notice.retry"), onClick: drill.retry }}>
-            {t(drill.readFailed ? "examPage.reviewReadFailed" : "examPage.reviewFailed")}
-          </Notice>
-        ) : null}
+        <DrillStopped drill={drill} failed={t("examPage.reviewFailed")} readFailed={t("examPage.reviewReadFailed")} />
         {extra ? <div className="px-res-extra">{extra}</div> : null}
         {after ? <p className="small px-res-after">{after}</p> : null}
         {topics.length ? (
@@ -437,7 +433,7 @@ function Question({ item, number, planId }: { item: ResultItem; number: number; 
           aria-controls={body}
           onClick={() => setOpen((value) => !value)}
         >
-          <span className="px-res-q-line">
+          <span ref={cutLine} className="px-res-q-line">
             <span className="px-res-n">{number}</span>
             {" · "}
             <InlineMarkdown>{stemText(item.stem)}</InlineMarkdown>
@@ -467,6 +463,10 @@ function Answer({ id, item, planId }: { id: string; item: ResultItem; planId: st
   const right = item.mark === "correct";
   const waiting = item.mark === "grading" || item.mark === "queued" || item.mark === "ungraded";
   const showExpected = !right && !waiting && Boolean(item.expected);
+  // A written question can carry its model answer as the explanation too: shown above, it is not said twice, unless it
+  // cites sources, whose row comes with it.
+  const repeated = item.explanation?.trim() === item.expected?.trim() && !/\[P\d/.test(item.explanation ?? "");
+  const why = showExpected && repeated ? undefined : item.explanation;
   const text = (value: string, written?: AnswerSource) =>
     written ? (
       <TypedAnswer text={value} source={written} />
@@ -513,10 +513,10 @@ function Answer({ id, item, planId }: { id: string; item: ResultItem; planId: st
           </>
         ) : null}
       </dl>
-      {waiting ? null : item.explanation || item.missed?.length ? (
+      {waiting ? null : why || item.missed?.length ? (
         <div className="px-res-why">
-          {item.explanation ? (
-            <CitedText citations={citations}>{item.explanation}</CitedText>
+          {why ? (
+            <CitedText citations={citations}>{why}</CitedText>
           ) : null}
           {item.missed?.length ? (
             <>

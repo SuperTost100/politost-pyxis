@@ -329,3 +329,75 @@ test("Profile: text rows save on leaving, the year is a stepper, the level a dro
     removeTestFolder(userData);
   }
 });
+
+test("every Settings page and every page opened from the profile menu starts at the top, and no study row stays lit", async () => {
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-settings-top-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    const doors = page.getByRole("navigation", { name: "Sezioni" });
+    const settings = page.getByRole("navigation", { name: "Impostazioni" });
+    const scrolled = () => page.evaluate(() => Math.round(window.scrollY));
+    const toBottom = async () => {
+      await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight }));
+      await expect.poll(scrolled).toBeGreaterThan(50);
+    };
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await expect(doors.getByRole("link", { name: "Esami" })).toHaveAttribute("aria-current", "page");
+
+    // The profile menu opens Aiuto e informazioni; with the licences open the page is long.
+    await page.locator(".px-side-me").click();
+    await page.getByRole("menuitem", { name: "Aiuto e informazioni" }).click();
+    await expect(page).toHaveURL(/#\/settings\/about$/);
+    // With Settings open no study page shows, so no row of the sidebar is the current one.
+    await expect(doors.locator("[aria-current]")).toHaveCount(0);
+    await page.locator(".px-about-notices > summary").click();
+    await expect.poll(async () => (await page.locator("#settings-version").boundingBox())!.height).toBeGreaterThan(1200);
+    await toBottom();
+    // Another Settings page opens at its heading, not where the last one was scrolled.
+    await settings.getByRole("button", { name: "Dati e privacy" }).click();
+    await expect(page).toHaveURL(/#\/settings\/data$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Dati e privacy" })).toBeInViewport({ ratio: 1 });
+    expect(await scrolled()).toBe(0);
+    await toBottom();
+    // The profile menu's own pages too.
+    await page.locator(".px-side-me").click();
+    await page.getByRole("menuitem", { name: "Profilo" }).click();
+    await expect(page).toHaveURL(/#\/settings\/profile$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Profilo" })).toBeInViewport({ ratio: 1 });
+    expect(await scrolled()).toBe(0);
+
+    // So does Settings from a page with no sidebar, such as a lesson, a review or a tool. The body is made tall, so any
+    // page of the test can be scrolled.
+    await page.evaluate(() => {
+      document.body.style.minHeight = "3000px";
+      location.hash = "/tools/python";
+    });
+    await expect(page.locator(".px-side")).toHaveCount(0);
+    await toBottom();
+    // The application menu's Impostazioni… opens it there.
+    await app.evaluate(({ Menu, BrowserWindow }) => {
+      const item = Menu.getApplicationMenu()!.getMenuItemById("settings")!;
+      item.click(undefined, BrowserWindow.getAllWindows()[0], undefined);
+    });
+    await expect(page).toHaveURL(/#\/settings/);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    await expect.poll(scrolled).toBe(0);
+    await page.evaluate(() => {
+      document.body.style.minHeight = "";
+    });
+
+    // Narrow, the sidebar is a column of icons, and none of them stays lit either.
+    await page.setViewportSize({ width: 960, height: 600 });
+    await expect(page.locator(".px-side[data-folded]")).toHaveCount(1);
+    await expect(doors.locator("[aria-current]")).toHaveCount(0);
+    await doors.getByRole("link", { name: "Mappe" }).click();
+    await expect(page).toHaveURL(/#\/maps$/);
+    await expect(doors.getByRole("link", { name: "Mappe" })).toHaveAttribute("aria-current", "page");
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});

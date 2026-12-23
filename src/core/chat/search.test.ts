@@ -75,6 +75,40 @@ describe("searchChats", () => {
     expect(snippet.text.slice(snippet.start, snippet.end)).toBe("Entropia");
   });
 
+  it("keeps every formula of a snippet whole, and marks all of the one that holds the match", () => {
+    const { db, chat, message } = setup();
+    chat("a", "Chat", 1);
+    message(
+      "a",
+      "assistant",
+      "Con $\\alpha_{primo} + \\beta_{secondo} + \\gamma_{terzo}$ si trova la viscosità di \\(E_k = \\frac{1}{2}mv^2\\) e\n\n$$\n\\Delta U = Q - L\n$$\n\nda cui $\\sum_{k=1}^{n} \\lambda_k x_k$ converge.",
+    );
+    const text = (query: string) => searchChats(db, query)[0]!.snippet!;
+    // The edges fall inside the first and the third formula.
+    expect(text("viscosita").text).toBe("…si trova la viscosità di $E_k = \\frac{1}{2}mv^2$ e…");
+    expect(text("cui").text).toBe("…e $\\Delta U = Q - L$ da cui $\\sum_{k=1}^{n} \\lambda_k x_k$ converge.");
+    const inside = text("frac");
+    expect(inside.text.slice(inside.start, inside.end)).toBe("$E_k = \\frac{1}{2}mv^2$");
+  });
+
+  it("puts an ellipsis for a formula of several lines", () => {
+    const { db, chat, message } = setup();
+    chat("a", "Chat", 1);
+    message("a", "assistant", "Vale\n\n$$\n\\begin{cases}x\\\\y\\end{cases}\n$$\n\nha soluzione.");
+    expect(searchChats(db, "soluzione")[0]!.snippet!.text).toBe("Vale … ha soluzione.");
+  });
+
+  it("leaves the dollar signs of code as text, and still finds the formula after it", () => {
+    const { db, chat, message } = setup();
+    chat("a", "Chat", 1);
+    message("a", "assistant", "Il registro è in `$HOME/dati:$PWD`,$x^2$ no.\n\n```sh\necho $A:$B\n```\n\nFine a 5\\$ netti.");
+    const { text } = searchChats(db, "registro")[0]!.snippet!;
+    expect(text).toMatch(/^Il registro è in `\\\$HOME\/dati:\\\$PWD`,\$x\^2\$ no\./);
+    message("a", "assistant", "Scrivi così:\n\n>     echo $HOME:$PWD");
+    expect(searchChats(db, "scrivi")[0]!.snippet!.text).toContain("echo \\$HOME:\\$PWD");
+    expect(searchChats(db, "netti")[0]!.snippet!.text).toMatch(/echo \\\$A:\\\$B ``` Fine a 5\\\$ netti\.$/);
+  });
+
   it("does not search the stored followups, checks, check fences or citation markers", () => {
     const { db, chat, message } = setup();
     chat("a", "Chat", 1);
