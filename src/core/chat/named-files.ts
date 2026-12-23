@@ -156,6 +156,8 @@ export type TurnFiles = {
   ids: string[];
   /** The student's message names them; otherwise the conversation is about them. */
   named: boolean;
+  /** No message ever named them: they are only what the answers cite. */
+  cited?: boolean;
   /** The files a name in the message fits, when nothing says which: the reply asks, and nothing is made. */
   unclear: NamedFile[];
   said: string[];
@@ -222,7 +224,7 @@ export function filesOfTurn(
     if (latest && !latest.some((id) => theirs.some((file) => file.id === id))) break;
     return about(theirs, false);
   }
-  return chat.loose && cited.length === 1 ? { ...about([], false), ids: cited } : about([], false);
+  return chat.loose && cited.length === 1 ? { ...about([], false), ids: cited, cited: true } : about([], false);
 }
 
 /** The file the replies after a "which one?" settled on, oldest first: the last one picked before a reply about something else. */
@@ -251,8 +253,9 @@ function pickedOf(files: readonly NamedFile[], answer: string): NamedFile[] {
  * Whether a message that names no file still asks about the chat's files (`ids`): it names no topic, or its topic's
  * words are in them. When only some are, another file the chat would search (`others`, null for all of them) must hold a
  * missing one for the message to be about something else; when none is, any file of the student's that holds one is enough.
+ * Files the student never named (`cited`) need one of its words: a topic no file holds is then a question of its own.
  */
-export function staysOnFiles(db: Database.Database, ids: readonly string[], text: string, others: readonly string[] | null): boolean {
+export function staysOnFiles(db: Database.Database, ids: readonly string[], text: string, others: readonly string[] | null, cited = false): boolean {
   if (refersBack(text)) return true;
   const holders = db.prepare(
     `SELECT DISTINCT p.source_id FROM passages_fts f JOIN passages p ON p.rowid = f.rowid JOIN sources s ON s.id = p.source_id
@@ -266,6 +269,7 @@ export function staysOnFiles(db: Database.Database, ids: readonly string[], text
   const material = new Set(known.map((file) => file.id));
   const holdersOf = topicStems(text).map((stem) => holding(stem).filter((id) => material.has(id)));
   const missing = holdersOf.filter((files) => !files.some((id) => ids.includes(id)));
+  if (cited && missing.length === holdersOf.length) return false;
   const elsewhere = missing.length === holdersOf.length || !others ? material : new Set(others);
   return !missing.some((files) => files.some((id) => elsewhere.has(id)));
 }

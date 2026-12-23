@@ -1469,7 +1469,7 @@ async function answer(
   const inReach = scope.withLibrary || about.ids.every((id) => scope.sourceIds.includes(id));
   const chatFiles = about.named || (!withFiles && (inReach || refersBack(unnamed))) ? about.ids : [];
   const onFiles =
-    chatFiles.length > 0 && (about.named || staysOnFiles(db, chatFiles, unnamed, scope.withLibrary ? null : scope.sourceIds)) ? chatFiles : [];
+    chatFiles.length > 0 && (about.named || staysOnFiles(db, chatFiles, unnamed, scope.withLibrary ? null : scope.sourceIds, about.cited)) ? chatFiles : [];
   const search = (where: SearchScope) =>
     withFiles
       ? gatherWithFiles(db, input.text, filesText, where, input.embed, questionEmbed, attachedIds)

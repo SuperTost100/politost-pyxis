@@ -1108,6 +1108,14 @@ describe("a chat about a file", () => {
     db.close();
   });
 
+  it("leaves a file it was never told about for a topic no file holds", async () => {
+    const db = shelf();
+    const { chatId } = await ask(db, "Cos'è il rapporto tra tensione e corrente?");
+    expect((await ask(db, "Fammi un esempio breve", chatId)).prompt).toContain("(the file this is about)");
+    expect((await ask(db, "Ricetta della carbonara", chatId)).prompt).not.toContain("(the file this is about)");
+    db.close();
+  });
+
   it("follows the student to something else, by its topic or by another file's name", async () => {
     const db = shelf();
     const { chatId } = await ask(db, M1[0]!);
