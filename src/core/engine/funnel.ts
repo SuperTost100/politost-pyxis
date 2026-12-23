@@ -90,12 +90,16 @@ export function acknowledgeProviders(providers: readonly string[]) {
 export function isProviderAcknowledged(provider: string): boolean {
   return disclosure?.isAcknowledged(provider) ?? true;
 }
-/**
- * True when the student confirmed the notice as it is now, which names their results too, or the provider runs on this
- * computer. Only then may a chat tool send the student's results to it (`Tool.results`). Without a store, true.
- */
+/** True when the student confirmed the notice as it is now, or the provider runs on this computer. Without a store, true. */
 export function isProviderCurrent(provider: string): boolean {
   return disclosure?.isCurrent(provider) ?? true;
+}
+/**
+ * True when the student confirmed a notice that names their results, or the provider runs on this computer. Only then
+ * may a chat tool send the student's results to it (`Tool.results`). Without a store, true.
+ */
+export function mayReceiveResults(provider: string): boolean {
+  return disclosure?.coversResults(provider) ?? true;
 }
 
 export function setScratch(path: string): void {

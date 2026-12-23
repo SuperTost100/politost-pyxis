@@ -570,6 +570,7 @@ test("First setup: a signed-out tool offers sign-in first, with none installed n
       "il testo delle richieste",
       "i brani estratti dalle tue fonti",
       "gli allegati",
+      "quando scrive flashcard o chiedi delle tue, quelle che hai già",
       "quando chiedi dei tuoi risultati, i voti dei quiz e lo stato degli argomenti di quell'esame",
     ]);
     await expect(leaves(page)).not.toContainText(/Anthropic|OpenAI|Google/);
