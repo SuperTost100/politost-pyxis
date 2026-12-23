@@ -56,6 +56,7 @@ function DeleteBody({ counts, canArchive }: { counts: RequestOutput<"plans.footp
             {counts.quizzes > 0 ? <li>{t("examSettings.lose.quizzes", { count: counts.quizzes })}</li> : null}
             {counts.simulations > 0 ? <li>{t("examSettings.lose.simulations", { count: counts.simulations })}</li> : null}
             {counts.cards > 0 ? <li>{t("examSettings.lose.cards", { count: counts.cards })}</li> : null}
+            {counts.files > 0 ? <li>{t("examSettings.lose.files", { count: counts.files })}</li> : null}
           </>
         ) : (
           <li>{t("examSettings.lose.all")}</li>
