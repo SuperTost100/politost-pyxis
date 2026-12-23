@@ -44,7 +44,7 @@ const live = process.env["PYXIS_LIVE_LESSON_EVAL"] === "1";
 
 const FEATURES = ["default", "chat", "plan", "map", "lesson", "cards", "grading", "solve"];
 
-type Meta = { id: string; title: string; subject: string; language: "it" | "en" };
+type Meta = { id: string; title: string; subject: string; language: "it" | "en"; subtopics?: string[] };
 
 type CallRecord = {
   stage: string;
@@ -234,7 +234,7 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
       subject: meta.subject,
       sourceIds: [sourceId],
       language: meta.language,
-      tree: [{ title: meta.title, summary: "", subtopics: [], passageIds }],
+      tree: [{ title: meta.title, summary: "", subtopics: meta.subtopics ?? [], passageIds }],
     });
     const topicId = db.prepare("SELECT id FROM topics WHERE plan_id = ?").pluck().get(planId) as string;
 

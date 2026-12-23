@@ -26,10 +26,13 @@ const BEFORE_MATCH = 40;
 
 const WORDS = /[\p{L}\p{N}\p{M}]+/gu;
 
+/** The words of a comment the passage begins inside, and the marks that close it: a book's figure holds its caption in one. */
+const CUT_COMMENT = /^((?:(?!<!--)[^])*?)"\s*\}\s*-->/;
+
 type SnippetPart = { kind: "text"; text: string } | { kind: "formula"; latex: string | null; length: number };
 
 function snippetParts(markdown: string): SnippetPart[] {
-  return readerParts(normalizeMathDelimiters(bookBoxes(markdown.slice(0, SNIPPET_SOURCE_CHARS)))).map((part) => {
+  return readerParts(normalizeMathDelimiters(bookBoxes(markdown.slice(0, SNIPPET_SOURCE_CHARS).replace(CUT_COMMENT, "$1")))).map((part) => {
     if (part.kind === "text") return { kind: "text", text: part.text };
     // A `$$` that nothing closes takes in the words after it, which are still words.
     if (part.open && hasProse(part.latex)) return { kind: "text", text: part.latex.replace(/\s+/g, " ") };

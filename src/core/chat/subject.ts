@@ -68,10 +68,10 @@ const COMMON_WORDS = new Set([
   "esame", "exam", "with", "from",
 ]);
 
-const wordsOf = (text: string) => foldText(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+export const wordsOf = (text: string) => foldText(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** The words of a subject's name that can tell it from others: four letters or more, and not a common word. */
-const telling = (name: string) => wordsOf(name).filter((word) => word.length >= 4 && !COMMON_WORDS.has(word));
+export const telling = (name: string) => wordsOf(name).filter((word) => word.length >= 4 && !COMMON_WORDS.has(word));
 
 const ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
 
@@ -82,9 +82,9 @@ const numeral = (word: string): number | null => (/^\d{1,2}$/.test(word) ? Numbe
 const JOINS = new Set(["e", "ed", "o", "oppure", "and", "or"]);
 
 /** A word of a text as written (`raw`), folded (`word`), and what stands between it and the word before (`gap`). */
-type Token = { word: string; raw: string; gap: string };
+export type Token = { word: string; raw: string; gap: string };
 
-function tokensOf(text: string): Token[] {
+export function tokensOf(text: string): Token[] {
   const tokens: Token[] = [];
   let last = 0;
   for (const match of text.matchAll(/[\p{L}\p{N}]+/gu)) {
@@ -315,7 +315,7 @@ export function lastCitedSubjects(db: Database.Database, chatId: string, except:
 export type LooseFile = { id: string; title: string };
 
 /** The words of a text that name its topic, folded, without their last letter from five on: "energia" finds "energie". */
-const topicStems = (text: string) =>
+export const topicStems = (text: string) =>
   [...new Set(topicWords(text, REFERRING).map(foldText))].slice(0, 8).map((word) => (word.length >= 5 ? word.slice(0, -1) : word));
 
 /** Whether every word of `title` stands in a row in the text. A title with no telling word ("Cap. 1") names nothing. */

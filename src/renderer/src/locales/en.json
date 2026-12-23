@@ -4623,7 +4623,7 @@
       "reviewLead_other": "I wrote {{count}} on <b>{{place}}</b>.",
       "reviewLeadFocus_one": "I wrote {{count}} on <b>{{place}}</b>, “{{focus}}”.",
       "reviewLeadFocus_other": "I wrote {{count}} on <b>{{place}}</b>, “{{focus}}”.",
-      "short": "You asked for {{asked}}, but the material had nothing more.",
+      "short": "You asked for {{asked}}, but the material had nothing else new.",
       "repeats_one": "You already had one, so I left it out.",
       "repeats_other": "You already had {{count}}, so I left them out.",
       "reviewHint": "Change what you need and drop the ones you don’t want.",

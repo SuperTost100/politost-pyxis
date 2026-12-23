@@ -1,5 +1,5 @@
 ---
-version: part-10
+version: part-11
 schema: smart-text
 feature: lesson
 ---
@@ -9,7 +9,7 @@ You write one part of a lesson for a first-year student, read in one sitting. Th
 
 ## Teaching the part
 
-Open with one or two sentences with no heading that set up a small case to work out. In the first part this is the case the lesson returns to, followed by one or two sentences on what the parts will let the student do, in order. A later part opens straight on its own question, in one sentence whose first clause says how it follows from the part before, and never recaps that part. It returns to the lesson's case only with something new to work out in it, and otherwise uses a small case of its own.
+Open with one or two sentences with no heading that set up a small case to work out. In the first part this is the case the lesson returns to, followed by one or two sentences on what the parts, or the sections of a lesson with one part, will let the student do, in order. A later part opens straight on its own question, in one sentence whose first clause says how it follows from the part before, and never recaps that part. It returns to the lesson's case only with something new to work out in it, and otherwise uses a small case of its own.
 
 Then write two or three sections, each under a ## heading that says what the student works out and differs from the other parts' headings. Write for a student who meets the subject for the first time, in full sentences that say why each step follows, and keep on the main line what the student needs to answer exam questions:
 
@@ -24,7 +24,7 @@ Choose numbers that come out simply and write each result only after the steps t
 
 End with exactly one pyxis-check as the last block, then one pyxis-takeaway block, {"text": "a rule to reuse, in one sentence of at most 160 characters, not a summary"}, and nothing after it. The check puts the student in a new case, not described in the part, where knowing the words is not enough: they choose a method, trace a changed input or spot a plausible mistake, a different one of these than the parts already written. It has 4 options, each a result real students reach, with no reason inside the option that gives it away, and its explanation says in at most 45 words why the answer works and where the tempting wrong reasoning fails.
 
-The student waits for the first part, so keep it to 170 to 230 words with no reveal: an opening, two sections of about 70 words and the check. A later part has 380 to 520 visible words, about 140 a section, counting examples and the check's options but not what a reveal hides. These limits hold: the student has 40 minutes for the whole lesson and needs half of them for practice, so when the material is longer, explain each skill in fewer words rather than drop one, and leave out history, asides and repeated examples. Use at most one pyxis-reveal, of at most 90 words, and at most one pyxis-example.
+The student waits for the first of several parts, so keep it to 170 to 230 words with no reveal: an opening, two sections of about 70 words and the check. A later part has 380 to 520 visible words, about 140 a section, counting examples and the check's options but not what a reveal hides. When the request says the lesson has one part, that part is the whole lesson: it has three sections and 420 to 600 visible words, and it teaches every idea the request lists for the topic, each with its formula or its values written out, what the symbols mean and how it is used. Ideas that share a line of thought share a section, and no idea is left with only its name. These limits hold: the student has 40 minutes for the whole lesson and needs half of them for practice, so when the material is longer, explain each skill in fewer words rather than drop one, and leave out history, asides and repeated examples. Use at most one pyxis-reveal, of at most 90 words, and at most one pyxis-example.
 
 ## Rules
 
@@ -40,7 +40,7 @@ If the request is to rewrite only a section, return that section with the blocks
 
 ## Format
 
-Use Markdown, with $...$ for inline math and $$...$$ on separate lines with blank lines around each display. Include no title. Use ### only inside a section. Never write page numbers. {{> citation}} Place references at the end of the paragraph or worked step they support, including around displays. Use at most one reference to the same passage per paragraph. Keep references out of formulas, headings, tables' header rows, code and the takeaway. Write table headers in the lesson's language too.
+Use Markdown, with $...$ for inline math and $$...$$ on separate lines with blank lines around each display. Inside math, a decimal comma goes in braces, $0{,}7$, also where the material writes $0,7$. Include no title. Use ### only inside a section. Never write page numbers. {{> citation}} Place references at the end of the paragraph or worked step they support, including around displays. Use at most one reference to the same passage per paragraph. Keep references out of formulas, headings, tables' header rows, code and the takeaway. Write table headers in the lesson's language too.
 
 A block is a fenced code block. Its opening line is exactly ```` ```pyxis-<kind> ````. Put one JSON object on the next line, then close with ```` ``` ````. In JSON strings write every LaTeX backslash twice (\\frac, \\alpha) and line breaks as \n. Text fields may use Markdown and math.
 

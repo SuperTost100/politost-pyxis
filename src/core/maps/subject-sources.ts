@@ -64,7 +64,7 @@ export function subjectPassages(db: Database.Database, subjectId: string, focus?
   return pickPassages(db, rows, focus);
 }
 
-/** The passages for a map of Library files that belong to no subject, picked as `subjectPassages` picks a subject's. */
+/** The passages of files chosen one by one, in the Library or studied by an exam, picked as `subjectPassages` picks a subject's. */
 export function filePassages(db: Database.Database, sourceIds: readonly string[], focus?: string): SubjectPassage[] {
   const rows = db
     .prepare(
@@ -72,7 +72,8 @@ export function filePassages(db: Database.Database, sourceIds: readonly string[]
        FROM sources s
        JOIN passages p ON p.source_id = s.id
          AND p.version = (SELECT MAX(version) FROM passages WHERE source_id = s.id)
-       WHERE s.id IN (SELECT value FROM json_each(?)) AND s.library = 1 AND s.status = 'ready'
+       WHERE s.id IN (SELECT value FROM json_each(?)) AND s.status = 'ready'
+         AND (s.library = 1 OR EXISTS (SELECT 1 FROM plan_sources ps WHERE ps.source_id = s.id AND ps.role = 'material'))
        ORDER BY s.title COLLATE NOCASE, s.id, p.rowid`,
     )
     .all(JSON.stringify(sourceIds)) as Row[];

@@ -75,11 +75,22 @@ const TOOL_NAME = "create_flashcards";
 /** Subjects named when the model asks which one: enough for a student's courses, few enough for one sentence. */
 const SUBJECTS_NAMED = 8;
 
-/** The files without a subject that hold the material, as the model names them: «"Fisica 1", a Library file with no subject». */
+/** Files as the model names them: «"Fisica 1" and "Appunti"». */
+export function fileNames(files: ReadonlyArray<{ title: string }>): string {
+  const shown = files.slice(0, 3).map((file) => `"${plainName(file.title).replace(/\s+/g, " ").trim().slice(0, 120)}"`);
+  if (files.length > shown.length) shown.push("others");
+  return shown.join(" and ");
+}
+
+/** The files without a subject that hold the material: «"Fisica 1", a Library file with no subject». */
 export function looseNames(loose: NonNullable<FilePlace["loose"]>): string {
-  const shown = loose.slice(0, 3).map((file) => `"${plainName(file.title).replace(/\s+/g, " ").trim().slice(0, 120)}"`);
-  if (loose.length > shown.length) shown.push("others");
-  return `${shown.join(" and ")}, ${loose.length === 1 ? "a Library file" : "Library files"} with no subject`;
+  return `${fileNames(loose)}, ${loose.length === 1 ? "a Library file" : "Library files"} with no subject`;
+}
+
+/** What a tool answers when the question names a file by words that fit several: which one is the student's to say. */
+export function askForFile(what: string, unclear: NonNullable<FilePlace["unclear"]>): string {
+  const names = unclear.slice(0, SUBJECTS_NAMED).map((file) => `${fileNames([file])} (${file.subject ? plainName(file.subject) : "no subject"})`);
+  return `The file the student named could be any of these: ${names.join(", ")}. So ${what} was not made and nothing was created. Ask the student in one short question which file they mean, naming each with its subject.`;
 }
 
 /**
@@ -130,8 +141,8 @@ export function filedSubject(where: FilePlace, name: string): { guessed?: string
 export function guessedNote(where: FilePlace, what: string, started = false): string {
   if (!where.guessed || where.guessed === "asked" || !where.subject) return "";
   if (started)
-    return ` This chat had no subject: ${what} will be in ${where.subject}, ${GUESSED[where.guessed]}, once it is ready. In your reply, say in a few words that ${where.subject} is the subject Pyxis chose for it, and that the card's undo button takes it back if that is the wrong one.`;
-  return ` This chat had no subject, so Pyxis put ${what} in ${where.subject}, ${GUESSED[where.guessed]}. In your reply, say in a few words that ${what} went to ${where.subject} and that the card's undo button takes ${what === "the cards" ? "them" : "it"} back if that is the wrong subject.`;
+    return ` ${where.moved ? "This is not on the chat's own subject" : "This chat had no subject"}: ${what} will be in ${where.subject}, ${GUESSED[where.guessed]}, once it is ready. In your reply, say in a few words that ${where.subject} is the subject Pyxis chose for it, and that the card's undo button takes it back if that is the wrong one.`;
+  return ` ${where.moved ? "This is not on the chat's own subject" : "This chat had no subject"}, so Pyxis put ${what} in ${where.subject}, ${GUESSED[where.guessed]}. In your reply, say in a few words that ${what} went to ${where.subject} and that the card's undo button takes ${what === "the cards" ? "them" : "it"} back if that is the wrong subject.`;
 }
 
 export function flashcardsTool(db: Database.Database): Tool {
@@ -153,6 +164,7 @@ export function flashcardsTool(db: Database.Database): Tool {
       };
       const over = new Error("over-cap");
       const filed: FilePlace = turn.fileIn?.([args.title ?? ""]) ?? turn.place();
+      if (filed.unclear) return { declined: true, text: askForFile("the set of cards", filed.unclear) };
       const where = cardPlace(db, filed);
       if (!where)
         return {

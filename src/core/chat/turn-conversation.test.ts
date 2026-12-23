@@ -119,6 +119,57 @@ describe("a chat turn's prompt", () => {
 
 });
 
+describe("a conversation about a file the student named", () => {
+  /** Two files that share their words, the second one longer than what a question sends whole. */
+  function files() {
+    const { db } = setup();
+    const add = (id: string, title: string, texts: string[]) => {
+      db.prepare("INSERT INTO sources (id, kind, title, status, library, created_at, updated_at) VALUES (?, 'docx', ?, 'ready', 1, 1, 1)").run(id, title);
+      db.prepare("INSERT INTO source_documents (id, source_id, version, tree_json, created_at) VALUES (?, ?, 1, '{}', 1)").run(`d-${id}`, id);
+      for (const [n, text] of texts.entries())
+        db.prepare("INSERT INTO passages (id, source_id, document_id, version, text, section_path, created_at) VALUES (?, ?, ?, 1, ?, ?, 1)").run(`${id}-${String(n).padStart(2, "0")}`, id, `d-${id}`, text, `Sezione ${n + 1}`);
+    };
+    add("ele", "Conduzione elettrica", ["La resistenza elettrica è tensione su corrente.", "La potenza dissipata cresce con la corrente."]);
+    add("cal", "Conduzione del calore", Array.from({ length: 40 }, (_, n) => `Parete ${n + 1}: ${"la resistenza termica raddoppia e la potenza si dimezza. ".repeat(12)}`));
+    return db;
+  }
+
+  /** The message a session that goes on receives, or the first turn's whole prompt. */
+  async function sent(db: ReturnType<typeof files>, text: string, chatId?: string) {
+    let message = "";
+    const result = await askTurn(db, {
+      chatId, text, embed: null,
+      run: async (input) => {
+        const seen = input as unknown as Seen;
+        message = seen.conversation?.session ? seen.conversation.followUp : seen.prompt;
+        return toolReply("s1", seen);
+      },
+    });
+    return { chatId: result.chatId, message };
+  }
+
+  it("sends only that file's passages with each follow-up, and says it is all of the file", async () => {
+    const db = files();
+    let chatId: string | undefined;
+    for (const text of ["Nel file Conduzione elettrica, cos'è la resistenza?", "Fammi un esempio numerico breve", "E se raddoppio la resistenza, cosa succede alla potenza?", "Riassumi in una sola riga"]) {
+      const turn = await sent(db, text, chatId);
+      chatId = turn.chatId;
+      expect(turn.message, text).toContain('(from "Conduzione elettrica")');
+      expect(turn.message, text).not.toContain("Parete");
+    }
+    expect((await sent(db, "Riassumi in una sola riga", chatId)).message).toContain('- "Conduzione elettrica" (the file this is about): whole');
+    db.close();
+  });
+
+  it("tells the model when it reads only some of a named file's passages", async () => {
+    const db = files();
+    const { message } = await sent(db, "Nel file Conduzione del calore c'è la parete 7?");
+    expect(message).toMatch(/- "Conduzione del calore" \(the file this is about\): extract, \d+ of its 40 passages/);
+    expect(message).not.toContain("tensione su corrente");
+    db.close();
+  });
+});
+
 describe("a chat's stored tool session", () => {
   /** Asks, in a chat on `provider`, and gives back what the engine was sent. */
   async function ask(
