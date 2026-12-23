@@ -70,6 +70,11 @@ type ImportParams = {
   autoResumedAt?: string;
   /** Read the stored original again as a new version. The file, name and type stay, and old passages are kept. */
   reextract?: boolean;
+  /**
+   * The file came with a shared exam that carried only the text it cites, and this is the first time it is read here.
+   * It is the file those citations are from, so they stay up to date.
+   */
+  shared?: true;
   version: number;
   /** The vision engine chosen when the image was queued or last retried. */
   vision?: StoredSelection;
@@ -375,6 +380,10 @@ export function registerSourceJobs(
                 });
               else throw new Error("extraction-failed");
             }
+            if (input.shared)
+              db.prepare(
+                `UPDATE item_passages SET stale = 0 WHERE passage_id IN (SELECT id FROM passages WHERE source_id = ?)`,
+              ).run(input.sourceId);
             const stored = db.prepare(`SELECT status FROM sources WHERE id = ?`).get(input.sourceId) as { status: string };
             ctx.setParams({ ...input, doneStatus: doneStatus(input, value), passagesStatus: stored.status });
           })();
@@ -707,6 +716,40 @@ export function enqueueReextract(
     ...(vision ? { vision } : {}),
   } satisfies ImportParams);
   return { started: true, inUse, jobId };
+}
+
+/**
+ * Reads the files a shared exam brought without all of their text: one the student picked in the review, or one from an
+ * export made before files travelled with their text. A file nothing cites is read as a new source is. One with cited
+ * text keeps it, and the reading becomes its latest version. A type Pyxis doesn't read is left as it came.
+ */
+export function readSharedFiles(db: Database.Database, runner: Runner, sourceIds: readonly string[]): void {
+  const batch = { id: uuidv7() };
+  for (const sourceId of sourceIds) {
+    const source = db
+      .prepare(
+        `SELECT title, kind, status, blob_sha AS sha, mime,
+           (SELECT COALESCE(MAX(version), 0) FROM source_documents WHERE source_id = sources.id) AS version
+         FROM sources WHERE id = ?`,
+      )
+      .get(sourceId) as { title: string; kind: string; status: string; sha: string | null; mime: string | null; version: number };
+    const book = source.kind === "smartbook";
+    const ext = book ? ".ptsb" : extForMime(source.mime);
+    if (!source.sha || !ext) continue;
+    const vision = visionSelection(db, ext);
+    runner.start(vision ? "source-import-vision" : "source-import", {
+      sourceId,
+      sha: source.sha,
+      ext,
+      title: source.title,
+      version: source.version + 1,
+      shared: true,
+      batch,
+      // The import already stored the book's row, so its text goes in as an update does.
+      ...(book ? { replace: true, previousStatus: source.status } : source.version ? { reextract: true } : {}),
+      ...(vision ? { vision } : {}),
+    } satisfies ImportParams);
+  }
 }
 
 /**

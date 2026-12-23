@@ -51,6 +51,8 @@ export type ImportOptions = {
   without?: readonly PlanFilePart[];
   /** Run every check and write nothing. */
   check?: boolean;
+  /** Called once the plan is stored with the new sources whose file came without all of its text, so it can be read. */
+  onUnread?: (sourceIds: string[]) => void;
 };
 
 /** Maps `rows` for one optional part, and tags a refusal with that part. */
@@ -387,8 +389,8 @@ export function exportPlan(
  * longer fits travels without `data`, and the importing app asks for it as for any missing original. Sizes are those of
  * the file the renderer saves, `JSON.stringify(file, null, 2)` in UTF-8.
  *
- * An original brings the whole text of its latest reading, because import does not read files: with the cited passages
- * alone, the copy would open a source nothing cites with no text. When that text does not fit, the original still goes.
+ * An original brings the whole text of its latest reading, marked `wholeText`, so the copy has it at once and as it was
+ * read here. When that text does not fit, the original still goes and the importing app reads it.
  */
 function embedSources(db: Database.Database, file: PlanFile, workspace: string): void {
   if (!workspace) return;
@@ -416,6 +418,7 @@ function embedSources(db: Database.Database, file: PlanFile, workspace: string):
     for (const p of text.passages) passages.set(p.id, p);
     for (const d of text.documents) documents.set(d.id, d);
     size += textSize;
+    source.wholeText = true;
   }
   file.passages = [...passages.values()].sort((a, b) => a.id.localeCompare(b.id));
   file.documents = [...documents.values()];
@@ -465,10 +468,16 @@ function portableDocument(db: Database.Database, id: string): NonNullable<PlanFi
   return { id: row.id, sourceId: row.source_id, version: row.version, tree };
 }
 
-/** The source's reading in use: its latest document with every passage of it. Null when it was never read. */
-function latestReading(db: Database.Database, sourceId: string) {
+/**
+ * The source's reading in use: its latest document with every passage of it. Null when it was never read, or not to the
+ * end, such as a scan whose pictures wait for OCR: the copy finds that out by reading the file itself.
+ */
+export function latestReading(db: Database.Database, sourceId: string) {
   const id = db
-    .prepare("SELECT id FROM source_documents WHERE source_id=? ORDER BY version DESC LIMIT 1")
+    .prepare(
+      `SELECT d.id FROM source_documents d JOIN sources s ON s.id=d.source_id
+       WHERE d.source_id=? AND s.status IN ('ready','indexing') ORDER BY d.version DESC LIMIT 1`,
+    )
     .pluck()
     .get(sourceId) as string | undefined;
   if (!id) return null;
@@ -1678,7 +1687,8 @@ function importPortablePlan(
     if (!opened.has(g.id) || (g.closedAt != null && !closed.has(g.id))) throw new PlanFileError("bad-progress");
   if (options.check) return planId;
   const embeddedShas = [...embedded.values()].map((bytes) => sha256(bytes));
-  return undoingNewBlobs(workspace, embeddedShas, db.transaction(() => {
+  const unread = sourceIds.filter((_, i) => embedded.has(i) && !file.sources![i]!.wholeText);
+  undoingNewBlobs(workspace, embeddedShas, db.transaction(() => {
     db.prepare(
       "INSERT INTO plans(id,title,status,content_language,exam_at,target,style,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
     ).run(
@@ -2009,6 +2019,7 @@ function importPortablePlan(
           event.kind === "card_rated" ? Math.min(event.at, now) : event.at,
         ),
     );
-    return planId;
   }));
+  if (unread.length) options.onUnread?.(unread);
+  return planId;
 }

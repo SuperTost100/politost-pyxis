@@ -451,6 +451,8 @@ export const planFileSchema = z.object({
           .string()
           .max(Math.ceil(MAX_SOURCE_BYTES / 3) * 4)
           .optional(),
+        /** `passages` holds all the text read from this file. An import reads any other embedded file itself. */
+        wholeText: z.literal(true).optional(),
       }),
     )
     .max(10000)

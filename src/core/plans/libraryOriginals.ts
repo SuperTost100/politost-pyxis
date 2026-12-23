@@ -1,12 +1,14 @@
 import type Database from "better-sqlite3";
 import { readFileSync, statSync } from "node:fs";
-import type { PlanFile } from "../../shared/plan-file";
+import { MAX_PLAN_PASSAGES, type PlanFile } from "../../shared/plan-file";
+import { uuidv7 } from "../../shared/ids";
 import { MAX_SOURCE_BYTES } from "../../shared/source-types";
 import { readBlob } from "../blobs";
-import { PlanFileError } from "./file";
+import { latestReading, PlanFileError } from "./file";
 
 /**
- * SHR-05 "found in library": embeds the stored original of a library source in place of a missing one.
+ * SHR-05 "found in library": embeds the stored original of a library source in place of a missing one, with the text
+ * the library source was read as. A source that was never read comes without `wholeText`, so the import reads it.
  * `libraryFor` maps a source index in the file to a library source; the hash must match what the plan
  * expects, and importPlan verifies the bytes again. Call before `importPlan`.
  */
@@ -18,6 +20,7 @@ export function withLibraryOriginals(
   const { libraryFor, ...file } = input;
   if (!libraryFor || !Object.keys(libraryFor).length) return file;
   if (!workspace) throw new PlanFileError("no-workspace");
+  let { documents, passages } = file;
   const sources = file.sources?.map((source, index) => {
     const libraryId = libraryFor[String(index)];
     if (!libraryId || source.data !== undefined) return source;
@@ -30,7 +33,47 @@ export function withLibraryOriginals(
     const size = statSync(path).size;
     if (size > MAX_SOURCE_BYTES || (source.bytes != null && size !== source.bytes))
       throw new PlanFileError("library-mismatch");
-    return { ...source, data: readFileSync(path).toString("base64") };
+    const id = source.id ?? uuidv7();
+    const filled = { ...source, id, data: readFileSync(path).toString("base64") };
+    const reading = latestReading(db, libraryId);
+    if (!reading || (passages?.length ?? 0) + reading.passages.length > MAX_PLAN_PASSAGES) return filled;
+    const whole = withReading(id, source.sha, reading, documents ?? [], passages ?? []);
+    documents = whole.documents;
+    passages = whole.passages;
+    return { ...filled, wholeText: true as const };
   });
-  return { ...file, ...(sources ? { sources } : {}) };
+  return { ...file, ...(sources ? { sources } : {}), ...(documents ? { documents } : {}), ...(passages ? { passages } : {}) };
+}
+
+type Documents = NonNullable<PlanFile["documents"]>;
+type Passages = NonNullable<PlanFile["passages"]>;
+
+/**
+ * Adds a library source's reading to the file as the latest one of `sourceId`. A passage the file already cites keeps
+ * its ID and moves to its place in the reading, so its citation opens in the whole text. One the library read
+ * differently stays in the file's own, older reading.
+ */
+function withReading(
+  sourceId: string,
+  sourceSha: string,
+  reading: { document: Documents[number]; passages: Passages },
+  documents: Documents,
+  passages: Passages,
+): { documents: Documents; passages: Passages } {
+  const documentId = uuidv7();
+  const version = Math.max(0, ...documents.filter((d) => d.sourceId === sourceId).map((d) => d.version)) + 1;
+  const key = (p: Passages[number]) => JSON.stringify([p.textSha, p.locator]);
+  const cited = new Map<string, string[]>();
+  for (const p of passages)
+    if (p.sourceId === sourceId) cited.set(key(p), [...(cited.get(key(p)) ?? []), p.id]);
+  const placed = new Set<string>();
+  const read = reading.passages.map((p) => {
+    const id = cited.get(key(p))?.shift() ?? uuidv7();
+    placed.add(id);
+    return { ...p, id, sourceId, documentId, version, sourceSha };
+  });
+  return {
+    documents: [...documents, { ...reading.document, id: documentId, sourceId, version }],
+    passages: [...passages.filter((p) => !placed.has(p.id)), ...read],
+  };
 }
