@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { uuidv7 } from "../../shared/ids";
+import { IpcError } from "../../shared/ipc";
 import { generate, type GenerateInput } from "../engine/generate";
 import {
   languageName,
@@ -302,12 +303,18 @@ export function prepareQuiz(
 
 /**
  * The engine that checks a quiz written by `writer`: the strongest one, when the model file says both tools run the check
- * at their lowest effort (`quiz-check`). A tool it does not name was not measured, and its quizzes go unchecked.
+ * at their lowest effort (`quiz-check`). A tool it does not name was not measured, and its quizzes go unchecked, as do
+ * those of a student whose only tool is the one pinned to lessons.
  */
 export function checkerFor(db: Database.Database, writer: QuizSnapshot["selection"]): QuizSnapshot["checker"] {
   if (!lowEffortOn(writer.provider, "quiz-check")) return undefined;
-  const checker = strongestSelection(db);
-  return lowEffortOn(checker.provider, "quiz-check") ? checker : undefined;
+  try {
+    const checker = strongestSelection(db);
+    return lowEffortOn(checker.provider, "quiz-check") ? checker : undefined;
+  } catch (err) {
+    if (err instanceof IpcError && err.code === "engine-missing") return undefined;
+    throw err;
+  }
 }
 
 /**
@@ -423,8 +430,16 @@ export async function generateQuiz(
             (stem) => stem.trim().toLowerCase(),
           ),
         );
+        // The drops this batch may still use, spent in the order the loop below spends them.
+        let drops = QUESTION_DROPS - dropped;
         // Checked as the student will see them, with no passage marks.
         batch.questions.map(readReply).forEach((question, i) => {
+          if (!questionSchema.safeParse(question).success)
+            ctx.addIssue({
+              code: "custom",
+              message: "A field holds only a passage mark",
+              path: ["questions", i],
+            });
           if (!config.types.includes(question.kind))
             ctx.addIssue({
               code: "custom",
@@ -486,7 +501,7 @@ export async function generateQuiz(
             });
           // Two left items with the same right item can be swapped, so a student who swaps them is marked wrong. The
           // question is left out below while there are drops left.
-          if (dropped >= QUESTION_DROPS && question.kind === "matching" && sameItem(question.pairs.map((pair) => pair[1]!)))
+          if (unfair(question) && drops-- <= 0 && question.kind === "matching")
             ctx.addIssue({
               code: "custom",
               message: "Each right item must fit exactly one left item: two pairs have the same right item",
@@ -788,6 +803,17 @@ export function saveQuizSnapshot(
         input.planId,
       );
     if (!updated.changes) throw new Error("quiz-missing");
+    // An answer given before the check has the explanation as first written. One graded by a model has its own.
+    const corrected = db.prepare(
+      `UPDATE attempt_answers SET payload_json = json_set(payload_json, '$.check.explanation', @explanation)
+       WHERE attempt_id IN (SELECT id FROM attempts WHERE item_id = @item)
+         AND json_extract(payload_json, '$.check.id') = @question
+         AND json_extract(payload_json, '$.check.provider') IS NULL
+         AND json_extract(payload_json, '$.check.explanation') <> @explanation`,
+    );
+    if (existingId)
+      for (const question of snapshot.questions)
+        corrected.run({ item: id, question: question.id, explanation: question.explanation ?? "" });
     for (const passage of snapshot.passages)
       db.prepare(
         "INSERT OR IGNORE INTO item_passages (item_id, passage_id) VALUES (?, ?)",

@@ -12,8 +12,8 @@ import {
   saveQuizDraft,
 } from "./quizJobs";
 import { batchPassages, checkerFor, generateQuiz, withoutPassageMarks, prepareQuiz, saveQuizSnapshot, startConfiguredQuiz } from "./configuredQuiz";
-import { gradeConfiguredAttempt, gradeQuizQuestion, readQuizGrading, registerQuizGradingJobs, submitQuiz } from "./quizGrading";
-import { submitAttempt } from "./attempt";
+import { checkedAnswer, gradeConfiguredAttempt, gradeQuizQuestion, readQuizGrading, registerQuizGradingJobs, submitQuiz } from "./quizGrading";
+import { startAttempt, submitAttempt } from "./attempt";
 import { flagTarget } from "./flags";
 import type { GenerateInput } from "../engine/generate";
 import { partialText, systemPrompt, templateVersion } from "../engine/prompts";
@@ -723,6 +723,23 @@ describe("the check of a quiz", () => {
     expect(questions[0]!.explanation).toBe("Put right.");
     expect(questions[3]!.explanation).toBe("As written.");
   });
+  it("corrects the explanation saved with an answer given before the check, and nothing else of it", async () => {
+    const db = fixture();
+    const input = { planId: "plan", topicId: "topic", count: 2, types: ["tf" as const] };
+    const snapshot = prepareQuiz(db, input);
+    await generateQuiz(snapshot, async () =>
+      reply({ questions: ["A", "B"].map((stem) => ({ kind: "tf", stem, explanation: "As written.", correct: true, passageIds: ["p"] })) }),
+    );
+    const item = saveQuizSnapshot(db, input, snapshot);
+    const started = startAttempt(db, "plan", item);
+    const id = started.questions[0]!.id;
+    const before = await gradeQuizQuestion(db, started.attemptId, id, "true");
+    snapshot.questions.find((question) => question.id === id)!.explanation = "Put right.";
+    saveQuizSnapshot(db, input, snapshot, item);
+    expect(before.explanation).toBe("As written.");
+    expect(checkedAnswer(db, started.attemptId, id)).toEqual({ ...before, explanation: "Put right." });
+    db.close();
+  });
   it("keeps the quiz as written when the check fails", async () => {
     const { asked, questions } = await build(new Error("offline"), { checker });
     expect(asked.filter((call) => call.startsWith("write"))).toEqual(["write 2", "write 8"]);
@@ -734,6 +751,9 @@ describe("the check of a quiz", () => {
     const writer = { provider: "claude" as const, model: "m" };
     expect(checkerFor(db, writer)?.provider).toBe("claude");
     expect(checkerFor(db, { ...writer, provider: "codex" })).toBeUndefined();
+    // With a tool only for lessons there is no strongest one to ask, and the quiz is still written.
+    db.prepare("DELETE FROM feature_engines").run();
+    expect(checkerFor(db, writer)).toBeUndefined();
     db.close();
   });
 });
@@ -790,6 +810,25 @@ it("asks again when two matching pairs have the same right item", async () => {
     reply({ questions: [(calls++, matching(["$P$", "$p$", "$E$"]))] }),
   );
   expect(calls).toBe(1);
+  // Four such questions in one reply are more than a quiz may leave out, so the reply is asked for again.
+  calls = 0;
+  const four = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 4, types: ["matching"] }, async () => {
+    const right = calls++ === 0 ? ["newton", "joule", "joule"] : ["newton", "joule", "watt"];
+    return reply({ questions: [1, 2, 3, 4].map((n) => ({ ...matching(right), stem: `Match ${n}` })) });
+  });
+  expect(calls).toBe(2);
+  expect(four.questions.map((question) => new Set(question.right).size)).toEqual([3, 3, 3, 3]);
+  db.close();
+});
+
+it("asks again when a field holds only a passage mark, which would leave it empty", async () => {
+  const db = fixture();
+  let calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["completion"] }, async () => {
+    const accepted = calls++ === 0 ? ["[P1]"] : ["displacement"];
+    return reply({ questions: [{ kind: "completion", stem: "Velocity is {{1}} per time.", accepted, explanation: "By definition.", passageIds: ["p"] }] });
+  });
+  expect(calls).toBe(2);
   db.close();
 });
 
