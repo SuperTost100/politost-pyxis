@@ -218,7 +218,7 @@ export function automaticEffortOn(
 }
 
 /** Calls that run at the lowest effort on a tool that does not say (and on the local model and unknown tools). */
-const LOW_EFFORT_BY_DEFAULT: readonly string[] = ["outline", "part", "review"];
+const LOW_EFFORT_BY_DEFAULT: readonly string[] = ["outline", "part"];
 
 /** Whether `call` runs at the lowest effort its model lists on this tool: the tool's `lowEffort` in the file. */
 export function lowEffortOn(provider: string, call: string): boolean {

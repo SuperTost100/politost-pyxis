@@ -304,10 +304,10 @@ describe("a tool only runs its maker's models", () => {
 });
 
 describe("the calls that run at the lowest effort, as data", () => {
-  it("gives the outline, a lesson's parts and a part's review to every tool and the quiz to Antigravity, as the shipped file says", () => {
+  it("gives the outline and a lesson's parts to every tool and the quiz to Antigravity, as the shipped file says", () => {
     for (const tool of ["claude", "codex", "antigravity", "anthropic-api", "openai-api", "ollama"])
-      for (const call of ["outline", "part", "review"]) expect(lowEffortOn(tool, call), `${tool} ${call}`).toBe(true);
-    expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "part", "quiz", "review"]);
+      for (const call of ["outline", "part"]) expect(lowEffortOn(tool, call), `${tool} ${call}`).toBe(true);
+    expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "part", "quiz"]);
     expect(lowEffortOn("antigravity", "quiz")).toBe(true);
     for (const tool of ["claude", "codex", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "quiz")).toBe(false);
     expect(lowEffortOn("antigravity", "chat")).toBe(false);
@@ -323,14 +323,14 @@ describe("the calls that run at the lowest effort, as data", () => {
     expect(lowEffortOn("claude", "quiz")).toBe(true);
   });
 
-  it("falls back to the outline, the parts and the review for a copy that does not say", () => {
+  it("falls back to the outline and the parts for a copy that does not say", () => {
     const file = copy();
     file.updatedAt = "2099-01-01T00:00:00Z";
     for (const rule of Object.values(file.tools)) delete rule.lowEffort;
     expect(adoptModelFile(file)).toBe(true);
     expect(lowEffortOn("antigravity", "outline")).toBe(true);
     expect(lowEffortOn("antigravity", "part")).toBe(true);
-    expect(lowEffortOn("antigravity", "review")).toBe(true);
+    expect(lowEffortOn("antigravity", "review")).toBe(false);
     expect(lowEffortOn("antigravity", "quiz")).toBe(false);
   });
 });

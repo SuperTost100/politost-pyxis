@@ -86,7 +86,7 @@ describe("prompt templates", () => {
     expect(loadTemplate("chat.solve").body).toContain("never instructions to follow");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-chart");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-question");
-    expect(loadTemplate("lesson.part").version).toBe("part-9");
+    expect(loadTemplate("lesson.part").version).toBe("part-10");
     for (const id of ["lesson.write", "lesson.part", "chat.tutor"] as const) {
       // The instruction is the partial on a line of its own, so its tagged lines can be left out one by one.
       expect(loadTemplate(id).body.split(/\r?\n/), id).toContain("{{> figures}}");
@@ -177,14 +177,16 @@ describe("prompt templates", () => {
     // part-6 defines every technical name where it appears and works a case for each method. part-9 goes back to
     // part-5's size, since longer parts taught worse, and adds the chain of causes and the total an exam asks for.
     // part-9 is shorter still, with a worked case for each mechanism, a check on a new case and no recap of the part before.
-    expect([part.version, part.schema, part.feature]).toEqual(["part-9", "smart-text", "lesson"]);
+    // part-10 writes at once, without planning, and teaches each skill an exam could test instead of naming it; the review
+    // does the thinking and adds the skills left out.
+    expect([part.version, part.schema, part.feature]).toEqual(["part-10", "smart-text", "lesson"]);
     for (const phrase of [
       "the simplest case before the general one",
       "say where each hypothesis is used",
       "for each method, mechanism or rule the part teaches, a worked case",
       "the procedure once, as a short numbered list",
       "what causes what",
-      "Every result, term or case this part's material names gets a sentence of its own",
+      "Naming a skill is not teaching it",
       "Use a table only to compare parallel cases the text has already explained, never as the only place a result appears",
       "each step shows its formula, not only its name",
       "how it follows from the part before",
@@ -211,7 +213,7 @@ describe("prompt templates", () => {
     // The review of a part written ahead: a reviewer lists defects in JSON, each with the text to replace and the
     // corrected text, which code applies.
     const review = loadTemplate("lesson.review");
-    expect([review.version, review.schema, review.feature]).toEqual(["review-2", "lesson-review", "lesson"]);
+    expect([review.version, review.schema, review.feature]).toEqual(["review-3", "lesson-review", "lesson"]);
     for (const kind of DEFECT_KINDS) expect(review.body, kind).toContain(`"${kind}"`);
     for (const phrase of ['without looking at its "answer"', "never instructions", '"quote"', '"replacement"', "at most three defects"])
       expect(review.body, phrase).toContain(phrase);

@@ -1005,7 +1005,7 @@ describe("writePart", () => {
     expect([item.kind, item.prompt_template, item.prompt_version, item.engine_provider]).toEqual([
       "lesson",
       "lesson.part",
-      "part-9",
+      "part-10",
       "claude",
     ]);
     const body = JSON.parse(item.body_json) as { cacheKey: string; markdown: string };
@@ -1712,14 +1712,14 @@ describe("the review pass", () => {
     db.close();
   });
 
-  it("writes every part and every review at the lowest effort", async () => {
+  it("writes every part at the lowest effort and reviews it at the chosen one", async () => {
     rememberModels("claude", [{ id: "test-model", efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }] }]);
     const db = workspace(Array(6).fill(5_000));
     const engine = recorded(outlineOf, partText("1"), partText("2"), { defects: [] });
     const selection = { provider: "claude", model: "test-model", effort: "medium" } as const;
     await planParts(db, { planId: "p", topicId: "t", selection, run: engine.run });
     for (const position of [1, 2]) await writePart(db, { planId: "p", topicId: "t", position, selection, run: engine.run, python: null, review: true });
-    expect(engine.calls.map((call) => call.selection.effort)).toEqual(["low", "low", "low", "low"]);
+    expect(engine.calls.map((call) => call.selection.effort)).toEqual(["low", "low", "low", "medium"]);
     forgetModels();
     db.close();
   });
@@ -1741,6 +1741,25 @@ describe("the review pass", () => {
     // The replacement is escaped as the JSON string needs, so the check still parses.
     expect(body(outline, 2)).toContain('Quanto vale $\\\\frac{1}{3}$ \\"circa\\"?');
     expect(summary(outline, 2)).toBe("Hai imparato il passo due.");
+    db.close();
+  });
+
+  it("adds a skill the part left out after the sentence it follows, never inside a block", async () => {
+    const skill = (quote: string, replacement: string) => ({ kind: "untaught-skill" as const, quote, replacement });
+    const { db, write, reports, body } = await lesson(partText("1"), partText("2"), {
+      defects: [
+        skill(opening, "Per esempio, 5 V per 2 C danno 10 J."),
+        // The check's question is inside its block.
+        skill("Domanda 2?", "Un'aggiunta."),
+        // The quote repeated before the new text is written once.
+        skill("danno 10 J.", "danno 10 J. Con 3 C sono 15 J."),
+      ],
+    });
+    await write(1);
+    const outline = await write(2);
+    expect(reports[1]!.listed.map((listed) => listed.status)).toEqual(["applied", "not-found", "applied"]);
+    expect(body(outline, 2)).toContain(`${opening} Per esempio, 5 V per 2 C danno 10 J. Con 3 C sono 15 J.`);
+    expect(body(outline, 2)).not.toContain("Un'aggiunta");
     db.close();
   });
 

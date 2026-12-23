@@ -1246,7 +1246,8 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
       throw new Error("lesson-part-too-long");
     const result = await session.generate({
       selection,
-      // Writing at low effort is where the time goes down; the review after every later part is the careful second look.
+      // Writing at low effort is where the time goes down; the review after every later part is the careful second look,
+      // at the chosen effort.
       ...(input.rewrite ? {} : { lowEffort: "part" }),
       run: input.run,
       signal: input.signal,
@@ -1287,9 +1288,8 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
         run: input.run,
         signal: input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(REVIEW_MS)]) : AbortSignal.timeout(REVIEW_MS),
         schema: reviewReply,
-        // Code checks every change it makes. At the lowest effort it took 4 to 9 seconds instead of 7 to 17 on Sonnet 5.5
-        // and still found the same kinds of defect.
-        lowEffort: "review",
+        // The parts are written at low effort with no planning, so this call, made while the student reads the part before,
+        // is where the thinking goes: at the chosen effort it left no major error in nine lessons, at low effort four.
         system: reviewSystem(context.language),
         prompt: reviewPrompt(topic, outline, part, shaped, passages),
       });

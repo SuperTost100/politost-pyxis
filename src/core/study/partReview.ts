@@ -13,8 +13,8 @@ import type { TextFlaw } from "./partChecks";
 export const PART_REVIEW = true;
 /** The review gives up after this long, and the part is kept as written. */
 export const REVIEW_MS = 240_000;
-/** Defects applied; the reviewer is asked for at most this many, the worst first. */
-export const REVIEW_DEFECTS = 3;
+/** Entries applied: the reviewer is asked for at most three defects, the worst first, and two skills to add. */
+export const REVIEW_DEFECTS = 5;
 /** The shortest quote that can be told apart in the part. */
 const QUOTE_MIN = 6;
 
@@ -25,6 +25,7 @@ export const DEFECT_KINDS = [
   "missing-step",
   "undefined-term",
   "dropped-condition",
+  "untaught-skill",
 ] as const;
 export type DefectKind = (typeof DEFECT_KINDS)[number];
 
@@ -80,6 +81,13 @@ function onlyAt(text: string, quote: string): number | null {
   return at >= 0 && text.indexOf(quote, at + 1) < 0 ? at : null;
 }
 
+/** Whether a place in the part is inside a fenced block. */
+const insideBlock = (text: string, at: number) => text.slice(0, at).split("```").length % 2 === 0;
+
+/** The quote with new text after it. A reviewer sometimes repeats the quote before the new text, so it is written once. */
+const after = (quote: string, added: string) =>
+  `${quote.trimEnd()} ${(added.startsWith(quote) ? added.slice(quote.length) : added).trim()}`;
+
 /** A string as it is written inside a JSON string: backslashes doubled, quote marks and line breaks escaped. */
 const inJson = (text: string) => JSON.stringify(text).slice(1, -1);
 
@@ -87,7 +95,7 @@ const inJson = (text: string) => JSON.stringify(text).slice(1, -1);
  * Applies the reviewer's defects to `text`, in order, at most `REVIEW_DEFECTS`. A quote is looked for as given and,
  * when that fails, as it reads inside a block's JSON (a reviewer often unescapes what it copies from a block), with its
  * replacement escaped the same way. Each replacement is kept only when `accept` still takes the patched text, so one
- * bad patch does not cost the others.
+ * bad patch does not cost the others. A skill to add goes in after its quote, which stays.
  */
 export function applyDefects(
   text: string,
@@ -99,8 +107,12 @@ export function applyDefects(
     const plain = onlyAt(current, defect.quote);
     const escaped = plain === null ? onlyAt(current, inJson(defect.quote)) : null;
     if (plain === null && escaped === null) return { ...defect, status: "not-found" as const };
+    const adds = defect.kind === "untaught-skill";
+    // A skill to add belongs in the text, never inside a block's JSON.
+    if (adds && (plain === null || insideBlock(current, plain))) return { ...defect, status: "not-found" as const };
+    const fresh = adds ? after(defect.quote, defect.replacement) : defect.replacement;
     const [at, quote, replacement] =
-      plain !== null ? [plain, defect.quote, defect.replacement] : [escaped!, inJson(defect.quote), inJson(defect.replacement)];
+      plain !== null ? [plain, defect.quote, fresh] : [escaped!, inJson(defect.quote), inJson(fresh)];
     const patched = `${current.slice(0, at)}${replacement}${current.slice(at + quote.length)}`;
     if (!accept(patched)) return { ...defect, status: "refused" as const };
     current = patched;
