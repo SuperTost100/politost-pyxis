@@ -117,6 +117,19 @@ describe("configured quizzes", () => {
     // One subject matter keeps to the passages that name it when they are enough to ask about, and has them first when not.
     expect(read("Effetto Joule", ["src"])).toEqual(["joule"]);
     expect(read("temperatura", ["src"])).toEqual(["temp", "title", "ohm", "joule"]);
+    // The file's name and another subject matter ask about both, so the file's own text stays in.
+    db.exec("UPDATE sources SET title = 'Effetto Joule'; UPDATE passages SET text = text || text || text WHERE id = 'temp'");
+    expect(read("Effetto Joule e temperatura", ["src"])).toEqual(["temp", "title", "ohm", "joule"]);
+    expect(read("Effetto Joule: temperatura", ["src"])).toEqual(["temp"]);
+    // In a long file the passages that name it are all kept, and the rest is sampled after them.
+    for (let index = 0; index < 199; index++) {
+      add.run(`more${index}`, "Altro testo del corso.", index + 10);
+      link.run(`more${index}`);
+    }
+    db.exec("UPDATE passages SET text = 'Attrito statico.' WHERE id = 'title'; UPDATE passages SET text = 'Attrito e calore.' WHERE id = 'temp'");
+    const long = read("attrito", ["src"]);
+    expect(long).toHaveLength(80);
+    expect(long.slice(0, 2)).toEqual(["title", "temp"]);
     db.close();
   });
 

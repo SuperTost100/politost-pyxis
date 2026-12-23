@@ -11,6 +11,7 @@ import {
   templateVersion,
 } from "../engine/prompts";
 import { selectionFor } from "../engine/selection";
+import { spread } from "../maps/subject-sources";
 import { requireTopic } from "./openLesson";
 import { foldText } from "../../shared/fold-text";
 import { flaggedIds } from "./flags";
@@ -250,21 +251,18 @@ export function prepareQuiz(
     throw new Error("page-empty");
   // A quiz across the exam on one subject matter reads the passages that name it, when some do, rather than a sample of
   // the whole exam that may hold none of them. In a quiz on a file they may hold little text, such as its title and the
-  // line under it: the rest of the file then follows them, or every question would be about that line.
+  // line under it: the rest of the file then follows them, or every question would be about that line. It follows too when
+  // the focus is a name of the whole and something else ("Effetto Joule e temperatura").
+  let first: typeof allPassages = [];
+  let rest = allPassages;
   if (focus && config.scope === "plan") {
-    const named = mentioning(allPassages, withoutNames(focus, wholeNames(db, input.planId, input.sourceIds)));
-    const chars = named.reduce((sum, passage) => sum + passage.text.length, 0);
-    const rest = files && named.length && chars < THIN_CHARS ? allPassages.filter((passage) => !named.includes(passage)) : [];
-    if (named.length) allPassages.splice(0, allPassages.length, ...named, ...rest);
+    const asked = withoutNames(focus, wholeNames(db, input.planId, input.sourceIds));
+    first = mentioning(allPassages, asked.words);
+    const chars = first.reduce((sum, passage) => sum + passage.text.length, 0);
+    if (first.length) rest = asked.andWhole || (files && chars < THIN_CHARS) ? allPassages.filter((passage) => !first.includes(passage)) : [];
   }
-  const count = Math.min(80, allPassages.length);
-  const passages = Array.from(
-    { length: count },
-    (_, i) =>
-      allPassages[
-        Math.floor((i * (allPassages.length - 1)) / Math.max(1, count - 1))
-      ]!,
-  );
+  first = spread(first, PASSAGES);
+  const passages = [...first, ...spread(rest, PASSAGES - first.length)];
   const passageTopics: Record<string, string> = {};
   const memberships = db
     .prepare(
@@ -298,6 +296,8 @@ export function prepareQuiz(
 
 /** Less text than about one full passage is too little to write a quiz on a file from. */
 const THIN_CHARS = 1_400;
+/** The most passages a quiz is written from. */
+const PASSAGES = 80;
 
 const wordsOf = (text: string) => foldText(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
@@ -312,11 +312,16 @@ function wholeNames(db: Database.Database, planId: string, sourceIds?: readonly 
   return [plan.title, plan.name ?? "", ...(files.length === 1 ? (titles.all(JSON.stringify(files)) as string[]) : [])];
 }
 
-/** `focus` without the names it says in full: "Conduzione elettrica" asks for the whole file of that name, not for its title. */
-function withoutNames(focus: string, names: readonly string[]): string {
+/**
+ * `focus` without the names it says in full: "Conduzione elettrica" asks for the whole file of that name, not for its
+ * title. `andWhole` when an "and" joins such a name to the words left, which then asks for both.
+ */
+function withoutNames(focus: string, names: readonly string[]): { words: string; andWhole: boolean } {
   const said = wordsOf(focus);
   const whole = names.map(wordsOf).filter((name) => name.length > 0 && name.every((word) => said.includes(word)));
-  return said.filter((word) => !whole.some((name) => name.includes(word))).join(" ");
+  const left = said.filter((word) => !whole.some((name) => name.includes(word)));
+  const and = (word?: string) => word === "e" || word === "ed" || word === "and";
+  return { words: left.join(" "), andWhole: left.length < said.length && (and(left[0]) || and(left.at(-1))) };
 }
 
 /**
