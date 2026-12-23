@@ -70,6 +70,15 @@ test("Each exam's card has a menu on its dots, a right-click and the keyboard, a
       await animationsSettled(page);
       await saveShot(page, `exams/card-menu-${theme}.png`);
       await expectNoAxeViolations(page);
+      // The card with its menu open is filled in the colour an empty ring is drawn in, so its rings take another.
+      const track = (title: string) =>
+        card(page, title).evaluate((node) => {
+          const fill = getComputedStyle(node.querySelector(".px-exams-row")!).backgroundColor;
+          return { fill, ring: getComputedStyle(node.querySelector(".px-rings-track")!).stroke };
+        });
+      const open = await track("Fisica 1");
+      expect(open.ring, theme).not.toBe((await track("Inglese")).ring);
+      expect(open.ring, theme).not.toBe(open.fill);
     }
     await page.evaluate(() => window.pyxis.setAppearance("light"));
     await page.keyboard.press("Escape");

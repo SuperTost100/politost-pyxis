@@ -88,6 +88,8 @@ a.px-exams-row:hover {
 }
 .px-exams-list > li:is(:hover, .is-menu, :has(.px-exams-menu[aria-expanded="true"])) > .px-exams-row {
   background: var(--surface-raised);
+  /* An empty ring is drawn in the fill's own colour, and would vanish on it. */
+  --ring-track: color-mix(in srgb, var(--ink) 8%, var(--surface-raised));
 }
 .px-exams-menu.px-iconbtn {
   position: absolute;
