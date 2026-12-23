@@ -4043,7 +4043,7 @@
     "endHeading": "Archive or delete",
     "archive": "Archive",
     "restore": "Restore",
-    "deleteHelp": "Deletes this exam's lessons, quizzes and progress. Sources stay in the Library.",
+    "deleteHelp": "Deletes this exam's lessons, quizzes and progress. The sources in your Library stay.",
     "delete": "Delete the exam…",
     "changed": "Not saved",
     "saveBar": "Changes to save",
@@ -4070,10 +4070,12 @@
       "simulations_other": "{{count}} simulations, with their grades",
       "cards_one": "1 flashcard and its reviews",
       "cards_other": "{{count}} flashcards and their reviews",
+      "files_one": "1 file you only have in this exam",
+      "files_other": "{{count}} files you only have in this exam",
       "all": "The path, lessons, quizzes and flashcards of this exam",
       "mastery": "The mastery of each topic and the gaps found"
     },
-    "deleteKeep": "Sources stay in the Library.",
+    "deleteKeep": "The sources in your Library stay.",
     "deleteArchiveHint": "If the exam is over and you only want it out of the way, archive it instead and you lose nothing.",
     "archiveInstead": "Archive instead"
   },

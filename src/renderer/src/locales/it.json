@@ -4043,7 +4043,7 @@
     "endHeading": "Archivia o elimina",
     "archive": "Archivia",
     "restore": "Ripristina",
-    "deleteHelp": "Cancella lezioni, quiz e progressi di questo esame. Le fonti restano nella Libreria.",
+    "deleteHelp": "Cancella lezioni, quiz e progressi di questo esame. Le fonti della tua Libreria restano.",
     "delete": "Elimina l'esame…",
     "changed": "Da salvare",
     "saveBar": "Modifiche da salvare",
@@ -4070,10 +4070,12 @@
       "simulations_other": "{{count}} simulazioni, con i voti",
       "cards_one": "1 flashcard e il suo ripasso",
       "cards_other": "{{count}} flashcard e il loro ripasso",
+      "files_one": "1 file che hai solo in questo esame",
+      "files_other": "{{count}} file che hai solo in questo esame",
       "all": "Il percorso, le lezioni, i quiz e le flashcard di questo esame",
       "mastery": "La padronanza di ogni argomento e le lacune trovate"
     },
-    "deleteKeep": "Le fonti restano nella Libreria.",
+    "deleteKeep": "Le fonti della tua Libreria restano.",
     "deleteArchiveHint": "Se l'esame è finito e vuoi solo toglierlo di mezzo, archivialo: non perdi niente.",
     "archiveInstead": "Archivia invece"
   },

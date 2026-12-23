@@ -81,12 +81,31 @@ describe("plan footprint", () => {
       INSERT INTO items(id,plan_id,topic_id,kind,body_json,created_at) VALUES('l4','p','t4','lesson','{}',1);
       INSERT INTO cards(id,plan_id,topic_id,front,back,created_at) VALUES('c4','p','t4','a','b',1);
     `);
-    const expected = { topics: 3, lessons: 3, quizzes: 3, simulations: 1, cards: 3 };
+    const expected = { topics: 3, lessons: 3, quizzes: 3, simulations: 1, cards: 3, files: 0 };
     expect(planFootprint(db, "p")).toEqual(expected);
     // The card browser leaves archived plans out; the footprint must not.
     setPlanArchived(db, "p", true, 5);
     expect(planFootprint(db, "p")).toEqual(expected);
     expect(() => planFootprint(db, "missing")).toThrow("plan-missing");
+    db.close();
+  });
+});
+
+describe("plan footprint of an exam with files", () => {
+  it("counts the files that are in no other place, and not the ones the Library or another exam also has", () => {
+    const db = openDatabase(":memory:");
+    db.exec(`
+      INSERT INTO plans(id,title,status,created_at,updated_at) VALUES('p','Fisica','ready',1,1),('q','Chimica','ready',1,1);
+      INSERT INTO sources(id,kind,title,blob_sha,status,library,created_at,updated_at) VALUES
+        ('mine','pdf','Libro','aa','ready',1,1,1),
+        ('only','pdf','Arrivato con l''esame','bb','ready',0,1,1),
+        ('copy','pdf','Copia di uno in Libreria','cc','ready',0,1,1),('kept','pdf','In Libreria','cc','ready',1,1,1),
+        ('gone','pdf','Tolto dalla Libreria','bb','removed',1,1,1),
+        ('twice','pdf','Importato due volte','dd','ready',0,1,1),('again','pdf','Importato due volte','dd','ready',0,1,1),
+        ('quotes','excerpt','Senza file',NULL,'ready',0,1,1);
+      INSERT INTO plan_sources(plan_id,source_id) VALUES('p','mine'),('p','only'),('p','copy'),('p','twice'),('p','quotes'),('q','again');
+    `);
+    expect(planFootprint(db, "p").files).toBe(1);
     db.close();
   });
 });

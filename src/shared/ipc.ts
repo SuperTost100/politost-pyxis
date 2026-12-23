@@ -2630,6 +2630,8 @@ export const requests = {
       quizzes: z.number().int().nonnegative(),
       simulations: z.number().int().nonnegative(),
       cards: z.number().int().nonnegative(),
+      /** Files that are in this exam and nowhere else in Pyxis. */
+      files: z.number().int().nonnegative(),
     }),
   },
   "plans.export": {
