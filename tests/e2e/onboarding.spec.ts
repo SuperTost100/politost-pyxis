@@ -572,7 +572,7 @@ test("First setup: a signed-out tool offers sign-in first, with none installed n
       "gli allegati",
       "quando scrive flashcard o chiedi delle tue, quelle che hai già",
       "quando chiedi dei tuoi risultati, i voti dei quiz e lo stato degli argomenti di quell'esame",
-      "dopo un quiz o una simulazione, le risposte scritte da correggere e le domande che hai sbagliato, con le tue risposte, per capire che cosa ripassare",
+      "dopo un quiz o un'altra prova, le risposte scritte da correggere e le domande che hai sbagliato, con le tue risposte, per capire che cosa ripassare",
       "dal tuo profilo, il livello di studio, l'anno, la scuola, il corso e gli interessi, ma non il nome",
     ]);
     await expect(leaves(page)).not.toContainText(/Anthropic|OpenAI|Google/);

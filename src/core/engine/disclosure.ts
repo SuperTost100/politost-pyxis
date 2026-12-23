@@ -11,7 +11,7 @@ export const DISCLOSURE_REQUIRED = "engine-disclosure-required";
  * the chat's `read_progress` tool sends. A tool confirmed at version 1 goes on working, without that tool, until the
  * student confirms the new notice. Version 3 adds the flashcards already there: their fronts go along when new ones are
  * written, so that none repeats them, and the chat's `read_flashcards` tool sends whole cards. It also names what was sent
- * before without a word: the profile (`profileContext`, never the name) and, after a quiz or a simulation, the written
+ * before without a word: the profile (`profileContext`, never the name) and, after a quiz or another test, the written
  * answers to grade and the wrong ones (`gap-insight`). Every version since the first keeps a tool working, and the notice comes back once.
  */
 export const DISCLOSURE_VERSION = 3;
