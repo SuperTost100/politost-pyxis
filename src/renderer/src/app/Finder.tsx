@@ -182,7 +182,7 @@ export function Finder({
       {
         label: t("finder.material"),
         rows: (sources.data ?? [])
-          .filter((source) => matches(source.title))
+          .filter((source) => matches(source.title, source.subject))
           .slice(0, PER_KIND)
           .map((source) => ({
             key: `source:${source.id}`,

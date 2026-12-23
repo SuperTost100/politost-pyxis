@@ -17,6 +17,14 @@ describe("searchMatcher", () => {
 });
 
 describe("snippetText", () => {
+  it("shows no comment marks when the passage begins inside a figure's comment", () => {
+    const passage = '2.7 — Andamento di x(t): si notano gli sfasamenti di pi/2"}-->\n\nLa velocità è in anticipo <!-- nota --> di un quarto.';
+    expect(snippetText(passage, "sfasamenti")).toBe(
+      "2.7 — Andamento di x(t): si notano gli sfasamenti di pi/2 La velocità è in anticipo di un quarto.",
+    );
+    expect(snippetText("Da A --> B, poi <!-- nota --> C")).toBe("Da A --> B, poi C");
+  });
+
   it("shows a Markdown passage as one line of the text a reader sees", () => {
     expect(
       snippetText(

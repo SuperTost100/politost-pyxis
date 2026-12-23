@@ -192,6 +192,16 @@ test("Files added from the Library go on the shelf of a subject the student has,
     await expect(cover(page, "Analisi matematica", "Esercizi sui limiti")).toBeVisible();
     await expect(shelf(page, "Probabilità")).toHaveCount(0);
     await expect(shelf(page, "Analisi 1")).toHaveCount(0);
+    // A subject's name finds its files, here and in the search over the whole app.
+    await search.fill("probabilità");
+    await expect(shelf(page, "Probabilità").locator("[data-source-id]")).not.toHaveCount(0);
+    await expect(shelf(page, "Analisi matematica")).toHaveCount(0);
+    await search.fill("analisi matem");
+    await expect(cover(page, "Analisi matematica", "Esercizi sui limiti")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+K");
+    await page.getByRole("combobox", { name: "Cerca", exact: true }).fill("analisi matem");
+    await expect(page.getByRole("option", { name: /Esercizi sui limiti/ })).toBeVisible();
+    await page.keyboard.press("Escape");
     await search.fill("termodinamica");
     await expect(page.getByText("Nessuna fonte con questo filtro.")).toBeVisible();
     await search.fill("");
