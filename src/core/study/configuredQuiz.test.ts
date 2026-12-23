@@ -719,8 +719,8 @@ it("marks a quiz written without the plan's sources as general knowledge", async
 
 it.each([
   ["antigravity", "low"],
-  // The model file gives the lowest effort for a quiz to Antigravity and Claude: Codex keeps the lesson's level.
-  ["claude", "low"],
+  // The model file gives the lowest effort for a quiz to Antigravity only: the other tools keep the lesson's level.
+  ["claude", "medium"],
   ["codex", "medium"],
 ])("writes every batch on %s at effort %s", async (provider, expected) => {
   rememberModels(provider, [{ id: "model-A", efforts: [{ id: "low" }, { id: "medium" }] }]);
