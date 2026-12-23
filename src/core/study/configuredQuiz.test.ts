@@ -11,7 +11,7 @@ import {
   registerQuizJobs,
   saveQuizDraft,
 } from "./quizJobs";
-import { batchPassages, generateQuiz, prepareQuiz, saveQuizSnapshot, startConfiguredQuiz } from "./configuredQuiz";
+import { batchPassages, generateQuiz, withoutPassageMarks, prepareQuiz, saveQuizSnapshot, startConfiguredQuiz } from "./configuredQuiz";
 import { gradeConfiguredAttempt, gradeQuizQuestion, readQuizGrading, registerQuizGradingJobs, submitQuiz } from "./quizGrading";
 import { submitAttempt } from "./attempt";
 import { flagTarget } from "./flags";
@@ -569,6 +569,24 @@ describe("configured quizzes", () => {
       n: 0,
     });
     db.close();
+  });
+});
+
+it("takes the passage marks out of a reply's text and leaves its formulas and passage lists alone", () => {
+  expect(
+    withoutPassageMarks({
+      stem: "Is $A[P1]$ symmetric?",
+      explanation: "The period sets the factor [P4][P5]. A wrong factor fits only $2\\pi$ (see [P2]).",
+      options: ["One [P1]", "Two"],
+      passageIds: ["P1"],
+      correct: 1,
+    }),
+  ).toEqual({
+    stem: "Is $A[P1]$ symmetric?",
+    explanation: "The period sets the factor. A wrong factor fits only $2\\pi$.",
+    options: ["One", "Two"],
+    passageIds: ["P1"],
+    correct: 1,
   });
 });
 

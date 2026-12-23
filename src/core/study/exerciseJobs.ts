@@ -15,7 +15,7 @@ import type { Runner } from "../jobs/runner";
 import { aboutPlan } from "./jobAbout";
 import { topicExercises } from "./exercises";
 import { requireTopic } from "./openLesson";
-import { passageLabels } from "./configuredQuiz";
+import { passageLabels, withoutPassageMarks } from "./configuredQuiz";
 
 type Input = { planId: string; topicId: string };
 type Params = {
@@ -132,7 +132,7 @@ async function build(
     }),
   });
   signal?.throwIfAborted();
-  const value = result.data as z.infer<typeof schema>;
+  const value = withoutPassageMarks(result.data as z.infer<typeof schema>);
   for (const item of value.exercises) item.sources = item.sources.map((id) => labels.get(id) ?? id);
   db.transaction(() => {
     // A resumed job whose save already landed must not duplicate it.

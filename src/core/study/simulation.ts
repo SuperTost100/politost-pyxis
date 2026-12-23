@@ -21,7 +21,7 @@ import { recordStep, stepResult } from "../plans/steps";
 import { topicExercises } from "./exercises";
 import { flaggedIds } from "./flags";
 import { acrossTopics } from "./topicQuiz";
-import { passageLabels } from "./configuredQuiz";
+import { passageLabels, withoutPassageMarks } from "./configuredQuiz";
 import { DRAFT_GRACE_MS } from "./attempt";
 import {
   PAPER_TYPES,
@@ -615,8 +615,7 @@ export function registerSimulationJobs(
               }),
             });
             ctx.signal.throwIfAborted();
-            for (const row of (result.data as z.infer<typeof schema>)
-              .questions) {
+            for (const row of withoutPassageMarks((result.data as z.infer<typeof schema>).questions)) {
               const type = (row as { type?: PaperType }).type;
               params.questions.push({
                 id: uuidv7(),

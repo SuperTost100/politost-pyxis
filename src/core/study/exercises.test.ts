@@ -99,7 +99,8 @@ describe("generated exercises job", () => {
       await settled(db, "failed");
       expect(topicExercises(db, "topic")).toEqual([]);
 
-      sources = ["passage"];
+      // The model sees the passages as P1, P2... and cites them so; the exercise keeps the real passage.
+      sources = ["P1"];
       db.prepare("UPDATE feature_engines SET selection_json = ?").run(
         JSON.stringify({ provider: "claude", model: "second" }),
       );

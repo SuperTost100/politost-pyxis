@@ -573,6 +573,10 @@ describe("M11 model-graded simulations", () => {
       prompt_version: templateVersion("simulation.questions"),
     });
     expect(count(db, "item_passages")).toBeGreaterThan(0);
+    // The writer sees and cites the passages as P1, P2...; each question keeps the real passage it cites.
+    expect(
+      db.prepare("SELECT DISTINCT passage_id AS id FROM item_passages ORDER BY id").all(),
+    ).toEqual([{ id: "p00" }, { id: "p10" }]);
     submitSimulation(
       db,
       view.attemptId,

@@ -13,6 +13,7 @@ import {
 import { selectionFor } from "../engine/selection";
 import { requireTopic } from "./openLesson";
 import { foldText } from "../../shared/fold-text";
+import { stripPassageRefsOutsideCode } from "../../shared/smart-text";
 import { flaggedIds } from "./flags";
 import { topicExercises } from "./exercises";
 import {
@@ -493,7 +494,7 @@ export async function generateQuiz(
     });
     snapshot.provenance = { provider: result.provider, model: result.model };
     for (const reply of (result.data as z.infer<typeof schema>).questions) {
-      const row = { ...reply, passageIds: reply.passageIds.map((id) => labels.get(id) ?? id) };
+      const row = withoutPassageMarks({ ...reply, passageIds: reply.passageIds.map((id) => labels.get(id) ?? id) });
       const base = {
         id: uuidv7(),
         generatedBy: { provider: result.provider, model: result.model },
@@ -603,6 +604,18 @@ export function batchPassages<T>(passages: T[], asked: number, size: number, cou
 /** The short labels a model sees passages under, P1 for the first, mapped to the passages' ids. */
 export function passageLabels(passages: Array<{ id: string }>): Map<string, string> {
   return new Map(passages.map((row, i) => [`P${i + 1}`, row.id]));
+}
+
+/**
+ * The reply with every [P3] mark taken out of its text. The citation rule asks for marks in prose, but questions and
+ * exercises show none: a view would read [P3] as the third source of the item, not the third passage of the request.
+ */
+export function withoutPassageMarks<T>(value: T): T {
+  if (typeof value === "string") return stripPassageRefsOutsideCode(value) as T;
+  if (Array.isArray(value)) return value.map((item) => withoutPassageMarks(item)) as T;
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutPassageMarks(item)])) as T;
+  return value;
 }
 
 /** A copy in random order, so an option's position says nothing about the answer. */
