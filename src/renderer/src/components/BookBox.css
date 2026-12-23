@@ -1,0 +1,61 @@
+/* The boxes of PoliTost books (markdown/boxes.ts), in the reader, in lessons and chats that quote one, and on paper. What
+   has to be known by heart sits in a panel, worked text has a line at its side, and a typical mistake is a warning. The
+   name is always written, so the colour is never the only sign. */
+blockquote.px-box {
+  margin: var(--space-4) 0;
+}
+.px-box.is-panel,
+.px-box.is-statement {
+  padding: 14px 18px 15px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+.px-box.is-rule {
+  padding: 2px 0 2px var(--space-4);
+  border-left: 2px solid var(--border-control);
+}
+.px-box.is-warning {
+  padding: 13px 18px 14px;
+  border-radius: var(--radius-md);
+  background: var(--star-soft);
+}
+
+.px-box > p.px-box-head {
+  margin: 0;
+  color: var(--ink-muted);
+  font: 400 0.94em/1.4 var(--font-sans);
+}
+.px-box-name {
+  color: var(--ink);
+  font-weight: 650;
+}
+.px-box > .px-box-body {
+  margin-top: 6px;
+}
+:is(.px-box.is-panel, .px-box.is-statement) > .px-box-body {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+.px-box.is-warning > p.px-box-head,
+.px-box.is-warning > .px-box-head > .px-box-name {
+  color: var(--star-text);
+}
+.px-box-icon {
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+
+/* No space is left under the text, also when a paragraph of citation marks, which is not shown, comes last. */
+.px-box > .px-box-body > :is(:last-child, :has(+ .px-cite-only:last-child)) {
+  margin-bottom: 0;
+}
+
+/* A statement is in italic. A formula keeps its own letters, and what the book had in italic stands out upright. */
+.px-box.is-statement > .px-box-body {
+  font-style: italic;
+}
+.px-box.is-statement > .px-box-body :is(em, .katex, .px-formula-source, pre, code) {
+  font-style: normal;
+}
