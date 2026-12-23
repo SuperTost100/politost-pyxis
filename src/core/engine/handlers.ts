@@ -207,10 +207,12 @@ let scanning: Promise<OverviewRow[]> | null = null;
 
 /** One provider scan at a time: the launch check, the automatic choice and the engine screen share a scan in progress. */
 function overviewRows(): Promise<OverviewRow[]> {
-  scanning ??= scanProviders().finally(() => {
-    scanning = null;
+  if (scanning) return scanning;
+  const scan = scanProviders().finally(() => {
+    if (scanning === scan) scanning = null;
   });
-  return scanning;
+  scanning = scan;
+  return scan;
 }
 
 /** What each CLI's own sign-in check said at the last scan. */
@@ -1245,6 +1247,8 @@ export function engineHandlers(
       })
         .then(
           () => {
+            // A scan that began before the install ended can still say the program is missing: the next one starts over.
+            scanning = null;
             reconfigureSoon();
             return { ok: true as const };
           },

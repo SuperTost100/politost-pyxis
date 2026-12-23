@@ -73,7 +73,7 @@ test("Free books: setup no longer offers them, the Library puts a book in, a new
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByLabel("Nome", { exact: true }).fill("Ada");
     await button(page, "Continua").click();
-    await button(page, /^(Lo faccio dopo|Continua)$/).click();
+    await button(page, "Lo faccio dopo").click();
     await expect(
       page.getByRole("heading", { name: "Dove tieni il materiale di studio?" }),
     ).toBeVisible();

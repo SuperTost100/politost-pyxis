@@ -61,6 +61,20 @@ export function engineStatus(row: EngineState, now = Date.now()): EngineStatus {
   return { tone: "ok", label: "engines.state.ready", fix: null };
 }
 
+/**
+ * Whether there are models to choose for the student's work: some engine is connected, or its sign-in expired, which
+ * keeps the choices on screen because they are saved and come back with it. The local model is not one of these rows.
+ */
+export function hasModelsToChoose(rows: readonly EngineState[]): boolean {
+  return rows.some(
+    (row) =>
+      row.installed &&
+      !row.disabled &&
+      !row.outdated &&
+      (row.loggedIn || row.refused),
+  );
+}
+
 type ChoiceRow = EngineState & { id: string };
 
 /**

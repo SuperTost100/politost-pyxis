@@ -3,6 +3,7 @@ import {
   choiceRows,
   chosenStart,
   engineStatus,
+  hasModelsToChoose,
   keyStatus,
   manualChoice,
   type EngineState,
@@ -33,6 +34,25 @@ describe("an engine whose program is too old to run", () => {
     ];
     expect(chosenStart(rows)).toEqual(["claude"]);
     expect(chosenStart([{ id: "antigravity", ...cli({ outdated: true }) }])).toEqual([]);
+  });
+});
+
+describe("whether there are models to choose for each kind of work", () => {
+  const none = cli({ installed: false, loggedIn: false });
+
+  it("needs a connected tool or a working API key", () => {
+    expect(hasModelsToChoose([])).toBe(false);
+    expect(hasModelsToChoose([none, cli({ loggedIn: false })])).toBe(false);
+    expect(hasModelsToChoose([none, cli({})])).toBe(true);
+    expect(hasModelsToChoose([none, cli({ kind: "api" })])).toBe(true);
+  });
+
+  it("keeps the choices of a tool whose sign-in expired", () => {
+    expect(hasModelsToChoose([none, cli({ loggedIn: false, refused: true })])).toBe(true);
+  });
+
+  it("does not count a tool too old to run or one this build does not offer", () => {
+    expect(hasModelsToChoose([cli({ outdated: true }), cli({ disabled: true })])).toBe(false);
   });
 });
 
