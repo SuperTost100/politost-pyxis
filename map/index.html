@@ -139,7 +139,7 @@ button:disabled { opacity: .35; cursor: default; }
 const MAP = {
   title: "Pyxis internals",
   intro: "The window and the main process on top, core below, and what the app reaches outside itself on the right. Each lane reads left to right. Pick a replay above, or select any card to see what it does.",
-  asOf: "2026-12-08",
+  asOf: "2026-12-23",
   w: 1800, h: 1095,
   zones: [
     { x: 200, y: 20, w: 1150, h: 450, label: "Window and main process", sub: "Electron's privileged side" },
@@ -286,7 +286,7 @@ const MAP = {
       { n: ["student", "window", "chat"], e: ["s-win", "win-ipc", "ipc-feat"], c: "The student asks in a chat for a quiz on the topic they are studying." },
       { n: ["chat", "generate", "funnel", "codex"], e: ["feat-gen", "gen-funnel", "funnel-ai"], c: "The chat turn runs on the tool chosen for chat, here Codex, with the tool server attached." },
       { n: ["codex", "tools"], e: ["ai-tools"], c: "The model calls create_quiz. A quiz takes minutes, longer than a CLI holds a tool call, so the tool server only starts the job and answers at once." },
-      { n: ["tools", "jobs", "study"], e: ["tools-chat", "jobs-feat"], c: "The quiz-build job writes the questions four per call and saves each batch, so the count of ready questions moves while the student answers." },
+      { n: ["tools", "jobs", "study"], e: ["tools-chat", "jobs-feat"], c: "The quiz-build job writes two questions first and saves each batch, so the student can start. On Claude it writes the rest eight per call, and the strongest model checks the answers before the student sees them." },
       { n: ["study", "generate", "choice"], e: ["feat-gen", "choice-gen"], c: "Each batch is a structured call through generate(), on the model the engine choice gives quizzes." },
       { n: ["study", "db", "chat", "window"], e: ["feat-store", "win-ipc"], rev: true, c: "The card in the reply reads the job's state, so it stays at work after the reply ends and after a restart. Annulla moves the quiz out of every list and Ripristina brings it back." },
     ]},

@@ -10,7 +10,7 @@ import { readingOrder } from "../sources/smartbook";
 import { sourceImports } from "../sources/test-import";
 import { tempDir } from "../test-temp";
 import { saveQuiz, startAttempt } from "./attempt";
-import { generateQuiz, prepareQuiz, QUIZ_BATCH, QUIZ_FIRST_BATCH } from "./configuredQuiz";
+import { generateQuiz, prepareQuiz, QUIZ_BATCH, QUIZ_CHECKED_BATCH, QUIZ_FIRST_BATCH } from "./configuredQuiz";
 import { enqueueExercises, registerExerciseJobs } from "./exerciseJobs";
 import { gradeQuizQuestion } from "./quizGrading";
 import { enqueueSimulation, gradeSimulationAnswer, registerSimulationJobs } from "./simulation";
@@ -133,6 +133,9 @@ describe.skipIf(!live)("practice evaluation, live", () => {
     const pinned = JSON.stringify({ provider, model, ...(effort ? { effort } : {}) });
     const engines = db.prepare("INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES (?, ?, 1)");
     for (const feature of FEATURES) engines.run(feature, pinned);
+    // The plan task's engine is the strongest one, which reads a quiz again: PYXIS_EVAL_STRONG names its model.
+    const strong = process.env["PYXIS_EVAL_STRONG"];
+    if (strong) db.prepare("UPDATE feature_engines SET selection_json = ? WHERE feature = 'plan'").run(JSON.stringify({ provider, model: strong, effort: "high" }));
     configureDisclosure(db);
     acknowledgeProviders([provider]);
     const rec = recorder();
@@ -220,7 +223,7 @@ describe.skipIf(!live)("practice evaluation, live", () => {
           rec.state.stage = "quiz";
           const snapshot = prepareQuiz(db, { planId, scope: "plan" });
           const batches: number[] = [];
-          await generateQuiz(snapshot, rec.run, undefined, () => batches.push(Date.now() - started), QUIZ_BATCH, QUIZ_FIRST_BATCH);
+          await generateQuiz(snapshot, rec.run, undefined, () => batches.push(Date.now() - started), snapshot.checker ? QUIZ_CHECKED_BATCH : QUIZ_BATCH, QUIZ_FIRST_BATCH);
           output = { passages: snapshot.passages.length, batchesReadyMs: batches, questions: snapshot.questions };
         } else if (task === "exercises") {
           registerExerciseJobs(db, runner, rec.run);

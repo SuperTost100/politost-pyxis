@@ -51,8 +51,10 @@ describe("prompt templates", () => {
       );
     // quiz-9 asks for questions that apply the material, options that each come from one student mistake, and feedback
     // that names the tempting wrong answer. The explanation is written before the answer and works it out, so at a low
-    // effort the key follows the working instead of a guess.
-    expect(loadTemplate("quiz.batch").version).toBe("quiz-9");
+    // effort the key follows the working instead of a guess. quiz-10 is shorter, has each question write out the data it
+    // uses, and leaves the last errors to quiz.check, a second reading by another model.
+    expect(loadTemplate("quiz.batch").version).toBe("quiz-10");
+    expect(loadTemplate("quiz.check").body).toContain('"strike" when the question itself is wrong');
     expect(loadTemplate("quiz.batch").body).toContain("The explanation comes before the answer");
     expect(loadTemplate("quiz.batch").body).toContain("never write \"all of the above\"");
     // The chat has one template, chat.tutor, the same for the whole chat: it explains, solves, guides and checks as the

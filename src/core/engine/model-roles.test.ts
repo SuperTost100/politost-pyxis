@@ -307,9 +307,11 @@ describe("the calls that run at the lowest effort, as data", () => {
   it("gives the outline to every tool, the quiz to Antigravity and Claude and exercises to Claude, as the shipped file says", () => {
     for (const tool of ["claude", "codex", "antigravity", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "outline")).toBe(true);
     expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "quiz"]);
-    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "quiz", "exercises"]);
+    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "quiz", "quiz-check", "exercises"]);
     for (const tool of ["antigravity", "claude"]) expect(lowEffortOn(tool, "quiz")).toBe(true);
     for (const tool of ["codex", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "quiz")).toBe(false);
+    // Measured on Claude only, so no other tool has its quizzes checked.
+    for (const tool of ["codex", "antigravity", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "quiz-check")).toBe(false);
     for (const tool of ["codex", "antigravity", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "exercises")).toBe(false);
     expect(lowEffortOn("claude", "exercises")).toBe(true);
     expect(lowEffortOn("antigravity", "chat")).toBe(false);
