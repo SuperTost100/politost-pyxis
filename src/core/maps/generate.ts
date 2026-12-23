@@ -451,8 +451,10 @@ export function startChatMap(
   runner: Runner,
   subjectId: string,
   topic: string,
+  /** Passages of files outside the subject, read in place of the subject's own when there are any. */
+  passages: Passage[] = [],
 ): { jobId: string; mapId: string } {
-  const params: Params = { ...prepareMaps(db, { subjectId }, topic), title: topic };
+  const params: Params = { ...prepareMaps(db, { subjectId }, topic), title: topic, ...(passages.length ? { parts: [{ title: topic, passages }] } : {}) };
   return { jobId: runner.start("map-build", params), mapId: params.mapId! };
 }
 /**

@@ -10,6 +10,7 @@ import { savePlanSettings } from "../plans/settings";
 import { editPlanTopics, PATH_TOPICS_MAX, TOPIC_TITLE_MAX } from "../plans/topicsEdit";
 import { queueSyllabusChecks } from "../sources/syllabus";
 import { toolRunner } from "./jobs";
+import { buildingExams, buildingText } from "./buildingExams";
 import { AFTER_PROPOSAL, plainName, PROPOSAL_REPLY, propose, ProposalStale, registerProposalKind, type ProposalContext, type ProposalKind } from "./proposals";
 import { quizTopic } from "./quiz";
 import type { Tool, ToolTurn } from "./server";
@@ -122,9 +123,11 @@ export function chatExam(
       | (Exam & { live: number })
       | undefined;
     if (plan?.live) return { id: plan.id, title: plan.title, target: plan.target };
+    const building = buildingText(buildingExams(db, where));
+    if (building) return { refused: `${building} Nothing was proposed. Tell the student in one sentence.` };
     if (plan)
       return {
-        refused: `This chat's exam, ${plan.title}, is archived or still being built, so nothing was proposed. Tell the student in one sentence: they can bring it back from Esami, or wait until it is ready.`,
+        refused: `This chat's exam, ${plan.title}, is archived, so nothing was proposed. Tell the student in one sentence: they can bring it back from Esami.`,
       };
   }
   const exams = where.subject
@@ -136,6 +139,8 @@ export function chatExam(
         .all(where.subject.trim()) as Exam[])
     : [];
   if (exams.length === 1) return exams[0]!;
+  const building = exams.length === 0 && where.subject ? buildingText(buildingExams(db, where)) : "";
+  if (building) return { refused: `${building} Nothing was proposed. Tell the student in one sentence.` };
   return {
     refused:
       exams.length > 1

@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { saveProposedCardIds } from "../study/cardsFromText";
+import { plainName } from "./proposals";
 import { addFlashcards, storeFlashcards } from "./results";
 import type { FilePlace, Tool, ToolTurn } from "./server";
 
@@ -74,12 +75,19 @@ const TOOL_NAME = "create_flashcards";
 /** Subjects named when the model asks which one: enough for a student's courses, few enough for one sentence. */
 const SUBJECTS_NAMED = 8;
 
+/** The files without a subject that hold the material, as the model names them: «"Fisica 1", a Library file with no subject». */
+export function looseNames(loose: NonNullable<FilePlace["loose"]>): string {
+  const shown = loose.slice(0, 3).map((file) => `"${plainName(file.title).replace(/\s+/g, " ").trim().slice(0, 120)}"`);
+  if (loose.length > shown.length) shown.push("others");
+  return `${shown.join(" and ")}, ${loose.length === 1 ? "a Library file" : "Library files"} with no subject`;
+}
+
 /**
  * What a tool that makes something in the chat's subject answers when the chat has none and nothing in the turn says
  * which one it is (`fileIn` in `chat/turn.ts`): the model asks which subject, naming the ones the clue pointed to, or
- * else the ones there are.
+ * else the ones there are. With `loose` files the reason is that the book itself has no subject.
  */
-export function askForSubject(db: Database.Database, what: string, candidates?: readonly string[]): string {
+export function askForSubject(db: Database.Database, what: string, candidates?: readonly string[], loose?: FilePlace["loose"]): string {
   const names = candidates?.length
     ? candidates.slice(0, SUBJECTS_NAMED + 1)
     : (db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE LIMIT ?").pluck().all(SUBJECTS_NAMED + 1) as string[]);
@@ -89,6 +97,10 @@ export function askForSubject(db: Database.Database, what: string, candidates?: 
       : names.length > 2
         ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`
         : names.join(" or ");
+  if (loose?.length)
+    return names.length === 0
+      ? `The material is in ${looseNames(loose)}, and the Library has no subject, so ${what} has nowhere to go and nothing was created. Tell the student in one sentence that they can put the file in a subject in Libreria and then ask again.`
+      : `The material is in ${looseNames(loose)}, so nothing says which subject ${what} is for and nothing was created. Ask the student in one short question which subject it goes in, naming ${list}, and make it when they answer with one of these. Say too that when none fits, they can put the file in a subject of its own in Libreria and ask again: you cannot create a subject from here.`;
   return names.length === 0
     ? `This chat has no subject and the Library has none, so ${what} has nowhere to go and nothing was created. Tell the student in one sentence that they can create a subject in Libreria and then ask again.`
     : `This chat has no subject or exam yet, and nothing in this request says which subject ${what} is for, so nothing was created. Ask the student in one short question which subject it is for, naming ${list}, and make it when they answer: they choose by answering you, not anywhere else in the app.`;
@@ -111,9 +123,14 @@ export function filedSubject(where: FilePlace, name: string): { guessed?: string
   return where.guessed === "only" || where.guessed === "asked" ? { chosen: name } : { guessed: name };
 }
 
-/** What the model is told to say when Pyxis guessed the subject: where it went, and that the card's undo takes it back. */
-export function guessedNote(where: FilePlace, what: string): string {
+/**
+ * What the model is told to say when Pyxis guessed the subject: where it went, and that the card's undo takes it back. A
+ * map or a quiz that has only started (`started`) went nowhere yet, and the build can fail, so nothing here says it did.
+ */
+export function guessedNote(where: FilePlace, what: string, started = false): string {
   if (!where.guessed || where.guessed === "asked" || !where.subject) return "";
+  if (started)
+    return ` This chat had no subject: ${what} will be in ${where.subject}, ${GUESSED[where.guessed]}, once it is ready. In your reply, say in a few words that ${where.subject} is the subject Pyxis chose for it, and that the card's undo button takes it back if that is the wrong one.`;
   return ` This chat had no subject, so Pyxis put ${what} in ${where.subject}, ${GUESSED[where.guessed]}. In your reply, say in a few words that ${what} went to ${where.subject} and that the card's undo button takes ${what === "the cards" ? "them" : "it"} back if that is the wrong subject.`;
 }
 
@@ -140,7 +157,7 @@ export function flashcardsTool(db: Database.Database): Tool {
       if (!where)
         return {
           declined: true,
-          text: askForSubject(db, "the cards", filed.candidates),
+          text: askForSubject(db, "the cards", filed.candidates, filed.loose),
         };
       const engine = turn.engine();
       let saved;

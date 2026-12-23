@@ -61,6 +61,26 @@ export function subjectPassages(db: Database.Database, subjectId: string, focus?
        ORDER BY s.title COLLATE NOCASE, s.id, p.rowid`,
     )
     .all({ subject: subjectId }) as Row[];
+  return pickPassages(db, rows, focus);
+}
+
+/** The passages for a map of Library files that belong to no subject, picked as `subjectPassages` picks a subject's. */
+export function filePassages(db: Database.Database, sourceIds: readonly string[], focus?: string): SubjectPassage[] {
+  const rows = db
+    .prepare(
+      `SELECT p.id, p.rowid AS rid, p.section_path, s.id AS source_id, s.title
+       FROM sources s
+       JOIN passages p ON p.source_id = s.id
+         AND p.version = (SELECT MAX(version) FROM passages WHERE source_id = s.id)
+       WHERE s.id IN (SELECT value FROM json_each(?)) AND s.library = 1 AND s.status = 'ready'
+       ORDER BY s.title COLLATE NOCASE, s.id, p.rowid`,
+    )
+    .all(JSON.stringify(sourceIds)) as Row[];
+  return pickPassages(db, rows, focus);
+}
+
+/** At most `SUBJECT_MAP.passages` of the rows, which are in reading order; the rules are in `subjectPassages`. */
+function pickPassages(db: Database.Database, rows: Row[], focus?: string): SubjectPassage[] {
   const opens = new Set<number>();
   rows.forEach((row, index) => {
     const before = rows[index - 1];
