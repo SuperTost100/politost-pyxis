@@ -589,11 +589,19 @@ test("an original that is not in the file waits for a choice, and a library copy
     await page.reload();
     const second = shared("Seconda", {
       id: "plan-seconda",
-      sources: [{ id: "s1", title: "Dispensa del corso, 2026", sha: HELLO_SHA, bytes: 5 }],
+      sources: [
+        { id: "s1", kind: "pdf", title: "Dispensa del corso, 2026", sha: HELLO_SHA, bytes: 5 },
+        { id: "s2", kind: "docx", title: "Dispensa del corso, 2026", sha: null, bytes: 7 },
+      ],
     });
     await openReview(page, "Seconda.pyxis", second);
     const review = page.locator(".px-import-review");
-    const source = review.getByRole("group", { name: "Dispensa del corso, 2026" });
+    // Two files with one title are told apart by their type, as in the Library.
+    await expect(review.locator(".px-import-source > b")).toHaveText([
+      "Dispensa del corso, 2026 · PDF",
+      "Dispensa del corso, 2026 · Word",
+    ]);
+    const source = review.getByRole("group", { name: "Dispensa del corso, 2026 · PDF" });
     await expect(source).toContainText("Non è nel file, ma ce l'hai in Libreria");
     await expect(source.locator(".ant-select")).toContainText("Usa la copia nella mia Libreria");
     await expect(review.getByRole("button", { name: "Aggiungi ai miei esami", exact: true })).toBeEnabled();

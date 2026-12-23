@@ -1,16 +1,19 @@
 import type Database from "better-sqlite3";
-import { planMastery } from "../plans/progress";
+import { gapSeverity, planMastery, planTarget } from "../plans/progress";
 
 export type AttemptOutcome = {
   /** Topics whose mastery this attempt moved: just before it was handed in, and with its answers. */
   topics: Array<{ id: string; title: string; before: number; after: number }>;
-  /** Gaps this attempt's wrong answers count for, with the model's reading of the mistake once it has one. */
+  /**
+   * Gaps this attempt's wrong answers count for, as serious as the exam page calls them. `misconception` is the model's
+   * reading of this attempt's mistakes: null until there is one, also on a gap whose text comes from an earlier attempt.
+   */
   gaps: Array<{
     id: string;
     topicId: string;
     /** The topic's title, which `topics` lacks when the attempt left the topic's level where it was (0 before and after). */
     topicTitle: string;
-    severity: "severe" | "minor" | null;
+    severity: "severe" | "minor";
     misconception: string | null;
     open: boolean;
   }>;
@@ -67,15 +70,26 @@ export function attemptOutcome(
       after: topic.mastery,
     }))
     .filter((topic) => Math.abs(topic.after - topic.before) > 1e-9);
+  const target = planTarget(db, attempt.plan_id);
+  const mastery = new Map(planMastery(db, attempt.plan_id).map((topic) => [topic.id, topic.mastery]));
   const gaps = (
     db
       .prepare(
-        `SELECT DISTINCT g.id, g.topic_id, t.title, g.severity, g.misconception, g.closed_at
+        `SELECT DISTINCT g.id, g.topic_id, t.title, g.severity, g.closed_at,
+           CASE WHEN g.opened_at >= @at OR EXISTS (
+             -- The gap this attempt's analysis wrote, and the ones it was joined to since.
+             WITH RECURSIVE written(id) AS (
+               SELECT json_extract(params_json, '$.analysis.gapId') FROM jobs
+               WHERE kind = 'gap-insight' AND json_extract(params_json, '$.attemptId') = @attempt
+               UNION SELECT merged_into FROM gaps JOIN written ON gaps.id = written.id
+             )
+             SELECT 1 FROM written WHERE written.id = g.id
+           ) THEN g.misconception END AS misconception
          FROM gap_answers ga JOIN gaps g ON g.id = ga.gap_id JOIN topics t ON t.id = g.topic_id
-         WHERE ga.attempt_id = ? AND g.topic_id IS NOT NULL AND g.merged_into IS NULL
+         WHERE ga.attempt_id = @attempt AND g.topic_id IS NOT NULL AND g.merged_into IS NULL
          ORDER BY g.opened_at`,
       )
-      .all(attemptId) as Array<{
+      .all({ attempt: attemptId, at }) as Array<{
       id: string;
       topic_id: string;
       title: string;
@@ -87,7 +101,7 @@ export function attemptOutcome(
     id: gap.id,
     topicId: gap.topic_id,
     topicTitle: gap.title,
-    severity: gap.severity,
+    severity: gapSeverity(gap.severity, mastery.get(gap.topic_id) ?? 0, target),
     misconception: gap.misconception,
     open: gap.closed_at == null,
   }));

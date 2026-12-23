@@ -109,9 +109,20 @@ input.px-ctl-field.px-shelf-subject-rename {
 /* A cover takes 104px on the shelf; its hover fill starts 6px before it, so the title lines up with the picture. */
 .px-cover {
   position: relative;
+  isolation: isolate;
   width: 104px;
 }
-.px-cover.is-arrived .px-cover-open {
+/* The fill lies under the whole cover: its picture, its title, and the kind and state lines, which are outside the button. */
+.px-cover::before {
+  position: absolute;
+  inset: -6px;
+  z-index: -1;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  content: "";
+  transition: background-color var(--duration-micro) var(--ease-out);
+}
+.px-cover.is-arrived::before {
   animation: px-shelf-tint 1200ms var(--ease-out);
 }
 .px-cover-open {
@@ -128,12 +139,11 @@ input.px-ctl-field.px-shelf-subject-rename {
   color: var(--ink);
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--duration-micro) var(--ease-out);
 }
-.px-cover-open:hover,
-.px-cover.is-selected .px-cover-open,
-.px-cover.is-menu .px-cover-open,
-.px-cover:has(.px-cover-menu[aria-expanded="true"]) .px-cover-open {
+.px-cover:has(.px-cover-open:hover)::before,
+.px-cover.is-selected::before,
+.px-cover.is-menu::before,
+.px-cover:has(.px-cover-menu[aria-expanded="true"])::before {
   background: var(--surface-raised);
 }
 .px-cover-open:focus-visible {

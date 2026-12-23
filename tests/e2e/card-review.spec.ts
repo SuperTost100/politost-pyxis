@@ -779,10 +779,10 @@ async function openToday(userData: string, extra?: (db: DatabaseSync) => void, e
 const TODAY = ["Seconda legge di Newton?", "Unità della forza?", "Velocità media?", "Mia carta"];
 
 /** Answers today's cards in order with the given keys (1 didn't know it, 2 hard, 3 knew it, 4 easy). */
-async function answerToday(page: Page, keys: Array<"1" | "2" | "3" | "4">) {
+async function answerToday(page: Page, keys: Array<"1" | "2" | "3" | "4">, fronts = TODAY) {
   const front = page.locator("article.px-card .px-card-front");
   for (const [index, key] of keys.entries()) {
-    await expect(front).toHaveText(TODAY[index]!);
+    await expect(front).toHaveText(fronts[index]!);
     await page.keyboard.press("Space");
     await expect(page.locator("article.px-card")).toHaveAttribute("data-face", "back");
     await page.keyboard.press(key);
@@ -864,9 +864,11 @@ test("session end: the last card's four answers carry their colours without a do
 test("session end: a card still to learn counts down, and the answers sit under their colours", async () => {
   test.setTimeout(120_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-session-end-"));
-  const { app, page, db } = await openToday(userData);
+  const { app, page, db } = await openToday(userData, (db) => {
+    db.exec("UPDATE cards SET front = 'La forza si misura in {{c1::newton}}' WHERE front = 'Unità della forza?'");
+  });
   try {
-    await answerToday(page, ["1", "2", "4", "4"]);
+    await answerToday(page, ["1", "2", "4", "4"], TODAY.with(1, "La forza si misura in (…)"));
     const timer = page.getByRole("timer");
     await expect(page.locator(".px-end-kicker")).toHaveText("2 flashcards come back, the first in");
     await expect(timer).toHaveText(/^(0:[0-5]\d|1:00)$/);
@@ -885,6 +887,9 @@ test("session end: a card still to learn counts down, and the answers sit under 
     await expect(groups.nth(0).getByRole("listitem")).toHaveCount(2);
     await expect(groups.nth(0).getByRole("listitem").first()).toContainText("Seconda legge di Newton?");
     await expect(groups.nth(0).getByRole("listitem").first()).toContainText("Fisica 1");
+    // A card about to be asked again keeps its hidden word hidden.
+    await expect(groups.nth(0)).toContainText("La forza si misura in (…)");
+    await expect(groups.nth(0)).not.toContainText("newton");
     await expect(groups.nth(1).getByRole("heading")).toHaveText("Easy2");
     await expect(groups.nth(1).getByRole("listitem")).toHaveText([/Velocità media\?/, /Mia carta/]);
     await expect(groups).toHaveCount(2);

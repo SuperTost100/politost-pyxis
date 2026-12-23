@@ -753,7 +753,7 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
         { id: "f1", parent: "f", label: "Attrito" },
         { id: "f2", parent: "f", label: "Peso" },
       ],
-      links: [],
+      links: [{ from: "f1", to: "f2", label: "si oppone a" }],
     };
     const big = {
       title: "Meccanica",
@@ -807,6 +807,14 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
       const boxes = await conceptBoxes(page);
       const middle = (Math.min(...boxes.map((box) => box.x)) + Math.max(...boxes.map((box) => box.x + box.w))) / 2;
       expect(Math.abs(middle - (canvas.x + canvas.width / 2)), `${where}: centred`).toBeLessThan(2);
+      // The dashed link between two concepts of one column goes round them on the right, not behind them.
+      const ends = boxes.filter((box) => box.id === "f1" || box.id === "f2");
+      const bend = await page.locator(".px-cross-edge path").first().evaluate((path: SVGPathElement) => {
+        const at = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!);
+        return at.x;
+      });
+      expect(ends, where).toHaveLength(2);
+      expect(bend, `${where}: the link's bend`).toBeGreaterThan(Math.max(...ends.map((box) => box.x + box.w)));
 
       // The big one closes its deepest levels until it fits at a readable zoom, and says so.
       await open("big");
@@ -818,6 +826,21 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
       expect(await viewZoom(page), where).toBeLessThanOrEqual(1);
       await saveShot(page, `maps-opening/big-${where}.png`);
     }
+
+    // A map nobody has moved follows the window: made smaller, it is still whole and centred.
+    await open("small");
+    await page.setViewportSize({ width: 640, height: 640 });
+    await expect
+      .poll(async () => {
+        const canvas = (await page.locator(".px-map-canvas").boundingBox())!;
+        const boxes = await conceptBoxes(page);
+        const middle = (Math.min(...boxes.map((box) => box.x)) + Math.max(...boxes.map((box) => box.x + box.w))) / 2;
+        return Math.abs(middle - (canvas.x + canvas.width / 2));
+      })
+      .toBeLessThan(2);
+    expect(await outOfSight(page)).toEqual([]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open("big");
 
     // Opening one branch leaves the others closed.
     await fold("a1").click();
@@ -878,8 +901,22 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
     });
     expect(opening).toBe("hidden");
 
-    // The line in the corner goes with the last closed branch, also when the branch itself is deleted.
     await openAll(page);
+    // An edit made with the whole map open keeps it on screen, at the zoom that now takes.
+    const wide = await viewZoom(page);
+    await page.locator('.react-flow__node[data-id="a0"]').click();
+    await page.keyboard.press("Delete");
+    await expect(nodes).toHaveCount(big.nodes.length - 10);
+    await expect.poll(() => viewZoom(page)).toBeGreaterThan(wide + 0.01);
+    await mapAtRest(page);
+    expect(await outOfSight(page)).toEqual([]);
+    await page.getByRole("button", { name: "Annulla", exact: true }).first().click();
+    await expect(nodes).toHaveCount(big.nodes.length);
+    await expect.poll(() => viewZoom(page)).toBeCloseTo(wide, 2);
+    await mapAtRest(page);
+    expect(await outOfSight(page)).toEqual([]);
+
+    // The line in the corner goes with the last closed branch, also when the branch itself is deleted.
     await fold("a0").click();
     await mapAtRest(page);
     await expect(line).toHaveText(/^Mostro/);

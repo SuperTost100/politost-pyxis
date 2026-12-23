@@ -40,17 +40,41 @@ describe("viewOf", () => {
     }
   });
 
+  it("keeps the whole width of the outermost strokes in sight", () => {
+    const stroke = line([100, 200], [1200, 900]);
+    const size = { width: 600, height: 700 };
+    const view = viewOf([stroke], size, 60);
+    const half = (stroke.width / 2) * view.scale;
+    const [left, top] = drawn(1200, 900, view);
+    expect(left! + half).toBeLessThanOrEqual(size.width + 0.001);
+    expect(top! + half).toBeLessThanOrEqual(size.height + 0.001);
+  });
+
   it("says nothing about the size before the canvas has one", () => {
     expect(viewOf([line([300, 900])], { width: 0, height: 0 }, 60)).toEqual(SAME_SIZE);
   });
 
   it("turns the pointer's place back into the board's, and stops at the canvas's edges", () => {
     const size = { width: 600, height: 700 };
-    const view = viewOf([line([1200, 700])], size, 60);
+    // The line is 4 wide, so its right edge is at 1200.
+    const view = viewOf([line([1198, 700])], size, 60);
     expect(view.scale).toBe(0.5);
     const at = boardPoint({ x: 300, y: 330 }, size, view);
     expect(at).toEqual({ x: 600, y: 600 });
     expect(drawn(at.x, at.y, view)).toEqual([300, 330]);
     expect(boardPoint({ x: 900, y: -40 }, size, view)).toEqual({ x: 1200, y: 0 });
+  });
+
+  it("does not shrink a scaled board again while the pen is dragged past its edges", () => {
+    const size = { width: 600, height: 700 };
+    const old = line([1198, 1300]);
+    const drawing = { width: 12, points: [{ x: 500, y: 500 }] };
+    let view = viewOf([old, drawing], size, 60);
+    const first = view.scale;
+    for (let i = 0; i < 50; i += 1) {
+      drawing.points.push(boardPoint({ x: 900, y: 900 }, size, view, drawing.width / 2));
+      view = viewOf([old, drawing], size, 60);
+    }
+    expect(view.scale).toBeCloseTo(first, 9);
   });
 });

@@ -503,6 +503,8 @@ function NewMapDialog(props: {
   if (hasTopics) shownGroups.current = topicGroups;
   const wholeLabel = subjectId ? label(t("maps.wholeSubject"), subjectId) : t("maps.wholeSubject");
   const asked = instruction.trim();
+  // A subject or topic that is mapped already opens its map, unless the student asks for a different one.
+  const opens = Boolean(subjectId && counts.get(topicId ?? subjectId) && !asked);
 
   return (
     <Dialog
@@ -512,15 +514,14 @@ function NewMapDialog(props: {
       onClose={props.onClose}
       actions={[
         {
-          label: t("maps.create"),
+          label: t(opens ? "maps.openExisting" : "maps.create"),
           disabled: !subjectId || topicsFailed,
           onClick: () => {
             if (!subjectId) return;
             props.onClose();
-            // A subject or topic that is mapped already opens its map, unless the student asked for a different one; the
-            // page checks again before it builds.
+            // The page checks again before it builds.
             navigate(mapPath({ subjectId, topicId }), {
-              state: asked || !counts.get(topicId ?? subjectId) ? { build: true, instruction: asked } : null,
+              state: opens ? null : { build: true, instruction: asked },
             });
           },
         },
@@ -581,6 +582,7 @@ function NewMapDialog(props: {
             placeholder={t("maps.instructionPlaceholder")}
             onChange={(event) => setInstruction(event.target.value)}
           />
+          {opens ? <p className="meta ink-muted">{t("maps.openExistingHint")}</p> : null}
         </div>
       </div>
     </Dialog>

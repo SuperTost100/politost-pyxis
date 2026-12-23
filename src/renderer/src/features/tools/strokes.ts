@@ -33,11 +33,19 @@ export const SAME_SIZE: BoardView = { scale: 1, top: 0 };
 export function viewOf(strokes: BoardStroke[], size: BoardSize, toolbar: number): BoardView {
   let right = 0;
   let bottom = 0;
-  for (const stroke of strokes)
+  let half = 0;
+  for (const stroke of strokes) {
+    half = Math.max(half, stroke.width / 2);
     for (const point of stroke.points) {
       right = Math.max(right, point.x);
       bottom = Math.max(bottom, point.y);
     }
+  }
+  // A board that fits keeps its size, also with a stroke right on the edge. One drawn smaller leaves room for its lines' width.
+  if (right > size.width || bottom > size.height) {
+    right += half;
+    bottom += half;
+  }
   const scale = Math.min(
     1,
     right > 0 ? size.width / right : 1,
@@ -49,12 +57,14 @@ export function viewOf(strokes: BoardStroke[], size: BoardSize, toolbar: number)
 
 /**
  * The board's point under a pointer at `at` on the canvas. A pointer dragged past the canvas's edge, or above the
- * board's, stops there, so no part of a stroke is ever out of sight.
+ * board's, stops there, so no part of a stroke is ever out of sight. On a board drawn smaller it stops `half` a line
+ * before the right and bottom edges: `viewOf` leaves that room, and a point in it would shrink the board again and again.
  */
-export function boardPoint(at: BoardPoint, size: BoardSize, view: BoardView): BoardPoint {
-  const within = (value: number, most: number) => Math.min(most, Math.max(0, value));
+export function boardPoint(at: BoardPoint, size: BoardSize, view: BoardView, half = 0): BoardPoint {
+  const within = (value: number, most: number) => Math.max(0, Math.min(most, value));
+  const edge = view.scale < 1 ? half : 0;
   return {
-    x: within(at.x, size.width) / view.scale,
-    y: Math.max(0, (within(at.y, size.height) - view.top) / view.scale),
+    x: within(at.x / view.scale, size.width / view.scale - edge),
+    y: within((at.y - view.top) / view.scale, (size.height - view.top) / view.scale - edge),
   };
 }
