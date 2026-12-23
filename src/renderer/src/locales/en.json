@@ -136,7 +136,6 @@
       "found": "I found {{names}}.",
       "foundSignedOut": "I found {{names}}, but it still needs a sign-in.",
       "foundNone": "I didn't find any AI on this computer.",
-      "disclosure": "Later, text, retrieved passages, attachments and, when you ask about your results, the quiz grades and topic states of that exam leave this computer and reach the company behind the AI. Right now I send nothing to any model.",
       "offersLink": "Free and student plans for each AI",
       "listLabel": "AI tools on this computer",
       "autoHint": "For each task Pyxis uses the cheapest model that does the job, and if an AI tool stops it moves to another ready one.",
@@ -229,26 +228,48 @@
       "tools": {
         "claude": "Needs a Claude account on the Pro plan, which is paid.",
         "chatgpt": "Needs a ChatGPT account. The free plan gives you a few requests a day, Plus gives you many more.",
-        "gemini": "Needs a Google account.",
-        "geminiOffers": "Google has student offers that depend on the country: check Google's page."
+        "gemini": "Needs a Google account. Google has student offers that depend on the country: check Google's page."
       },
       "plans": "See the plans",
       "plansOf": "See the plans for {{name}}",
       "state": {
         "connected": "Connected",
-        "off": "Not connected",
-        "more": "Connect this one too"
+        "installing": "Installing",
+        "signingIn": "Signing in"
       },
       "signedInWith": "You signed in with your {{account}} account.",
-      "installAndSignIn": "Install and sign in",
-      "opensPage": "{{vendor}}'s page opens.",
       "terminalSignIn": "Sign in from the terminal",
       "terminalNote": "You sign in from a terminal, and I'll show you how.",
       "terminal": {
         "open": "Press Sign in from the terminal. A terminal window opens."
       },
       "advanced": "Advanced: a model on this computer or an API key",
-      "apiKeyLater": "You can add an API key after setup, in Settings, under {{section}}."
+      "apiKeyLater": "You can add an API key after setup, in Settings, under {{section}}.",
+      "connect": "Connect",
+      "connectNamed": "Connect {{name}}",
+      "connectMore": "Connect this one too",
+      "connectMoreNamed": "Connect this one too: {{name}}",
+      "steps": {
+        "install": "Downloading and installing {{name}}",
+        "progress": "{{name}} install",
+        "installHint": "It takes about a minute and needs no administrator password.",
+        "installed": "{{name}} is installed",
+        "installFailedHint": "Trying again is usually enough. If it happens again, install {{name}} from the {{vendor}} page, then come back here.",
+        "then": "Then sign in with your {{account}} account",
+        "signIn": "Sign in with your {{account}} account",
+        "signInHint": "Your browser opens on the {{vendor}} page: sign in there, then come back here.",
+        "opening": "Opening the {{vendor}} page.",
+        "waitBrowser": "Waiting for you in the browser",
+        "waitBrowserHint": "Finish signing in on the {{vendor}} page that opened. Come back here when you're done: I notice on my own.",
+        "waitTerminal": "Waiting for you in the terminal",
+        "signInFailed": "Sign-in did not finish.",
+        "signInFailedHint": "Try again: I'll open the {{vendor}} page for you.",
+        "technical": "Technical details"
+      },
+      "why": {
+        "connect": "Connect an AI to continue.",
+        "confirm": "Press “I understand” to continue."
+      }
     }
   },
   "ask": {
@@ -3511,7 +3532,21 @@
       "intro": "When you use an AI tool, the text, the retrieved passages, the attachments and, when you ask about your results, the quiz grades and topic states of that exam leave this computer. Pyxis sends nothing until you confirm.",
       "item": "{{name}} sends them to {{vendor}}.",
       "item_vowel": "{{name}} sends them to {{vendor}}.",
-      "later": "Not now"
+      "later": "Not now",
+      "leaves": "When you use an AI tool, these leave this computer:",
+      "what": {
+        "text": "the text of the requests",
+        "passages": "the passages retrieved from your sources",
+        "attachments": "the attachments",
+        "results": "when you ask about your results, the quiz grades and topic states of that exam"
+      },
+      "nothingYet": "Right now I send nothing to any model: I ask you to confirm before using the AI.",
+      "waits": "Pyxis sends nothing until you confirm.",
+      "waitsNamed_one": "{{names}} gets nothing until you confirm.",
+      "waitsNamed_other": "{{names}} get nothing until you confirm.",
+      "confirmed": "You confirmed what leaves this computer.",
+      "again": "Read again",
+      "close": "Close"
     },
     "loading": "Looking for installed AI tools.",
     "loadFailed": "The AI tool list did not load.",
@@ -3753,7 +3788,9 @@
     "pinnedCount_other": "{{count}} pinned by you",
     "allAuto": "Everything automatic",
     "pinnedWork": "Pinned",
-    "effortsPicked": "Reasoning set by you"
+    "effortsPicked": "Reasoning set by you",
+    "noModels": "Connect an AI tool to choose the models.",
+    "noModelsPinned": "The models you pinned stay saved."
   },
   "graph": {
     "title": "Graph",

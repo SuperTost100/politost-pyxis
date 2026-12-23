@@ -40,7 +40,8 @@ export function isInstallable(id: string): id is InstallableProvider {
   return (installableProviders as readonly string[]).includes(id);
 }
 
-/** The command a student would type for the same install. Setup shows it before Pyxis runs it. */
+/** The command a student would type for the same install. Settings shows it before Pyxis runs it, setup after a failed
+ * install. */
 export function installCommand(
   provider: InstallableProvider,
   platform: string,

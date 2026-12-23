@@ -136,7 +136,6 @@
       "found": "Ho trovato {{names}}.",
       "foundSignedOut": "Ho trovato {{names}}, ma serve ancora l'accesso.",
       "foundNone": "Non ho trovato nessuna AI su questo computer.",
-      "disclosure": "Più avanti, il testo, i brani recuperati, gli allegati e, quando chiedi dei tuoi risultati, i voti dei quiz e lo stato degli argomenti di quell'esame escono da questo computer e arrivano a chi fornisce l'AI. Adesso non invio nulla a nessun modello.",
       "offersLink": "Piani gratuiti e per studenti di ogni AI",
       "listLabel": "Strumenti su questo computer",
       "autoHint": "Per ogni attività Pyxis usa il modello più economico che basta e, se uno strumento si ferma, passa a un altro tra quelli pronti.",
@@ -229,26 +228,48 @@
       "tools": {
         "claude": "Serve un account Claude con il piano Pro, che è a pagamento.",
         "chatgpt": "Serve un account ChatGPT. Con il piano gratuito hai poche richieste al giorno, con Plus molte di più.",
-        "gemini": "Serve un account Google.",
-        "geminiOffers": "Google ha offerte per studenti che dipendono dal paese: controlla la pagina di Google."
+        "gemini": "Serve un account Google. Google ha offerte per studenti che dipendono dal paese: controlla la pagina di Google."
       },
       "plans": "Vedi i piani",
       "plansOf": "Vedi i piani di {{name}}",
       "state": {
         "connected": "Collegato",
-        "off": "Non collegato",
-        "more": "Collega anche questa"
+        "installing": "Installazione in corso",
+        "signingIn": "Accesso in corso"
       },
       "signedInWith": "Hai fatto l'accesso con il tuo account {{account}}.",
-      "installAndSignIn": "Installa e accedi",
-      "opensPage": "Si apre la pagina di {{vendor}}.",
       "terminalSignIn": "Accedi dal terminale",
       "terminalNote": "L'accesso si fa nel terminale: ti spiego io come.",
       "terminal": {
         "open": "Premi Accedi dal terminale. Si apre una finestra del terminale."
       },
       "advanced": "Avanzate: modello sul computer o chiave API",
-      "apiKeyLater": "Una chiave API la aggiungi dopo la configurazione, in Impostazioni, alla voce {{section}}."
+      "apiKeyLater": "Una chiave API la aggiungi dopo la configurazione, in Impostazioni, alla voce {{section}}.",
+      "connect": "Collega",
+      "connectNamed": "Collega {{name}}",
+      "connectMore": "Collega anche questa",
+      "connectMoreNamed": "Collega anche questa: {{name}}",
+      "steps": {
+        "install": "Scarico e installo {{name}}",
+        "progress": "Installazione di {{name}}",
+        "installHint": "Ci vuole circa un minuto e non serve la password di amministratore.",
+        "installed": "{{name}} è installato",
+        "installFailedHint": "Di solito basta riprovare. Se succede ancora, installa {{name}} dalla pagina di {{vendor}} e poi torna qui.",
+        "then": "Poi accedi con il tuo account {{account}}",
+        "signIn": "Accedi con il tuo account {{account}}",
+        "signInHint": "Si apre il browser sulla pagina di {{vendor}}: accedi lì, poi torna qui.",
+        "opening": "Apro la pagina di {{vendor}}.",
+        "waitBrowser": "Ti aspetto nel browser",
+        "waitBrowserHint": "Completa l'accesso nella pagina di {{vendor}} che si è aperta. Quando hai finito torna qui: me ne accorgo da solo.",
+        "waitTerminal": "Ti aspetto nel terminale",
+        "signInFailed": "Accesso non completato.",
+        "signInFailedHint": "Riprova: riapro io la pagina di {{vendor}}.",
+        "technical": "Dettagli tecnici"
+      },
+      "why": {
+        "connect": "Collega un'AI per continuare.",
+        "confirm": "Conferma con «Ho capito» per continuare."
+      }
     }
   },
   "ask": {
@@ -3511,7 +3532,21 @@
       "intro": "Quando usi uno strumento AI, escono da questo computer il testo, i brani estratti, gli allegati e, quando chiedi dei tuoi risultati, i voti dei quiz e lo stato degli argomenti di quell'esame. Pyxis non invia niente finché non confermi.",
       "item": "{{name}} li invia a {{vendor}}.",
       "item_vowel": "{{name}} li invia ad {{vendor}}.",
-      "later": "Non ora"
+      "later": "Non ora",
+      "leaves": "Quando usi uno strumento AI, escono da questo computer:",
+      "what": {
+        "text": "il testo delle richieste",
+        "passages": "i brani estratti dalle tue fonti",
+        "attachments": "gli allegati",
+        "results": "quando chiedi dei tuoi risultati, i voti dei quiz e lo stato degli argomenti di quell'esame"
+      },
+      "nothingYet": "Adesso non invio nulla a nessun modello: prima di usare l'AI ti chiedo conferma.",
+      "waits": "Pyxis non invia niente finché non confermi.",
+      "waitsNamed_one": "{{names}} non riceve niente finché non confermi.",
+      "waitsNamed_other": "{{names}} non ricevono niente finché non confermi.",
+      "confirmed": "Hai confermato cosa esce da questo computer.",
+      "again": "Rileggi",
+      "close": "Chiudi"
     },
     "loading": "Cerco gli strumenti installati.",
     "loadFailed": "Non sono riuscito a leggere gli strumenti.",
@@ -3753,7 +3788,9 @@
     "pinnedCount_other": "{{count}} fissati da te",
     "allAuto": "Tutto automatico",
     "pinnedWork": "Fissato",
-    "effortsPicked": "Ragionamento scelto da te"
+    "effortsPicked": "Ragionamento scelto da te",
+    "noModels": "Collega uno strumento AI per scegliere i modelli.",
+    "noModelsPinned": "I modelli che avevi fissato restano salvati."
   },
   "graph": {
     "title": "Grafico",
