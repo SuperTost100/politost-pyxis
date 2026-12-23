@@ -172,15 +172,13 @@ export type QuizSnapshot = {
 const OF_FILES = `(p.source_id IN (SELECT value FROM json_each(?))
   OR p.source_id IN (SELECT copy.id FROM sources copy JOIN sources file ON file.blob_sha = copy.blob_sha WHERE file.id IN (SELECT value FROM json_each(?))))`;
 
-/** Whether the exam's topics have any passage of the files. */
-export function examReads(db: Database.Database, planId: string, sourceIds: readonly string[]): boolean {
-  const files = JSON.stringify(sourceIds);
-  return !!db
-    .prepare(
-      `SELECT 1 FROM topics t JOIN topic_passages tp ON tp.topic_id = t.id JOIN passages p ON p.id = tp.passage_id
-        WHERE t.plan_id = ? AND t.archived_at IS NULL AND ${OF_FILES} LIMIT 1`,
-    )
-    .get(planId, files, files);
+/** Those of the files that no topic of the exam has a passage of. */
+export function filesNotStudied(db: Database.Database, planId: string, sourceIds: readonly string[]): string[] {
+  const studied = db.prepare(
+    `SELECT 1 FROM topics t JOIN topic_passages tp ON tp.topic_id = t.id JOIN passages p ON p.id = tp.passage_id
+      WHERE t.plan_id = ? AND t.archived_at IS NULL AND ${OF_FILES} LIMIT 1`,
+  );
+  return sourceIds.filter((id) => !studied.get(planId, JSON.stringify([id]), JSON.stringify([id])));
 }
 
 export function prepareQuiz(

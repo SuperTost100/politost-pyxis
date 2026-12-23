@@ -169,7 +169,8 @@ export type TurnFiles = {
  * The files a message is about. The ones it names; or else the ones the conversation is about: those the latest
  * question that named any named, until an answer cites only other files, and in a chat with no subject (`loose`) the
  * one file its answers cite when none was named. A message that brought its own files ends that, since the chat is
- * about those from then on. An answer to "which file?" picks among the files the question before it fitted.
+ * about those from then on. An answer to "which file?" picks among the files the question before it fitted, and one
+ * that names no file and no topic ("quali sono?") leaves that question open.
  */
 export function filesOfTurn(
   db: Database.Database,
@@ -195,7 +196,7 @@ export function filesOfTurn(
   // The files the latest citing answer rests on, narrowed by the ones before it while it cites more than one.
   let cited: string[] = [];
   let latest: string[] | undefined;
-  let asked = 0;
+  let open = true;
   for (const row of rows) {
     if (row.role === "assistant") {
       const ids = cites.pluck().all(row.id) as string[];
@@ -205,13 +206,14 @@ export function filesOfTurn(
       cited = cited.length === 0 ? ids : cited.length > 1 && both.length > 0 ? both : cited;
       continue;
     }
-    asked += 1;
     if (row.files) break;
     const before = namedFiles(db, row.body, chat.here, files);
-    if (before.unclear.length > 0 && asked === 1) {
+    if (before.unclear.length > 0 && open) {
       const picked = pickedOf(before.unclear, text);
       if (picked.length > 0) return { ...about(picked, true), request: row.body, rest: before.rest };
+      if (refersBack(text)) return { ...about([], false), unclear: before.unclear };
     }
+    open &&= refersBack(row.body);
     if (before.files.length === 0) continue;
     if (latest && !latest.some((id) => before.files.some((file) => file.id === id))) break;
     return about(before.files, false);

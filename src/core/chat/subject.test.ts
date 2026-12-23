@@ -1082,7 +1082,12 @@ describe("a chat about a file", () => {
     study.run("cal");
     const { chatId } = await ask(db, M1[0]!);
     const quiz = { topic: "Resistenza", questions: 4 };
-    expect((await askTool(db, "Fammi un quiz", "create_quiz", quiz, chatId)).answer).toMatch(/the exam Esame does not study it.*no quiz was created/);
+    expect((await askTool(db, "Fammi un quiz", "create_quiz", quiz, chatId)).answer).toMatch(/the exam Esame does not study "Conduzione elettrica"\..*no quiz was created/);
+    // Of two files it names, the one the exam lacks is said, not left out in silence.
+    const both = await ask(db, M1[0]!);
+    expect((await askTool(db, "Fammi un quiz sui file Conduzione elettrica e Conduzione del calore", "create_quiz", quiz, both.chatId)).answer).toMatch(
+      /the exam Esame does not study "Conduzione elettrica"\..*no quiz was created/,
+    );
     study.run("ele");
     expect((await askTool(db, "Fammi un quiz", "create_quiz", quiz, chatId)).answer).toMatch(/in the exam Esame/);
     const saved = JSON.stringify(db.prepare("SELECT * FROM items WHERE kind = 'quiz'").all()) + JSON.stringify(db.prepare("SELECT * FROM jobs").all());
@@ -1140,6 +1145,22 @@ describe("a chat about a file", () => {
     db.close();
   });
 
+  it("reads a long file that only an exam holds", async () => {
+    const texts = Array.from({ length: 60 }, (_, n) => `Sezione ${n + 1}. ${"Il flusso termico attraversa la parete. ".repeat(20)}`);
+    const db = library([
+      { id: "cal", title: "Conduzione del calore", subject: "Fisica tecnica", texts, library: false },
+      { id: "fis", title: "Fisica 1", subject: "Fisica 1", texts: wrapped },
+    ]);
+    withJobs(db);
+    db.prepare("INSERT INTO plans (id, subject_id, title, status, created_at, updated_at) VALUES ('pc', 's-1', 'Esame', 'ready', 1, 1)").run();
+    db.prepare("INSERT INTO plan_sources (plan_id, source_id, role) VALUES ('pc', 'cal', 'material')").run();
+    const { prompt } = await ask(db, "Riassumi il file Conduzione del calore");
+    expect(prompt).toMatch(/\(the file this is about\): extract, 24 of its 60 passages/);
+    await askTool(db, "Fammi una mappa del file Conduzione del calore", "create_map", { topic: "Conduzione" });
+    expect(mapsRead(db)).toEqual([{ subject: "Fisica tecnica", files: ["cal"] }]);
+    db.close();
+  });
+
   it("puts in the student's subject what they ask of a file in another one, and maps the file", async () => {
     const db = shelf();
     withJobs(db);
@@ -1165,6 +1186,12 @@ describe("a chat about a file", () => {
     expect(cardSubjects(db)).toEqual([]);
     const picked = await askTool(db, "quello sul calore", "create_flashcards", cards, chatId);
     expect(picked.answer).toMatch(/deck of Fisica tecnica/);
+    // An answer that picks none leaves the question open, whatever file the chat was about before.
+    const unsure = await ask(db, "Nel file Fisica 1, cos'è il calore?");
+    await ask(db, request, unsure.chatId);
+    expect((await ask(db, "Non so, quali sono?", unsure.chatId)).prompt).toMatch(/fits more than one file/);
+    expect((await askTool(db, "quello elettrico", "create_flashcards", cards, unsure.chatId)).answer).toMatch(/deck of Elettrotecnica/);
+    db.exec("DELETE FROM cards");
     // The answer need not have the title's own form of the word.
     const other = await ask(db, request);
     expect((await askTool(db, "quello elettrico", "create_flashcards", cards, other.chatId)).answer).toMatch(/deck of Elettrotecnica/);

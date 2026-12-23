@@ -6,7 +6,7 @@ import type { QuizResultView } from "../../shared/ipc";
 import { QUIZ_MAX_QUESTIONS, quizMinutes } from "../../shared/quiz";
 import { SCHEMA_VERSION } from "../db/migrate";
 import { activityOf } from "../jobs/activity";
-import { countedKinds, countsTotal, examReads, quizCounts, quizKinds } from "../study/configuredQuiz";
+import { countedKinds, countsTotal, filesNotStudied, quizCounts, quizKinds } from "../study/configuredQuiz";
 import { enqueueQuiz } from "../study/quizJobs";
 import { goOnWithJob, insertRows, jobRow, jobState, readRows, showJob, stopJob, toolRunner } from "./jobs";
 import { buildingExams, buildingText } from "./buildingExams";
@@ -236,11 +236,14 @@ export function quizTool(db: Database.Database): Tool {
       const exam = quizExam(db, filed);
       if ("refused" in exam) return { declined: true, text: exam.refused };
       const sourceIds = filed.files?.map((file) => file.id);
-      if (sourceIds?.length && !examReads(db, exam.planId, sourceIds))
+      const missing = filesNotStudied(db, exam.planId, sourceIds ?? []);
+      if (missing.length > 0) {
+        const absent = filed.files!.filter((file) => missing.includes(file.id));
         return {
           declined: true,
-          text: `This chat is about ${fileNames(filed.files!)}, and the exam ${exam.title} does not study it. In Pyxis a quiz is written from an exam's material, so no quiz was created. Tell the student that they can add the file to that exam in Esami and then ask again, and offer to ask them a few questions here instead.`,
+          text: `This chat is about ${fileNames(filed.files!)}, and the exam ${exam.title} does not study ${fileNames(absent)}. In Pyxis a quiz is written from an exam's material, so no quiz was created. Tell the student that they can add ${absent.length === 1 ? "that file" : "those files"} to that exam in Esami and then ask again, and offer to ask them a few questions here instead.`,
         };
+      }
       turn.tally.quizzes = 1;
       // A topic of the exam can hold other files too, so a quiz on the chat's file spans the exam within that file.
       const topic = sourceIds?.length ? null : quizTopic(db, exam.planId, args.topic);

@@ -1519,6 +1519,8 @@ async function answer(
   // A file whose title is in the message says more about its subject than how many passages elsewhere share its words.
   const titled = [...sourceSubjects(db, about.said)].map(([source, of]) => ({ subject: of, relevant: true, source }));
   const votes = onFiles.length === 0 && titled.length > 0 ? titled : passageVotes;
+  // A subject Pyxis chose that has nothing on this message, when all that was found is another subject's.
+  const movedNow = liveSubjectName(db, widened ? settledSubject(votes) : null);
   // A chat already answered from files of another subject, or of none, does not move on one search: the new subject has
   // to be the one its latest answer cites too, so a real change of topic is followed from its second question on.
   const cited = lastCitedSubjects(db, chatId, replacing?.assistantId ?? "");
@@ -1763,8 +1765,7 @@ async function answer(
       const title = db.prepare("SELECT title FROM sources WHERE id = ?").pluck();
       const turnFiles = onFiles.map((id) => ({ id, title: String(title.get(id) ?? "") }));
       const fromFiles = new Set(theirSubjects.values());
-      // A subject Pyxis chose that has nothing on this message, when all that was found is another subject's.
-      const moved = widened ? liveSubject(db, settledSubject(votes)) : null;
+      const moved = movedNow();
       const guess = (): FilePlace => {
         const here = place();
         if (here.planId || (subject && subjectBy !== "pyxis")) return here;
