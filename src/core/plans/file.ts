@@ -353,6 +353,8 @@ export function exportPlan(
       : {}),
   };
   if (file.progress) Object.assign(file, exportGapState(db, planId, index, file));
+  // Before the references are checked: an event may name a passage that only travels with its source's file.
+  if (options?.embed) embedSources(db, file, options.workspace ?? "");
   if (file.progress) {
     // An event may name a card or source that is not exported (deleted, soft-removed, detached).
     // Import rejects dangling references, so drop only the reference and keep the evidence.
@@ -377,7 +379,6 @@ export function exportPlan(
       payload: dropUnknownRefs(event.payload, known),
     }));
   }
-  if (options?.embed) embedSources(db, file, options.workspace ?? "");
   return file;
 }
 
@@ -1718,8 +1719,9 @@ function importPortablePlan(
     });
     const exerciseSources = new Set(exercises.map((e) => e.sourceId));
     const documentBySource = new Map<string, (typeof documents)[number]>();
+    // The latest reading, which is the one the reader and the chapter lists use.
     for (const d of documents)
-      if (!documentBySource.has(d.sourceId)) documentBySource.set(d.sourceId, d);
+      if (d.version > (documentBySource.get(d.sourceId)?.version ?? -1)) documentBySource.set(d.sourceId, d);
     const sourceIndex = new Map<string, number>();
     (file.sources ?? []).forEach((s, i) => {
       if (s.id != null && !sourceIndex.has(s.id)) sourceIndex.set(s.id, i);

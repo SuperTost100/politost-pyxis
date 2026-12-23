@@ -1912,6 +1912,25 @@ describe("a source shared with its file arrives with its text", () => {
     expect(file.passages!.map((p) => p.id)).toEqual(["p-cited", "p-rest"]);
     expect(file.documents!.map((d) => d.id)).toEqual(["a2"]);
   });
+
+  it("lists the chapters of a book's latest reading, and keeps an answer's link to a passage nothing cites", () => {
+    const { db, workspace } = sharedPlan();
+    db.exec(`
+      UPDATE sources SET kind='smartbook' WHERE id='a';
+      UPDATE source_documents SET tree_json='{"chapters":[{"number":1,"title":"Lavoro"}]}' WHERE id='a1';
+      UPDATE source_documents SET tree_json='{"chapters":[{"number":2,"title":"Lavoro"}]}' WHERE id='a2';
+      INSERT INTO topic_passages (topic_id,passage_id) VALUES ('topic','p-old');
+      INSERT INTO learning_events (id,plan_id,topic_id,kind,payload_json,created_at) VALUES ('e','plan','topic','lesson_opened','{"passageId":"p-b1"}',1);
+    `);
+    const file = planFileSchema.parse(
+      JSON.parse(JSON.stringify(exportPlan(db, "plan", { embed: true, progress: true, workspace }))),
+    );
+    expect(file.progress!.map((e) => (e.payload as { passageId?: string }).passageId)).toEqual(["p-b1"]);
+    const fresh = openDatabase(":memory:");
+    importPlan(fresh, file, 10, tempDir("pyxis-source-text-"));
+    const book = fresh.prepare("SELECT id FROM sources WHERE title='Dispensa'").pluck().get() as string;
+    expect(smartbookChapters(fresh, book)).toEqual([{ number: 2, title: "Lavoro" }]);
+  });
 });
 
 describe("an imported document keeps its original file's identity (PLAN-13)", () => {
