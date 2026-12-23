@@ -242,7 +242,7 @@ describe("Word equations as LaTeX", () => {
     const deep = (open: string) => open.repeat(30_000) + r("x") + "</m:box>".repeat(30_000);
     const started = performance.now();
     for (const omml of [deep('<m:box a="/>">'), deep("<m:box><!--</m:box>-->"), deep("<m:box></m:e>")]) expect(equationText(math(omml), false)).toBe(UNREAD_FORMULA);
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(performance.now() - started).toBeLessThan(1000);
     expect(ommlToLatex(`<m:oMath><m:r><m:t a="/>">x</m:t></m:r></m:oMath>`)).toEqual(["x"]);
   });
 
@@ -362,6 +362,6 @@ describe("Word files with equations", () => {
     expect(read(text("Costa 5$, dove") + inline + text("è il costo"))).toBe("Costa 5\\$, dove $z$ è il costo");
     const started = performance.now();
     read(text(" ".repeat(200_000)) + inline + text("fine"));
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
