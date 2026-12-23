@@ -44,7 +44,7 @@ import {
 /** A topic weighing at most this many characters (`passageLoad`) is one part, made with no planning call. */
 export const ONE_PART_CHARS = 7_000;
 /** The material one teaching part aims at: the target number of parts is the topic's characters over this, rounded. */
-export const PART_CHARS = 9_000;
+export const PART_CHARS = 7_500;
 /** Fewest and most teaching parts of a planned topic. The cap keeps a long topic from becoming 20 parts. */
 export const MIN_PARTS = 2;
 export const MAX_PARTS = 8;

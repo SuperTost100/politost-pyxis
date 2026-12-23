@@ -13,7 +13,7 @@ import { PART_JOB, ensureAhead, ensurePart, openPart, partJob, registerPartJobs,
 type Db = ReturnType<typeof openDatabase>;
 
 /** A plan with one topic of `count` passages of `size` characters, each starting with its own marker, and an engine. */
-function seed(db: Db, count: number, size = 9_000) {
+function seed(db: Db, count: number, size = 7_500) {
   db.prepare("INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('default', ?, 1)").run(
     JSON.stringify({ provider: "claude", model: "claude-sonnet-5" }),
   );
@@ -502,7 +502,7 @@ describe("opening a part", () => {
 
   it("estimates a topic not planned yet from the planning rules", () => {
     const { db } = setUp(6);
-    // 54,000 characters in six passages: six parts of 9,000 characters (8 minutes each) and the recap.
+    // 45,000 characters in six passages: six parts of 7,500 characters (8 minutes each) and the recap.
     expect(topicParts(db, { planId: "p", topicId: "t" })).toEqual({ outline: null, estimate: { parts: 6, minutes: 52 } });
     const small = setUp(1, 3_000);
     expect(topicParts(small.db, { planId: "p", topicId: "t" }).estimate).toEqual({ parts: 1, minutes: 5 });

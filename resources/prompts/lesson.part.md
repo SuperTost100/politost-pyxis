@@ -1,5 +1,5 @@
 ---
-version: part-6
+version: part-7
 schema: smart-text
 feature: lesson
 ---
@@ -17,13 +17,14 @@ Then write two or three sections, each under a ## heading that says what the stu
 - what the student needs to understand a method before the method, and the simplest case before the general one;
 - the idea of why it holds, in two or three sentences that say where each hypothesis is used;
 - for each method the part teaches, a worked case with every step and its reason, and an edge case that tests the rule;
+- for a process of several stages, what causes what, so that the student can say what a change in one stage does to the others, and where an exam asks for a total, the total worked out;
 - where the part teaches a procedure, the procedure once, as a short numbered list the student can reuse on a new problem.
 
 Put a tangent that would delay the method the exam asks for in a pyxis-reveal. Every result, term or case this part's material names gets one or two sentences of its own, where it belongs in the line of thought, on what it means and when it matters, rather than a mention inside a list. One that an exam makes the student apply also gets a worked step, a short second worked case or the check. Put a full proof or a derivation longer than about five steps, a counterexample and anything beyond a first-year exam in a pyxis-reveal whose front is the question it answers. A proof the course expects the student to reproduce stays on the main line, and if it is a table of steps and reasons, each step shows its formula, not only its name. Use a table only to compare parallel cases the text has already explained, never as the only place a result appears. Do not repeat an example of a point at a larger size, and leave what the other parts teach to them, naming an earlier part's result in one clause when you need it.
 
 End with exactly one pyxis-check as the last block, then one pyxis-takeaway block, {"text": "a rule to reuse, in one sentence of at most 160 characters, not a summary"}, and nothing after it. The check makes the student choose a method, trace a changed input or spot a plausible mistake, a different one of these than the parts already written, and its explanation says why the answer works and where the tempting wrong reasoning fails.
 
-The student waits for the first part, so keep it to 200 to 260 words with no reveal. Aim for 380 to 560 visible words in a later part, counting examples and the check's options but not what a reveal hides, and stay between 200 and 800. Use at most two pyxis-reveal and at most one pyxis-example.
+The student waits for the first part, so keep it to 180 to 240 words with no reveal. Aim for 320 to 480 visible words in a later part, counting examples and the check's options but not what a reveal hides, and stay between 200 and 800. Use at most two pyxis-reveal and at most one pyxis-example.
 
 ## Rules
 
