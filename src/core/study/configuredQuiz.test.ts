@@ -611,7 +611,7 @@ it("gives each batch its share of the passages, in order, and a quiz on one subj
   expect(batchPassages(passages, 0, 10, 10, false)).toHaveLength(40);
 });
 
-it("asks again when an option or the feedback points at another option by place, or a blank's answer is in its stem", async () => {
+it("asks again when an option or the feedback points at another option by place", async () => {
   const mcq = (options: string[], explanation: string) => ({
     kind: "mcq",
     stem: "Which quantity is a vector?",
@@ -625,24 +625,16 @@ it("asks again when an option or the feedback points at another option by place,
     mcq(["Velocità", "Rapidità", "Massa", "Nessuna delle precedenti"], "La velocità ha una direzione."),
     mcq(["Velocity", "Speed", "Mass", "Time"], "Option B is tempting because speed sounds similar."),
     mcq(["Velocità", "Rapidità", "Massa", "Tempo"], "La risposta C confonde massa e peso."),
-    {
-      kind: "completion",
-      stem: "Velocity, the displacement per time, is called {{1}}.",
-      accepted: ["velocity"],
-      explanation: "It is velocity.",
-      passageIds: ["p"],
-    },
   ]) {
     const db = fixture();
     const replies = [question, mcq(["Velocity", "Speed", "Mass", "Time"], "Speed has no direction, which is the usual mix-up.")];
     let calls = 0;
-    const kind = question.kind as "mcq" | "completion";
-    const started = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: [kind] }, async () =>
+    const started = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["mcq"] }, async () =>
       reply({ questions: [replies[Math.min(calls++, 1)]] }),
     ).catch(() => undefined);
     // The first reply fails the check, so the engine is asked again.
     expect(calls, question.explanation).toBeGreaterThan(1);
-    if (kind === "mcq") expect(started?.questions[0]?.stem).toBe("Which quantity is a vector?");
+    expect(started?.questions[0]?.stem).toBe("Which quantity is a vector?");
     db.close();
   }
   // The answer to a question in the feedback is not an option, and a formula in the stem is not a given-away answer.
@@ -668,6 +660,39 @@ it("asks again when an option or the feedback points at another option by place,
     });
   });
   expect(calls).toBe(2);
+  db.close();
+});
+
+it("leaves out a blank whose answer is in its stem and asks for another, but keeps one after three", async () => {
+  const blank = (stem: string) => ({
+    kind: "completion",
+    stem,
+    accepted: ["velocity"],
+    explanation: "Velocity has a direction.",
+    passageIds: ["p"],
+  });
+  const given = blank("Velocity, the displacement per time, is called {{1}}.");
+  const db = fixture();
+  const asked: number[] = [];
+  const quiz = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 2, types: ["completion"] }, async (input) => {
+    const count = (JSON.parse(input.prompt) as { count: number }).count;
+    asked.push(count);
+    return reply({ questions: asked.length === 1 ? [given, blank("Displacement per time is {{1}}.")] : [blank("A vector rate of change of position is {{1}}.")] });
+  });
+  // The first call's giveaway is left out, and the second asks for that one question again, not for a rewritten batch.
+  expect(asked).toEqual([2, 1]);
+  expect(quiz.questions.map((question) => question.stem)).toEqual([
+    "Displacement per time is {{1}}.",
+    "A vector rate of change of position is {{1}}.",
+  ]);
+  // A model that gives every answer away still ends: after three drops the blanks are kept.
+  let calls = 0;
+  const stubborn = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["completion"] }, async () => {
+    calls++;
+    return reply({ questions: [blank(`Velocity ${calls}, the displacement per time, is called {{1}}.`)] });
+  });
+  expect(calls).toBe(4);
+  expect(stubborn.questions).toHaveLength(1);
   db.close();
 });
 

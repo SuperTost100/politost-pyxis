@@ -341,6 +341,9 @@ export async function generateQuiz(
   const labels = passageLabels(passages);
   const known = new Set([...labels.keys(), ...passages.map((row) => row.id)]);
   let firstCall = true;
+  // A blank whose answer stands in its stem is left out and asked for again in the next call: a repair would rewrite the
+  // whole batch for one question. After GIVEAWAY_DROPS such blanks the quiz keeps them, so a stubborn model still ends.
+  let dropped = 0;
   while (questions.length < config.count) {
     // Batches split the rest evenly: ten in batches of four are four, three and three. The first call of a split build
     // is short when the student has hardly any question to start on.
@@ -422,12 +425,6 @@ export async function generateQuiz(
               message: "Options are shuffled: name options by their content in the explanation, never by letter or position",
               path: ["questions", i, "explanation"],
             });
-          if (question.kind === "completion" && question.accepted.some((answer) => givesAway(question.stem, answer)))
-            ctx.addIssue({
-              code: "custom",
-              message: "The stem contains its own answer",
-              path: ["questions", i, "stem"],
-            });
           if (
             question.kind === "matching" &&
             new Set(question.pairs.map((pair) => pair[0]!.trim().toLowerCase()))
@@ -494,6 +491,14 @@ export async function generateQuiz(
     });
     snapshot.provenance = { provider: result.provider, model: result.model };
     for (const reply of (result.data as z.infer<typeof schema>).questions) {
+      if (
+        reply.kind === "completion" &&
+        dropped < GIVEAWAY_DROPS &&
+        reply.accepted.some((answer) => givesAway(reply.stem, answer))
+      ) {
+        dropped++;
+        continue;
+      }
       const row = withoutPassageMarks({ ...reply, passageIds: reply.passageIds.map((id) => labels.get(id) ?? id) });
       const base = {
         id: uuidv7(),
@@ -565,6 +570,8 @@ const OPTION_BY_PLACE =
 /** An explanation that names an option by its capital letter ("option B", "la risposta C") or place ("the first option"). */
 const EXPLANATION_BY_PLACE =
   /\b(?:[Oo]ption|[Aa]nswer|[Cc]hoice|[Oo]pzione|[Rr]isposta|[Aa]lternativa|[Ss]celta)\s*\(?[A-D]\)?(?![\w$])|\b(?:[Ff]irst|[Ss]econd|[Tt]hird|[Ff]ourth|[Pp]rima|[Ss]econda|[Tt]erza|[Qq]uarta) (?:option|choice|opzione|alternativa)\b/;
+
+const GIVEAWAY_DROPS = 3;
 
 /**
  * Whether an accepted completion answer that is a term of four letters or more stands in the stem as a whole word. A
