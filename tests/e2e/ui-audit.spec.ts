@@ -369,6 +369,12 @@ const routes = [
   ["jobs-waiting", "/exams"],
   // A linked folder's readings as one row, opened on its files; and a map being built, with the working mark.
   ["jobs-group", "/exams"],
+  // The files a shutdown left out of an import: the line on the first screen, its list, a try that could not find them,
+  // and the row in Attività once the line was set aside.
+  ["ask-lost-import", "/ask"],
+  ["ask-lost-import-list", "/ask"],
+  ["ask-lost-import-missing", "/ask"],
+  ["jobs-lost-import", "/exams"],
   ["map-building", "/plans/audit-ready-plan/map/audit-ready-topic"],
   // The same build asked for in the student's own words, which the working state shows in a line under its own.
   ["map-building-asked", "/plans/audit-ready-plan/map/audit-ready-topic"],
@@ -1940,6 +1946,31 @@ const CONNECTED_TOOLS = [
   "jobs-waiting",
 ];
 
+/** An import of five files that stopped after two: the other three are where they were picked, or nowhere. */
+function seedLostImport(db: DatabaseSync, name: string) {
+  const folder = join(auditUserData, "lost-import");
+  mkdirSync(folder, { recursive: true });
+  db.prepare("INSERT INTO import_batches(id,folder,sort,later,created_at) VALUES('audit-lost',NULL,0,?,?)").run(
+    name === "jobs-lost-import" ? 1 : 0,
+    Date.now(),
+  );
+  const file = db.prepare(
+    "INSERT INTO import_files(id,batch_id,position,path,real_path,state) VALUES(?,'audit-lost',?,?,?,?)",
+  );
+  [
+    "Analisi 1, serie numeriche.txt",
+    "Analisi 1, limiti.txt",
+    "Geometria, spazi vettoriali.txt",
+    "Fisica 1, dinamica dei sistemi di punti materiali e moto del centro di massa, appunti.txt",
+    "Chimica, esercizi svolti.txt",
+  ].forEach((title, index) => {
+    const path = join(folder, title);
+    if (name === "ask-lost-import-missing") rmSync(path, { force: true });
+    else writeFileSync(path, `${title}\n`.repeat(400 * (index + 1)));
+    file.run(`audit-lost-${index}`, index, path, path, index < 2 ? "added" : "waiting");
+  });
+}
+
 /**
  * Setup step 2 and the states of AI tools that show connected tools sign the stand-ins in; every other state finds them
  * signed out and nothing chosen, put in order or confirmed. The pinned default engine of the recorded replies stays:
@@ -2905,6 +2936,8 @@ function prepareState(name: string) {
     db.exec(
       "DELETE FROM linked_files WHERE folder_id = 'audit-group-folder'; DELETE FROM linked_folders WHERE id = 'audit-group-folder'",
     );
+    db.exec("DELETE FROM import_batches");
+    if (name.includes("lost-import")) seedLostImport(db, name);
     const now = Date.now();
     if (name === "jobs-group") {
       // A folder being read: three files running, two read already, five recorded and waiting for the queue.
@@ -4422,6 +4455,30 @@ async function openState(page: Page, name: string) {
         await expect(running.locator(".px-logo-working")).toHaveCount(4);
       }
       break;
+    case "ask-lost-import":
+    case "ask-lost-import-list":
+    case "ask-lost-import-missing": {
+      const line = page.locator(".px-lost");
+      await expect(line).toContainText(/5 file: 3 non sono entrati in Libreria\.|5 files: 3 didn't get into the Library\./);
+      if (name === "ask-lost-import-list") {
+        await line.getByRole("button", { name: /^(Vedi quali|See which)/ }).click();
+        await expect(line.getByRole("listitem").last()).toBeInViewport();
+      }
+      if (name === "ask-lost-import-missing") {
+        await line.getByRole("button", { name: /^(Riprova|Retry)$/ }).click();
+        await expect(line.getByRole("listitem")).toHaveCount(3);
+        await expect(line.getByRole("status")).toHaveText(/^(3 file non sono stati aggiunti\.|3 files weren't added\.)$/);
+      }
+      break;
+    }
+    case "jobs-lost-import": {
+      await page.getByRole("button", { name: /^(Attività|Background tasks)(:|\s|$)/ }).click();
+      const row = page.locator(".px-lost-row");
+      await expect(row).toContainText(/3 file non aggiunti|3 files not added/);
+      await row.getByRole("button", { name: /^(Vedi quali|See which)/ }).click();
+      await expect(row.getByRole("listitem").last()).toBeInViewport();
+      break;
+    }
     case "map-building":
       await expect(page.locator(".px-map-working")).toHaveText(/^(Creo la mappa «Force»…|Building the map “Force”…)$/);
       await expect(page.locator(".px-map-working .px-logo-working")).toBeVisible();

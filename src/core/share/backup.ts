@@ -1088,7 +1088,11 @@ function restoreFromArchive(
     const stagedDb = join(staging, "pyxis.db");
     if (!isPyxisBackup(stagedDb)) corrupt();
     try {
-      closeDatabase(openDatabase(stagedDb));
+      const staged = openDatabase(stagedDb);
+      // The files an import still had to add when the backup was made: their paths belong to the computer and the moment
+      // it was made on. After a restore they would offer files that are not there, or that a stranger's backup names.
+      staged.exec("DELETE FROM import_files; DELETE FROM import_batches;");
+      closeDatabase(staged);
     } catch {
       corrupt();
     }
