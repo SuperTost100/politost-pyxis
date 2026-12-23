@@ -708,6 +708,7 @@
       "noReadText": "Non ho letto testo qui.",
       "ownApp": "Qui vedi il testo che ho letto dal file. Impaginazione e figure le trovi aprendolo nel suo programma.",
       "ownAppSlides": "Qui vedi il testo che ho letto dalle slide. Le slide vere le trovi aprendo il file.",
+      "unreadFormula": "Dove leggi {{mark}}, nel file c'è una formula che non sono riuscito a leggere.",
       "missingTitle": "Non trovo più questo file",
       "missingBody": "È stato spostato, rinominato o cancellato dalla sua cartella. Rimettilo dov'era e lo ritrovo da solo.",
       "missingStoredTitle": "La copia salvata in Pyxis non c'è più",
@@ -1664,7 +1665,7 @@
       "markdown": "Testo modificabile con formule e riferimenti alle fonti.",
       "anki": "Un mazzo per Anki con flashcard semplici e cloze.",
       "csv": "Flashcard in un file CSV per Anki o un foglio di calcolo.",
-      "pyxis": "Argomenti, lezioni, domande, flashcard e mappe in un esame importabile in Pyxis."
+      "pyxis": "Argomenti, lezioni scritte per intero, domande, flashcard e mappe in un esame importabile in Pyxis."
     }
   },
   "pastPapers": {

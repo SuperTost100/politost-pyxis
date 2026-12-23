@@ -75,10 +75,15 @@ export type ToolTurn = {
   finished(call: unknown, shown: ToolShown | null): void;
 };
 
-/** Where a tool files what it makes: the chat's place, with how a guessed subject was chosen or the subjects to ask about. */
+/**
+ * Where a tool files what it makes: the chat's place, with how a guessed subject was chosen or the subjects to ask about.
+ * `loose` are the Library files without a subject that hold the material, when the place itself does not
+ * (`looseMaterial` in `chat/subject.ts`).
+ */
 export type FilePlace = ReturnType<ToolTurn["place"]> & {
   guessed?: "only" | "asked" | "passages" | "named";
   candidates?: readonly string[];
+  loose?: ReadonlyArray<{ id: string; title: string }>;
 };
 
 /** A result the chat shows where the tool was called: its stored id. */

@@ -1,11 +1,14 @@
 import type Database from "better-sqlite3";
 import { foldText } from "../../shared/fold-text";
+import { latestDocument } from "../sources/documents";
+import { topicWords } from "../sources/retrieve";
+import { REFERRING } from "./follow-up";
 
 /** Who set a chat's subject. `student` covers a pick from the chip, "Whole Library" and a chat opened from an exam or lesson. */
 export type SubjectBy = "pyxis" | "student";
 
-/** A passage the search returned: the subject of its file (null for a file without one) and whether it passed the bar. */
-export type SubjectVote = { subject: string | null; relevant: boolean };
+/** A passage the search returned: the subject of its file (null for a file without one), whether it passed the bar, and the file. */
+export type SubjectVote = { subject: string | null; relevant: boolean; source?: string };
 
 /** Relevant passages a subject needs before Pyxis picks it. One passage is too little to name a chat after. */
 export const PICK_MIN_PASSAGES = 2;
@@ -283,6 +286,114 @@ export function sourceSubjects(db: Database.Database, sourceIds: readonly string
     .all(JSON.stringify(ids)) as Array<{ id: string; own: string | null; planned: string | null }>;
   for (const row of rows) result.set(row.id, row.own ?? row.planned ?? null);
   return result;
+}
+
+/**
+ * The subjects of the files the chat's latest answer from the student's material cites, null for a file without one. An
+ * answer that cites nothing leaves the one before it in charge, and a chat's attachment is not the Library's material.
+ * `except` is an answer being replaced.
+ */
+export function lastCitedSubjects(db: Database.Database, chatId: string, except: string): Array<string | null> {
+  const files = db
+    .prepare(
+      `WITH cited AS (
+         SELECT m.id, m.created_at, m.rowid AS seq, p.source_id
+           FROM messages m
+           JOIN message_passages mp ON mp.message_id = m.id
+           JOIN passages p ON p.id = mp.passage_id
+           JOIN sources s ON s.id = p.source_id
+          WHERE m.chat_id = ? AND m.role = 'assistant' AND m.id <> ?
+            AND (s.library = 1 OR EXISTS (SELECT 1 FROM plan_sources ps WHERE ps.source_id = s.id AND ps.role = 'material')))
+       SELECT DISTINCT source_id FROM cited WHERE id = (SELECT id FROM cited ORDER BY created_at DESC, seq DESC LIMIT 1)`,
+    )
+    .pluck()
+    .all(chatId, except) as string[];
+  return [...new Set(sourceSubjects(db, files).values())];
+}
+
+/** A Library file with no subject. */
+export type LooseFile = { id: string; title: string };
+
+/** The words of a text that name its topic, folded, without their last letter from five on: "energia" finds "energie". */
+const topicStems = (text: string) =>
+  [...new Set(topicWords(text, REFERRING).map(foldText))].slice(0, 8).map((word) => (word.length >= 5 ? word.slice(0, -1) : word));
+
+/** Whether every word of `title` stands in a row in the text. A title with no telling word ("Cap. 1") names nothing. */
+function namesTitle(title: string, text: string): boolean {
+  const own = wordsOf(title);
+  const said = wordsOf(text);
+  return telling(title).length > 0 && said.some((_, at) => own.every((word, i) => said[at + i] === word));
+}
+
+/**
+ * The files without a subject (`LooseFile`) that what a tool is asked to make is about, when the place it would go in is
+ * not where that material is. `filed` is that place, `question` the student's message, `words` what the tool was given.
+ *
+ * A loose file is what the words are about when they name its title, or when one of its passages, or its title, holds
+ * more of the topic's words than any passage of the place's own files does. When neither holds more, as with no topic at
+ * all, the turn's search decides: most of its relevant passages come from loose files. A subject the student chose has
+ * the last word on that, so `votes` is then empty.
+ */
+export function looseMaterial(
+  db: Database.Database,
+  filed: { planId: string | null; subject: string | null },
+  question: string,
+  words: readonly string[],
+  votes: readonly SubjectVote[],
+): LooseFile[] {
+  const loose = db
+    .prepare(
+      `SELECT id, title FROM sources s WHERE library = 1 AND status = 'ready' AND subject_id IS NULL
+         AND NOT EXISTS (SELECT 1 FROM plan_sources ps WHERE ps.source_id = s.id AND ps.role = 'material')
+       ORDER BY title COLLATE NOCASE, id`,
+    )
+    .all() as LooseFile[];
+  if (loose.length === 0) return [];
+  const exam = filed.planId
+    ? (db.prepare("SELECT s.name FROM plans p JOIN subjects s ON s.id = p.subject_id WHERE p.id = ?").pluck().get(filed.planId) as string | undefined)
+    : undefined;
+  const subject = exam ?? filed.subject;
+  // A file named like the subject it could go in ("Analisi 2") is not told from it by its title.
+  const named = loose.filter(
+    (file) => [question, ...words].some((text) => namesTitle(file.title, text)) && !(subject && namesTitle(file.title, subject)),
+  );
+  if (named.length > 0) return named;
+  const stems = topicStems(words.join(" "));
+  const own = [
+    ...(subject ? subjectSourceIds(db, subject) : []),
+    ...(filed.planId
+      ? (db.prepare("SELECT source_id FROM plan_sources WHERE plan_id = ? AND role = 'material'").pluck().all(filed.planId) as string[])
+      : []),
+  ];
+  const held = stemsHeld(db, stems, [...own, ...loose.map((file) => file.id)]);
+  const inTitle = (title: string) => stems.filter((stem) => wordsOf(title).some((word) => word.startsWith(stem))).length;
+  const ofPlace = Math.max(subject ? inTitle(subject) : 0, ...own.map((id) => held.get(id) ?? 0));
+  const scored = loose.map((file) => ({ file, score: Math.max(held.get(file.id) ?? 0, inTitle(file.title)) }));
+  const best = Math.max(...scored.map(({ score }) => score));
+  if (best > ofPlace) return scored.filter(({ score }) => score === best).map(({ file }) => file);
+  if (best < ofPlace) return [];
+  const relevant = votes.filter((vote) => vote.relevant);
+  const ofLoose = relevant.filter((vote) => vote.subject === null && loose.some((file) => file.id === vote.source));
+  if (ofLoose.length * 2 <= relevant.length) return [];
+  return loose.filter((file) => ofLoose.some((vote) => vote.source === file.id));
+}
+
+/** How many of the stems the fullest passage of each file holds, at the file's newest version. */
+function stemsHeld(db: Database.Database, stems: readonly string[], files: readonly string[]): Map<string, number> {
+  const best = new Map<string, number>();
+  const counts = new Map<string, number>();
+  const holding = db.prepare(
+    `SELECT p.id, p.source_id AS source FROM passages_fts f JOIN passages p ON p.rowid = f.rowid
+      WHERE passages_fts MATCH ? AND p.source_id IN (SELECT value FROM json_each(?))
+        AND p.document_id = ${latestDocument("p.source_id")}`,
+  );
+  for (const stem of stems)
+    for (const { id, source } of holding.all(`"${stem}"*`, JSON.stringify(files)) as Array<{ id: string; source: string }>) {
+      const count = (counts.get(id) ?? 0) + 1;
+      counts.set(id, count);
+      best.set(source, Math.max(best.get(source) ?? 0, count));
+    }
+  return best;
 }
 
 /** The Library files of a subject, by its name: those filed under it and those its exams study. */
