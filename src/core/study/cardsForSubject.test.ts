@@ -3,7 +3,7 @@ import { openDatabase } from "../db/connection";
 import type { GenerateInput } from "../engine/generate";
 import { templateVersion } from "../engine/prompts";
 import { createCard, deckDueCards, dueCards } from "./cards";
-import { newCardPlaces, proposeSubjectCards } from "./cardsForSubject";
+import { fitPassages, newCardPlaces, proposeSubjectCards } from "./cardsForSubject";
 import { saveProposedCards } from "./cardsFromText";
 
 /** Two subjects: Fisica 1 with an exam, a topic and a book; Chimica with nothing but its name. */
@@ -139,8 +139,8 @@ describe("proposeSubjectCards", () => {
     const request = seen[0]!.request;
     expect(request).toMatchObject({ subject: "Fisica 1", topic: "Cinematica", focus: "accelerazione", count: 5 });
     expect(request.avoid).toEqual(["Che cos'è la velocità?"]);
-    // The topic's passages that match the focus, not the other topic's.
-    expect(request.passages.map((passage) => passage.id)).toEqual(["p2"]);
+    // The topic's passages, the ones that match the focus first, and not the other topic's.
+    expect(request.passages.map((passage) => passage.id)).toEqual(["p2", "p1"]);
     expect(request.passages[0]!.section).toBe("Mazzoldi › Capitolo 1");
     expect(seen[0]!.system).toContain("Write flashcards for a student from the course passages of one subject");
     expect(result).toEqual({
@@ -186,6 +186,53 @@ describe("proposeSubjectCards", () => {
         subject_id: "phys",
       },
     ]);
+  });
+
+  it("reads a short file whole when the focus is in it, best passages first, and keeps to the matches in a long one", async () => {
+    const db = fixture();
+    const ids = async () => {
+      const { seen, run } = recorded([card("Forza?", "p3")]);
+      await proposeSubjectCards(db, { subjectId: "phys", focus: "le formule della dinamica", count: 15 }, run);
+      return seen[0]!.request.passages.map((passage) => passage.id);
+    };
+    expect(await ids()).toEqual(["p3", "p1", "p2"]);
+    const add = db.prepare("INSERT INTO passages(id,source_id,document_id,text,created_at) VALUES(?,'book','doc','Il calore passa dal corpo caldo al freddo.',9)");
+    for (let i = 0; i < 30; i++) add.run(`more-${i}`);
+    expect(await ids()).toEqual(["p3"]);
+  });
+
+  it("sends a passage whole, so a formula in its second half gets a card", async () => {
+    const long = `La velocità è lo spostamento di un corpo. ${"Il corpo si raffredda in aria. ".repeat(40)}La costante di tempo è $\\tau = \\rho c V/(hA)$.`;
+    for (const place of [{}, { focus: "spostamento" }, { planId: "mech", topicId: "kin" }, { planId: "mech", topicId: "kin", focus: "spostamento" }]) {
+      const db = fixture();
+      db.prepare("UPDATE passages SET text = ? WHERE id = 'p1'").run(long);
+      const { seen, run } = recorded([card("Costante di tempo?", "p1")]);
+      await proposeSubjectCards(db, { subjectId: "phys", count: 5, ...place }, run);
+      expect(seen[0]!.request.passages.find((passage) => passage.id === "p1")?.text).toBe(long);
+    }
+  });
+
+  it("keeps the passages within one request: the best matches whole, the others cut alike", () => {
+    const rows = [600, ...Array<number>(23).fill(1_400)].map((size, i) => ({ id: `p${i}`, text: "x".repeat(size), section: "" }));
+    const total = (list: typeof rows) => list.reduce((sum, row) => sum + row.text.length, 0);
+    const ranked = fitPassages(rows, true);
+    expect(ranked).toEqual(rows.slice(0, 13));
+    expect(total(ranked)).toBeLessThanOrEqual(18_000);
+    // Unbroken text can make one passage longer than a whole request.
+    const huge = fitPassages([{ id: "huge", text: "x".repeat(50_000), section: "" }, ...rows], true);
+    expect(huge.map((row) => [row.id, row.text.length])).toEqual([["huge", 18_000]]);
+    const even = fitPassages(rows, false);
+    expect(even).toHaveLength(24);
+    expect(even[0]).toEqual(rows[0]);
+    expect(new Set(even.slice(1).map((row) => row.text.length))).toEqual(new Set([756]));
+    expect(total(even)).toBeLessThanOrEqual(18_000);
+    expect(fitPassages(rows.slice(0, 5), false)).toEqual(rows.slice(0, 5));
+  });
+
+  it("leaves a passage's mark out of the card, and keeps the brackets of a formula", async () => {
+    const { run } = recorded([{ kind: "qa", front: "Accelerazione?", back: "Vale $a[P1]$ in ogni punto [P2].", passageId: "p2" }]);
+    const result = await proposeSubjectCards(fixture(), { subjectId: "phys", count: 5 }, run);
+    expect(result.cards[0]!.back).toBe("Vale $a[P1]$ in ogni punto.");
   });
 
   it("names the source of each card, with its page when the source has pages", async () => {

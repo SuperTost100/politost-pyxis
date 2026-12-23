@@ -4625,7 +4625,7 @@
       "reviewLead_other": "Ne ho scritte {{count}} su <b>{{place}}</b>.",
       "reviewLeadFocus_one": "Ne ho scritta {{count}} su <b>{{place}}</b>, «{{focus}}».",
       "reviewLeadFocus_other": "Ne ho scritte {{count}} su <b>{{place}}</b>, «{{focus}}».",
-      "short": "Me ne avevi chieste {{asked}}, ma nel materiale non ho trovato altro.",
+      "short": "Me ne avevi chieste {{asked}}, ma nel materiale non ho trovato altro di nuovo.",
       "repeats_one": "Una l’avevi già, quindi l’ho tolta.",
       "repeats_other": "{{count}} le avevi già, quindi le ho tolte.",
       "reviewHint": "Cambia quello che serve e scarta quelle che non vuoi.",

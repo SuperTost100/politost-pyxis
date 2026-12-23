@@ -96,6 +96,7 @@ The `node_modules` exclusions drop:
 
 - source maps, declaration files, Markdown other than license and notice files, and `test`, `docs` and `example` folders;
 - onnxruntime-web and the packages only it depends on (protobufjs, flatbuffers, guid-typescript, long, platform), and every transformers bundle except `dist/transformers.node.mjs`, which the ESM embed worker loads, plus its `src/`;
+- tar and the packages only it depends on (chownr, minipass, minizlib, yallist, `@isaacs/fs-minipass`), which only onnxruntime-node's install script loads;
 - tesseract.js-core's `*.wasm.js` browser builds and its `-lstm` cores, and zlibjs, which only tesseract.js' browser code imports;
 - pdf.js' legacy build, `cmaps`, `standard_fonts`, `image_decoders`, `web`, and minified and sandbox builds. `@napi-rs/canvas` ships: core draws scanned pages with it for OCR;
 - unused libheif builds, zod's TypeScript sources, better-sqlite3's C sources, and the build leftovers in `@mixmark-io/domino/.yarn` and `css-what/src`.

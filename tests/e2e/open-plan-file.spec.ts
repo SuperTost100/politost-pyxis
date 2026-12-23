@@ -476,6 +476,8 @@ test("an exam shared from its page arrives in another Pyxis with its lesson in p
     const receiving = await launchPyxis({ userData: to });
     try {
       const page = await receiving.firstWindow();
+      // Wide enough for the lesson's list of parts, which a smaller screen folds into the header.
+      await page.setViewportSize({ width: 1280, height: 800 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await skipSetup(page);
       await openReview(page, "Fisica 1.pyxis", readFileSync(saved, "utf8"));

@@ -622,7 +622,7 @@ test("Pyxis writes a subject's flashcards to check before saving, and another pa
     const list = dialog.getByRole("list", { name: "Flashcard proposte" }).getByRole("listitem");
     await expect(list).toHaveCount(3);
     await expect(dialog.getByRole("status").filter({ hasText: "Ne ho scritte 4 su Limiti" })).toContainText(
-      "Me ne avevi chieste 9, ma nel materiale non ho trovato altro. Una l’avevi già, quindi l’ho tolta.",
+      "Me ne avevi chieste 9, ma nel materiale non ho trovato altro di nuovo. Una l’avevi già, quindi l’ho tolta.",
     );
     expect(cards(userData)).toHaveLength(before);
     await shot(page, "6-pyxis-review");

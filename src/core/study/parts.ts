@@ -10,6 +10,7 @@ import { withSession, type SessionHandle } from "../engine/session-call";
 import { planLanguage, promptProvenance, systemPrompt, templateVersion } from "../engine/prompts";
 import { selectionFor } from "../engine/selection";
 import { figureFixer, figureRunner, type FigureRunner } from "../math/figures";
+import { topicTree } from "../plans/views";
 import { interestsLine } from "../profile/context";
 import { cacheKey, itemBody, loadLessonById, saveLesson } from "./lesson";
 import { isSelfTalk, textFlaws, type TextFlaw } from "./partChecks";
@@ -749,6 +750,8 @@ const OWNED_HEADINGS = 6;
 /** Material a section rewrite keeps room for before it shortens the part it sends. */
 const SECTION_MATERIAL_CHARS = 4_000;
 const ABOUT_CHARS = 200;
+/** Longest list of a topic's ideas sent with a lesson of one part. */
+const COVERS_CHARS = 600;
 
 /** The plan's word for a part with its number, such as "Parte 3", for job titles. */
 export function partLabel(language: string, position: number): string {
@@ -1024,6 +1027,8 @@ function fittedMaterial(
 
 export type PartRequestInput = {
   topic: string;
+  /** The ideas the topic's description lists. Only a lesson of one part is told them: a longer one has its outline. */
+  covers?: readonly string[];
   outline: Outline;
   part: OutlinePart;
   /** The headings of each written part, by position. */
@@ -1057,7 +1062,9 @@ export function partRequest(input: PartRequestInput): string {
   const place =
     part.kind === "recap"
       ? `This is the recap part, after the ${teaching} parts: recap the whole topic from what the parts teach.`
-      : `Part ${part.position} of ${teaching}.`;
+      : teaching === 1
+        ? `Part 1 of 1: the lesson has one part, and it teaches the whole topic.${input.covers?.length ? ` The ideas it must teach: ${cutText(input.covers.join("; "), COVERS_CHARS)}.` : ""}`
+        : `Part ${part.position} of ${teaching}.`;
   const plan = outline.parts
     .map((entry) => {
       const marks = [
@@ -1208,13 +1215,16 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
   const target = db
     .prepare("SELECT id, body_json AS body FROM items WHERE plan_id = ? AND kind = 'lesson' AND json_extract(body_json, '$.cacheKey') = ?")
     .get(input.planId, key) as { id: string; body: string } | undefined;
-  const topic = db.prepare("SELECT title FROM topics WHERE id = ?").pluck().get(input.topicId) as string;
+  const { title: topic, tree } = db.prepare("SELECT title, tree_json AS tree FROM topics WHERE id = ?").get(input.topicId) as {
+    title: string;
+    tree: string | null;
+  };
   const headings = otherHeadings(db, outline, part);
   // A session keeps the system prompt it was opened under: one asked under another, such as a part at another level, starts a new one.
   const system = [lessonSystem(context, grounded, drawer?.kinds ?? [], "lesson.part"), interestsLine(db)]
     .filter(Boolean)
     .join("\n");
-  const base = { topic, outline, part, headings, owned: ownedHeadings(db, input.topicId, outline, part), passages };
+  const base = { topic, covers: topicTree(tree).subtopics, outline, part, headings, owned: ownedHeadings(db, input.topicId, outline, part), passages };
   // The lesson as the messages below describe it, which is what the session knows once this part is in it.
   const known = lessonEntries(db, outline);
   // A session that holds the lesson as it is now needs only the part's place and material; one that does not is told

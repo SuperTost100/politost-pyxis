@@ -221,9 +221,13 @@
   border-radius: var(--radius-md);
 }
 
-/* The end of the part: what it taught, then Continua, Scegli altro and Per oggi basta. */
+/* The end of the part: what it taught, then Continua, Scegli altro and Per oggi basta. Beside an open source the column is
+   narrow: a long title is cut rather than widening the card, and the minutes, which the list of parts also says, leave it
+   their room. */
 .px-part-foot {
+  container-type: inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-top: var(--space-8);
   padding: 24px 26px;
@@ -254,6 +258,11 @@
   margin-top: 8px;
 }
 
+.px-part-continue {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .px-part-continue .px-btn {
   max-width: 100%;
 }
@@ -272,6 +281,11 @@
 .px-part-continue-minutes {
   margin-left: 10px;
   font-weight: 400;
+}
+@container (max-width: 260px) {
+  .px-part-continue-minutes {
+    display: none;
+  }
 }
 
 /* "Scegli altro" is quiet: a text button that keeps a soft ground while its menu is open. */
