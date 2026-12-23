@@ -49,9 +49,10 @@
 !macro customUnInstall
   !insertmacro pyxisRemoveInstallerCopy
   ${if} $pyxisDeleteData == "yes"
-    ClearErrors
-    RMDir /r "$APPDATA\politost-pyxis"
-    ${if} ${Errors}
+    ; Not RMDir /r, which goes through a linked folder and deletes the files on its other side. rd removes only the link.
+    nsExec::Exec '"$SYSDIR\cmd.exe" /d /c rd /s /q "$APPDATA\politost-pyxis"'
+    Pop $R0
+    ${if} ${FileExists} "$APPDATA\politost-pyxis\*.*"
       ${if} $LANGUAGE == 1040
         MessageBox MB_OK|MB_ICONEXCLAMATION "Alcuni dati di studio sono ancora in $APPDATA\politost-pyxis, perché un altro programma li sta usando. Puoi eliminare tu la cartella."
       ${else}
