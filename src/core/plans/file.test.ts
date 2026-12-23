@@ -1851,6 +1851,69 @@ describe("import lookups stay linear in a large file", () => {
   }, 20_000);
 });
 
+describe("a source shared with its file arrives with its text", () => {
+  /** A file read twice: one passage of the reading in use is cited by the topic, the other source by nothing. */
+  function sharedPlan() {
+    const workspace = tempDir("pyxis-source-text-");
+    const db = openDatabase(":memory:");
+    const cited = putBlob(workspace, Buffer.from("cited"), "text/plain", "txt");
+    const uncited = putBlob(workspace, Buffer.from("uncited"), "text/plain", "txt");
+    db.exec(`
+      INSERT INTO plans (id,title,status,created_at,updated_at) VALUES ('plan','Fisica','ready',1,1);
+      INSERT INTO topics (id,plan_id,title,position,created_at) VALUES ('topic','plan','Moti',0,1);
+      INSERT INTO sources (id,title,kind,status,created_at,updated_at,blob_sha,mime) VALUES
+        ('a','Dispensa','text','ready',1,1,'${cited}','text/plain'),
+        ('b','Appunti','text','ready',1,1,'${uncited}','text/plain'),
+        ('other','Altro esame','text','ready',1,1,'${uncited}','text/plain');
+      INSERT INTO plan_sources (plan_id,source_id) VALUES ('plan','a'),('plan','b');
+      INSERT INTO source_documents (id,source_id,version,tree_json,created_at) VALUES
+        ('a1','a',1,'{"kind":"text"}',1),('a2','a',2,'{"kind":"text"}',2),('b1','b',1,'{"kind":"text"}',1),('o1','other',1,'{"kind":"text"}',1);
+      INSERT INTO passages (id,source_id,document_id,version,text,created_at) VALUES
+        ('p-old','a','a1',1,'Vecchia lettura.',1),
+        ('p-cited','a','a2',2,'Il lavoro vale F per s.',2),
+        ('p-rest','a','a2',2,'La potenza è lavoro nel tempo.',2),
+        ('p-b1','b','b1',1,'Primo appunto.',1),
+        ('p-b2','b','b1',1,'Secondo appunto.',1),
+        ('p-other','other','o1',1,'Di un altro esame.',1);
+      INSERT INTO topic_passages (topic_id,passage_id) VALUES ('topic','p-cited');
+    `);
+    return { db, workspace };
+  }
+  const texts = (db: ReturnType<typeof openDatabase>) =>
+    db
+      .prepare("SELECT s.title, p.text FROM passages p JOIN sources s ON s.id = p.source_id ORDER BY s.title, p.text")
+      .all();
+
+  it("carries every passage of the reading in use, cited or not, and nothing from another exam", () => {
+    const { db, workspace } = sharedPlan();
+    const file = planFileSchema.parse(JSON.parse(JSON.stringify(exportPlan(db, "plan", { embed: true, workspace }))));
+    const fresh = openDatabase(":memory:");
+    const copy = importPlan(fresh, file, 10, tempDir("pyxis-source-text-"));
+    expect(texts(fresh)).toEqual([
+      { title: "Appunti", text: "Primo appunto." },
+      { title: "Appunti", text: "Secondo appunto." },
+      { title: "Dispensa", text: "Il lavoro vale F per s." },
+      { title: "Dispensa", text: "La potenza è lavoro nel tempo." },
+    ]);
+    // The added text is cited by nothing in the copy either.
+    expect(
+      fresh
+        .prepare("SELECT p.text FROM topic_passages tp JOIN passages p ON p.id = tp.passage_id JOIN topics t ON t.id = tp.topic_id WHERE t.plan_id = ?")
+        .all(copy),
+    ).toEqual([{ text: "Il lavoro vale F per s." }]);
+  });
+
+  it("keeps to the cited passages when the file does not travel", () => {
+    const { db, workspace } = sharedPlan();
+    expect(exportPlan(db, "plan", { workspace }).passages!.map((p) => p.id)).toEqual(["p-cited"]);
+    rmSync(readBlob(workspace, exportPlan(db, "plan", { workspace }).sources!.find((s) => s.title === "Appunti")!.sha!).file);
+    const file = exportPlan(db, "plan", { embed: true, workspace });
+    expect(file.sources!.filter((s) => s.data).map((s) => s.title)).toEqual(["Dispensa"]);
+    expect(file.passages!.map((p) => p.id)).toEqual(["p-cited", "p-rest"]);
+    expect(file.documents!.map((d) => d.id)).toEqual(["a2"]);
+  });
+});
+
 describe("an imported document keeps its original file's identity (PLAN-13)", () => {
   const body = Buffer.from("original pdf bytes");
   const original = createHash("sha256").update(body).digest("hex");
