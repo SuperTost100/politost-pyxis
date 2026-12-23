@@ -70,10 +70,17 @@ html:has(.px-print-body) {
 .px-print-document tr {
   break-inside: avoid;
 }
-.px-print-document blockquote {
+.px-print-document blockquote:not(.px-box) {
   border-left: 2pt solid #bac4d1;
   padding-left: 12pt;
   margin-left: 0;
+}
+/* A book's box keeps its ground on paper, and its first line stays with the text under it. */
+.px-print-document .px-box {
+  print-color-adjust: exact;
+}
+.px-print-document .px-box-head {
+  break-after: avoid;
 }
 .px-print-document pre {
   white-space: pre-wrap;

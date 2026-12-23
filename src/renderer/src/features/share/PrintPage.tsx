@@ -1,8 +1,10 @@
 import { isValidElement, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { normalizeMathDelimiters } from "../../../../shared/math-delimiters";
+import { rehypeBoxes } from "../../markdown/boxes";
 import { rehypePlugins, remarkPlugins } from "../../markdown/plugins";
 import { CHART_FENCE } from "../../../../shared/chat-blocks";
+import { BoxHead } from "../../components/BookBox";
 import { ChartBlock } from "../../components/ChartBlock";
 import "./PrintPage.css";
 
@@ -28,6 +30,8 @@ function MapFigure({ svg }: { svg: string }) {
     </>
   );
 }
+
+const printRehypePlugins = [...rehypePlugins, rehypeBoxes];
 
 export function PrintPage() {
   const [markdown, setMarkdown] = useState<string | null>(null);
@@ -71,8 +75,9 @@ export function PrintPage() {
       <ReactMarkdown
         skipHtml
         remarkPlugins={remarkPlugins}
-        rehypePlugins={rehypePlugins}
+        rehypePlugins={printRehypePlugins}
         components={{
+          header: BoxHead,
           img: ({ alt }) => <span>{alt ?? ""}</span>,
           // A chat's chart block, which the PDF export keeps for this page to draw.
           pre: ({ children, node: _node, ...rest }) => {

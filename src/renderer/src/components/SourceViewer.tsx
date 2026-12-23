@@ -3,7 +3,7 @@ import type { MenuProps } from "antd";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { bookBoxes } from "@shared/book-boxes";
+import { numberedBoxes } from "@shared/book-boxes";
 import { topicTitle } from "@shared/book-text";
 import { spokenText } from "@shared/spoken-math";
 import { bookErrorKey } from "../lib/bookErrors";
@@ -264,7 +264,8 @@ function SourceBody({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!plan.unit || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target as HTMLElement;
-    if (target.closest("input, textarea, select, [contenteditable='true'], .px-item-menu")) return;
+    // A formula takes the focus only when it scrolls sideways (`fitWideFormulas`), and then the arrows scroll it.
+    if (target.closest("input, textarea, select, [contenteditable='true'], .px-item-menu, .katex-display")) return;
     const step = pageKey(event.key);
     if (step === null) return;
     // Home and End scroll text; they turn pages only on the paging row.
@@ -565,17 +566,17 @@ function TextView({
         return (await invoke("sources.bookChapter", { id: bookId, chapter: page, package: bookPackage })).map((row) => ({ ...row, current: false }));
       if (plan.unit === "page" || plan.unit === "slide") {
         const lines = await invoke("sources.panelPage", { sourceId: passageId ? undefined : source.sourceId, passageId, unit: plan.unit, n: page });
-        return lines.map((line) => ({ id: line.id, text: line.text, current: line.current }));
+        return lines.map((line) => ({ id: line.id, text: line.text, boxes: undefined, current: line.current }));
       }
       // The cited chapter of a free book, or the version the citation came from, as before; the whole text otherwise.
       if (passageId && (source.changed || (plan.unit === "chapter" && page === plan.start)))
-        return (await invoke("sources.passage", { passageId })).map((row) => ({ id: row.id, text: row.text, current: row.current }));
+        return (await invoke("sources.passage", { passageId })).map((row) => ({ id: row.id, text: row.text, boxes: row.boxes, current: row.current }));
       const all = await invoke("sources.chapter", {
         sourceId: source.sourceId,
         chapter: plan.unit === "chapter" ? page : (location.chapter ?? 0),
         paragraph: location.paragraph,
       });
-      return all.map((row) => ({ id: row.id, text: row.text, current: row.current || row.id === passageId }));
+      return all.map((row) => ({ id: row.id, text: row.text, boxes: row.boxes, current: row.current || row.id === passageId }));
     },
   });
   // The book was updated while it was open and its old version can no longer be read: the chapters are listed again from the
@@ -600,7 +601,7 @@ function TextView({
           className={row.current ? "source-viewer-paragraph is-current" : "source-viewer-paragraph"}
           aria-label={row.current ? t("sources.viewer.cited") : spokenText(topicTitle(row.text, 70)) || undefined}
         >
-          {markdown ? <markdown.MarkdownView>{plan.unit === "chapter" ? bookBoxes(row.text) : row.text}</markdown.MarkdownView> : null}
+          {markdown ? <markdown.MarkdownView>{plan.unit === "chapter" ? numberedBoxes(row.text, row.boxes) : row.text}</markdown.MarkdownView> : null}
         </section>
       ))}
     </div>
