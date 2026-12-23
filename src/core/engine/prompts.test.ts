@@ -41,9 +41,9 @@ describe("prompt templates", () => {
   it("bumps the version of every template whose wording changed", () => {
     // Smart text: lessons teach with inline blocks and [Pn] citations for the sources row. smart-2 adds the pyxis-figure
     // block. smart-3 and intro 4: a check's explanation shows after a wrong pick too, so it never calls the other
-    // options correct. smart-4 asks for about 6 sections and at most 6 quick checks. intro 5 and quiz-7 never name an
+    // options correct. smart-4 asks for about 6 sections and at most 6 quick checks. smart-5 and chat.tutor 25 ask a figure's caption to say what to notice. intro 5 and quiz-7 never name an
     // option by its letter or position, since the app reorders them.
-    expect(loadTemplate("lesson.write").version).toBe("smart-4");
+    expect(loadTemplate("lesson.write").version).toBe("smart-5");
     expect(loadTemplate("lesson.write").body).toContain("about 6 sections (5 to 7)");
     expect(loadTemplate("lesson.write").body).toContain("never more than 6 in the whole lesson");
     expect(loadTemplate("plan.intro").version).toBe("5");
@@ -68,7 +68,7 @@ describe("prompt templates", () => {
     // Version 19 has the model give create_quiz the kinds of question the student named, and write the sentence after a
     // map or a quiz so that it holds when the build fails. Version 20 keeps a practice question from naming an option by
     // its letter or position, and version 21 has the model give create_quiz how many questions of each kind.
-    expect(loadTemplate("chat.tutor").version).toBe("21");
+    expect(loadTemplate("chat.tutor").version).toBe("25");
     expect(loadTemplate("chat.tutor").body).toContain("Never ask the student for today's date or the exam's date");
     expect(loadTemplate("chat.tutor").body).toContain("Read the cards before you propose to rewrite or delete cards you have not read");
     expect(loadTemplate("chat.tutor").body).toContain("point them to the Settings path named in the context block");

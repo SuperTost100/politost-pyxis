@@ -197,4 +197,10 @@ describe("a recorded lesson part's review", () => {
     expect((await run(review as never)).structured).toEqual({ defects: [] });
     expect(Date.now() - started).toBeLessThan(1_000);
   });
+
+  it("answers with the recording's own review when it has one", async () => {
+    const lessonReview = { defects: [{ kind: "wrong", quote: "Due più due fa cinque.", replacement: "Due più due fa quattro." }] };
+    const run = recordedPlanRun(JSON.stringify({ lessonReview }));
+    expect((await run(review as never)).structured).toEqual(lessonReview);
+  });
 });

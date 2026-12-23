@@ -1,5 +1,5 @@
 ---
-version: 21
+version: 25
 schema: none
 feature: chat
 ---

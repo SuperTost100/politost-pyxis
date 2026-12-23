@@ -88,13 +88,21 @@ const insideBlock = (text: string, at: number) => text.slice(0, at).split("```")
 const after = (quote: string, added: string) =>
   `${quote.trimEnd()} ${(added.startsWith(quote) ? added.slice(quote.length) : added).trim()}`;
 
-/** A string as it is written inside a JSON string: backslashes doubled, quote marks and line breaks escaped. */
-const inJson = (text: string) => JSON.stringify(text).slice(1, -1);
+/**
+ * The ways a copied text can stand in the part: as given; as it is written inside a JSON string, with backslashes
+ * doubled and quote marks and line breaks escaped; and as whole JSON, quote marks included, with only the backslashes
+ * doubled.
+ */
+const WRITINGS: ReadonlyArray<(text: string) => string> = [
+  (text) => text,
+  (text) => JSON.stringify(text).slice(1, -1),
+  (text) => text.replace(/\\/g, "\\\\"),
+];
 
 /**
  * Applies the reviewer's defects to `text`, in order, at most `REVIEW_DEFECTS`. A quote is looked for as given and,
- * when that fails, as it reads inside a block's JSON (a reviewer often unescapes what it copies from a block), with its
- * replacement escaped the same way. Each replacement is kept only when `accept` still takes the patched text, so one
+ * when that fails, as it reads inside a block's JSON (a reviewer often unescapes what it copies from a block, and the
+ * reply's own LaTeX repair does too), with its replacement written the same way. Each replacement is kept only when `accept` still takes the patched text, so one
  * bad patch does not cost the others. A skill to add goes in after its quote, which stays.
  */
 export function applyDefects(
@@ -104,15 +112,14 @@ export function applyDefects(
 ): { text: string; listed: Array<Defect & { status: PatchStatus }> } {
   let current = text;
   const listed = reply.defects.slice(0, REVIEW_DEFECTS).map((defect) => {
-    const plain = onlyAt(current, defect.quote);
-    const escaped = plain === null ? onlyAt(current, inJson(defect.quote)) : null;
-    if (plain === null && escaped === null) return { ...defect, status: "not-found" as const };
     const adds = defect.kind === "untaught-skill";
+    const written = WRITINGS.find((write) => onlyAt(current, write(defect.quote)) !== null);
+    if (!written) return { ...defect, status: "not-found" as const };
+    const quote = written(defect.quote);
+    const at = onlyAt(current, quote)!;
     // A skill to add belongs in the text, never inside a block's JSON.
-    if (adds && (plain === null || insideBlock(current, plain))) return { ...defect, status: "not-found" as const };
-    const fresh = adds ? after(defect.quote, defect.replacement) : defect.replacement;
-    const [at, quote, replacement] =
-      plain !== null ? [plain, defect.quote, fresh] : [escaped!, inJson(defect.quote), inJson(fresh)];
+    if (adds && insideBlock(current, at)) return { ...defect, status: "not-found" as const };
+    const replacement = written(adds ? after(defect.quote, defect.replacement) : defect.replacement);
     const patched = `${current.slice(0, at)}${replacement}${current.slice(at + quote.length)}`;
     if (!accept(patched)) return { ...defect, status: "refused" as const };
     current = patched;

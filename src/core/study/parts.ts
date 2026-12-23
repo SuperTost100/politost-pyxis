@@ -1289,15 +1289,18 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
         signal: input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(REVIEW_MS)]) : AbortSignal.timeout(REVIEW_MS),
         schema: reviewReply,
         // The parts are written at low effort with no planning, so this call, made while the student reads the part before,
-        // is where the thinking goes: at the chosen effort it left no major error in nine lessons, at low effort four.
+        // is where the thinking goes: at the chosen effort it left two major errors in two runs of nine lessons, at low effort
+        // four in one.
         system: reviewSystem(context.language),
         prompt: reviewPrompt(topic, outline, part, shaped, passages),
       });
       const asWritten = shaped;
-      // A correction must leave a part `partShape` takes as it took the part, with its question and its takeaway.
+      const blocks = (text: string) => parseSmartText(text).filter((segment) => segment.type === "block").length;
+      // A correction must leave a part `partShape` takes as it took the part, with its question, its takeaway and every
+      // block it had: a block whose JSON no longer reads is dropped from the page without a word.
       const check = (text: string) => {
         const checked = partShape(text, { kind: part.kind, headings: [...headings.values()].flat(), last: lenient, reviewed });
-        return checked.ok && checked.flaws.length <= asWritten.flaws.length && (checked.question || !asWritten.question) && (checked.summary !== null || asWritten.summary === null)
+        return checked.ok && checked.flaws.length <= asWritten.flaws.length && (checked.question || !asWritten.question) && (checked.summary !== null || asWritten.summary === null) && blocks(checked.markdown) >= blocks(asWritten.markdown)
           ? checked
           : null;
       };

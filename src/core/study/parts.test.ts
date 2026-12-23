@@ -39,7 +39,7 @@ import {
   type PlannedPart,
 } from "./parts";
 import { partOfText } from "./partText";
-import type { PartReview } from "./partReview";
+import { applyDefects, type PartReview } from "./partReview";
 
 /** Passages of `sizes` characters each, under the given headings (null for none), all from one file unless `files` says. */
 function passages(
@@ -1709,6 +1709,28 @@ describe("the review pass", () => {
     expect(tool.calls[4]!.followUp).toContain("Earlier in this conversation you wrote parts of this lesson.");
     expect(reports[2]).toMatchObject({ ran: true, listed: [] });
     expect(body(next, 3)).toContain(opening);
+    db.close();
+  });
+
+  it("corrects a whole string of a block whose LaTeX lost its doubled backslashes on the way back", () => {
+    const text = 'Testo.\n\n```pyxis-check\n{"question": "Q?", "options": ["$\\\\frac{1}{2}$", "b"], "answer": 0}\n```';
+    const reply = { defects: [{ kind: "wrong" as const, quote: '["$\\frac{1}{2}$", "b"]', replacement: '["$\\frac{1}{3}$", "b"]' }] };
+    const patched = applyDefects(text, reply, () => true);
+    expect(patched.listed[0]!.status).toBe("applied");
+    expect(patched.text).toContain('["$\\\\frac{1}{3}$", "b"]');
+  });
+
+  it("refuses a correction that would make an exercise of the part disappear", async () => {
+    const exercise = '```pyxis-try\n{"prompt": "Calcola $x$.", "hint": "Isola $x$.", "steps": ["Dividi per due."], "answer": "3"}\n```';
+    const { db, write, reports, body } = await lesson(
+      partText("1"),
+      partText("2").replace(opening, `${opening}\n\n${exercise}`),
+      { defects: [defect('"answer": "3"', '"answer": "3')] },
+    );
+    await write(1);
+    const outline = await write(2);
+    expect(reports[1]!.listed.map((listed) => listed.status)).toEqual(["refused"]);
+    expect(body(outline, 2)).toContain('"answer": "3"}');
     db.close();
   });
 
