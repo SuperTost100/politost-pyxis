@@ -24,6 +24,9 @@ files:
   - "!**/node_modules/{protobufjs,flatbuffers,guid-typescript,long,platform}/**"
   - "!**/node_modules/@huggingface/transformers/dist/!(transformers.node.mjs)"
   - "!**/node_modules/@huggingface/transformers/src/**"
+  # Only onnxruntime-node's install script loads tar, to unpack CUDA libraries. These five are tar's own dependencies.
+  - "!**/node_modules/{tar,chownr,minipass,minizlib,yallist}/**"
+  - "!**/node_modules/@isaacs/fs-minipass/**"
   # HEIC decoding imports libheif-js/wasm-bundle.js, which requires only libheif-wasm/libheif-bundle.js.
   - "!**/node_modules/libheif-js/libheif/**"
   - "!**/node_modules/libheif-js/libheif-wasm/{libheif.js,libheif.wasm,libheif-bundle.mjs}"

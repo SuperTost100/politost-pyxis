@@ -79,7 +79,7 @@ function seed(db: DatabaseSync, doneAt: number) {
 }
 
 function withDb(userData: string, run: (db: DatabaseSync) => void) {
-  const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"));
+  const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
   try {
     run(db);
   } finally {

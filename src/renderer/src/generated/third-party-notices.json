@@ -2395,12 +2395,12 @@
   },
   {
     "name": "cli-funnel",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "license": "MIT",
     "texts": [
       {
         "file": "LICENSE",
-        "text": "Source: https://raw.githubusercontent.com/SuperTost100/cli-funnel/3fe7e1eee09c0bdc837fe69c3f63a10449512033/LICENSE\nSHA-256: 9388c0c8e9a16013ddb24abccf14464ba93da95689c501c20fe2e2213c53a25e\n\nMIT License\n\nCopyright (c) 2026 cli-funnel contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
+        "text": "Source: https://raw.githubusercontent.com/SuperTost100/cli-funnel/fe4d0d740df36383c985aba5892bf041ba54e2a9/LICENSE\nSHA-256: 9388c0c8e9a16013ddb24abccf14464ba93da95689c501c20fe2e2213c53a25e\n\nMIT License\n\nCopyright (c) 2026 cli-funnel contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
       }
     ]
   },
@@ -3223,7 +3223,7 @@
   },
   {
     "name": "i18next",
-    "version": "27.2.15",
+    "version": "27.2.16",
     "license": "MIT",
     "texts": [
       {
@@ -3267,7 +3267,7 @@
   },
   {
     "name": "inline-style-parser",
-    "version": "0.2.9",
+    "version": "0.2.10",
     "license": "MIT",
     "texts": [
       {
@@ -3525,7 +3525,7 @@
   },
   {
     "name": "lucide-react",
-    "version": "1.94.0",
+    "version": "1.96.0",
     "license": "ISC",
     "texts": [
       {
@@ -3547,7 +3547,7 @@
   },
   {
     "name": "markdown-it",
-    "version": "15.1.1",
+    "version": "15.2.1",
     "license": "MIT",
     "texts": [
       {
@@ -4991,7 +4991,7 @@
   },
   {
     "name": "style-to-object",
-    "version": "2.0.2",
+    "version": "2.0.3",
     "license": "MIT",
     "texts": [
       {
@@ -5177,7 +5177,7 @@
   },
   {
     "name": "underscore",
-    "version": "1.13.8",
+    "version": "1.13.9",
     "license": "MIT",
     "texts": [
       {
@@ -5430,7 +5430,7 @@
   },
   {
     "name": "zustand",
-    "version": "5.1.0",
+    "version": "5.1.1",
     "license": "MIT",
     "texts": [
       {

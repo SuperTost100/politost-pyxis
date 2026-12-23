@@ -40,7 +40,7 @@ test("Esami lists each exam with its rings, date and next step, the due flashcar
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
     await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
-    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"));
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     opened = db;
     seed(db);
     await page.evaluate(() => localStorage.setItem("pyxis.lang", "en"));
@@ -162,7 +162,7 @@ test("the due line counts the flashcards with no exam, with exams or without any
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
     await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
-    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"));
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     opened = db;
     seedSubjects(db, [{ id: "phys", name: "Fisica I" }]);
     db.exec(`INSERT INTO cards(id,subject_id,front,back,created_at) VALUES

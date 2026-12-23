@@ -89,7 +89,7 @@ test("the exam page shows its rings, Adesso, the path and its sections, and reac
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
     await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
-    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"));
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     seed(db);
     db.close();
     await page.evaluate(() => localStorage.setItem("pyxis.lang", "en"));
@@ -165,7 +165,7 @@ test("the exam page shows its rings, Adesso, the path and its sections, and reac
     await expect(path.getByText(/^Written$/)).toBeVisible();
 
     // A finished simulation shows its score and reopens its graded attempt; only Redo starts another.
-    const finished = new DatabaseSync(join(userData, "workspace", "pyxis.db"));
+    const finished = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     const handedIn = Date.now() - 60_000;
     finished
       .prepare("INSERT INTO items(id,plan_id,kind,body_json,grounding,created_at) VALUES('i-sim','p-fis','simulation',?,'sources',?)")
@@ -409,7 +409,7 @@ test("the exam page keeps its path readable in the smallest window, at 200% zoom
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
     await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
-    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"));
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     seed(db, [
       { id: "t-vec", title: "Misure e vettori" },
       { id: "t-kin", title: "Cinematica: moto rettilineo" },
@@ -475,7 +475,7 @@ test("Adesso and Percorso stay the same distance apart whatever the exam has and
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
     await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
-    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"));
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     const materials = ["Bramanti Pagani Salsa", "Esercitazione 3 soluzioni", "IMG_2041", "Lezione 06 slide", "appunti_analisi", "Temi d'esame"].map(
       (title, index) => {
         seedSource(db, { id: `gap-s${index}`, kind: "smartbook", title });
