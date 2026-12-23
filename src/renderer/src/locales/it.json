@@ -1405,7 +1405,7 @@
     "levels_other": "Mostro {{count}} livelli su {{total}}",
     "concepts_one": "{{count}} concetto",
     "concepts_other": "{{count}} concetti",
-    "conceptsAt": "{{concepts}} al {{zoom}}%",
+    "conceptsAt": "{{concepts}}, zoom {{zoom}}%",
     "openAll": "Apri tutto",
     "readable": "Torna alla vista leggibile",
     "export": "Esporta",

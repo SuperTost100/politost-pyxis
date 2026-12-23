@@ -833,7 +833,7 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
     // "Apri tutto" shows all of it at the zoom that takes, and the same line leads back to the readable view.
     await openAll(page);
     await expect(nodes).toHaveCount(big.nodes.length);
-    await expect(line).toHaveText(/^41 concetti al \d+%Torna alla vista leggibile$/);
+    await expect(line).toHaveText(/^41 concetti, zoom \d+%Torna alla vista leggibile$/);
     expect(await outOfSight(page)).toEqual([]);
     await line.getByRole("button", { name: "Torna alla vista leggibile" }).click();
     await mapAtRest(page);

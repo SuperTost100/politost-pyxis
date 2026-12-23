@@ -607,16 +607,17 @@ export function MapPage() {
   const announce = useRef(false);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const working = (!graph || fresh) && (building || starting || busy);
-  // While Pyxis works in the canvas's place the canvas is gone; the one drawn when it comes back, with the same map or a
-  // new one, opens on the whole map again instead of at the corner of an empty view.
+  // While Pyxis works in the canvas's place, or a request that found nothing shows there, the canvas is gone; the one
+  // drawn when it comes back, with the same map or a new one, works out its opening view again instead of staying hidden.
+  const covered = working || nothingMatched;
   useEffect(() => {
-    if (!working) return;
+    if (!covered) return;
     setReady(undefined);
     setFold({ ids: new Set() });
     setOpening({ tight: false });
     setShownMap(undefined);
     viewed.current = "";
-  }, [working]);
+  }, [covered]);
   // A request whose job is gone (cleared from Attività, or from an older workspace) leaves the scope's normal view.
   useEffect(() => {
     if (reviewed && build.isSuccess && build.data === null) leaveRequest();
