@@ -22,8 +22,12 @@ import { MAX_SOURCE_BYTES } from "../../shared/source-types";
 import { hasBlob, putBlob, readBlob, removeBlob } from "../blobs";
 import { sha256 } from "../sources/quality";
 import { latestReview } from "../study/cards";
+import { cacheKey } from "../study/lesson";
+import { keyWording, liveOutline, passageKey } from "../study/parts";
 import { partTextSql } from "../study/partText";
 import { validateGraph, type ConceptGraph } from "../maps/graph";
+import { parseCollection, type StoredMap } from "../maps/store";
+import { figureImages } from "../../shared/smart-text";
 
 export type { PlanFile };
 
@@ -303,9 +307,9 @@ export function exportPlan(
           progress: (
             db
               .prepare(
-                // The answers to a lesson part's questions stay out with the part: without their item they would
-                // count as checks of no lesson, every one of them, in the importer's mastery. Every text of a part
-                // is a part's, also one written at a level the part no longer shows (`partTextSql`).
+                // The answers to a lesson part's questions travel with the part, in `lessons`: here, where the part is
+                // no item, they would count as checks of no lesson in the importer's mastery, in an older app too.
+                // Every text of a part is a part's, also one at a level the part no longer shows (`partTextSql`).
                 `SELECT kind, topic_id, item_id, payload_json, created_at FROM learning_events
                  WHERE plan_id = ?
                    AND (item_id IS NULL OR NOT EXISTS (SELECT 1 FROM items i JOIN lesson_parts lp ON ${partTextSql("lp", "i")}
@@ -555,8 +559,8 @@ function exportedPayload(
  * The items a file may carry. A review session is only the live queue. What the student's mistakes produced travels
  * only with progress: a gap drill (its explanation is written from their wrong answers) and a finished review
  * (submitted attempt), which then travels as a quiz so attempts and adopted questions have something to point at.
- * The parts of a lesson in parts stay out until the file format carries their outline: the importing app writes its own.
- * Every text of a part stays out, also one written at a level the part no longer shows (`partTextSql`).
+ * The parts of a lesson in parts are not items of the file: a finished lesson travels in `lessons` (`exportLessons`).
+ * Every text of a part is left out here, also one written at a level the part no longer shows (`partTextSql`).
  * Parameters: the progress flag twice.
  */
 const portableItems = `kind != 'review_session'
@@ -804,12 +808,168 @@ function cleanContent(value: unknown): unknown {
       .map(([key, item]) => [key, cleanContent(item)]),
   );
 }
+/**
+ * The plan's finished lessons in parts: each topic's live outline once every part of it is written. One still being
+ * written, or with a part that failed, stays out whole. A part travels at the level the student reads it at, with that
+ * text's citations and figures; what the student read and answered comes only with progress.
+ */
+function exportLessons(
+  db: Database.Database,
+  planId: string,
+  topicIndex: Map<string, number>,
+  progress: boolean,
+): NonNullable<PlanFile["lessons"]> {
+  const text = db.prepare("SELECT body_json, grounding, engine_provider, model_id FROM items WHERE id=?");
+  const linked = db
+    .prepare(
+      "SELECT ip.passage_id FROM item_passages ip JOIN passages p ON p.id=ip.passage_id WHERE ip.item_id=? ORDER BY p.created_at,p.id",
+    )
+    .pluck();
+  const answered = db.prepare(
+    "SELECT payload_json, created_at FROM learning_events WHERE item_id=? AND kind='answer_given' ORDER BY created_at,rowid",
+  );
+  const answersOf = (itemId: string) => {
+    const answers = new Map<string, NonNullable<NonNullable<PlanFile["lessons"]>[number]["parts"][number]["answers"]>[number]>();
+    for (const row of answered.all(itemId) as Array<{ payload_json: string; created_at: number }>) {
+      const { blockId, pick, shown, score } = JSON.parse(row.payload_json) as Record<string, unknown>;
+      if (typeof blockId !== "string" || typeof pick !== "number" || typeof score !== "number" || answers.has(blockId)) continue;
+      answers.set(blockId, { blockId, pick, ...(shown === true ? { shown } : {}), score, at: row.created_at });
+    }
+    return [...answers.values()];
+  };
+  return [...topicIndex].flatMap(([topicId, topic]) => {
+    const outline = liveOutline(db, topicId);
+    if (!outline || outline.planId !== planId || outline.parts.length === 0 || outline.parts.some((part) => !part.itemId))
+      return [];
+    return [
+      {
+        id: outline.id,
+        topic,
+        origin: outline.origin,
+        replaces: outline.replacesItemId,
+        parts: outline.parts.map((part) => {
+          const item = text.get(part.itemId) as {
+            body_json: string;
+            grounding: "sources" | "mixed" | "general" | null;
+            engine_provider: string | null;
+            model_id: string | null;
+          };
+          const body = JSON.parse(item.body_json) as {
+            markdown?: string;
+            passageIds?: string[];
+            figures?: unknown;
+            cacheKey?: string;
+          };
+          const figures = figureImages(body.figures);
+          const answers = progress ? answersOf(part.itemId!) : [];
+          return {
+            id: part.id,
+            kind: part.kind,
+            title: part.title,
+            about: part.about,
+            minutes: part.minutes,
+            summary: part.summary,
+            wording: keyWording(body.cacheKey) ?? null,
+            markdown: body.markdown ?? "",
+            ...(Object.keys(figures).length ? { figures } : {}),
+            passageIds: citationOrder(body.passageIds, linked.all(part.itemId) as string[]),
+            grounding: item.grounding,
+            provider: item.engine_provider,
+            model: item.model_id,
+            ...(progress && part.doneAt !== null ? { doneAt: part.doneAt } : {}),
+            ...(answers.length ? { answers } : {}),
+          };
+        }),
+      },
+    ];
+  });
+}
+
+/**
+ * The maps that belong to the exam: those of its topics, and of the maps made for its whole subject the ones that cite
+ * at least one passage of the exam's study material, or all of them when the subject has no other exam. An imported exam
+ * has no subject, so a subject's map travels on the topic that shares most of its passages (the first active topic when
+ * none does): the imported exam shows it there, in an older app too. It cites only the exam's own material, so no file
+ * of another exam or of the student's comes along. What the student asked for when the map was made stays out.
+ */
+function exportMaps(
+  db: Database.Database,
+  planId: string,
+  topicIndex: Map<string, number>,
+): NonNullable<PlanFile["maps"]> {
+  const stored = db.prepare("SELECT source_id FROM passages WHERE id=?");
+  const material = new Set(
+    db.prepare("SELECT source_id FROM plan_sources WHERE plan_id=? AND role='material'").pluck().all(planId) as string[],
+  );
+  const exists = (id: string) => stored.get(id) !== undefined;
+  const ofExam = (id: string) => {
+    const passage = stored.get(id) as { source_id: string | null } | undefined;
+    return passage?.source_id != null && material.has(passage.source_id);
+  };
+  const entry = (map: StoredMap, keep: (passageId: string) => boolean) => {
+    const cited = <T extends Pick<ConceptGraph, "nodes">>(part: T): T => ({
+      ...part,
+      nodes: part.nodes.map((node) => (node.sources ? { ...node, sources: node.sources.filter(keep) } : node)),
+    });
+    return {
+      id: map.id,
+      title: map.title,
+      passageIds: map.passageIds.filter(keep),
+      graph: {
+        ...cited(map.graph),
+        undo: map.graph.undo ? cited(map.graph.undo) : null,
+        ...(map.graph.redo ? { redo: cited(map.graph.redo) } : {}),
+      },
+      ...(map.provider ? { provider: map.provider } : {}),
+      ...(map.model ? { model: map.model } : {}),
+      ...(map.grounding ? { grounding: map.grounding } : {}),
+    };
+  };
+  type Row = { id: string; topic_id: string | null; graph_json: string; grounding: string | null };
+  const maps: NonNullable<PlanFile["maps"]> = (
+    db.prepare("SELECT id,topic_id,graph_json,grounding FROM maps WHERE plan_id=? ORDER BY created_at,id").all(planId) as Row[]
+  ).flatMap((row) => {
+    // The map of a topic deleted since shows nowhere, here or in the imported exam.
+    const topic = row.topic_id == null ? undefined : topicIndex.get(row.topic_id);
+    if (topic === undefined) return [];
+    return [{ id: row.id, topic, entries: parseCollection(row).maps.map((map) => entry(map, exists)) }];
+  });
+  const subject = db
+    .prepare(
+      `SELECT m.id,m.topic_id,m.graph_json,m.grounding,
+         EXISTS (SELECT 1 FROM plans other WHERE other.subject_id=p.subject_id AND other.id<>p.id) AS shared
+       FROM plans p JOIN maps m ON m.subject_id=p.subject_id AND m.plan_id IS NULL AND m.topic_id IS NULL WHERE p.id=?`,
+    )
+    .get(planId) as (Row & { shared: number }) | undefined;
+  if (!subject) return maps;
+  const topics = (
+    db.prepare("SELECT id FROM topics WHERE plan_id=? AND archived_at IS NULL ORDER BY position,id").pluck().all(planId) as string[]
+  ).map((id) => ({
+    index: topicIndex.get(id)!,
+    passages: new Set(db.prepare("SELECT passage_id FROM topic_passages WHERE topic_id=?").pluck().all(id) as string[]),
+  }));
+  if (!topics.length) return maps;
+  for (const map of parseCollection(subject).maps) {
+    const cited = new Set([...map.passageIds, ...map.graph.nodes.flatMap((node) => node.sources ?? [])].filter(ofExam));
+    if (subject.shared && cited.size === 0) continue;
+    const shared = topics.map((topic) => [...cited].filter((id) => topic.passages.has(id)).length);
+    const topic = topics[shared.indexOf(Math.max(...shared))]!.index;
+    // A topic keeps all its maps in one row, the only one its page reads.
+    const row = maps.find((one) => one.topic === topic);
+    if (row) row.entries.push(entry(map, ofExam));
+    else maps.push({ id: uuidv7(), topic, entries: [entry(map, ofExam)] });
+  }
+  return maps;
+}
+
 function exportContent(
   db: Database.Database,
   planId: string,
   topicIndex: Map<string, number>,
   progress: boolean,
 ) {
+  const lessons = exportLessons(db, planId, topicIndex, progress);
+  const maps = exportMaps(db, planId, topicIndex);
   const passages = db
     .prepare(
       `SELECT DISTINCT p.*,COALESCE(s.blob_sha,json_extract(sd.tree_json, '$.sourceSha')) AS blob_sha FROM passages p LEFT JOIN sources s ON s.id=p.source_id LEFT JOIN source_documents sd ON sd.id=p.document_id WHERE p.id IN (SELECT tp.passage_id FROM topic_passages tp JOIN topics t ON t.id=tp.topic_id WHERE t.plan_id=? UNION SELECT ip.passage_id FROM item_passages ip WHERE ip.item_id IN (SELECT id FROM items WHERE plan_id=? AND ${portableItems}) UNION SELECT passage_id FROM cards WHERE plan_id=? AND removed=0 AND passage_id IS NOT NULL) ORDER BY p.id`,
@@ -855,10 +1015,12 @@ function exportContent(
   }
   for (const row of db
     .prepare(
-      `SELECT body_json AS content FROM items WHERE plan_id=? AND ${portableItems} UNION ALL SELECT graph_json AS content FROM maps WHERE plan_id=?`,
+      `SELECT body_json AS content FROM items WHERE plan_id=? AND ${portableItems}`,
     )
-    .all(planId, progress ? 1 : 0, progress ? 1 : 0, planId) as { content: string }[])
+    .all(planId, progress ? 1 : 0, progress ? 1 : 0) as { content: string }[])
     citations(JSON.parse(row.content));
+  citations(lessons);
+  citations(maps);
   const citedExerciseIds = [...citedIds];
   // A generated exercise travels with the plan whose topic it was written for, whichever passages it cites now. Another
   // plan on the same book has its own, and their topic is not in this file. Book exercises go with the book.
@@ -985,44 +1147,6 @@ function exportContent(
       grounding: e.grounding,
     };
   });
-  const maps = (
-    db
-      .prepare(
-        "SELECT id,topic_id,graph_json FROM maps WHERE plan_id=? ORDER BY created_at,id",
-      )
-      .all(planId) as {
-      id: string;
-      topic_id: string | null;
-      graph_json: string;
-    }[]
-  ).map((row) => {
-    const value = JSON.parse(row.graph_json) as {
-      version?: number;
-      maps?: unknown[];
-      nodes?: { label: string; parent: string | null; sources?: string[] }[];
-    };
-    return {
-      id: row.id,
-      topic:
-        row.topic_id == null ? null : (topicIndex.get(row.topic_id) ?? null),
-      entries:
-        value.version === 1
-          ? (value.maps ?? [])
-          : [
-              {
-                id: row.id,
-                title:
-                  value.nodes?.find((n) => n.parent === null)?.label ?? "Map",
-                passageIds: [
-                  ...new Set(
-                    value.nodes?.flatMap((n) => n.sources ?? []) ?? [],
-                  ),
-                ],
-                graph: value,
-              },
-            ],
-    };
-  });
   return {
     passages: passages.map((p) => ({
       id: p.id,
@@ -1039,11 +1163,12 @@ function exportContent(
     })),
     documents,
     items,
+    ...(lessons.length ? { lessons } : {}),
     exercises,
     maps,
   } as Pick<
     PlanFile,
-    "passages" | "documents" | "items" | "exercises" | "maps"
+    "passages" | "documents" | "items" | "lessons" | "exercises" | "maps"
   >;
 }
 function importPortablePlan(
@@ -1086,7 +1211,7 @@ function importPortablePlan(
     );
   };
   if (file.exercises?.some(strayed)) {
-    const elsewhere = JSON.stringify([file.items, file.progress, file.maps, file.cards]);
+    const elsewhere = JSON.stringify([file.items, file.lessons, file.progress, file.maps, file.cards]);
     file = { ...file, exercises: file.exercises.filter((e) => !strayed(e) || elsewhere.includes(e.id)) };
   }
   const ids = new Map<string, string>();
@@ -1136,6 +1261,10 @@ function importPortablePlan(
   const gapIds = (file.gaps ?? []).map((g) => allocate(g.id));
   const attemptIds = (file.attempts ?? []).map((a) => allocate(a.id));
   const mapIds = inPart("maps", file.maps ?? [], (m) => allocate(m.id));
+  const lessonIds = (file.lessons ?? []).map((lesson) => ({
+    outline: allocate(lesson.id),
+    parts: lesson.parts.map((part) => ({ part: allocate(part.id), item: allocate(undefined) })),
+  }));
   const entryKeys = new Set<string>();
   for (const m of file.maps ?? []) {
     for (const entry of m.entries) {
@@ -1341,6 +1470,43 @@ function importPortablePlan(
     if ((i.kind === "lesson" || i.kind === "intro") && Array.isArray((body as { passageIds?: unknown }).passageIds))
       body = { ...(body as object), passageIds: citationOrder((body as { passageIds: string[] }).passageIds, passageIds) };
     return { ...i, topicId: topicRef(topicIds, i.topic), body, passageIds };
+  });
+  const lessons = (file.lessons ?? []).map((lesson, l) => {
+    const topicId = topicRef(topicIds, lesson.topic)!;
+    const old = lesson.replaces == null ? undefined : file.items?.find((item) => item.id === lesson.replaces);
+    if (lesson.replaces != null && (old?.kind !== "lesson" || old.topic !== lesson.topic))
+      throw new PlanFileError("bad-reference");
+    return {
+      ...lesson,
+      id: lessonIds[l]!.outline,
+      topicId,
+      replaces: ref(lesson.replaces),
+      parts: lesson.parts.map((part, p) => {
+        const made = lessonIds[l]!.parts[p]!;
+        const cited = listedOnce(part.passageIds).map((id) => checkedRef(id, passageKeys)!);
+        return {
+          ...part,
+          id: made.part,
+          itemId: made.item,
+          passageIds: cited,
+          doneAt: part.doneAt === undefined ? null : Math.min(part.doneAt, now),
+          answers: (part.answers ?? []).map((answer) => ({ ...answer, at: Math.min(answer.at, now) })),
+          body: {
+            // The part's own key, naming the level its text is at and nothing of the exporter's profile.
+            cacheKey: cacheKey({
+              kind: "lesson",
+              scopeId: made.part,
+              passageIds: cited,
+              promptVersion: `plan-file|${part.wording ?? ""}`,
+            }),
+            markdown: remap(part.markdown) as string,
+            passageIds: cited,
+            ...(part.figures ? { figures: part.figures } : {}),
+            summary: part.summary,
+          },
+        };
+      }),
+    };
   });
   const cards = file.cards.map((c) => ({
     ...c,
@@ -1591,7 +1757,8 @@ function importPortablePlan(
           p.documentId,
           p.version,
           p.text,
-          JSON.stringify(p.locator),
+          // A passage with no place has NULL here: the readers take a stored value for an object.
+          p.locator && typeof p.locator === "object" && !Array.isArray(p.locator) ? JSON.stringify(p.locator) : null,
           p.section,
           p.charStart,
           p.charEnd,
@@ -1661,6 +1828,55 @@ function importPortablePlan(
           .run(itemIds[i], id),
       );
     });
+    for (const lesson of lessons) {
+      const cited = lesson.parts.flatMap((part) => part.passageIds);
+      // No level is chosen on the outline: each part keeps the level it came at, and none is written again on opening.
+      db.prepare(
+        "INSERT INTO lesson_outlines(id,plan_id,topic_id,passage_key,origin,replaces_item_id,grounding,created_at) VALUES(?,?,?,?,?,?,?,?)",
+      ).run(
+        lesson.id,
+        planId,
+        lesson.topicId,
+        passageKey([...new Set(cited)]),
+        lesson.origin,
+        lesson.replaces,
+        cited.length ? "sources" : "general",
+        now,
+      );
+      lesson.parts.forEach((part, index) => {
+        db.prepare(
+          "INSERT INTO items(id,plan_id,topic_id,kind,body_json,engine_provider,model_id,prompt_template,grounding,created_at) VALUES(?,?,?,'lesson',?,?,?,'lesson.part',?,?)",
+        ).run(part.itemId, planId, lesson.topicId, JSON.stringify(part.body), part.provider, part.model, part.grounding, now);
+        for (const id of part.passageIds)
+          db.prepare("INSERT INTO item_passages(item_id,passage_id) VALUES(?,?)").run(part.itemId, id);
+        db.prepare(
+          "INSERT INTO lesson_parts(id,outline_id,position,kind,title,about,passage_ids_json,minutes,item_id,summary,done_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        ).run(
+          part.id,
+          lesson.id,
+          index + 1,
+          part.kind,
+          part.title,
+          part.about,
+          JSON.stringify(part.passageIds),
+          part.minutes,
+          part.itemId,
+          part.summary,
+          part.doneAt,
+        );
+        for (const { at, ...answer } of part.answers)
+          db.prepare(
+            "INSERT INTO learning_events(id,kind,plan_id,topic_id,item_id,payload_json,created_at) VALUES(?,'answer_given',?,?,?,?,?)",
+          ).run(
+            uuidv7(now + sequence++),
+            planId,
+            lesson.topicId,
+            part.itemId,
+            JSON.stringify({ ...answer, evidenceKind: "check" }),
+            at,
+          );
+      });
+    }
     gapRows.forEach((g, i) =>
       db
         .prepare(

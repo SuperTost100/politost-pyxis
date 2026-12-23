@@ -1662,7 +1662,7 @@
       "markdown": "Testo modificabile con formule e riferimenti alle fonti.",
       "anki": "Un mazzo per Anki con flashcard semplici e cloze.",
       "csv": "Flashcard in un file CSV per Anki o un foglio di calcolo.",
-      "pyxis": "Argomenti, lezioni, domande, flashcard e mappe in un esame importabile in Pyxis."
+      "pyxis": "Argomenti, lezioni scritte per intero, domande, flashcard e mappe in un esame importabile in Pyxis."
     }
   },
   "pastPapers": {

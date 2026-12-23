@@ -126,6 +126,56 @@ const portableItem = z
         });
   });
 
+/** The student's first answer to one question of a part. Written only with progress. */
+const partAnswer = z.object({
+  blockId: id,
+  pick: index,
+  /** The pick is an index into the options as shown; an older answer without it holds the model's own index. */
+  shown: z.boolean().optional(),
+  score: z.number().min(0).max(1),
+  at: index,
+});
+/**
+ * One written part of a lesson, its text included. Every field is named here, so nothing else of the exporter's rows (the
+ * lesson's cache key names their school and course) can travel with it.
+ */
+const lessonPart = z.object({
+  id,
+  kind: z.enum(["part", "recap"]),
+  title: z.string().max(500),
+  about: z.string().max(1000),
+  minutes: z.number().int().min(1).max(30),
+  summary: z.string().max(1000).nullable(),
+  /** The level the text was written at. */
+  wording: z.enum(["simple", "balanced", "technical"]).nullable(),
+  markdown: text,
+  figures: figureImagesSchema.optional(),
+  /** The passages the text was written from, in the order `[P1]`, `[P2]` name them. */
+  passageIds: z.array(id).max(10000),
+  grounding: z.enum(["sources", "mixed", "general"]).nullable(),
+  provider: z.string().max(100).nullable(),
+  model: z.string().max(200).nullable(),
+  doneAt: index.optional(),
+  answers: z
+    .array(partAnswer)
+    .max(100)
+    .refine((answers) => new Set(answers.map((answer) => answer.blockId)).size === answers.length, "One answer per question")
+    .optional(),
+});
+/** A topic's lesson written in parts, in reading order, the recap last. Only a lesson with every part written travels. */
+const lessonInParts = z.object({
+  id,
+  topic: index,
+  origin: z.enum(["model", "fallback", "single"]),
+  /** The lesson in `items` that this one rewrote. */
+  replaces: id.nullable().optional(),
+  parts: z
+    .array(lessonPart)
+    .min(1)
+    .max(50)
+    .refine((parts) => parts.every((part, i) => part.kind === "part" || (i > 0 && i === parts.length - 1)), "Recap out of place"),
+});
+
 /** The longest author name a file carries. */
 export const AUTHOR_MAX = 200;
 
@@ -254,6 +304,15 @@ export const planFileSchema = z.object({
     .max(100000)
     .optional(),
   items: z.array(portableItem).max(10000).optional(),
+  /**
+   * The lessons written in parts, at most one per topic. Optional and additive, so version 2 stays valid: an older app
+   * ignores the array and writes its own lesson, while parts among `items` would each show there as a lesson.
+   */
+  lessons: z
+    .array(lessonInParts)
+    .max(1000)
+    .refine((lessons) => new Set(lessons.map((lesson) => lesson.topic)).size === lessons.length, "One lesson per topic")
+    .optional(),
   maps: z
     .array(
       z.object({
