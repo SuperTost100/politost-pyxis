@@ -9,6 +9,7 @@ import type { Runner } from "../jobs/runner";
 import { aboutPlan } from "./jobAbout";
 import { putSetting } from "../settings";
 import { requireTopic } from "./openLesson";
+import { snappingPassageIds } from "./passageIds";
 
 const TEMPLATE = "cards.generate";
 /** Passages per call. The first call of each worker takes fewer, so the first cards show sooner. */
@@ -124,8 +125,8 @@ export function cardIssues(
 }
 
 /** Fronts the topic's cards have already, sent with each batch so a fact stated twice in the chapter gets one card. */
-const EXISTING_MAX = 50;
-const EXISTING_CHARS = 100;
+const EXISTING_MAX = 30;
+const EXISTING_CHARS = 80;
 
 function topicFronts(db: Database.Database, { planId, topicId }: Params): string[] {
   return (
@@ -295,7 +296,7 @@ export async function generateTopicCards(
           selection,
           // Cards restate what the passages say and code checks each one: where the model file says so, at low effort.
           lowEffort: "cards",
-          run,
+          run: snappingPassageIds(run, batch.map((row) => row.id)),
           signal,
           schema,
           system,

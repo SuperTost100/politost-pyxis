@@ -213,7 +213,7 @@ describe("knowledge gap misconceptions and drill", () => {
     expect(prompts[0]!.system).toContain("short paragraphs");
     expect(prompts[0]!.system).toContain("blank line");
     expect(prompts[0]!.system).toContain("LaTeX between $...$");
-    expect(prompts[0]!.system).toContain("under 140 words in all");
+    expect(prompts[0]!.system).toContain("three short paragraphs of at most 40 words each");
     // It names the student's own wrong step, shows it failing on a small case and gives the right steps.
     expect(prompts[0]!.system).toContain("the exact step or belief behind the student's own answer");
     expect(prompts[0]!.system).toContain("the smallest concrete case");

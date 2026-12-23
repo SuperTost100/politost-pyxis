@@ -11,6 +11,7 @@ import { retrieveWithModel } from "../sources/retrieve";
 import { cardIssues, cardOf, faces, norm } from "./cardsFromBook";
 import { withSources, type ProposedCard } from "./cardsFromText";
 import { requireTopic } from "./openLesson";
+import { snappingPassageIds } from "./passageIds";
 
 const TEMPLATE = "cards.subject";
 /** Fronts the subject has already, sent so the model writes new ones; the newest first, at most this many. */
@@ -192,7 +193,7 @@ export async function proposeSubjectCards(
   const result = await generate({
     selection,
     lowEffort: "cards",
-    run,
+    run: snappingPassageIds(run, passages.map((row) => row.id)),
     signal,
     schema,
     system: [

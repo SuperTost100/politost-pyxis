@@ -9,6 +9,7 @@ import type { Runner } from "../jobs/runner";
 import { aboutPlan } from "./jobAbout";
 import { generateQuiz, prepareQuiz, saveQuizSnapshot, type QuizSnapshot } from "./configuredQuiz";
 import { gapEvidence } from "./gapInsight";
+import { snappingPassageIds } from "./passageIds";
 import { startAttempt } from "./attempt";
 import { GAP_DRILL_QUESTIONS } from "../../shared/gap-drill";
 
@@ -144,11 +145,14 @@ export async function buildGapDrill(
   // The quiz builder owns the batch loop; the drill only adds its focus to the system text.
   const asking = generateQuiz(
     snapshot,
-    (turn) =>
-      run({
-        ...turn,
-        system: `${turn.system ?? ""}\n\n${drillSystem}\nFocus data: ${focus}`,
-      }),
+    snappingPassageIds(
+      (turn) =>
+        run({
+          ...turn,
+          system: `${turn.system ?? ""}\n\n${drillSystem}\nFocus data: ${focus}`,
+        }),
+      snapshot.passages.map((row) => row.id),
+    ),
     signal,
     checkpoint,
     undefined,

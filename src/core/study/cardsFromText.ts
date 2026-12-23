@@ -7,6 +7,7 @@ import { planLanguage, systemPrompt, templateVersion } from "../engine/prompts";
 import { selectionFor } from "../engine/selection";
 import { cardIssues, cardOf, faces, norm } from "./cardsFromBook";
 import { requireTopic } from "./openLesson";
+import { snappingPassageIds } from "./passageIds";
 
 const TEMPLATE = "cards.text";
 const MAX_CARDS = 8;
@@ -260,7 +261,7 @@ export async function proposeCards(
   const result = await generate({
     selection: selectionFor(db, "cards"),
     lowEffort: "cards",
-    run,
+    run: snappingPassageIds(run, passages.map((row) => row.id)),
     signal,
     schema,
     system: [
