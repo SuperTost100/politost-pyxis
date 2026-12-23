@@ -7,6 +7,7 @@ import { planLanguage, systemPrompt, templateVersion } from "../engine/prompts";
 import { selectionFor } from "../engine/selection";
 import { cardIssues, cardOf, faces, norm } from "./cardsFromBook";
 import { requireTopic } from "./openLesson";
+import { snappingPassageIds } from "./passageIds";
 
 const TEMPLATE = "cards.text";
 const MAX_CARDS = 8;
@@ -178,8 +179,7 @@ function closestPassages(text: string, passages: Passage[]): Passage[] {
   return scored.length ? scored : passages.slice(0, PASSAGES_MAX);
 }
 
-function proposalSchema(passages: Passage[], text: string) {
-  const known = new Set(passages.map((row) => row.id));
+function proposalSchema(text: string) {
   return z
     .object({
       cards: z.array(cardOf(z.string().nullable())).min(1).max(MAX_CARDS),
@@ -189,8 +189,6 @@ function proposalSchema(passages: Passage[], text: string) {
       value.cards.forEach((row, i) => {
         const issue = (message: string) =>
           ctx.addIssue({ code: "custom", message, path: ["cards", i] });
-        if (row.passageId !== null && !known.has(row.passageId))
-          issue("Unknown passage ID");
         for (const message of cardIssues(row, seen, text, "text")) issue(message);
       });
     });
@@ -255,10 +253,11 @@ export async function proposeCards(
     text,
     found.sort((a, b) => order.get(a.id)! - order.get(b.id)!),
   ).map((row) => ({ id: row.id, text: row.text.slice(0, PASSAGE_CHARS) }));
-  const schema = proposalSchema(passages, text);
+  const schema = proposalSchema(text);
   const result = await generate({
     selection: selectionFor(db, "cards"),
-    run,
+    lowEffort: "cards",
+    run: snappingPassageIds(run, passages.map((row) => row.id)),
     signal,
     schema,
     system: [
@@ -274,12 +273,14 @@ export async function proposeCards(
   });
   if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
   const data = result.data as z.infer<typeof schema>;
+  // For a fact no passage states, the model sometimes makes up an id instead of writing null: the card then has no source.
+  const known = new Set(passages.map((row) => row.id));
   return {
     cards: withSources(
       db,
       data.cards.map((row) => ({
         ...faces(row),
-        passageId: row.passageId,
+        passageId: row.passageId && known.has(row.passageId) ? row.passageId : null,
       })),
     ),
     provider: result.provider,

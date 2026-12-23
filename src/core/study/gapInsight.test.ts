@@ -170,6 +170,18 @@ const linked = (db: ReturnType<typeof fixture>, gapId: string) =>
   (db.prepare("SELECT DISTINCT attempt_id FROM gap_answers WHERE gap_id = ? ORDER BY attempt_id").pluck().all(gapId) as string[]);
 
 describe("gap insight (PRO-02, 4.7)", () => {
+  it("keeps a diagnosis that runs a little past the length asked for whole", async () => {
+    const db = fixture();
+    const { runner, jobs, runJob } = fakeRunner(db);
+    const long = `You think revenue follows the price alone, ${"so a higher price always raises it, ".repeat(5)}whatever buyers do.`;
+    expect(long.length).toBeGreaterThan(200);
+    registerGapInsightJobs(db, runner, answering({ misconception: long, severity: "severe" }), embedding());
+    enqueueGapInsights(db, runner, "att");
+    await runJob(jobs()[0]!);
+    expect(gapRow(db).misconception).toBe(long);
+    db.close();
+  });
+
   it("reads review mistakes with the student's own answer, and only for the gap's topic", () => {
     const db = fixture();
     db.prepare("INSERT INTO topics (id, plan_id, title, position, created_at) VALUES ('other', 'plan', 'Other', 1, 1)").run();
