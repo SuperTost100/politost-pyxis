@@ -3,6 +3,7 @@ import { Button, Input } from "antd";
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type ReactNode,
@@ -107,11 +108,9 @@ function Setup({
     dirty: again && answersDiffer({ name, level, year, school, course, interests, crashReports }, firstAnswers(stored)),
     body: t("onboarding.leaveBody"),
   });
-  // Unknown until the engines are read, so the button says Continue rather than flicker to "later".
   const [engines, setEngines] = useState<EnginesState>({
     ready: null,
     notice: false,
-    picking: false,
     connected: [],
     allConnected: false,
   });
@@ -119,6 +118,7 @@ function Setup({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const whyId = useId();
   const id: StepId = steps[index]!;
 
   // A new screen starts at its top and its heading, so keyboard and screen reader users do not land in the old controls
@@ -211,22 +211,43 @@ function Setup({
       body = t("onboarding.ai.body");
     }
     secondary = backButton;
-    // One primary action per state: the notice's "I understand", a card's install or sign-in, or this button.
-    const quiet = engines.notice || (engines.picking && !engines.ready);
+    // Continue waits for a tool that is connected and confirmed, and the line beside it says which of the two is
+    // missing. "Later" goes on without: it works while the tools are still being read, or when they can't be.
+    const goOn = () =>
+      void save(false).then((saved) => {
+        if (saved) next();
+      });
+    const off = engines.ready !== true;
     primary = (
-      <Button
-        type={quiet ? "default" : "primary"}
-        shape="round"
-        size={quiet ? "middle" : "large"}
-        loading={busy}
-        onClick={() =>
-          void save(false).then((saved) => {
-            if (saved) next();
-          })
-        }
-      >
-        {t(engines.ready === false ? "onboarding.later" : "onboarding.continue")}
-      </Button>
+      <>
+        {engines.ready === false ? (
+          <p className="px-onboarding-why" id={whyId}>
+            {t(engines.notice ? "onboarding.ai.why.confirm" : "onboarding.ai.why.connect")}
+          </p>
+        ) : null}
+        {off ? (
+          <Button
+            type="text"
+            shape="round"
+            className="px-onboarding-later"
+            disabled={busy}
+            onClick={goOn}
+          >
+            {t("onboarding.later")}
+          </Button>
+        ) : null}
+        <Button
+          type={off ? "default" : "primary"}
+          shape="round"
+          size="large"
+          disabled={off}
+          aria-describedby={engines.ready === false ? whyId : undefined}
+          loading={busy && !off}
+          onClick={goOn}
+        >
+          {t("onboarding.continue")}
+        </Button>
+      </>
     );
   }
 
