@@ -130,6 +130,11 @@ describe("configured quizzes", () => {
     const long = read("attrito", ["src"]);
     expect(long).toHaveLength(80);
     expect(long.slice(0, 2)).toEqual(["title", "temp"]);
+    // When most of the file names it, half the room stays for the rest.
+    db.exec("UPDATE passages SET text = 'La temperatura del corso.' WHERE id LIKE 'more1%'");
+    const both = read("Effetto Joule e temperatura", ["src"]);
+    expect(both).toHaveLength(80);
+    expect(both.filter((id) => id.startsWith("more1"))).toHaveLength(40);
     db.close();
   });
 

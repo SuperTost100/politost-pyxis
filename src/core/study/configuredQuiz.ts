@@ -259,9 +259,11 @@ export function prepareQuiz(
     const asked = withoutNames(focus, wholeNames(db, input.planId, input.sourceIds));
     first = mentioning(allPassages, asked.words);
     const chars = first.reduce((sum, passage) => sum + passage.text.length, 0);
-    if (first.length) rest = asked.andWhole || (files && chars < THIN_CHARS) ? allPassages.filter((passage) => !first.includes(passage)) : [];
+    const naming = new Set(first);
+    if (first.length) rest = asked.andWhole || (files && chars < THIN_CHARS) ? allPassages.filter((passage) => !naming.has(passage)) : [];
   }
-  first = spread(first, PASSAGES);
+  // The rest gets at least half the room, or all it needs when that is less.
+  first = spread(first, Math.max(PASSAGES / 2, PASSAGES - rest.length));
   const passages = [...first, ...spread(rest, PASSAGES - first.length)];
   const passageTopics: Record<string, string> = {};
   const memberships = db
