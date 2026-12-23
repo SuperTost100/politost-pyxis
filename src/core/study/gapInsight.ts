@@ -378,8 +378,6 @@ export function registerGapInsightJobs(
             run,
             signal: ctx.signal,
             schema: analysisSchema,
-            // One sentence read off answers the student gave: where the model file says so, at low effort.
-            lowEffort: "gap-insight",
             system: systemPrompt("gap.insight", { contentLanguage: planLanguage(db, params.planId) }),
             prompt: JSON.stringify({
               topic: title?.title ?? "",

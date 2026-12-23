@@ -304,17 +304,15 @@ describe("a tool only runs its maker's models", () => {
 });
 
 describe("the calls that run at the lowest effort, as data", () => {
-  it("gives the outline to every tool, the quiz to Antigravity and the gap and card calls to Claude, as the shipped file says", () => {
+  it("gives the outline to every tool, the quiz to Antigravity and the flashcards to Claude, as the shipped file says", () => {
     for (const tool of ["claude", "codex", "antigravity", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "outline")).toBe(true);
-    // A gap drill's questions were a quiz's before they had a name of their own, so Antigravity keeps asking them at low.
-    expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "quiz", "drill"]);
+    expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "quiz"]);
     expect(lowEffortOn("antigravity", "quiz")).toBe(true);
     for (const tool of ["claude", "codex", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "quiz")).toBe(false);
     expect(lowEffortOn("antigravity", "chat")).toBe(false);
-    // Measured on Claude Sonnet 5.5 only: the other tools keep these calls at the task's level.
-    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "cards", "gap-insight", "gap-explain", "drill"]);
-    for (const tool of ["codex", "anthropic-api", "openai-api", "ollama"])
-      for (const call of ["cards", "gap-insight", "gap-explain", "drill"]) expect(lowEffortOn(tool, call), `${tool} ${call}`).toBe(false);
+    // Measured on Claude Sonnet 5.5 only: the other tools keep their flashcard calls at the task's level.
+    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "cards"]);
+    for (const tool of ["codex", "antigravity", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "cards"), tool).toBe(false);
   });
 
   it("follows a newer copy of the file, with no change to the code", () => {

@@ -103,7 +103,7 @@ export async function buildGapDrill(
     snapshot.passages = [
       ...rows.map((row) => ({ id: row.id, text: row.text.slice(0, 1000) })),
       ...snapshot.passages.filter((row) => !ids.has(row.id)),
-    ].slice(0, 8);
+    ].slice(0, 12);
   }
   // What the student misunderstands, and the wrong answers behind it, in full: the drill aims at the idea, not the wording.
   const focus =
@@ -129,8 +129,6 @@ export async function buildGapDrill(
         run,
         signal,
         schema: explanationSchema,
-        // A short text on a mistake the analysis already named: where the model file says so, at low effort.
-        lowEffort: "gap-explain",
         system: systemPrompt("gap.explain", { contentLanguage }),
         prompt: JSON.stringify({
           topic: (db.prepare("SELECT title FROM topics WHERE id = ?").pluck().get(topicId) as string | undefined) ?? "",
@@ -155,9 +153,6 @@ export async function buildGapDrill(
     ),
     signal,
     checkpoint,
-    undefined,
-    undefined,
-    "drill",
   );
   // Both settle before the job ends, so a call still running never saves into a job that has already failed.
   const failed = (await Promise.allSettled([explaining, asking])).find((result) => result.status === "rejected");
