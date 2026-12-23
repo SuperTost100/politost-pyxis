@@ -800,7 +800,7 @@
     "textCount_one": "{{count}} character",
     "textCount_other": "{{count}} characters",
     "kind": {
-      "smartbook": "Smartbook",
+      "smartbook": "PoliTost book",
       "pdf": "PDF",
       "docx": "Word",
       "pptx": "Slides",
@@ -2247,7 +2247,7 @@
     "noDateSummary": "No date for now. You can add one later in the exam's settings.",
     "examSummaryMany_one": "{{count}} sessions, the first on {{date}}",
     "examSummaryMany_other": "{{count}} sessions, the first on {{date}}",
-    "examRequired": "Pick the date, or I don't have the date yet, to continue.",
+    "examRequired": "Pick the date or press \"I don't have the date yet\" to continue.",
     "dropHint": "Drop your files here, or pick where to add them from.",
     "sourcesInPlan_one": "{{count}} source in the exam",
     "sourcesInPlan_other": "{{count}} sources in the exam",

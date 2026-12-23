@@ -1273,7 +1273,7 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
     // With no AI connected nothing went wrong: it is said in amber, as on the other pages.
     <Notice
       tone={errorKey === "engines.errors.engine-missing" ? "warning" : "danger"}
-      details={errorDetails(error)}
+      details={errorKey === "engines.errors.engine-missing" ? undefined : errorDetails(error)}
       action={engineFailure?.action}
     >
       {engineFailure?.action ? engineFailure.text : t(errorKey, { defaultValue: t("quiz.error") })}

@@ -11,6 +11,7 @@ import {
   openingOf,
   placeMap,
   TIGHT_COLUMN_GAP,
+  FIRST_LEVEL_ZOOM,
   MIN_READ_ZOOM,
   revealViewport,
   sideLink,
@@ -269,6 +270,18 @@ describe("startViewport", () => {
     for (const { y, height } of column) {
       expect(y * view.zoom + view.y).toBeGreaterThanOrEqual(0);
       expect((y + height) * view.zoom + view.y).toBeLessThanOrEqual(size.height);
+    }
+  });
+
+  it("shows whole a first level that nearly fits, a little smaller, instead of cutting its first concept", () => {
+    // Eleven concepts need a zoom of about 0.77: at MIN_READ_ZOOM the first and the last would be cut in half.
+    const column = Array.from({ length: 11 }, (_, i) => ({ x: 380, y: i * 63, width: 240, height: 35 }));
+    const view = startViewport([box(0, 300), ...column], box(0, 300), size);
+    expect(view.zoom).toBeLessThan(MIN_READ_ZOOM);
+    expect(view.zoom).toBeGreaterThanOrEqual(FIRST_LEVEL_ZOOM);
+    for (const { y, height } of column) {
+      expect(y * view.zoom + view.y).toBeGreaterThanOrEqual(0);
+      expect((y + height) * view.zoom + view.y).toBeLessThanOrEqual(size.height - 48);
     }
   });
 

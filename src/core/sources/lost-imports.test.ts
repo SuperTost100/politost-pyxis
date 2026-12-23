@@ -126,6 +126,22 @@ describe("files an import lost to a shutdown", () => {
     expect(app.titles()).toHaveLength(3);
   });
 
+  it("does not offer a file the student has added again by hand", async () => {
+    const app = core();
+    const paths = ["slide.txt", "temi.txt"].map((name) => app.write(name));
+    await app.begin(paths, { id: "b1" });
+    app.restart();
+    expect((await app.lost())[0]!.waiting).toHaveLength(2);
+
+    const [again] = await app.begin([paths[0]!], { id: "b2" });
+    await app.request("sources.import", { path: paths[0], file: again });
+    expect((await app.lost()).map((batch) => [batch.id, batch.waiting.map((file) => file.name)])).toEqual([["b1", ["temi.txt"]]]);
+    // The last one goes in the same way, and nothing is left to offer.
+    const [last] = await app.begin([paths[1]!], { id: "b3" });
+    await app.request("sources.import", { path: paths[1], file: last });
+    expect(await app.lost()).toEqual([]);
+  });
+
   it("tells a file the import brought in from one that was in the Library before it", async () => {
     const app = core();
     const [old, fresh, last] = ["vecchio.txt", "nuovo.txt", "ultimo.txt"].map((name) => app.write(name));

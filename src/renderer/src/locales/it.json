@@ -800,7 +800,7 @@
     "textCount_one": "{{count}} carattere",
     "textCount_other": "{{count}} caratteri",
     "kind": {
-      "smartbook": "Smartbook",
+      "smartbook": "Libro PoliTost",
       "pdf": "PDF",
       "docx": "Word",
       "pptx": "Slide",
@@ -2247,7 +2247,7 @@
     "noDateSummary": "Nessuna data per ora. Puoi aggiungerla dopo nelle impostazioni dell'esame.",
     "examSummaryMany_one": "{{count}} prove, la prima il {{date}}",
     "examSummaryMany_other": "{{count}} prove, la prima il {{date}}",
-    "examRequired": "Scegli la data, oppure Non ho ancora la data, per continuare.",
+    "examRequired": "Scegli la data o premi «Non ho ancora la data» per continuare.",
     "dropHint": "Trascina qui i file, oppure scegli da dove aggiungerli.",
     "sourcesInPlan_one": "{{count}} fonte nell'esame",
     "sourcesInPlan_other": "{{count}} fonti nell'esame",

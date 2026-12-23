@@ -32,6 +32,11 @@ export {
  * out by hand as far as the canvas's own minimum.
  */
 export const MIN_READ_ZOOM = 0.85;
+/**
+ * How far a map opens zoomed out when even its first level alone does not fit at MIN_READ_ZOOM but nearly does: its labels
+ * are 10 px or a little more, which reads better than a concept cut in half at the canvas's edge.
+ */
+export const FIRST_LEVEL_ZOOM = 0.75;
 /** The smallest zoom the canvas allows, by the mouse wheel, the pinch or the fit button. */
 export const CANVAS_MIN_ZOOM = 0.15;
 
@@ -270,8 +275,9 @@ export function openingOf(
 }
 
 /**
- * The opening view: everything that shows, centred, never zoomed in past 1 or out past MIN_READ_ZOOM. When even the
- * first level does not fit, the map stays at MIN_READ_ZOOM and the student scrolls: a side that fits is centred, and one
+ * The opening view: everything that shows, centred, never zoomed in past 1 or out past MIN_READ_ZOOM, or
+ * FIRST_LEVEL_ZOOM for a first level that nearly fits. When it does not fit even so, the map stays at MIN_READ_ZOOM and the
+ * student scrolls: a side that fits is centred, and one
  * that does not is placed round the root's middle, as near as it gets without leaving empty canvas past the map's edge,
  * so a tree that grows to the right starts at its root. `line` says that the levels line is on the canvas.
  */
@@ -284,7 +290,7 @@ export function startViewport(
   const map = around(boxes);
   const room = roomIn(size, line);
   const fit = fitZoom(map, room);
-  if (fit >= MIN_READ_ZOOM) return centredIn(map, room, fit);
+  if (fit >= FIRST_LEVEL_ZOOM) return centredIn(map, room, fit);
   const zoom = MIN_READ_ZOOM;
   const along = (low: number, span: number, middle: number, start: number, length: number) => {
     if (span * zoom <= length) return start + (length - span * zoom) / 2 - low * zoom;

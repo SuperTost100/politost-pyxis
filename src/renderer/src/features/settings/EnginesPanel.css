@@ -343,10 +343,13 @@ select.px-ctl-field.is-pinned {
     flex-basis: calc(100% - 96px);
   }
   .engines-tool-state {
-    margin-left: 44px;
     white-space: normal;
   }
-  .engines-tool > .px-btn {
+  /* Past the grip (20px), the place (16px) and the gaps after them. */
+  .engines-tool:has(> .engines-tool-n) > .engines-tool-state {
+    margin-left: 60px;
+  }
+  .engines-tool > .engines-tool-state + * {
     margin-left: auto;
   }
 }

@@ -117,6 +117,8 @@ type FlowNode = Node<
 >;
 /** How long a fold or an unfold moves the map. */
 const MOTION_MS = 300;
+/** How long the window's size has to hold still before the map is fitted to it. */
+const RESIZE_REST_MS = 150;
 type FlowEdge = Edge<{ label?: string; active: boolean }, "cross">;
 type RadialFlowEdge = Edge<{ root: string; band: [number, number] }, "radial">;
 function ConceptNode({ id, data }: NodeProps<FlowNode>) {
@@ -397,8 +399,10 @@ export function MapPage() {
   // The view "Apri tutto" and its way back move to, once every concept they show is measured.
   const moveTo = useRef<"whole" | "start" | undefined>(undefined);
   const viewed = useRef("");
-  // The whole map as last fitted to the window: its concepts, and the view that showed them.
-  const wholeView = useRef<{ concepts: string; x: number; y: number; zoom: number } | undefined>(undefined);
+  // The concepts of the whole map as last fitted to the window.
+  const wholeView = useRef<string | undefined>(undefined);
+  // Where the page itself last put the view, and until when it moves there. A student who has moved it since is left there.
+  const placedView = useRef<{ x: number; y: number; zoom: number; until: number } | undefined>(undefined);
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const moves = useRef<Promise<unknown>>(Promise.resolve());
@@ -1082,7 +1086,21 @@ export function MapPage() {
     const root = spots.find(({ node }) => node.parent === null);
     if (!size || !root) return;
     const box = { ...root.at, ...(sizes.get(root.node.id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT }) };
-    void flow.current?.setViewport(startViewport(placing.boxes, box, size, levelsLine), { duration });
+    moveView(startViewport(placing.boxes, box, size, levelsLine), duration);
+  }
+  function moveView(view: { x: number; y: number; zoom: number }, duration: number) {
+    placedView.current = { ...view, until: performance.now() + duration };
+    void flow.current?.setViewport(view, { duration });
+  }
+  /** Whether the view is still where the page put it, or on its way there. */
+  function viewUntouched() {
+    const last = placedView.current;
+    const now = flow.current?.getViewport();
+    if (!last || !now) return false;
+    return (
+      performance.now() <= last.until ||
+      (Math.abs(now.x - last.x) <= 1 && Math.abs(now.y - last.y) <= 1 && Math.abs(now.zoom - last.zoom) <= 0.001)
+    );
   }
   const shownConcepts = spots.map(({ node }) => node.id).join("\n");
   // "Adatta la mappa": the whole map in the window, however small that makes it (see `fitViewport`).
@@ -1090,8 +1108,8 @@ export function MapPage() {
     const size = canvas.current?.getBoundingClientRect();
     if (!size || !spots.length) return;
     const view = fitViewport(placing.boxes, size, levelsLine);
-    wholeView.current = { concepts: shownConcepts, ...view };
-    void flow.current?.setViewport(view, { duration });
+    wholeView.current = shownConcepts;
+    moveView(view, duration);
   }
   /** Opens every branch, or goes back to the levels that read well, and moves the view there with the concepts. */
   function showAll(whole: boolean) {
@@ -1122,13 +1140,30 @@ export function MapPage() {
   // An edit that adds or takes away concepts while the whole map is on screen keeps the whole map on screen. A student
   // who has moved the view or folded a branch since is left where they are.
   useEffect(() => {
-    const last = wholeView.current;
-    const now = flow.current?.getViewport();
-    if (shownMap !== activeId || !opening.whole || foldedByHand.current || !last || !now) return;
-    if (last.concepts === shownConcepts || spots.some(({ node }) => !heights.has(node.id))) return;
-    if (Math.abs(now.x - last.x) > 1 || Math.abs(now.y - last.y) > 1 || Math.abs(now.zoom - last.zoom) > 0.001) return;
+    if (shownMap !== activeId || !opening.whole || foldedByHand.current || !wholeView.current) return;
+    if (wholeView.current === shownConcepts || spots.some(({ node }) => !heights.has(node.id)) || !viewUntouched()) return;
     fitMap(window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : MOTION_MS);
   }, [shownConcepts, spots, placing, heights, opening, shownMap, activeId]);
+  // A window that changes size opens the map again at that size, once it settles: whole if the student had opened it whole,
+  // or else with the levels that now fit. One who has moved the view or folded a branch is left where they are.
+  const refit = useRef(() => {});
+  refit.current = () => {
+    if (shownMap !== activeId || foldedByHand.current || !viewUntouched()) return;
+    if (opening.whole) fitMap();
+    else showAll(false);
+  };
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const resized = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => refit.current(), RESIZE_REST_MS);
+    };
+    window.addEventListener("resize", resized);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("resize", resized);
+    };
+  }, []);
 
   async function commit(
     action: () => Promise<NonNullable<typeof graph>>,

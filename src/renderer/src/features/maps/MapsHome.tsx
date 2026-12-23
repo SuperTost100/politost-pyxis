@@ -582,7 +582,7 @@ function NewMapDialog(props: {
             placeholder={t("maps.instructionPlaceholder")}
             onChange={(event) => setInstruction(event.target.value)}
           />
-          {opens ? <p className="meta">{t("maps.openExistingHint")}</p> : null}
+          {opens ? <p className="meta ink-muted">{t("maps.openExistingHint")}</p> : null}
         </div>
       </div>
     </Dialog>
