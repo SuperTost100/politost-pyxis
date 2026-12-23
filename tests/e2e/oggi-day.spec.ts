@@ -55,7 +55,7 @@ async function openApp() {
   await page.getByRole("button", { name: "Salta" }).click();
   await fromChiediToExams(page);
   await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
-  const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"));
+  const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
   seedExams(db);
   return {
     page,

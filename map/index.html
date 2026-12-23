@@ -188,7 +188,7 @@ const MAP = {
     { id: "tools", slim: 1, x: 1060, y: 525, w: 210, h: 72, t: "Tool server", s: "MCP on 127.0.0.1, one token per chat",
       what: "A small MCP server over HTTP, the only port core opens. It accepts calls only with the chat's bearer token, only during a turn of that chat, and offers ten tools such as create_flashcards, create_quiz, propose_path_change and ask_stronger_model.", doc: "src/core/tools/server.ts" },
     { id: "funnel", slim: 1, x: 1060, y: 654, w: 210, h: 72, t: "cli-funnel", s: "the one adapter to the AI tools",
-      what: "cli-funnel 1.0.0 runs each provider with access none in a scratch folder. src/core/engine/funnel.ts is the only file that imports it. It keeps a CLI process between chat turns and caches the model lists for a minute." },
+      what: "cli-funnel 1.1.0 runs each provider with access none in a scratch folder. src/core/engine/funnel.ts is the only file that imports it. It keeps a CLI process between chat turns and caches the model lists for a minute." },
     { id: "choice", x: 1060, y: 790, w: 210, h: 104, t: "Engine choice", s: "picks tool, model and effort", when: "at start and on every change",
       what: "planAuto() picks a tool, model and effort for each feature from the ready tools and the model file, without calling a model. CLIs come first, then a checked local model, then API keys. The student's order in Settings overrides the sharing out.", doc: "src/core/engine/auto.ts" },
     { id: "workers", ghost: 1, x: 485, y: 840, w: 230, h: 220 },

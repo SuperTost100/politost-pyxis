@@ -274,6 +274,8 @@ test("a page without the sidebar opens at its top each time, and Back returns to
     await animationsSettled(page);
     // Scrolled up to the card with the wheel, as the student does, so the chat stops following its end.
     await page.mouse.move(700, 300);
+    // The chat is still moving to its end while it opens, and a place read then is not the end.
+    await atRest(openCard);
     const end = await top();
     await expect
       .poll(async () => {

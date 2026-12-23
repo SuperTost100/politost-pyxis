@@ -455,7 +455,7 @@ test("Da finire lists an unfinished quiz, resumes it at its question, and delete
       block.getByRole("heading", { name: /^Da finire/ }),
     ).toContainText("1 attività");
     // Its answers are gone; the quiz stays among the topic's activities.
-    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"));
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     expect(
       db
         .prepare("SELECT COUNT(*) AS n FROM attempts WHERE id = ?")
@@ -519,7 +519,7 @@ test("Da finire says when its list cannot be read, and Riprova reads it again", 
   try {
     await startQuiz(page, planId, topics[0]!.id);
     // A quiz row whose body cannot be read makes the whole list fail, as a damaged workspace would.
-    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"));
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     db.prepare(
       "INSERT INTO items (id, plan_id, topic_id, kind, body_json, created_at) VALUES ('broken', ?, ?, 'quiz', '[]', 1)",
     ).run(planId, topics[0]!.id);
@@ -551,7 +551,7 @@ test("Elimina on a row whose activity is already gone drops the row, with no fai
     const block = page.locator(".px-unf");
     await expect(block.getByRole("button", { name: /^Riprendi: Quiz su Limiti/ })).toBeVisible();
     // The activity goes while its row is still on screen (a review expiring does the same).
-    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"));
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     db.prepare("DELETE FROM attempts WHERE id = ?").run(attemptId);
     db.close();
     await block.getByRole("button", { name: "Azioni su Quiz su Limiti" }).click();

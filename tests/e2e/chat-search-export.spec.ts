@@ -155,7 +155,7 @@ test("a student finds a chat by an accented word, opens it and exports it as Mar
     await rename.press("Enter");
     await expect(list.getByRole("link", { name: /^Limiti/ })).toBeVisible();
     await expect(list.getByRole("link").first()).toHaveText(/Termodinamica/);
-    const check = new DatabaseSync(join(userData, "workspace", "pyxis.db"));
+    const check = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     expect(
       check
         .prepare("SELECT updated_at FROM chats WHERE id = 'c-analisi'")

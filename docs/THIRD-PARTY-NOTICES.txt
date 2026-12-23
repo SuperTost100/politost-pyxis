@@ -1,4 +1,4 @@
-PoliTost Pyxis 0.5.0-dev.16
+PoliTost Pyxis 0.5.0-dev.17
 
 MIT License
 
@@ -28937,11 +28937,11 @@ THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ========================================================================
 
-cli-funnel 1.0.0
+cli-funnel 1.1.0
 License metadata: MIT
 
 --- LICENSE ---
-Source: https://raw.githubusercontent.com/SuperTost100/cli-funnel/3fe7e1eee09c0bdc837fe69c3f63a10449512033/LICENSE
+Source: https://raw.githubusercontent.com/SuperTost100/cli-funnel/fe4d0d740df36383c985aba5892bf041ba54e2a9/LICENSE
 SHA-256: 9388c0c8e9a16013ddb24abccf14464ba93da95689c501c20fe2e2213c53a25e
 
 MIT License
@@ -32385,7 +32385,7 @@ IN THE SOFTWARE.
 
 ========================================================================
 
-i18next 27.2.15
+i18next 27.2.16
 License metadata: MIT
 
 --- LICENSE ---
@@ -32486,7 +32486,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ========================================================================
 
-inline-style-parser 0.2.9
+inline-style-parser 0.2.10
 License metadata: MIT
 
 --- LICENSE ---
@@ -36236,7 +36236,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 
-lucide-react 1.94.0
+lucide-react 1.96.0
 License metadata: ISC
 
 --- LICENSE ---
@@ -36317,7 +36317,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 
-markdown-it 15.1.1
+markdown-it 15.2.1
 License metadata: MIT
 
 --- LICENSE ---
@@ -87268,7 +87268,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ========================================================================
 
-style-to-object 2.0.2
+style-to-object 2.0.3
 License metadata: MIT
 
 --- LICENSE ---
@@ -88757,7 +88757,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ========================================================================
 
-underscore 1.13.8
+underscore 1.13.9
 License metadata: MIT
 
 --- LICENSE ---
@@ -89729,7 +89729,7 @@ SOFTWARE.
 
 ========================================================================
 
-zustand 5.1.0
+zustand 5.1.1
 License metadata: MIT
 
 --- LICENSE ---
