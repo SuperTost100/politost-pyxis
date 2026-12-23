@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/connection";
 import type { GenerateInput } from "../engine/generate";
 import type { Runner } from "../jobs/runner";
@@ -213,7 +213,10 @@ describe("knowledge gap misconceptions and drill", () => {
     expect(prompts[0]!.system).toContain("short paragraphs");
     expect(prompts[0]!.system).toContain("blank line");
     expect(prompts[0]!.system).toContain("LaTeX between $...$");
-    expect(prompts[0]!.system).toContain("Keep it under 120 words");
+    expect(prompts[0]!.system).toContain("under 140 words in all");
+    // It names the student's own wrong step, shows it failing on a small case and gives the right steps.
+    expect(prompts[0]!.system).toContain("the exact step or belief behind the student's own answer");
+    expect(prompts[0]!.system).toContain("the smallest concrete case");
     expect(JSON.parse(prompts[0]!.prompt)).toMatchObject({ topic: "Motion", focus: { misconception: focus.misconception } });
   });
 
@@ -271,6 +274,34 @@ describe("knowledge gap misconceptions and drill", () => {
     expect(calls).toBe(1);
     // The saved explanation is reused too.
     expect(explained).toBe(1);
+    db.close();
+  });
+
+  it("asks for the explanation and the questions at the same time, and fails only after both have settled", async () => {
+    const db = fixture();
+    const out = new Map<"explanation" | "questions", () => void>();
+    let questionsSettled = false;
+    const run: GenerateInput["run"] = (input) => {
+      const kind = isExplanation(input.prompt) ? "explanation" : "questions";
+      return new Promise((_, reject) =>
+        out.set(kind, () => {
+          if (kind === "questions") questionsSettled = true;
+          reject(new Error(`${kind} failed`));
+        }),
+      );
+    };
+    const outcome = buildGapDrill(db, { planId: "plan", topicId: "topic" }, run).catch((error: Error) => ({
+      error: error.message,
+      questionsSettled,
+    }));
+    // Both calls are out before either answers.
+    await vi.waitFor(() => expect([...out.keys()].sort()).toEqual(["explanation", "questions"]));
+    // The explanation fails first; the job still waits for the questions, so nothing saves after it has failed.
+    out.get("explanation")!();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(questionsSettled).toBe(false);
+    out.get("questions")!();
+    expect(await outcome).toEqual({ error: "explanation failed", questionsSettled: true });
     db.close();
   });
 

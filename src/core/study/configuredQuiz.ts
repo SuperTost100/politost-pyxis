@@ -295,6 +295,8 @@ export async function generateQuiz(
   onBatch?: () => void,
   batch = 10,
   firstBatch = 0,
+  /** The call's name for the model file's low-effort lists: a gap drill's questions are `drill`, every other quiz's `quiz`. */
+  call: "quiz" | "drill" = "quiz",
 ) {
   const { config, questions, passages, selection } = snapshot;
   const plan = { language: snapshot.language };
@@ -401,7 +403,7 @@ export async function generateQuiz(
       selection,
       // Questions grounded in the passages given and checked against the schema above: where the model file says a tool
       // is slow to think, they are asked at its lowest effort.
-      lowEffort: "quiz",
+      lowEffort: call,
       run,
       signal,
       schema,

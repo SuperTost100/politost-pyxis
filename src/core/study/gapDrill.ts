@@ -101,7 +101,7 @@ export async function buildGapDrill(
     snapshot.passages = [
       ...rows.map((row) => ({ id: row.id, text: row.text.slice(0, 1000) })),
       ...snapshot.passages.filter((row) => !ids.has(row.id)),
-    ].slice(0, 12);
+    ].slice(0, 8);
   }
   // What the student misunderstands, and the wrong answers behind it, in full: the drill aims at the idea, not the wording.
   const focus =
@@ -118,25 +118,30 @@ export async function buildGapDrill(
   const checkpoint = () => setParams?.({ ...params, gapId: gap.id, snapshot, focus });
   checkpoint();
   const contentLanguage = planLanguage(db, planId);
-  if (!snapshot.explanation) {
-    const written = await generate({
-      selection: snapshot.selection,
-      run,
-      signal,
-      schema: explanationSchema,
-      system: systemPrompt("gap.explain", { contentLanguage }),
-      prompt: JSON.stringify({
-        topic: (db.prepare("SELECT title FROM topics WHERE id = ?").pluck().get(topicId) as string | undefined) ?? "",
-        focus: JSON.parse(focus),
-        passages: snapshot.passages.slice(0, 6).map((row) => row.text),
-      }),
-    });
-    snapshot.explanation = (written.data as z.infer<typeof explanationSchema>).explanation;
-    checkpoint();
-  }
+  // The explanation and the questions read the same focus and neither needs the other, so they are written at the same
+  // time: the student waits for the longer of the two calls, not for both.
+  const explaining = snapshot.explanation
+    ? undefined
+    : generate({
+        selection: snapshot.selection,
+        run,
+        signal,
+        schema: explanationSchema,
+        // A short text on a mistake the analysis already named: where the model file says so, at low effort.
+        lowEffort: "gap-explain",
+        system: systemPrompt("gap.explain", { contentLanguage }),
+        prompt: JSON.stringify({
+          topic: (db.prepare("SELECT title FROM topics WHERE id = ?").pluck().get(topicId) as string | undefined) ?? "",
+          focus: JSON.parse(focus),
+          passages: snapshot.passages.slice(0, 6).map((row) => row.text),
+        }),
+      }).then((written) => {
+        snapshot.explanation = (written.data as z.infer<typeof explanationSchema>).explanation;
+        checkpoint();
+      });
   const drillSystem = systemPrompt(TEMPLATE, { contentLanguage });
   // The quiz builder owns the batch loop; the drill only adds its focus to the system text.
-  await generateQuiz(
+  const asking = generateQuiz(
     snapshot,
     (turn) =>
       run({
@@ -145,7 +150,13 @@ export async function buildGapDrill(
       }),
     signal,
     checkpoint,
+    undefined,
+    undefined,
+    "drill",
   );
+  // Both settle before the job ends, so a call still running never saves into a job that has already failed.
+  const failed = (await Promise.allSettled([explaining, asking])).find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
   if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
   return db.transaction(() => {
     // The gap may have closed while the model wrote; its drill is then not wanted. If it merged into another gap, the
