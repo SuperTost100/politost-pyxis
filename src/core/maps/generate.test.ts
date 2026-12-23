@@ -295,6 +295,30 @@ describe("M10 model maps", () => {
     expect(graph.edges.filter((edge) => edge.label)).toEqual([{ from: "a", to: "g", label: "rifornisce" }]);
     db.close();
   });
+  it("keeps a link to a concept folded twice, and a label given after the same link the wrong way round", async () => {
+    const { db, input } = fixture(4);
+    await generateMaps(db, input, async () => {
+      const node = (id: string, parent: string | null, label: string) => ({ id, label, parent, sources: ["p1", "p2"] });
+      return response({
+        concepts: [],
+        nodes: [
+          node("root", null, "Respirazione"),
+          node("a", "root", "Glicolisi"),
+          node("c", "b", "Glicolisi: scinde il glucosio"),
+          node("b", "a", "Glicolisi"),
+          ...["d", "e", "f"].map((id) => node(id, "a", `Fase ${id}`)),
+          node("g", "root", "Catena"),
+        ],
+        edges: ["c -> g: rifornisce", "d -> a: dipende da", "a -> d: contiene"],
+      });
+    });
+    const { graph } = readStoredMap(db, input)!;
+    expect(graph.edges.filter((edge) => edge.label)).toEqual([
+      { from: "a", to: "d", label: "contiene" },
+      { from: "a", to: "g", label: "rifornisce" },
+    ]);
+    db.close();
+  });
   it("does not start a second build for a scope that already has one", async () => {
     const { db, input } = fixture(1);
     let release!: () => void;

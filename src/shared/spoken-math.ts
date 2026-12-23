@@ -68,7 +68,12 @@ function spokenFormula(latex: string, glyphs = false): string {
         const arg = glyphs && ACCENTS[name] && [...inner].length === 1 ? inner + ACCENTS[name] : inner;
         return /[A-Za-z]/.test(whole[at - 1] ?? "") ? `{}${arg}` : arg;
       })
-      .replace(fraction, (_, top: string, bottom: string, next = "") => `${group(top)}/${group(bottom, true)}${glyphs && next ? " " : ""}${next}`)
+      .replace(fraction, (match: string, top: string, bottom: string, next = "", at: number, whole: string) => {
+        const read = `${group(top)}/${group(bottom, true)}`;
+        // An index or an exponent after the fraction belongs to all of it: (a/b)² is not a/b².
+        if (glyphs && !next && /^\s*[\^_]/.test(whole.slice(at + match.length))) return `(${read})`;
+        return `${read}${glyphs && next ? " " : ""}${next}`;
+      })
       .replace(root, (_, inner: string) => `√${group(inner, true)}`);
     if (out === before) break;
   }
@@ -83,7 +88,9 @@ function spokenFormula(latex: string, glyphs = false): string {
       const body = braced ?? one!;
       if (!glyphs) return braced === undefined ? match : `${mark}${body}`;
       const glyph = mark === "_" ? setScript(body.trim(), SUBSCRIPTS, SUBSCRIPT_GLYPHS) : setScript(body.trim(), SUPERSCRIPTS, SUPERSCRIPT_GLYPHS);
-      return glyph ?? (/[^A-Za-z0-9 ]/.test(body.trim().slice(1)) ? `${mark}(${body.trim()})` : `${mark}${body.trim()}`);
+      // An exponent of more than one character keeps its brackets, e^(kx), and an index of letters reads well without: v_eq.
+      const bracketed = mark === "^" ? [...body.trim()].length > 1 : /[^A-Za-z0-9 ]/.test(body.trim().slice(1));
+      return glyph ?? (bracketed ? `${mark}(${body.trim()})` : `${mark}${body.trim()}`);
     })
     .replace(/[{}\\]/g, "");
   // A command at the edge of a bracket left a space inside it.

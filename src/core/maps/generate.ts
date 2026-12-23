@@ -122,6 +122,8 @@ function foldRepeats(nodes: Generated["nodes"]): { nodes: Generated["nodes"]; in
     parent.sources = [...parent.sources, ...child.sources].slice(0, 24);
     kept.delete(child.id);
     into.set(child.id, parent.id);
+    // What this child had taken in before goes where it goes.
+    for (const [from, to] of into) if (to === child.id) into.set(from, parent.id);
     for (const other of kept.values()) if (other.parent === child.id) other.parent = parent.id;
   }
   return { nodes: [...kept.values()], into };
@@ -155,8 +157,8 @@ function graphOf(value: Generated, ids: ReadonlyMap<string, string>): ConceptGra
     const label = link.label;
     const pair = JSON.stringify([from, to].sort());
     if (from === to || !parents.has(from) || !parents.has(to) || !label || seen.has(pair)) continue;
-    seen.add(pair);
     if (parents.get(from) === to) continue;
+    seen.add(pair);
     const own = edges.find((known) => known.from === from && known.to === to);
     if (own) own.label = label;
     else edges.push({ from, to, label });

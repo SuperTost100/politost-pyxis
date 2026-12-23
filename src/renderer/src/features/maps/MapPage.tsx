@@ -712,7 +712,7 @@ export function MapPage() {
           type: "concept",
           position: at,
           selected: selected === n.id,
-          ariaLabel: spokenText(n.label),
+          ariaLabel: spokenText(n.label, true),
           ariaRole: "group",
           ...(height ? { measured: { width: widths.get(n.id) ?? NODE_WIDTH, height } } : {}),
           data: {
