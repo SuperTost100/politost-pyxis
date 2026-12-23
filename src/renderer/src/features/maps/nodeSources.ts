@@ -1,6 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
 import { invoke } from "../../lib/ipc";
 import { useSources } from "../../lib/queries";
+import { useSourceNames } from "../../lib/sourceNames";
 
 /** How many of a concept's passages are looked up for the sources it names; the first ones are enough to name them. */
 const LOOKED_UP = 4;
@@ -17,6 +18,7 @@ export type NodeSource = {
 /** The distinct sources a map concept comes from, read from its first passages, with the first passage of each. */
 export function useNodeSources(passageIds: readonly string[]): NodeSource[] {
   const sources = useSources();
+  const names = useSourceNames();
   const found = useQueries({
     queries: passageIds.slice(0, LOOKED_UP).map((passageId) => ({
       queryKey: ["source-passage", passageId],
@@ -25,7 +27,7 @@ export function useNodeSources(passageIds: readonly string[]): NodeSource[] {
     })),
   });
   const titles = new Map(
-    (sources.data ?? []).map((source) => [source.id, source.title]),
+    (sources.data ?? []).map((source) => [source.id, names.name(source)]),
   );
   const result: NodeSource[] = [];
   passageIds.slice(0, LOOKED_UP).forEach((passageId, index) => {

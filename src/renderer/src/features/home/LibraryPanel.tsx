@@ -45,6 +45,8 @@ import {
 import { useSources, useSubjects } from "../../lib/queries";
 import { LibraryShelf, type LibrarySource, type ShelfHandlers } from "./LibraryShelf";
 import { Button as PxButton } from "../../components/Button";
+import { ButtonReason } from "../../components/ButtonReason";
+import { Reveal } from "../../components/Controls";
 import { SkeletonRows } from "../../components/Skeleton";
 import { Logo } from "../../components/Logo";
 import { LinkedFolders } from "./LinkedFolders";
@@ -632,7 +634,7 @@ export function LibraryPanel({
     const origin =
       active instanceof HTMLElement && active !== document.body && !active.closest(".px-item-menu, .ant-dropdown")
         ? active
-        : (file?.querySelector<HTMLElement>(`button[aria-label="${CSS.escape(t("sources.actionsFor", { title: source.title }))}"]`) ??
+        : (file?.querySelector<HTMLElement>(".px-cover-menu, .px-unsorted-menu") ??
           file?.querySelector<HTMLElement>("[data-source-open]") ??
           null);
     const taken: { result?: { removed: boolean; inUse: boolean }; done: boolean; asking: boolean } = {
@@ -1067,10 +1069,16 @@ export function LibraryPanel({
               htmlType="submit"
               loading={linkSave.isPending}
               disabled={!linkPreviewMatches || linkPreview.isPending}
+              aria-describedby={linkUrl.trim() && !linkPreviewMatches ? "source-link-why" : undefined}
             >
               {t("sources.saveLink")}
             </Button>
           </div>
+          {linkUrl.trim() && !linkPreviewMatches ? (
+            <Reveal>
+              <ButtonReason id="source-link-why">{t("sources.linkNeedsPreview")}</ButtonReason>
+            </Reveal>
+          ) : null}
           {linkPreviewMatches && linkPreview.data ? (
             <section
               className="px-library-link-preview"

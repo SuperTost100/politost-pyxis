@@ -22,6 +22,7 @@ import { passageQuery } from "../lib/passagePlaces";
 import { useCheckTally } from "../lib/mathChecks";
 import { citedRanges } from "../lib/citedRanges";
 import { renderedText } from "../lib/renderedText";
+import { useSourceNames } from "../lib/sourceNames";
 import { listedPlaceText, nameOpensPlace, rowText, sourceGroups, sourceName, type CitedPlace, type ListedPlace, type SourceGroup } from "../lib/sourcePlaces";
 import { openSourceViewer } from "./SourceViewer";
 import "./SourcesRow.css";
@@ -96,6 +97,21 @@ export function SourcesRow({
 }) {
   const { t } = useTranslation();
   const groups = useMemo(() => sourceGroups(places, order), [places, order]);
+  const attached = useMemo(
+    () =>
+      groups.flatMap((group) => {
+        const file = group.places[0]?.file;
+        return group.sourceId && file ? [{ id: group.sourceId, title: group.title, ...file }] : [];
+      }),
+    [groups],
+  );
+  const names = useSourceNames({ enabled: groups.length > 0, also: attached });
+  /** A source as it is read out and as its card names it, with what tells it from another with the same title. */
+  const fullName = (group: SourceGroup) => names.name({ id: group.sourceId, title: sourceName(t, group) });
+  const twinMark = (group: SourceGroup) => {
+    const mark = names.mark(group.sourceId);
+    return mark ? <span className="px-sources-twin"> · {mark}</span> : null;
+  };
   const tally = useCheckTally(claims);
   const text = rowText(t, groups, tally);
   const box = useRef<HTMLDivElement>(null);
@@ -170,13 +186,13 @@ export function SourcesRow({
     "data-cite-place": place.numbers.join(" "),
     "aria-describedby": card?.place.passageId === place.passageId ? cardId : undefined,
     onClick: () => openSourceViewer({ passageId: place.passageId }),
-    onPointerEnter: (event: PointerEvent<HTMLElement>) => show(place, sourceName(t, group), event.currentTarget, true),
+    onPointerEnter: (event: PointerEvent<HTMLElement>) => show(place, fullName(group), event.currentTarget, true),
     // A card that scrolls can be reached with the pointer: leaving the place for it keeps it open.
     onPointerLeave: () => {
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(hide, LEAVE_DELAY);
     },
-    onFocus: (event: FocusEvent<HTMLElement>) => show(place, sourceName(t, group), event.currentTarget, false),
+    onFocus: (event: FocusEvent<HTMLElement>) => show(place, fullName(group), event.currentTarget, false),
     // Focus moving into the card keeps it.
     onBlur: (event: FocusEvent<HTMLElement>) => {
       if (event.relatedTarget instanceof Node && cardBox.current?.contains(event.relatedTarget)) return;
@@ -228,11 +244,12 @@ export function SourcesRow({
         <button
           type="button"
           className="px-sources-row is-link"
-          aria-label={placeName(t, sourceName(t, group), place)}
+          aria-label={placeName(t, fullName(group), place)}
           {...placeProps(place, group)}
         >
           <span>
             <b>{sourceName(t, group)}</b>
+            {twinMark(group)}
             {where ? `, ${where}` : null}
           </span>
         </button>
@@ -298,6 +315,7 @@ export function SourcesRow({
                         })}
                   >
                     {sourceName(t, group)}
+                    {twinMark(group)}
                   </button>
                   {group.places.some((place) => place.label) ? (
                     <span className="px-sources-places">
@@ -306,7 +324,7 @@ export function SourcesRow({
                           key={place.passageId}
                           type="button"
                           className={place.label?.kind === "section" ? "px-sources-place is-section" : "px-sources-place"}
-                          aria-label={placeName(t, sourceName(t, group), place)}
+                          aria-label={placeName(t, fullName(group), place)}
                           {...placeProps(place, group)}
                         >
                           {place.label ? listedPlaceText(t, place) : null}
