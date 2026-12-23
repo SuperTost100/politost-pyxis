@@ -949,6 +949,31 @@ export function chatContext(
 
 /** Chats with a reply being written. A second turn into one would interleave with it, so it is refused. */
 const generating = new Set<string>();
+/** For each chat being answered, what saves the text that has arrived as a stopped reply. It returns null when none has. */
+const unfinished = new Map<string, () => AskResult | null>();
+/** For each chat whose question is answered again or continued, what puts the result in the earlier reply's place. */
+const settling = new Map<string, (result: AskResult | null) => void>();
+
+/**
+ * Core is about to exit: every reply being written is saved with what has arrived, as Stop does, so the student finds it
+ * at the next start with Continue. Nothing here waits, because the process ends right after.
+ */
+export function keepUnfinishedReplies(): void {
+  const attempt = <T>(act: () => T): T | undefined => {
+    try {
+      return act();
+    } catch (err) {
+      console.error("pyxis-core: unfinished reply not kept", err instanceof Error ? err.message : "unknown");
+      return undefined;
+    }
+  };
+  for (const chatId of generating) {
+    const result = attempt(() => unfinished.get(chatId)?.()) ?? null;
+    attempt(() => settling.get(chatId)?.(result));
+    unfinished.delete(chatId);
+    settling.delete(chatId);
+  }
+}
 
 function requireIdle(chatId: string | undefined) {
   if (chatId && generating.has(chatId))
@@ -1106,6 +1131,7 @@ export async function askTurn(
   } finally {
     input.signal?.removeEventListener("abort", stopChecks);
     generating.delete(chat.id);
+    unfinished.delete(chat.id);
   }
 }
 
@@ -1769,6 +1795,10 @@ async function answer(
     if (completed && !(replacing && !input.resumeFrom)) keepSession(db, chatId, answering.provider, messageId);
     return reply;
   };
+  unfinished.set(chatId, () => {
+    requireTutorAvailable(db);
+    return streamed.trim() !== "" && streamed !== resume ? stopReply(streamed, null) : null;
+  });
   // From here no open session of the chat can be trusted to hold the conversation until one completes this turn.
   markOutOfStep(db, chatId);
   // A photo read as text for a planned text-only tool still goes as a picture to the tool that answers, if that one reads
@@ -2221,50 +2251,61 @@ export async function regenerateTurn(
     restoreToolResults(db, input.chatId, taken);
     dropStrayToolResults(db, input.chatId);
   };
+  /** Puts the new reply in the earlier one's place. False when the earlier one stays, because the new one was stopped. */
+  const settle = (result: AskResult): boolean => {
+    // A continued reply stopped again is still longer than before, so it replaces the earlier one like a finished reply.
+    if (result.message?.stopped && last?.role === "assistant" && !resumeFrom) {
+      db.prepare("DELETE FROM messages WHERE id = ? AND chat_id = ?").run(result.message.id, input.chatId);
+      keepsEarlier();
+      return false;
+    }
+    // A regenerate that ends with no reply (NOT_COVERED) keeps the earlier answer on screen too.
+    if (!result.message) keepsEarlier();
+    if (result.message && last?.role === "assistant") {
+      // The new answer stays: a proposal in it now closes the older ones still waiting, as a new reply's does.
+      expireOlderProposals(db, input.chatId, toolBlockIds(result.message.body));
+      // A Continue keeps the reply, so the answers the student gave to its practice questions stay with it.
+      if (resumeFrom) carryAnswers(db, last.id, result.message.id, result.message.body);
+      db.prepare(`DELETE FROM messages WHERE id = ? AND chat_id = ?`).run(
+        last.id,
+        input.chatId,
+      );
+      // The earlier answer's cards stay out of the deck. When the new answer made none, the line that says so, with
+      // «Ripristina», heads the new answer, so the student can still bring them back. Otherwise the new answer's own result
+      // stands in its place, and the earlier record goes with the earlier answer.
+      // A proposal the student decided on was their own act, so its line heads the new answer in any case; one still
+      // pending was withdrawn with the earlier answer and goes with it.
+      const noBlocks = madeResultIds(db, input.chatId, toolBlockIds(result.message.body)).length === 0;
+      const carried = replaced.filter((id) => decidedProposal(db, input.chatId, id) || (noBlocks && !proposalRow(db, input.chatId, id)));
+      if (carried.length > 0) {
+        const lead = carried.map((id) => `\`\`\`pyxis-tool\n${id}\n\`\`\`\n\n`).join("");
+        db.prepare(`UPDATE messages SET body = ? || body WHERE id = ? AND chat_id = ?`).run(lead, result.message.id, input.chatId);
+        // Only moved to the new answer: a decision the student made never closes another card.
+        linkToolResults(db, input.chatId, result.message.id, carried, { expire: false });
+        const body = `${lead}${result.message.body}`;
+        result.message = { ...result.message, body, ...toolsOf(db, input.chatId, body) };
+      }
+      dropStrayToolResults(db, input.chatId);
+    }
+    return true;
+  };
+  settling.set(input.chatId, (result) => {
+    if (result) settle(result);
+    else keepsEarlier();
+  });
   const result = await askTurn(
     db,
     { ...rest, text: user.body, resumeFrom },
     last?.role === "assistant"
       ? { assistantId: last.id, userId: user.id }
       : undefined,
-  ).catch((err: unknown) => {
-    keepsEarlier();
-    throw err;
-  });
-  // A continued reply stopped again is still longer than before, so it replaces the earlier one like a finished reply.
-  if (result.message?.stopped && last?.role === "assistant" && !resumeFrom) {
-    db.prepare("DELETE FROM messages WHERE id = ? AND chat_id = ?").run(result.message.id, input.chatId);
-    keepsEarlier();
-    throw new DOMException("Aborted", "AbortError");
-  }
-  // A regenerate that ends with no reply (NOT_COVERED) keeps the earlier answer on screen too.
-  if (!result.message) keepsEarlier();
-  if (result.message && last?.role === "assistant") {
-    // The new answer stays: a proposal in it now closes the older ones still waiting, as a new reply's does.
-    expireOlderProposals(db, input.chatId, toolBlockIds(result.message.body));
-    // A Continue keeps the reply, so the answers the student gave to its practice questions stay with it.
-    if (resumeFrom) carryAnswers(db, last.id, result.message.id, result.message.body);
-    db.prepare(`DELETE FROM messages WHERE id = ? AND chat_id = ?`).run(
-      last.id,
-      input.chatId,
-    );
-    // The earlier answer's cards stay out of the deck. When the new answer made none, the line that says so, with
-    // «Ripristina», heads the new answer, so the student can still bring them back. Otherwise the new answer's own result
-    // stands in its place, and the earlier record goes with the earlier answer.
-    // A proposal the student decided on was their own act, so its line heads the new answer in any case; one still
-    // pending was withdrawn with the earlier answer and goes with it.
-    const noBlocks = madeResultIds(db, input.chatId, toolBlockIds(result.message.body)).length === 0;
-    const carried = replaced.filter((id) => decidedProposal(db, input.chatId, id) || (noBlocks && !proposalRow(db, input.chatId, id)));
-    if (carried.length > 0) {
-      const lead = carried.map((id) => `\`\`\`pyxis-tool\n${id}\n\`\`\`\n\n`).join("");
-      db.prepare(`UPDATE messages SET body = ? || body WHERE id = ? AND chat_id = ?`).run(lead, result.message.id, input.chatId);
-      // Only moved to the new answer: a decision the student made never closes another card.
-      linkToolResults(db, input.chatId, result.message.id, carried, { expire: false });
-      const body = `${lead}${result.message.body}`;
-      result.message = { ...result.message, body, ...toolsOf(db, input.chatId, body) };
-    }
-    dropStrayToolResults(db, input.chatId);
-  }
+  )
+    .catch((err: unknown) => {
+      keepsEarlier();
+      throw err;
+    })
+    .finally(() => settling.delete(input.chatId));
+  if (!settle(result)) throw new DOMException("Aborted", "AbortError");
   return result;
 }
 
