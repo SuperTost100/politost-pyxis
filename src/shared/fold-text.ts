@@ -6,3 +6,10 @@ export function foldText(text: string): string {
     .replace(/[‘’ʼ]/g, "'")
     .toLocaleLowerCase();
 }
+
+/** The text with `fold` applied to its prose, its $formulas$ kept as they are. */
+export const outsideMath = (text: string, fold: (prose: string) => string): string =>
+  text
+    .split(/(\$[^$]*\$)/)
+    .map((piece) => (piece.startsWith("$") ? piece : fold(piece)))
+    .join("");

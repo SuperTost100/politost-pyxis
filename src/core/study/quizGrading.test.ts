@@ -882,6 +882,16 @@ describe("SymPy in quiz grading", () => {
     expect(checked).toMatchObject({ score: 1, pick: "x ≥ 2" });
     db.close();
   });
+
+  it("saves the explanation as it is when the grade is ready, not as it was when the answer was given", async () => {
+    sandbox({ "1/2": { final: { state: "verified" }, steps: 1 } });
+    const { db, attemptId } = fixture([completion("half", "0.5")], "quiz");
+    const grading = gradeQuizQuestion(db, attemptId, "half", "1/2");
+    // The check of the quiz puts the explanation right while the mathematics is compared.
+    db.prepare("UPDATE items SET body_json = json_set(body_json, '$.questions[0].explanation', 'Put right.')").run();
+    expect(await grading).toMatchObject({ score: 1, explanation: "Put right." });
+    db.close();
+  });
 });
 
 describe("the steps of an open answer", () => {

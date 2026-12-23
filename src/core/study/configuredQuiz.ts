@@ -15,7 +15,7 @@ import { lowEffortOn } from "../engine/model-roles";
 import { selectionFor, strongestSelection } from "../engine/selection";
 import { spread } from "../maps/subject-sources";
 import { requireTopic } from "./openLesson";
-import { foldText } from "../../shared/fold-text";
+import { foldText, outsideMath } from "../../shared/fold-text";
 import { stripPassageRefsOutsideCode } from "../../shared/smart-text";
 import { flaggedIds } from "./flags";
 import { topicExercises } from "./exercises";
@@ -438,7 +438,8 @@ export async function generateQuiz(
   let firstCall = true;
   // A blank whose answer stands in its stem, a matching with two equal right items and a question the check strikes are
   // left out and asked for again in the next call: a repair would rewrite the whole batch for one question. After
-  // QUESTION_DROPS the quiz keeps what comes, so a stubborn model still ends.
+  // QUESTION_DROPS the quiz keeps what comes, so a stubborn model still ends. The check strikes only once, so what it
+  // strikes is always left out.
   let dropped = 0;
   let checked = false;
   while (questions.length < config.count) {
@@ -634,8 +635,7 @@ export async function generateQuiz(
       struck = await checkQuestions([...questions, ...written], snapshot.checker, plan.language, run, signal);
     }
     for (const question of written)
-      if (struck.has(question.id) && dropped < QUESTION_DROPS) {
-        dropped++;
+      if (struck.has(question.id)) {
         // The question that replaces it is not checked, so it must not be the same one.
         (snapshot.rejected ??= []).push(question.stem);
       } else questions.push(question);
@@ -777,13 +777,6 @@ export function batchPassages<T>(passages: T[], asked: number, size: number, cou
   }
   return passages.slice(start, end);
 }
-
-/** The text with `fold` applied to its prose, its $formulas$ kept as they are. */
-const outsideMath = (text: string, fold: (prose: string) => string): string =>
-  text
-    .split(/(\$[^$]*\$)/)
-    .map((piece) => (piece.startsWith("$") ? piece : fold(piece)))
-    .join("");
 
 /**
  * Whether two of the items are one: written alike, or one is the other with a remark in brackets ("0" and "0 (also

@@ -355,7 +355,9 @@ export async function gradeQuizQuestion(
       ...provenance,
     };
     saved = db.transaction(() => {
-      quizAttempt(db, attemptId);
+      // The check of the quiz may have put the explanation right while this answer was graded.
+      const current = quizAttempt(db, attemptId).body.questions.find((row) => row.id === questionId);
+      if (!modelGrade) checked.explanation = current?.explanation ?? "";
       const concurrent = checkedAnswer(db, attemptId, questionId);
       if (concurrent?.pick === pick) return concurrent;
       if (concurrent) throw new Error("answer-locked");

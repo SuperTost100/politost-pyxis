@@ -770,6 +770,12 @@ describe("the check of a quiz", () => {
     expect(questions[0]!.explanation).toBe("Put right.");
     expect(questions[3]!.explanation).toBe("As written.");
   });
+  it("keeps no struck question, however many there are", async () => {
+    const strike = (q: number) => ({ q, error: "The key is wrong.", verdict: "strike", explanation: "" });
+    const { asked, questions } = await build([3, 4, 5, 6, 7].map(strike), { checker });
+    expect(asked.slice(0, 3)).toEqual(["write 2", "write 8", "check 10 on strong-model at low"]);
+    expect(questions.map((question) => question.stem)).toEqual([1, 2, 8, 9, 10, 11, 12, 13, 14, 15].map((n) => `Claim ${n}`));
+  });
   it("corrects the explanation saved with an answer given before the check, and nothing else of it", async () => {
     const db = fixture();
     const input = { planId: "plan", topicId: "topic", count: 2, types: ["tf" as const] };
