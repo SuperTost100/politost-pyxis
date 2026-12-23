@@ -40,6 +40,7 @@ import { returnTo, usePlace } from "../../app/usePlace";
 import { HandInConfirm, QuizColumn, type HandInFrom } from "./QuizColumn";
 import { OpenAnswer } from "./OpenAnswer";
 import { Button as PxButton } from "../../components/Button";
+import { ButtonReason } from "../../components/ButtonReason";
 import { SkeletonRows } from "../../components/Skeleton";
 import {
   dontKnowPicks,
@@ -63,6 +64,7 @@ import {
 } from "./quizText";
 import "./QuizPage.css";
 import { gapStateQuery, openGapsQuery, pastPapersQuery, usePlan, useSources } from "../../lib/queries";
+import { useSourceNames } from "../../lib/sourceNames";
 import { Logo } from "../../components/Logo";
 import { Working } from "../../components/Working";
 import { dateFormat } from "../../lib/dates";
@@ -182,6 +184,7 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
   const [hydratedAttempt, setHydratedAttempt] = useState<string | null>(null);
   const [types, setTypes] = useState<Kind[]>([...KINDS]);
   const typesLabel = useId();
+  const waitId = useId();
   const [scope, setScope] = useState<Scope>("topic");
   const [pageSource, setPageSource] = useState<string>();
   const [page, setPage] = useState<number | null>(1);
@@ -203,6 +206,7 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
     enabled: past && !savedAttempt && Boolean(planId),
   });
   const library = useSources(scope === "page");
+  const names = useSourceNames({ enabled: scope === "page" });
   const pageReady = scope !== "page" || (Boolean(pageSource) && Boolean(page));
   const timerReady = !timerOn || Boolean(timerMinutes);
   const [index, setIndex] = useState(0);
@@ -653,6 +657,9 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
   const lastAsked = index + 1 >= questions.length;
   // More questions are still being written after this one.
   const waitingAfter = !fixed && generating && lastAsked;
+  // Pyxis is at work on the questions still missing: the quiz's own, or the ones a review owes for its empty gaps.
+  const writingMore =
+    generating || (owed > 0 && Boolean(reviewQueue.data?.drills.some((drill) => ["queued", "running"].includes(drill.state))));
   const primary = expired
     ? {
         key: "finish",
@@ -673,12 +680,9 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
           }
       : waitingAfter || !canFinish
         ? {
+            // What it waits for is the line beside it, never its label.
             key: "wait",
-            // How many are still being written, so the wait has an end the student can see.
-            label:
-              requestedCount > questions.length
-                ? t("quiz.waitingMore", { count: requestedCount - questions.length })
-                : t("quiz.waitingBatch"),
+            label: t("quiz.next"),
             onClick: () => undefined,
             disabled: true,
           }
@@ -973,6 +977,8 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
   // The answer sheet around one card: the Domande card beside it, Indietro and Avanti under it.
   function answerSheet(content: ReactNode) {
     const waiting = loadingAttempt || fixed || canFinish ? 0 : Math.max(0, requestedCount - questions.length);
+    // How many Consegna waits for; a review's owed questions have no number in the card yet.
+    const missing = fixed ? owed : waiting;
     return (
       <QuizColumn
         loading={loadingAttempt}
@@ -983,12 +989,8 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
         }))}
         current={index}
         waiting={waiting}
+        writing={generating && !loadingAttempt}
         onJump={goTo}
-        busyLine={
-          generating && questions.length
-            ? t("quiz.available", { available: questions.length, total: requestedCount, count: requestedCount })
-            : undefined
-        }
         busyActivity={generating && questions.length ? session.data?.activity : undefined}
         stoppedLine={
           generationFailed && waiting > 0 && questions.length
@@ -997,14 +999,21 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
         }
         handIn={{
           disabled: !canFinish || gradingStarted || submit.isPending || loadingAttempt,
-          note:
-            generating && timed
-              ? t("quiz.timerWaiting")
-              : generationFailed && !canFinish
-                ? t("quiz.sheet.waitStopped")
-                : generating || owed > 0 || !canFinish
-                  ? t("quiz.sheet.waitQuestions")
-                  : undefined,
+          note: canFinish || loadingAttempt
+            ? undefined
+            : generationFailed
+              ? { text: t("quiz.sheet.waitStopped") }
+              : {
+                  working: writingMore,
+                  text:
+                    generating && timed
+                      ? t("quiz.timerWaiting")
+                      : writingMore && questions.length && missing
+                        ? t("quiz.sheet.writingLast", { count: missing })
+                        : writingMore
+                          ? t("quiz.sheet.writingAll")
+                          : t("quiz.sheet.waitQuestions"),
+                },
           onRequest: requestHandIn,
         }}
         confirm={
@@ -1055,10 +1064,16 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
                 </PxButton>
               ) : null}
               <span className="px-qz-grow" />
+              {primary.key === "wait" && !queueLoading ? (
+                <ButtonReason id={waitId} working={writingMore}>
+                  {t(writingMore ? "quiz.nextWriting" : "quiz.sheet.waitQuestions")}
+                </ButtonReason>
+              ) : null}
               <PxButton
                 key={primary.key}
                 size="lg"
-                iconEnd={primary.key === "next" ? "chevron-right" : undefined}
+                describedBy={primary.key === "wait" ? waitId : undefined}
+                iconEnd={primary.key === "next" || primary.key === "wait" ? "chevron-right" : undefined}
                 disabled={primary.disabled}
                 expanded={primary.key === "handin" ? confirmFrom === "nav" : undefined}
                 onClick={primary.onClick}
@@ -1377,6 +1392,16 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
           starting={start.isPending}
           startingLabel={t("quiz.preparing")}
           disabled={past ? !pastCount : !diagnostic && (!pageReady || !timerReady)}
+          // The options may be folded away, so an empty field in them is named here too.
+          reason={
+            past || diagnostic
+              ? undefined
+              : !pageReady
+                ? { text: t("quiz.startNeedsPage") }
+                : !timerReady
+                  ? { text: t("quiz.startNeedsTimer") }
+                  : undefined
+          }
           onStart={() => start.mutate()}
           folded
           options={
@@ -1403,7 +1428,7 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
                           .filter((source) => source.status === "ready")
                           .map((source) => ({
                             value: source.id,
-                            label: source.title,
+                            label: names.name(source),
                           }))}
                       />
                     </label>

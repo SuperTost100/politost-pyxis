@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T13:00:00Z",
+  "updatedAt": "2026-12-23T18:00:00Z",
   "tools": {
     "claude": {
       "own": "^claude-",
       "never": "fable",
-      "lowEffort": ["outline", "quiz", "quiz-check", "exercises"],
+      "lowEffort": ["outline", "part", "quiz", "quiz-check", "exercises"],
       "featureRoles": { "chat": "mid" },
       "roles": {
         "fast": {
@@ -49,7 +49,7 @@
     },
     "antigravity": {
       "own": "^gemini-\\d",
-      "lowEffort": ["outline", "quiz"],
+      "lowEffort": ["outline", "part", "quiz"],
       "roles": {
         "fast": {
           "effort": "low",

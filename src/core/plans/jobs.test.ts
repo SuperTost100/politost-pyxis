@@ -280,6 +280,50 @@ describe("PLAN-21 durable plan build", () => {
     });
     db.close();
   });
+  it("names each file once in the topic request and takes passage marks out of the diagnostic's questions, not their explanations", async () => {
+    const db = openDatabase(":memory:");
+    db.prepare(
+      "INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('default', ?, 1)",
+    ).run(JSON.stringify({ provider: "claude", model: "claude-sonnet-5" }));
+    for (const [id, title] of [["a", "Capitolo 7"], ["b", "Slide"]] as const) {
+      db.prepare("INSERT INTO sources (id, kind, title, status, created_at, updated_at) VALUES (?, 'pdf', ?, 'ready', 1, 1)").run(id, title);
+      db.prepare("INSERT INTO source_documents (id, source_id, version, tree_json, created_at) VALUES (?, ?, 1, '{}', 1)").run(`doc-${id}`, id);
+      for (const n of [1, 2])
+        db.prepare("INSERT INTO passages (id, source_id, document_id, text, section_path, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+          `${id}${n}`, id, `doc-${id}`, `Testo ${id}${n}`, `Sezione ${n}`, n,
+        );
+    }
+    let asked: Array<{ file?: string; sourceId?: string; segmentId: string }> = [];
+    const run: GenerateInput["run"] = async (input) => {
+      if (input.system?.startsWith("Build")) {
+        asked = (JSON.parse(input.prompt) as { sources: typeof asked }).sources;
+        return response({ topics: [{ title: "Moto", summary: "Velocità", subtopics: ["Tempo"], segmentIds: asked.map((segment) => segment.segmentId) }] });
+      }
+      if (input.system?.startsWith("Write")) return response({ markdown: "Introduzione" });
+      const { questions } = diagnostic(input.prompt);
+      return response({
+        questions: questions.map((q) => ({
+          ...q,
+          stem: "Quanto vale $A[P1]$? [P2]",
+          options: ["a [P1]", "b", "c", "d"],
+          explanation: "La velocità è costante [P1].",
+        })),
+      });
+    };
+    const runner = createRunner(db, () => {});
+    registerPlanJobs(db, runner, run);
+    const built = enqueuePlan(db, runner, { title: "Fisica", sourceIds: ["a", "b"] });
+    await until(db, built.planId, "succeeded");
+    expect(asked.map((segment) => segment.file)).toEqual(["Capitolo 7", undefined, "Slide", undefined]);
+    expect(asked.every((segment) => segment.sourceId === undefined)).toBe(true);
+    const { questions } = JSON.parse(
+      db.prepare("SELECT body_json FROM items WHERE kind = 'diagnostic'").pluck().get() as string,
+    ) as { questions: Array<{ stem: string; options: string[]; explanation: string }> };
+    expect(questions[0]!.stem).toBe("Quanto vale $A[P1]$?");
+    expect(questions[0]!.options.toSorted()).toEqual(["a", "b", "c", "d"]);
+    expect(questions[0]!.explanation).toBe("La velocità è costante [P1].");
+    db.close();
+  });
   it("consolidates document sections and keeps their captured version on retry", async () => {
     const db = openDatabase(":memory:");
     db.prepare(

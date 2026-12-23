@@ -16,10 +16,10 @@ import { saveShot } from "./shots";
 // chosen and part 3, written ahead before, follows it; "Riscrivi questa parte" with its dialog; one section of a part
 // rewritten; a rewrite that fails and Riprova; and the part's menu from the dots, a right-click and Shift+F10.
 
-/** Six passages of about 3,000 characters, which the recorded outline cuts into three parts, and the recap after them. */
+/** Six passages of about 3,600 characters, which the recorded outline cuts into three parts, and the recap after them. */
 const passages = Array.from({ length: 6 }, (_, i) => ({
   id: `pa-${i + 1}`,
-  text: `Passaggio ${i + 1} del capitolo sulle funzioni di più variabili. `.repeat(46),
+  text: `Passaggio ${i + 1} del capitolo sulle funzioni di più variabili. `.repeat(62),
   section: `2.${Math.floor(i / 2) + 1}`,
 }));
 

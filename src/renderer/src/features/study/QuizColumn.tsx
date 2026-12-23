@@ -1,10 +1,10 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityNote, type Activity } from "../../components/ActivityNote";
 import { Button } from "../../components/Button";
+import { ButtonReason } from "../../components/ButtonReason";
 import { Reveal } from "../../components/Controls";
 import { Icon } from "../../components/Icon";
-import { Logo } from "../../components/Logo";
 import type { Given } from "./quizSheet";
 import "./QuizColumn.css";
 
@@ -28,6 +28,7 @@ export function QuizColumn({
   items,
   current,
   waiting = 0,
+  writing = false,
   loading = false,
   onJump,
   handIn,
@@ -36,7 +37,6 @@ export function QuizColumn({
   card,
   nav,
   hint,
-  busyLine,
   busyActivity,
   stoppedLine,
 }: {
@@ -44,13 +44,15 @@ export function QuizColumn({
   current: number;
   /** Questions still being written: drawn as numbers that cannot be opened yet. */
   waiting?: number;
+  /** Pyxis is writing them now, so they are said to be on their way; false once writing has stopped. */
+  writing?: boolean;
   /** The attempt is being read from this computer: the numbers are drawn as their shapes. */
   loading?: boolean;
   onJump: (index: number) => void;
   handIn: {
     disabled: boolean;
-    /** Why Consegna waits, under it, such as questions still being written. */
-    note?: string;
+    /** Why Consegna waits, under it; with the working mark when Pyxis is still writing what is missing. */
+    note?: { text: string; working?: boolean };
     onRequest: (from: HandInFrom) => void;
   };
   /** The confirmation, open under the button that asked for it. */
@@ -60,9 +62,8 @@ export function QuizColumn({
   card: ReactNode;
   nav?: ReactNode;
   hint?: string;
-  /** Work going on for the quiz, such as questions still being written, with the working mark in the card. */
-  busyLine?: string;
-  /** What the tool is doing for that work, with how long: under the line, outside its live region. */
+  /** What the tool is doing for the questions it is writing, with how long: under Consegna's reason, outside its live
+   * region. */
   busyActivity?: Activity | null;
   /** A plain count of what is ready and what is still to come when writing stopped partway. */
   stoppedLine?: string;
@@ -70,6 +71,7 @@ export function QuizColumn({
   const { t } = useTranslation();
   const given = items.filter((item) => item.given !== "none").length;
   const total = items.length + waiting;
+  const noteId = useId();
   return (
     <div className="px-qz-page">
       <div className="px-qz">
@@ -86,7 +88,15 @@ export function QuizColumn({
         <aside className="px-qz-side" aria-labelledby="px-qz-side-title">
           <div className="px-qz-side-head">
             <h2 id="px-qz-side-title">{t("quiz.sheet.title")}</h2>
-            {loading ? null : <span className="px-qz-count">{t("quiz.sheet.given", { count: given, total })}</span>}
+            {loading ? null : (
+              <span className="px-qz-count">
+                {writing && waiting
+                  ? items.length
+                    ? t("quiz.sheet.givenComing", { count: given, total: items.length, coming: waiting })
+                    : t("quiz.sheet.coming", { count: waiting })
+                  : t("quiz.sheet.given", { count: given, total })}
+              </span>
+            )}
           </div>
           <nav className="px-qz-nums" aria-label={t("quiz.sheet.nav")}>
             {items.map((item, index) => (
@@ -104,29 +114,20 @@ export function QuizColumn({
                 ))
               : null}
             {Array.from({ length: waiting }, (_, index) => (
-              <span key={`waiting-${index}`} className="px-qz-num is-waiting" aria-hidden>
+              <span key={`waiting-${index}`} className={writing ? "px-qz-num is-waiting is-coming" : "px-qz-num is-waiting"} aria-hidden>
                 {items.length + index + 1}
               </span>
             ))}
           </nav>
-          {busyLine ? (
-            <>
-              <p className="px-qz-busy" role="status">
-                <Logo working decorative size={16} />
-                {busyLine}
-              </p>
-              <ActivityNote activity={busyActivity} className="px-qz-busy-note" />
-            </>
-          ) : stoppedLine ? (
-            <p className="px-qz-busy">{stoppedLine}</p>
-          ) : null}
+          {stoppedLine ? <p className="px-qz-busy">{stoppedLine}</p> : null}
           <div className="px-qz-handin">
             <Button
               variant="secondary"
               block
               disabled={handIn.disabled}
               expanded={confirm ? confirm.from === "card" : undefined}
-              title={handIn.note ?? t("quiz.sheet.blankNote")}
+              title={handIn.note?.text ?? t("quiz.sheet.blankNote")}
+              describedBy={noteId}
               onClick={() => handIn.onRequest("card")}
             >
               {t("quiz.sheet.handIn")}
@@ -134,7 +135,18 @@ export function QuizColumn({
             {confirm?.from === "card" ? <Reveal>{confirm.content}</Reveal> : null}
           </div>
           {/* The reason Consegna waits shows in every layout; the narrow strip drops only the standing note. */}
-          <p className={handIn.note ? "px-qz-note is-reason" : "px-qz-note"}>{handIn.note ?? t("quiz.sheet.blankNote")}</p>
+          {handIn.note ? (
+            <>
+              <ButtonReason id={noteId} working={handIn.note.working} className="px-qz-reason">
+                {handIn.note.text}
+              </ButtonReason>
+              {handIn.note.working ? <ActivityNote activity={busyActivity} className="px-qz-busy-note" /> : null}
+            </>
+          ) : (
+            <p id={noteId} className="px-qz-note">
+              {t("quiz.sheet.blankNote")}
+            </p>
+          )}
         </aside>
       </div>
     </div>

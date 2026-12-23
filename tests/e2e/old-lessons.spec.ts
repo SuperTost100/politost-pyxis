@@ -21,11 +21,11 @@ import { saveShot } from "./shots";
 
 const day = 86_400_000;
 
-/** Two topics of eight passages of about 3,000 characters, which the recorded outline cuts in four parts each. */
+/** Two topics of eight passages of about 3,600 characters, which the recorded outline cuts in four parts each. */
 const passagesOf = (topic: string) =>
   Array.from({ length: 8 }, (_, i) => ({
     id: `${topic}-${i + 1}`,
-    text: `Passaggio ${i + 1} del capitolo, sulle funzioni di più variabili. `.repeat(46),
+    text: `Passaggio ${i + 1} del capitolo, sulle funzioni di più variabili. `.repeat(62),
     section: `2.${Math.floor(i / 2) + 1}`,
   }));
 

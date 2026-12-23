@@ -20,7 +20,7 @@ import { answerSmartCheck, smartAnswers } from "./smartText";
 
 type Db = ReturnType<typeof openDatabase>;
 
-/** A plan with one topic of four passages of 7,000 characters, planned in four parts, and an engine. */
+/** A plan with one topic of four passages of 7,500 characters, planned in four parts, and an engine. */
 function seed(db: Db) {
   db.prepare("INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('default', ?, 1)").run(
     JSON.stringify({ provider: "claude", model: "claude-sonnet-5" }),
@@ -33,7 +33,7 @@ function seed(db: Db) {
   for (let index = 1; index <= 4; index++) {
     db.prepare("INSERT INTO passages (id, source_id, text, created_at) VALUES (?, 's', ?, ?)").run(
       `ps${index}`,
-      `MARK-${index} `.padEnd(7_000, "x"),
+      `MARK-${index} `.padEnd(7_500, "x"),
       index,
     );
     db.prepare("INSERT INTO topic_passages (topic_id, passage_id) VALUES ('t', ?)").run(`ps${index}`);
@@ -117,7 +117,7 @@ function setUp() {
   seed(db);
   const recorded = engine();
   const runner = createRunner(db, () => {}, undefined, false);
-  registerPartJobs(db, runner, recorded.run, { python: null });
+  registerPartJobs(db, runner, recorded.run, { python: null, review: false });
   return { db, runner, engine: recorded };
 }
 
@@ -319,7 +319,7 @@ describe("Riscrivi questa parte", () => {
     const { db, runner, engine } = setUp();
     await readToPartTwo(db, runner);
     const minutes = part(db, 2).minutes;
-    engine.reply(partText("lunga", 600));
+    engine.reply(partText("lunga", 450));
     read(db, runner, 2, { regenerate: true });
     await settle(db);
     expect(part(db, 2).minutes).toBeGreaterThan(minutes);

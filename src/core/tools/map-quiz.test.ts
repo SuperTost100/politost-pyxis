@@ -14,7 +14,7 @@ import { readQuiz, registerQuizJobs, saveQuizDraft } from "../study/quizJobs";
 import { registerQuizGradingJobs, submitQuiz } from "../study/quizGrading";
 import type { MapResultView, QuizResultView } from "../../shared/ipc";
 import { loadTemplate } from "../engine/prompts";
-import { setToolRunner } from "./jobs";
+import { endedSince, setToolRunner } from "./jobs";
 import { MAP_DESCRIPTION, MAP_TOPIC_MAX, mapInput, mapTool } from "./map";
 import { QUIZ_DESCRIPTION, quizInput, quizTool, quizTopic } from "./quiz";
 import {
@@ -83,7 +83,7 @@ const mapRun: GenerateInput["run"] = async (input) => {
     { id: "c", label: "Attrito", parent: "r", sources: ids.slice(0, 1) },
     { id: "d", label: "Statico", parent: "c", sources: ids.slice(0, 1) },
   ];
-  return reply({ result: { kind: "map", nodes, edges: [] } });
+  return reply({ result: { kind: "map", concepts: [], nodes, edges: [] } });
 };
 
 /** Quiz batches: multiple-choice questions, then open ones, on the passages given. The check of a quiz finds no fault. */
@@ -179,6 +179,9 @@ describe("create_map", () => {
       expect(text).toMatch(/Do not say that (it|the map|the quiz) is ready or made/);
       expect(text).not.toMatch(/can open it from its card/);
     }
+    // «La mappa è stata messa in Fisica 1» is untrue while it is only being built.
+    expect(map).toContain("that it is or was put in Fisica 1");
+    expect(quiz).toContain("that it is or was put in Meccanica");
     for (const text of [map, quiz]) expect(text).toMatch(/never that you are preparing it/);
     // The card sits where the call was made, above the sentence written after it: the model names no place for it.
     for (const text of [map, quiz, MAP_DESCRIPTION, QUIZ_DESCRIPTION, tutor]) {
@@ -236,10 +239,13 @@ describe("create_map", () => {
     const asked: string[] = [];
     const map = await mapTool(db).run(guessing(asked), mapInput.parse({ topic: "Dinamica" }));
     expect(asked).toEqual(["Dinamica"]);
-    expect(map.text).toContain("Pyxis put the map in Fisica 1, the subject the request names");
+    // The build has only started, so nothing the model repeats may say the map is there.
+    expect(map.text).toContain("the map will be in Fisica 1, the subject the request names, once it is ready");
+    expect(map.text).not.toMatch(/Pyxis put|went to/);
     expect(mapOf(db, map.shown!.resultId)).toMatchObject({ subject: "Fisica 1", guessed: "Fisica 1" });
     const quiz = await quizTool(db).run(guessing(asked), quizInput.parse({ topic: "Cinematica" }));
-    expect(quiz.text).toContain("Pyxis put the quiz in Fisica 1");
+    expect(quiz.text).toContain("the quiz will be in Fisica 1, the subject the request names, once it is ready");
+    expect(quiz.text).not.toMatch(/Pyxis put|went to/);
     expect(toolView(db, "chat", quiz.shown!.resultId)).toMatchObject({ exam: "Meccanica", guessed: "Fisica 1" });
     // With no guess the tool asks about the subjects the turn found, and makes nothing.
     const unsure: ToolTurn = { ...turn({ planId: null, subject: null }), fileIn: () => ({ planId: null, subject: null, candidates: ["Chimica", "Fisica 1"] }) };
@@ -249,6 +255,27 @@ describe("create_map", () => {
     // A map made where the chat named the subject carries no guess.
     const named = await mapTool(db).run(turn({ planId: null, subject: "Chimica" }), mapInput.parse({ topic: "Legami" }));
     expect(mapOf(db, named.shown!.resultId)).toMatchObject({ guessed: null });
+    db.close();
+  });
+
+  it("tells the next turn how a build ended since the last reply, once, a failed one included", async () => {
+    const db = fixture();
+    let fail = true;
+    jobs(db, { map: async (input) => (fail ? Promise.reject(new Error("model-broke")) : mapRun!(input)) });
+    const { id, jobId } = await makeMap(db);
+    await until(() => mapOf(db, id).job === "failed", () => mapOf(db, id));
+    const at = db.prepare("SELECT updated_at FROM jobs WHERE id = ?").pluck().get(jobId) as number;
+    // The build of a reply not saved yet is nobody's news.
+    expect(endedSince(db, "chat", at - 1)).toEqual([]);
+    db.prepare("INSERT INTO messages (id, chat_id, role, body, created_at) VALUES ('m', 'chat', 'assistant', ?, 1)").run(`\`\`\`pyxis-tool\n${id}\n\`\`\``);
+    linkToolResults(db, "chat", "m", [id]);
+    expect(endedSince(db, "chat", at - 1)).toEqual([id]);
+    expect(toolNote(mapOf(db, id))).toContain("the build stopped before the map was made");
+    expect(endedSince(db, "chat", at)).toEqual([]);
+    fail = false;
+    retryToolResult(db, "chat", id);
+    await until(() => mapOf(db, id).job === "done", () => mapOf(db, id));
+    expect(endedSince(db, "chat", at - 1)).toEqual([id]);
     db.close();
   });
 
@@ -435,6 +462,21 @@ describe("create_map", () => {
 });
 
 describe("create_quiz", () => {
+  it("says the exam is still being built instead of saying there is none", async () => {
+    const db = fixture();
+    jobs(db);
+    db.prepare("UPDATE plans SET status = 'building' WHERE id = 'mech'").run();
+    db.prepare("INSERT INTO jobs (id, kind, state, params_json, created_at, updated_at) VALUES ('build', 'plan-build', 'running', '{\"planId\":\"mech\"}', 1, 1)").run();
+    const guessed: ToolTurn = { ...turn({ planId: null, subject: null }), fileIn: () => ({ planId: null, subject: "Fisica 1", guessed: "passages" }) };
+    for (const place of [turn({ planId: null, subject: "Fisica 1" }), turn({ planId: "mech", subject: null }), guessed]) {
+      const { declined, text } = await quizTool(db).run(place, quizInput.parse({ topic: "Dinamica" }));
+      expect(declined).toBe(true);
+      expect(text).toContain("Meccanica is still being built");
+      expect(text).not.toMatch(/has none|they can create one/);
+    }
+    db.close();
+  });
+
   it("takes a short topic and a number of questions inside the quiz setup's range", () => {
     expect(quizInput.parse({ topic: " attrito " })).toEqual({ topic: "attrito" });
     expect(quizInput.parse({ topic: "attrito", questions: 5 }).questions).toBe(5);

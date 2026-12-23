@@ -22,7 +22,9 @@ import {
   type FigureRunner,
 } from "../math/figures";
 import { isAbort, IpcError, toIpcError, type AttachmentError, type MessageFile, type ToolResultView } from "../../shared/ipc";
-import { armChatTools, chatTools, revokeChatTools } from "../tools/server";
+import { armChatTools, chatTools, revokeChatTools, type FilePlace } from "../tools/server";
+import { buildingContext } from "../tools/buildingExams";
+import { endedSince } from "../tools/jobs";
 import { dayWithWeekday, examContext } from "../tools/proposePath";
 import { SOLVER_TOOL } from "../tools/solver";
 import {
@@ -47,8 +49,8 @@ import { selectionFor, selectionOn, strongestSelection, type StoredSelection } f
 import { withUsageScope } from "../engine/usage";
 import { removeChatLog } from "../debug/log";
 import type { Embedder, PassageHit } from "../sources/retrieve";
-import { contentWords, fuseRanks, hitOf, queryEmbedder, retrieveWithModel, topicWords, type PassageRow } from "../sources/retrieve";
-import { readingOrder } from "../sources/smartbook";
+import { fuseRanks, hitOf, queryEmbedder, retrieveWithModel, topicWords, type PassageRow } from "../sources/retrieve";
+import { lastPageReader, readingOrder } from "../sources/smartbook";
 import { commitStaged, recognisePhoto, savedImages, stagePhoto, type PreparedFiles, type SkippedImage, type StagedBlob } from "./attach";
 import type { HeldFiles, TakenFiles } from "./held-files";
 import { chatListedSources, deleteHiddenSources, removeUnreferencedBlobs } from "./delete";
@@ -63,7 +65,8 @@ import {
   contextBlock,
   dataBlock,
 } from "./prompts";
-import { askedSubject, guessSubject, liveSubject, liveSubjectName, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
+import { POINTING, refersBack } from "./follow-up";
+import { askedSubject, guessSubject, lastCitedSubjects, liveSubject, liveSubjectName, looseMaterial, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
 import {
   contextHash,
   currentSession,
@@ -95,6 +98,8 @@ export type ChatCitation = {
   subject?: string | null;
   /** The file was attached to the chat rather than taken from the Library. */
   attached?: boolean;
+  /** An attached file's type, length and date: they tell it from a file with the same title. */
+  file?: { kind: string; pages: number | null; addedAt: number };
   /** The version of the file the passage was read from: a linked file read again has a new one. */
   version?: number;
 };
@@ -541,45 +546,6 @@ async function attachedPassages(
   );
 }
 
-const FOLLOW = new Set([
-  "esempio",
-  "example",
-  "ancora",
-  "spiega",
-  "explain",
-  "altro",
-  "another",
-  "dettaglio",
-  "detail",
-  "continua",
-  "continue",
-]);
-
-function isFollowUp(text: string): boolean {
-  const words = contentWords(text).map((word) => word.toLocaleLowerCase("it"));
-  return words.length === 0 || words.every((word) => FOLLOW.has(word));
-}
-
-/**
- * Words that, in a message with files, point at the files, say what the student does with them or make the request, and
- * name no topic: "sto studiando questo", "puoi riassumere questi appunti?", "can you summarize this?". A Library passage
- * that shares only such words with the question is not about it.
- */
-const POINTING = new Set([
-  // Italian
-  "questo", "questa", "questi", "queste", "quello", "quella", "quelli", "quelle", "qui", "qua",
-  "sto", "stai", "sta", "stiamo", "studiando", "studio", "studiare", "ripassando", "ripassare", "leggendo", "leggere",
-  "aiutami", "aiutarmi", "aiuto", "capire", "capisco", "spiegami", "spiegarmi", "spiegare", "riassumi", "riassumere",
-  "riassunto", "dimmi", "parlami", "fammi", "mostrami", "puoi", "potresti", "può", "vorrei", "voglio", "favore", "grazie",
-  "file", "allegato", "allegata", "allegati", "allegate", "documento", "foto", "immagine", "immagini", "appunti",
-  "slide", "pagina", "pagine",
-  // English
-  "this", "these", "that", "those", "here", "can", "could", "would", "will", "you", "your", "please", "thanks", "give",
-  "show", "want", "need", "help", "understand", "studying", "study", "reading", "read", "going", "through", "over",
-  "summarise", "summarize", "summary", "attached", "document", "photo", "picture", "image", "notes", "slides", "page",
-  "pages", "what's", "whats",
-]);
-
 /**
  * The opening of what was read from a message's files, for the Library search: the first passages of each document in
  * reading order, then the text read from its photos, FILES_QUERY_CHARS in all, shared among them.
@@ -793,7 +759,7 @@ function chatPrompt(db: Database.Database, planId: string | null, subject: strin
       ? `Plan: ${oneLine(plan.title)}.${plan.subject ? ` Subject: ${oneLine(plan.subject)}.` : ""}`
       : "",
     today: `Today: ${dayWithWeekday(now)}.`,
-    exam: planId || subject ? examContext(db, { planId, subject }, now) : "",
+    exam: [planId || subject ? examContext(db, { planId, subject }, now) : "", buildingContext(db, planId)].filter(Boolean).join(" "),
   };
 }
 
@@ -862,7 +828,30 @@ function requireChat(db: Database.Database, chatId: string) {
 /** Where a turn searches: `sourceIds` alone, or the whole Library plus them (`withLibrary`). */
 type SearchScope = { sourceIds: string[]; withLibrary: boolean };
 
-/** `question` embeds `text` alone; `embed` is the turn's own embedder, for the wider search a follow-up may need. */
+/**
+ * The latest earlier question of the chat that names a topic, for a message that names none: "riassumi in una sola riga"
+ * after "fammi un esempio" after "l'enunciato del teorema dell'energia cinetica" is about the last of these. None past a
+ * message that brought files without naming a topic ("riassumi questo"): from there on the chat is about those files.
+ */
+function topicBefore(db: Database.Database, chatId: string, text: string): { question?: string; files?: boolean } {
+  const earlier = db
+    .prepare(
+      `SELECT body, EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id) AS files FROM messages m
+       WHERE chat_id = ? AND role = 'user' AND body != ? ORDER BY created_at DESC, rowid DESC`,
+    )
+    .iterate(chatId, text) as IterableIterator<{ body: string; files: number }>;
+  for (const { body, files } of earlier) {
+    if (!refersBack(body)) return { question: body };
+    if (files) return { files: true };
+  }
+  return {};
+}
+
+/**
+ * The passages for a question. One that names no topic of its own is searched by the earlier question it goes back to:
+ * its own words ("esempio", "teorema", "riga") are in every book, and would find another one. `question` embeds `text`
+ * alone; `embed` is the turn's own embedder, for the earlier question.
+ */
 async function gather(
   db: Database.Database,
   chatId: string,
@@ -874,28 +863,15 @@ async function gather(
   // A subject with no files yet has nothing to search; an empty list would otherwise mean the whole Library.
   if (!scope.withLibrary && scope.sourceIds.length === 0)
     return { hits: [], covered: false, usedVectors: false, relevant: [] };
-  const sourceIds = scope.sourceIds;
-  const options = { ...scope, embed, limit: CHAT_PASSAGES };
-  const found = await retrieveWithModel(db, text, { ...options, embed: question });
-  if (found.covered || !isFollowUp(text)) return found;
-  const earlier = db
-    .prepare(
-      `SELECT body FROM messages WHERE chat_id = ? AND role = 'user' AND body != ?
-       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-    )
-    .get(chatId, text) as { body: string } | undefined;
-  if (earlier) {
-    const wider = await retrieveWithModel(
-      db,
-      `${earlier.body} ${text}`,
-      options,
-    );
-    if (wider.covered) return wider;
-  }
-  const prior = priorPassages(db, chatId, scope.withLibrary ? [] : sourceIds);
-  if (prior.length > 0)
-    return { hits: prior, covered: true, usedVectors: false, relevant: [] };
-  return found;
+  const options = { ...scope, limit: CHAT_PASSAGES };
+  const earlier = refersBack(text) ? topicBefore(db, chatId, text) : {};
+  const own = () => retrieveWithModel(db, text, { ...options, embed: question });
+  if (!earlier.question && !earlier.files) return own();
+  const found = earlier.question ? await retrieveWithModel(db, earlier.question, { ...options, embed }) : null;
+  if (found?.covered) return found;
+  const prior = priorPassages(db, chatId, scope.withLibrary ? [] : scope.sourceIds);
+  if (prior.length > 0) return { hits: prior, covered: true, usedVectors: false, relevant: [] };
+  return found ?? own();
 }
 
 function requireTutorAvailable(db: Database.Database) {
@@ -973,6 +949,31 @@ export function chatContext(
 
 /** Chats with a reply being written. A second turn into one would interleave with it, so it is refused. */
 const generating = new Set<string>();
+/** For each chat being answered, what saves the text that has arrived as a stopped reply. It returns null when none has. */
+const unfinished = new Map<string, () => AskResult | null>();
+/** For each chat whose question is answered again or continued, what puts the result in the earlier reply's place. */
+const settling = new Map<string, (result: AskResult | null) => void>();
+
+/**
+ * Core is about to exit: every reply being written is saved with what has arrived, as Stop does, so the student finds it
+ * at the next start with Continue. Nothing here waits, because the process ends right after.
+ */
+export function keepUnfinishedReplies(): void {
+  const attempt = <T>(act: () => T): T | undefined => {
+    try {
+      return act();
+    } catch (err) {
+      console.error("pyxis-core: unfinished reply not kept", err instanceof Error ? err.message : "unknown");
+      return undefined;
+    }
+  };
+  for (const chatId of generating) {
+    const result = attempt(() => unfinished.get(chatId)?.()) ?? null;
+    attempt(() => settling.get(chatId)?.(result));
+    unfinished.delete(chatId);
+    settling.delete(chatId);
+  }
+}
 
 function requireIdle(chatId: string | undefined) {
   if (chatId && generating.has(chatId))
@@ -1007,9 +1008,26 @@ function describeCitations(db: Database.Database, citations: ChatCitation[]): Ch
   const files = new Map(
     (
       db
-        .prepare(`SELECT id, title, library FROM sources WHERE id IN (SELECT value FROM json_each(?))`)
-        .all(JSON.stringify(ids)) as Array<{ id: string; title: string; library: number }>
+        .prepare(
+          `SELECT id, title, library, kind, created_at AS addedAt, ${latestDocument("sources.id")} AS documentId
+             FROM sources WHERE id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify(ids)) as Array<{
+        id: string;
+        title: string;
+        library: number;
+        kind: string;
+        addedAt: number;
+        documentId: string | null;
+      }>
     ).map((row) => [row.id, row]),
+  );
+  const lastPage = lastPageReader(db);
+  // Read once per file: several passages of one file are cited together.
+  const facts = new Map(
+    [...files.values()]
+      .filter((file) => file.library === 0)
+      .map((file) => [file.id, { kind: file.kind, pages: file.documentId ? lastPage(file.documentId) : null, addedAt: file.addedAt }]),
   );
   const subjects = sourceSubjects(db, ids);
   return citations.map((cite) => {
@@ -1019,6 +1037,7 @@ function describeCitations(db: Database.Database, citations: ChatCitation[]): Ch
       sourceTitle: file?.title ?? "",
       subject: subjects.get(cite.sourceId) ?? null,
       attached: file ? file.library === 0 : false,
+      file: facts.get(cite.sourceId),
     };
   });
 }
@@ -1112,6 +1131,7 @@ export async function askTurn(
   } finally {
     input.signal?.removeEventListener("abort", stopChecks);
     generating.delete(chat.id);
+    unfinished.delete(chat.id);
   }
 }
 
@@ -1430,11 +1450,16 @@ async function answer(
   const votes = gathered.hits.map((hit) => ({
     subject: subjects.get(hit.sourceId) ?? null,
     relevant: gathered.relevant.includes(hit.id),
+    source: hit.sourceId,
   }));
-  const picked = searches && !narrowed && !subjectBy ? pickSubject(votes) : null;
+  // A chat already answered from files of another subject, or of none, does not move on one search: the new subject has
+  // to be the one its latest answer cites too, so a real change of topic is followed from its second question on.
+  const cited = lastCitedSubjects(db, chatId, replacing?.assistantId ?? "");
+  const steady = (name: string | null) => (cited.every((other) => other === name) ? name : null);
+  const picked = searches && !narrowed && !subjectBy ? steady(pickSubject(votes)) : null;
   // Where the chat's tools put what they make when the chat has no subject yet: the one Pyxis picks, or else the one subject
   // every relevant passage of this search belongs to. A tool that makes something there gives the chat that subject.
-  const settled = picked ?? (searches && !narrowed && !subjectBy ? settledSubject(votes) : null);
+  const settled = picked ?? (searches && !narrowed && !subjectBy ? steady(settledSubject(votes)) : null);
   // The reply may run for minutes, and the student may rename these subjects meanwhile: the final write reads them again.
   const pickedNow = liveSubjectName(db, picked);
   const settledNow = liveSubjectName(db, settled);
@@ -1546,8 +1571,13 @@ async function answer(
   const decisionsBlock = decided.length
     ? `Since your last answer, the student decided on proposals you made:\n${decided.map(toolNote).join("\n")}`
     : "";
+  // A map or a quiz is still at work when its call returns, and the session keeps that text: how it ended is said here.
+  const ended = Object.values(toolViews(db, chatId, endedSince(db, chatId, lastReplyAt ?? 0)));
+  const endedBlock = ended.length
+    ? `Since your last answer, work you started in the background ended. Mention it only when the question is about it:\n${ended.map(toolNote).join("\n")}`
+    : "";
   const questionFor = (provider: string) =>
-    `${[attachedBlock, passageBlock, noPassages, decisionsBlock].filter(Boolean).join("\n\n")}\n\nQuestion:\n${input.text}${resumeBlockFor(provider)}`;
+    `${[attachedBlock, passageBlock, noPassages, decisionsBlock, endedBlock].filter(Boolean).join("\n\n")}\n\nQuestion:\n${input.text}${resumeBlockFor(provider)}`;
   const exclude = [userMessageId, replacing?.assistantId ?? ""];
   // The tool session the chat stored, when this turn can continue it. A session in step already holds the conversation,
   // so the message is the new question, with the context block when it changed. A session out of step (a turn on it
@@ -1645,22 +1675,34 @@ async function answer(
     // A chat with nowhere to file goes to the likeliest subject, which the card and the reply name; the card's «Annulla»
     // is the way back. When the question or the tool's words name several subjects, or nothing points to one, the model
     // asks, naming the subjects in question. A subject Pyxis gave the chat gives way to one the student names in full,
-    // as when they answer that question after Pyxis had already filed elsewhere.
+    // as when they answer that question after Pyxis had already filed elsewhere. When the words are about a book that has
+    // no subject (`looseMaterial`), any subject Pyxis could guess is another one's, the only one there is included: the
+    // model asks, and in a subject the student chose the tool is told which files hold the material.
     fileIn: (words) => {
-      const here = place();
-      if (here.planId || (subject && subjectBy !== "pyxis")) return here;
       const subjects = db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE").pluck().all() as string[];
-      if (subject) {
-        const asked = askedSubject(subjects, input.text);
-        return asked && asked.toLocaleLowerCase() !== (here.subject ?? subject).toLocaleLowerCase()
-          ? { planId: null, subject: asked, guessed: "asked" }
-          : here;
-      }
-      const guess = guessSubject(subjects, votes, [input.text, ...words]);
-      if (guess.subject === null) return { planId: null, subject: null, candidates: guess.candidates };
-      // The subject this turn's search settled on, reached by the passages alone, is where the chat already files.
-      if (settled && guess.subject === settled && (guess.by === "passages" || guess.by === "only")) return here;
-      return { planId: null, subject: guess.subject, guessed: guess.by };
+      const guess = (): FilePlace => {
+        const here = place();
+        if (here.planId || (subject && subjectBy !== "pyxis")) return here;
+        if (subject) {
+          const asked = askedSubject(subjects, input.text);
+          return asked && asked.toLocaleLowerCase() !== (here.subject ?? subject).toLocaleLowerCase()
+            ? { planId: null, subject: asked, guessed: "asked" }
+            : here;
+        }
+        const guess = guessSubject(subjects, votes, [input.text, ...words]);
+        if (guess.subject === null) return { planId: null, subject: null, candidates: guess.candidates };
+        // The subject this turn's search settled on, reached by the passages alone, is where the chat already files.
+        if (settled && guess.subject === settled && (guess.by === "passages" || guess.by === "only")) return here;
+        return { planId: null, subject: guess.subject, guessed: guess.by };
+      };
+      const filed = guess();
+      const theirs =
+        Boolean(filed.planId) ||
+        filed.guessed === "asked" ||
+        (Boolean(subject) && (subjectBy !== "pyxis" || Boolean(askedSubject(subjects, input.text))));
+      const loose = looseMaterial(db, filed, input.text, words, theirs ? [] : votes);
+      if (loose.length === 0) return filed;
+      return theirs ? { ...filed, loose } : { planId: null, subject: null, candidates: subjects, loose };
     },
     engine: () => ({ provider: answering.provider, model: answering.model }),
     // The student's results go only to a tool on this computer, or one whose notice naming them the student confirmed.
@@ -1753,6 +1795,10 @@ async function answer(
     if (completed && !(replacing && !input.resumeFrom)) keepSession(db, chatId, answering.provider, messageId);
     return reply;
   };
+  unfinished.set(chatId, () => {
+    requireTutorAvailable(db);
+    return streamed.trim() !== "" && streamed !== resume ? stopReply(streamed, null) : null;
+  });
   // From here no open session of the chat can be trusted to hold the conversation until one completes this turn.
   markOutOfStep(db, chatId);
   // A photo read as text for a planned text-only tool still goes as a picture to the tool that answers, if that one reads
@@ -2205,50 +2251,61 @@ export async function regenerateTurn(
     restoreToolResults(db, input.chatId, taken);
     dropStrayToolResults(db, input.chatId);
   };
+  /** Puts the new reply in the earlier one's place. False when the earlier one stays, because the new one was stopped. */
+  const settle = (result: AskResult): boolean => {
+    // A continued reply stopped again is still longer than before, so it replaces the earlier one like a finished reply.
+    if (result.message?.stopped && last?.role === "assistant" && !resumeFrom) {
+      db.prepare("DELETE FROM messages WHERE id = ? AND chat_id = ?").run(result.message.id, input.chatId);
+      keepsEarlier();
+      return false;
+    }
+    // A regenerate that ends with no reply (NOT_COVERED) keeps the earlier answer on screen too.
+    if (!result.message) keepsEarlier();
+    if (result.message && last?.role === "assistant") {
+      // The new answer stays: a proposal in it now closes the older ones still waiting, as a new reply's does.
+      expireOlderProposals(db, input.chatId, toolBlockIds(result.message.body));
+      // A Continue keeps the reply, so the answers the student gave to its practice questions stay with it.
+      if (resumeFrom) carryAnswers(db, last.id, result.message.id, result.message.body);
+      db.prepare(`DELETE FROM messages WHERE id = ? AND chat_id = ?`).run(
+        last.id,
+        input.chatId,
+      );
+      // The earlier answer's cards stay out of the deck. When the new answer made none, the line that says so, with
+      // «Ripristina», heads the new answer, so the student can still bring them back. Otherwise the new answer's own result
+      // stands in its place, and the earlier record goes with the earlier answer.
+      // A proposal the student decided on was their own act, so its line heads the new answer in any case; one still
+      // pending was withdrawn with the earlier answer and goes with it.
+      const noBlocks = madeResultIds(db, input.chatId, toolBlockIds(result.message.body)).length === 0;
+      const carried = replaced.filter((id) => decidedProposal(db, input.chatId, id) || (noBlocks && !proposalRow(db, input.chatId, id)));
+      if (carried.length > 0) {
+        const lead = carried.map((id) => `\`\`\`pyxis-tool\n${id}\n\`\`\`\n\n`).join("");
+        db.prepare(`UPDATE messages SET body = ? || body WHERE id = ? AND chat_id = ?`).run(lead, result.message.id, input.chatId);
+        // Only moved to the new answer: a decision the student made never closes another card.
+        linkToolResults(db, input.chatId, result.message.id, carried, { expire: false });
+        const body = `${lead}${result.message.body}`;
+        result.message = { ...result.message, body, ...toolsOf(db, input.chatId, body) };
+      }
+      dropStrayToolResults(db, input.chatId);
+    }
+    return true;
+  };
+  settling.set(input.chatId, (result) => {
+    if (result) settle(result);
+    else keepsEarlier();
+  });
   const result = await askTurn(
     db,
     { ...rest, text: user.body, resumeFrom },
     last?.role === "assistant"
       ? { assistantId: last.id, userId: user.id }
       : undefined,
-  ).catch((err: unknown) => {
-    keepsEarlier();
-    throw err;
-  });
-  // A continued reply stopped again is still longer than before, so it replaces the earlier one like a finished reply.
-  if (result.message?.stopped && last?.role === "assistant" && !resumeFrom) {
-    db.prepare("DELETE FROM messages WHERE id = ? AND chat_id = ?").run(result.message.id, input.chatId);
-    keepsEarlier();
-    throw new DOMException("Aborted", "AbortError");
-  }
-  // A regenerate that ends with no reply (NOT_COVERED) keeps the earlier answer on screen too.
-  if (!result.message) keepsEarlier();
-  if (result.message && last?.role === "assistant") {
-    // The new answer stays: a proposal in it now closes the older ones still waiting, as a new reply's does.
-    expireOlderProposals(db, input.chatId, toolBlockIds(result.message.body));
-    // A Continue keeps the reply, so the answers the student gave to its practice questions stay with it.
-    if (resumeFrom) carryAnswers(db, last.id, result.message.id, result.message.body);
-    db.prepare(`DELETE FROM messages WHERE id = ? AND chat_id = ?`).run(
-      last.id,
-      input.chatId,
-    );
-    // The earlier answer's cards stay out of the deck. When the new answer made none, the line that says so, with
-    // «Ripristina», heads the new answer, so the student can still bring them back. Otherwise the new answer's own result
-    // stands in its place, and the earlier record goes with the earlier answer.
-    // A proposal the student decided on was their own act, so its line heads the new answer in any case; one still
-    // pending was withdrawn with the earlier answer and goes with it.
-    const noBlocks = madeResultIds(db, input.chatId, toolBlockIds(result.message.body)).length === 0;
-    const carried = replaced.filter((id) => decidedProposal(db, input.chatId, id) || (noBlocks && !proposalRow(db, input.chatId, id)));
-    if (carried.length > 0) {
-      const lead = carried.map((id) => `\`\`\`pyxis-tool\n${id}\n\`\`\`\n\n`).join("");
-      db.prepare(`UPDATE messages SET body = ? || body WHERE id = ? AND chat_id = ?`).run(lead, result.message.id, input.chatId);
-      // Only moved to the new answer: a decision the student made never closes another card.
-      linkToolResults(db, input.chatId, result.message.id, carried, { expire: false });
-      const body = `${lead}${result.message.body}`;
-      result.message = { ...result.message, body, ...toolsOf(db, input.chatId, body) };
-    }
-    dropStrayToolResults(db, input.chatId);
-  }
+  )
+    .catch((err: unknown) => {
+      keepsEarlier();
+      throw err;
+    })
+    .finally(() => settling.delete(input.chatId));
+  if (!settle(result)) throw new DOMException("Aborted", "AbortError");
   return result;
 }
 

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { color, scrollbar } from "../tokens/tokens.json";
 
@@ -146,4 +147,19 @@ describe("token contrast", () => {
       });
     }
   }
+});
+
+describe("a button that cannot be used", () => {
+  // Read from the rule that draws it, so a change to its colours is measured too.
+  const css = readFileSync(new URL("../../components/Button.css", import.meta.url), "utf8");
+  const rule = css.match(/\.ant-btn\[disabled\][^{]*\{([^}]*)\}/)?.[1] ?? "";
+  const label = rule.match(/^\s*color: var\(--([a-z-]+)\);/m)?.[1];
+  const fill = rule.match(/background: color-mix\(in srgb, var\(--([a-z-]+)\) (\d+)%, transparent\);/);
+  for (const [mode, least] of [["light", 4.7], ["dark", 5]] as const)
+    for (const ground of grounds)
+      it(`keeps its label at ${least}:1 or more on ${ground} in ${mode}, at full strength`, () => {
+        expect(rule).not.toContain("opacity");
+        const under = mix(value(fill![1]!, mode), value(ground, mode), Number(fill![2]) / 100);
+        expect(contrast(value(label!, mode), under)).toBeGreaterThanOrEqual(least);
+      });
 });

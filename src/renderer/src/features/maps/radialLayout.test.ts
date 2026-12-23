@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RADIAL_SQUASH, radialLink, radialPlan, visibleNodes, initialCollapsed } from "./mapLayout";
+import { RADIAL_SQUASH, radialLink, radialPlan, visibleNodes, foldBelow } from "./mapLayout";
 import { radialFixtures, type FixtureMap } from "../../../../../tests/fixtures/maps";
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -62,10 +62,10 @@ function segmentsCross(a: Point, b: Point, c: Point, d: Point) {
 }
 
 /** Lays the map out with every concept shown, or with `folded` closed, and returns its boxes and drawn links. */
-function draw(map: FixtureMap, folded = new Set<string>()) {
+function draw(map: FixtureMap, folded = new Set<string>(), tight = false) {
   const shown = visibleNodes(map.nodes, folded).shown;
   const measured = sizes(map);
-  const plan = radialPlan(shown, measured);
+  const plan = radialPlan(shown, measured, tight);
   const boxes = new Map(
     shown.map((node) => [node.id, { ...plan.places.get(node.id)!, ...measured.get(node.id)! }] as const),
   );
@@ -82,10 +82,13 @@ function draw(map: FixtureMap, folded = new Set<string>()) {
   return { shown, plan, boxes, links, centre, root };
 }
 
-const cases = Object.entries(radialFixtures);
+// Every map in both layouts: the roomy one, and the tight one a map that does not fit the window opens in.
+const cases = Object.entries(radialFixtures).flatMap(([name, map]) =>
+  [false, true].map((tight) => [tight ? `${name}, tight` : name, map, tight] as const),
+);
 
-describe.each(cases)("radial layout of %s", (_, map) => {
-  const { shown, plan, boxes, links, centre, root } = draw(map);
+describe.each(cases)("radial layout of %s", (_, map, tight) => {
+  const { shown, plan, boxes, links, centre, root } = draw(map, undefined, tight);
 
   it("keeps every two boxes apart", () => {
     const list = [...boxes.entries()];
@@ -167,14 +170,14 @@ describe.each(cases)("radial layout of %s", (_, map) => {
   });
 
   it("gives the same picture every time", () => {
-    expect(draw(map).plan.places).toEqual(plan.places);
+    expect(draw(map, undefined, tight).plan.places).toEqual(plan.places);
   });
 });
 
 describe("radial layout with folds", () => {
   it("lays out a large map opened folded, and each branch as it unfolds, without overlaps", () => {
     const map = radialFixtures.physics;
-    const folded = initialCollapsed(map.nodes);
+    const folded = foldBelow(map.nodes, 1);
     expect(folded.size).toBeGreaterThan(0);
     for (const open of [undefined, "t1", "t3"]) {
       if (open) folded.delete(open);

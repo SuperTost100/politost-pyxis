@@ -75,7 +75,8 @@ test("MAP-01 through MAP-04 saved positions, model patch, keyboard and screen PN
   ];
   // The reply is looked up by the first property of the map's schema.
   const mapReplies = {
-    nodes: {
+    concepts: {
+      concepts: [],
       nodes: labels.map((label, i) => ({
         id: `n${i}`,
         label,
@@ -84,7 +85,7 @@ test("MAP-01 through MAP-04 saved positions, model patch, keyboard and screen PN
       })),
       edges: labels
         .slice(1)
-        .map((_, i) => ({ from: "n0", to: `n${i + 1}`, label: "comprende" })),
+        .map((_, i) => `n0 -> n${i + 1}: comprende`),
     },
     ops: {
       ops: [

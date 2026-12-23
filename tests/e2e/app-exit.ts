@@ -117,3 +117,22 @@ export async function quitPyxis(app: ElectronApplication, limit = 10_000) {
       `Pyxis processes still running ${limit / 1000} s after quitting: ${left.map(describe).join(", ")}`,
     );
 }
+
+/** Ends Pyxis with no warning, as a crash or a power cut does: every process at once, so nothing gets to write or ask. */
+export async function killPyxis(app: ElectronApplication, limit = 10_000) {
+  const tree = await processTree(app);
+  const gone = new Promise<void>((resolve) => app.once("close", () => resolve()));
+  for (const proc of tree) {
+    try {
+      process.kill(proc.pid, "SIGKILL");
+    } catch {
+      // It ended with its parent.
+    }
+  }
+  await gone;
+  const closed = Date.now();
+  while (tree.some((proc) => running(proc.pid))) {
+    if (Date.now() - closed > limit) throw new Error("Pyxis processes still running after they were killed");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}

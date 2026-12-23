@@ -141,13 +141,13 @@ describe("cards proposed from a text", () => {
         front: "What is velocity?",
         back: "Displacement per unit of time.",
         passageId: "p1",
-        source: { title: "Notes", page: null },
+        source: { sourceId: "src", title: "Notes", page: null },
       },
       {
         front: "{{c1::Acceleration}} is the rate of change of velocity.",
         back: "A vector.",
         passageId: "p2",
-        source: { title: "Notes", page: null },
+        source: { sourceId: "src", title: "Notes", page: null },
       },
       {
         front: "Inertia",

@@ -31,6 +31,18 @@
   font-weight: 400;
 }
 
+/* In the narrowest windows the level menu is its icon, so a long title keeps its room; its name is the tooltip. */
+@media (max-width: 760px) {
+  .px-studybar .px-reader-level {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 /* The page under the bar: the outline in its own column on the left, the sheet in the middle. */
 .px-reader-main {
   flex: 1;

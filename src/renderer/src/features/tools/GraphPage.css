@@ -199,11 +199,25 @@
 .px-graph-integral p {
   margin: 0;
 }
-@media (max-width: 700px) {
+/* In the narrowest window the graph stays beside its controls, which take less room. */
+@media (max-width: 760px) {
   .px-graph {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 252px minmax(0, 1fr);
   }
   .px-graph-analysis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .px-graph-controls {
+    gap: 10px;
+    padding: var(--space-4);
+  }
+  .px-graph-switch {
+    margin-top: 0;
+  }
+}
+/* A page narrower than any window, as at 200% zoom: the graph goes under its controls. */
+@media (max-width: 600px) {
+  .px-graph {
     grid-template-columns: minmax(0, 1fr);
   }
   .px-graph-controls {

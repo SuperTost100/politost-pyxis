@@ -304,16 +304,16 @@ describe("a tool only runs its maker's models", () => {
 });
 
 describe("the calls that run at the lowest effort, as data", () => {
-  it("gives the outline to every tool, the quiz to Antigravity and Claude and exercises to Claude, as the shipped file says", () => {
-    for (const tool of ["claude", "codex", "antigravity", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "outline")).toBe(true);
-    expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "quiz"]);
-    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "quiz", "quiz-check", "exercises"]);
-    for (const tool of ["antigravity", "claude"]) expect(lowEffortOn(tool, "quiz")).toBe(true);
-    for (const tool of ["codex", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "quiz")).toBe(false);
+  it("gives the outline and a lesson's parts to every tool, the quiz to Antigravity and Claude, and its check and the exercises to Claude, as the shipped file says", () => {
+    const tools = ["claude", "codex", "antigravity", "anthropic-api", "openai-api", "ollama"];
+    const running = (call: string) => tools.filter((tool) => lowEffortOn(tool, call));
+    for (const call of ["outline", "part"]) expect(running(call), call).toEqual(tools);
+    expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "part", "quiz"]);
+    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "part", "quiz", "quiz-check", "exercises"]);
+    expect(running("quiz")).toEqual(["claude", "antigravity"]);
     // Measured on Claude only, so no other tool has its quizzes checked.
-    for (const tool of ["codex", "antigravity", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "quiz-check")).toBe(false);
-    for (const tool of ["codex", "antigravity", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "exercises")).toBe(false);
-    expect(lowEffortOn("claude", "exercises")).toBe(true);
+    expect(running("quiz-check")).toEqual(["claude"]);
+    expect(running("exercises")).toEqual(["claude"]);
     expect(lowEffortOn("antigravity", "chat")).toBe(false);
   });
 
@@ -327,12 +327,14 @@ describe("the calls that run at the lowest effort, as data", () => {
     expect(lowEffortOn("claude", "quiz")).toBe(false);
   });
 
-  it("falls back to the outline alone for a copy that does not say", () => {
+  it("falls back to the outline and the parts for a copy that does not say", () => {
     const file = copy();
     file.updatedAt = "2099-01-01T00:00:00Z";
     for (const rule of Object.values(file.tools)) delete rule.lowEffort;
     expect(adoptModelFile(file)).toBe(true);
     expect(lowEffortOn("antigravity", "outline")).toBe(true);
+    expect(lowEffortOn("antigravity", "part")).toBe(true);
+    expect(lowEffortOn("antigravity", "review")).toBe(false);
     expect(lowEffortOn("antigravity", "quiz")).toBe(false);
   });
 });

@@ -10,7 +10,7 @@ import { finishedLessons, gradedActivities, readSteps } from "./steps";
 import { nextPart, outlineProgress, type NextPart } from "../study/partProgress";
 import { countDueCards } from "../study/cards";
 import { gapSeverity, OPEN_GAPS_WHERE, planMastery, syncGaps, topicPassageCounts, weightedPlanMastery } from "./progress";
-import { smartbookChapters } from "../sources/smartbook";
+import { lastPageReader, smartbookChapters } from "../sources/smartbook";
 import { latestDocument } from "../sources/documents";
 import { sectionCount } from "../sources/details";
 import type { ExamSessionInput } from "../../shared/exam-sessions";
@@ -303,6 +303,7 @@ export function readPlan(db: Database.Database, planId: string, now = Date.now()
     grounding: "sources" | "mixed" | "general" | null;
   }>;
   const finished = finishedLessons(db, planId);
+  const lastPage = lastPageReader(db);
   const topicViews = topics.map(({ tree_json, ...topic }) => ({
     ...topic,
     ...topicContent(db, planId, topic.id),
@@ -319,7 +320,7 @@ export function readPlan(db: Database.Database, planId: string, now = Date.now()
     sources: (
       db
         .prepare(
-          `SELECT s.id, s.title, s.kind, s.status, ${latestDocument("s.id")} AS documentId
+          `SELECT s.id, s.title, s.kind, s.status, s.created_at AS addedAt, ${latestDocument("s.id")} AS documentId
        FROM sources s
        JOIN plan_sources ps ON ps.source_id = s.id
        WHERE ps.plan_id = ? AND ps.role = 'material'
@@ -330,11 +331,13 @@ export function readPlan(db: Database.Database, planId: string, now = Date.now()
         title: string;
         kind: string;
         status: string;
+        addedAt: number;
         documentId: string | null;
       }>
     ).map(({ documentId, ...source }) => ({
       ...source,
       sections: documentId ? sectionCount(db, documentId) : 0,
+      pages: documentId ? lastPage(documentId) : null,
     })),
   };
 }

@@ -1,5 +1,5 @@
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,8 @@ import { SHOTS, saveShot } from "./shots";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
 import { putBlob } from "../../src/core/blobs";
-import { seedPlan, seedSource } from "./seed";
+import { partText, recapText } from "./part-texts";
+import { seedPlan, seedSource, seedSubjects } from "./seed";
 
 
 const plan = (title: string, extra: object = {}) =>
@@ -369,6 +370,159 @@ test("the review page shows the exam as it will be, holds it still while it is a
   }
 });
 
+/** An exam of Fisica with a lesson in three written parts on its first topic, and a map made for the whole subject. */
+function seedShared(userData: string) {
+  const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+  seedSubjects(db, [{ id: "fisica", name: "Fisica" }]);
+  seedSource(db, {
+    id: "libro",
+    title: "Mazzoldi, Fisica",
+    document: { id: "libro-doc" },
+    passages: [
+      { id: "libro-1", text: "Un vettore ha un modulo, una direzione e un verso.", section: "1.1" },
+      { id: "libro-2", text: "La forza è una grandezza vettoriale.", section: "1.2" },
+    ],
+  });
+  seedPlan(db, {
+    id: "e-fisica",
+    title: "Fisica 1",
+    subjectId: "fisica",
+    language: "it",
+    sourceIds: ["libro"],
+    topics: [{ id: "t-vettori", title: "Vettori" }, { id: "t-lavoro", title: "Lavoro" }],
+  });
+  const row = (table: string, values: Record<string, string | number | null>) =>
+    db
+      .prepare(`INSERT INTO ${table}(${Object.keys(values).join(",")}) VALUES(${Object.keys(values).map(() => "?").join(",")})`)
+      .run(...Object.values(values));
+  for (const passage of ["libro-1", "libro-2"]) row("topic_passages", { topic_id: "t-vettori", passage_id: passage });
+  row("lesson_outlines", { id: "o", plan_id: "e-fisica", topic_id: "t-vettori", passage_key: "k", origin: "model", grounding: "sources", created_at: 1 });
+  const written = [
+    { title: "Che cos'è un vettore", kind: "part", text: partText("Modulo e verso"), passages: ["libro-1"] },
+    { title: "La forza", kind: "part", text: partText("Forza"), passages: ["libro-2"] },
+    { title: "Ripasso del capitolo", kind: "recap", text: recapText, passages: [] },
+  ];
+  written.forEach(({ title, kind, text, passages }, index) => {
+    // The takeaway leaves the text when a part is saved, and becomes its summary.
+    const markdown = text.slice(0, text.indexOf("```pyxis-takeaway")).trim();
+    row("items", {
+      id: `i${index}`,
+      plan_id: "e-fisica",
+      topic_id: "t-vettori",
+      kind: "lesson",
+      body_json: JSON.stringify({ cacheKey: JSON.stringify({ kind: "lesson", scopeId: `p${index}`, promptVersion: "part-1|balanced", passageIds: passages }), markdown, passageIds: passages }),
+      engine_provider: "claude",
+      model_id: "m",
+      prompt_template: "lesson.part",
+      grounding: "sources",
+      created_at: 1,
+    });
+    for (const passage of passages) row("item_passages", { item_id: `i${index}`, passage_id: passage });
+    row("lesson_parts", { id: `p${index}`, outline_id: "o", position: index + 1, kind, title, about: "", passage_ids_json: JSON.stringify(passages), minutes: 5, item_id: `i${index}`, summary: `In breve: ${title}.` });
+  });
+  const node = (id: string, label: string, parent: string | null, x: number, y: number) => ({ id, label, parent, x, y, pinned: false, sources: ["libro-1"] });
+  row("maps", {
+    id: "m",
+    subject_id: "fisica",
+    graph_json: JSON.stringify({
+      version: 1,
+      maps: [
+        {
+          id: "mappa",
+          title: "Vettori e forze",
+          passageIds: ["libro-1"],
+          graph: {
+            layout: "tree",
+            undo: null,
+            nodes: [node("r", "Vettori e forze", null, 0, 0), node("a", "Modulo", "r", -130, 160), node("b", "Verso", "r", 130, 160)],
+            edges: [{ from: "r", to: "a" }, { from: "r", to: "b" }],
+          },
+        },
+      ],
+    }),
+    grounding: "sources",
+    created_at: 1,
+  });
+  db.close();
+}
+
+test("an exam shared from its page arrives in another Pyxis with its lesson in parts and its map", async () => {
+  test.setTimeout(180000);
+  const dir = mkdtempSync(join(tmpdir(), "pyxis-shared-exam-"));
+  const saved = join(dir, "Fisica 1.pyxis");
+  const from = mkdtempSync(join(tmpdir(), "pyxis-open-plan-"));
+  const to = mkdtempSync(join(tmpdir(), "pyxis-open-plan-"));
+  try {
+    const sharing = await launchPyxis({ userData: from, env: { PYXIS_E2E_SAVE: saved } });
+    try {
+      const page = await sharing.firstWindow();
+      await skipSetup(page);
+      seedShared(from);
+      await page.evaluate(() => {
+        location.hash = "/plans/e-fisica";
+      });
+      await page.getByRole("button", { name: "Impostazioni dell'esame" }).click();
+      await page.getByRole("button", { name: "Esporta", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Esporta" });
+      await expect(dialog).toContainText("lezioni scritte per intero");
+      await animationsSettled(page);
+      await saveShot(page, "shared-exam-export.png");
+      await clickSettled(page, dialog.getByRole("button", { name: "Salva file", exact: true }));
+      await expect(dialog).toBeHidden();
+    } finally {
+      await sharing.close();
+    }
+
+    const receiving = await launchPyxis({ userData: to });
+    try {
+      const page = await receiving.firstWindow();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await skipSetup(page);
+      await openReview(page, "Fisica 1.pyxis", readFileSync(saved, "utf8"));
+      const review = page.locator(".px-import-review");
+      const arrive = review.getByRole("region", { name: "Con il file arrivano" });
+      await expect(arrive).toContainText("1 lezione");
+      await expect(arrive).toContainText("1 mappa");
+      await expect(review.getByRole("list", { name: "Percorso" }).getByRole("listitem").first()).toContainText("1 lezione · 1 mappa");
+      await page.getByRole("button", { name: "Aggiungi ai miei esami", exact: true }).click();
+      await expect(page).toHaveURL(/#\/plans\//);
+
+      // The exam's page shows the lesson's parts and the map, as the exam it came from did.
+      await expect(page.getByRole("heading", { level: 1, name: "Fisica 1" })).toBeVisible();
+      const map = page.locator(".px-exam-maps").getByRole("link", { name: /Vettori e forze/ });
+      await expect(map).toBeVisible();
+      const path = page.locator(".px-xpath-list");
+      await path.getByRole("button", { name: /^Vettori/ }).click();
+      const first = path.getByRole("link", { name: /^Parte 1 · Che cos'è un vettore/ });
+      await expect(first).toBeVisible();
+      await animationsSettled(page);
+      await saveShot(page, "shared-exam-imported.png", { fullPage: true });
+
+      const exam = page.url();
+      await map.click();
+      await expect(page.getByRole("heading", { level: 1, name: "Vettori e forze" })).toBeVisible();
+      await expect(page.getByText("Modulo", { exact: true }).first()).toBeVisible();
+      await animationsSettled(page);
+      await saveShot(page, "shared-exam-map.png");
+
+      await page.goBack();
+      await expect(page).toHaveURL(exam);
+      if (!(await first.isVisible())) await path.getByRole("button", { name: /^Vettori/ }).click();
+      await first.click();
+      const parts = page.getByRole("navigation", { name: "Parti del capitolo" });
+      for (const title of ["Che cos'è un vettore", "La forza", "Ripasso del capitolo"]) await expect(parts).toContainText(title);
+      await expect(page.getByRole("heading", { name: "Modulo e verso: l'idea" })).toBeVisible();
+      await animationsSettled(page);
+      await saveShot(page, "shared-exam-lesson.png");
+    } finally {
+      await receiving.close();
+    }
+  } finally {
+    for (const folder of [from, to]) removeTestFolder(folder);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a file whose creation time no date can hold opens its review, which names who shared it without a date", async () => {
   test.setTimeout(120000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-open-plan-"));
@@ -448,6 +602,7 @@ test("an original that is not in the file waits for a choice, and a library copy
     await page.getByTitle("Cerca il file su questo computer").click();
     const add = review.getByRole("button", { name: "Aggiungi ai miei esami", exact: true });
     await expect(add).toBeDisabled();
+    await expect(add).toHaveAccessibleDescription(/^Scegli il file delle fonti che cerchi sul computer/);
     const pick = async (content: string) => {
       const chooser = page.waitForEvent("filechooser");
       await source.getByRole("button", { name: "Scegli il file" }).click();
