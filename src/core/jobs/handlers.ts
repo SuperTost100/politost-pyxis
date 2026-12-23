@@ -9,7 +9,6 @@ import { callsOf, clearJobLogs, readJobLog, setDebugOn } from "../debug/log";
 import { limitedUntil, onLimitChange } from "../engine/bench";
 import { engineSeesImages } from "../engine/capabilities";
 import { chooseJobEngine, selectionOn } from "../engine/selection";
-import { forgetStoppedImports } from "../sources/lost-imports";
 import type { Runner } from "./runner";
 
 /** The tool a failed job's engine error names ("quota [codex]: …"), when the failure was a usage limit. */
@@ -58,13 +57,10 @@ export function jobHandlers(runner: Runner, dev: boolean, db?: Database.Database
     },
     cancel(input: RequestInput<"jobs.cancel">): RequestOutput<"jobs.cancel"> {
       runner.cancel(input.jobId);
-      if (db) forgetStoppedImports(db, [input.jobId]);
       return {};
     },
     stopAll(): RequestOutput<"jobs.stopAll"> {
-      const jobIds = runner.stopAll();
-      if (db) forgetStoppedImports(db, jobIds);
-      return { jobIds };
+      return { jobIds: runner.stopAll() };
     },
     resumeAll(input: RequestInput<"jobs.resumeAll">): RequestOutput<"jobs.resumeAll"> {
       return { jobIds: runner.resumeAll(input.jobIds) };

@@ -1,10 +1,9 @@
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
-import { isOcrRefusal } from "../../components/ocrErrors";
 import { reportError } from "../../lib/errorReports";
 import { setImportsLeft } from "../../lib/importing";
 import { invoke } from "../../lib/ipc";
-import { offerFor, type LostPlace, type LostProblem } from "./offer";
+import { canTryAgain, offerFor, type LostPlace, type LostProblem } from "./offer";
 
 /** The one run that adds lost files again: at work, or over and still on screen. */
 export type LostRun =
@@ -18,9 +17,6 @@ export type LostRun =
       /** The imports whose files are still on record: they were not found, or wait for the OCR data. */
       left: string[];
     };
-
-/** The key of the error for a file that is no longer where it was picked. */
-export const MISSING_KEY = "sources.lost.missing";
 
 /** How long the line that says the files are in stays before it leaves by itself. */
 const DONE_MS = 6000;
@@ -57,11 +53,15 @@ export async function recordImport(input: {
   }
 }
 
-/** Ticks off a file that `sources.import` did not: already in the Library, or failed for its own reasons. */
+/**
+ * Ticks off a file that `sources.import` did not: already in the Library, or failed for its own reasons. One that can still
+ * go in (`canTryAgain`) stays on record.
+ */
 export async function settleFile(
   file: string | null | undefined,
   result: { sourceId: string } | { error: string },
 ): Promise<void> {
+  if ("error" in result && canTryAgain(result.error)) return;
   if (file) await invoke("sources.importSettle", { file, ...result }).catch(reportError);
 }
 
@@ -102,8 +102,7 @@ const messageKeyOf = (err: unknown): string =>
 
 /**
  * Adds the lost files of one place again, one by one. Closing Pyxis meanwhile asks first, as for any import, and a file
- * not reached stays on record. A file that is not found, or that needs the OCR data first, stays there too: trying again
- * can work. Any other failure is the file's own, and ticks it off.
+ * not reached stays on record, and so does one that can go in later (`canTryAgain`).
  */
 async function addAgain(client: QueryClient, place: LostPlace): Promise<void> {
   if (adding()) return;
@@ -124,14 +123,14 @@ async function addAgain(client: QueryClient, place: LostPlace): Promise<void> {
       setRun({ phase: "adding", place, done: index, total: files.length, name: file.name, stopping: false });
       try {
         const value = await invoke("sources.importLost", { file: file.id });
-        // Null: the record is gone, because the student stopped this import in Attività.
+        // Null: the file is not on record any more.
         if (!value) continue;
         if (value.existing) reused += 1;
         else added.push(value.sourceId);
       } catch (err) {
         const key = messageKeyOf(err);
         problems.push({ name: file.name, key });
-        if (key !== MISSING_KEY && !isOcrRefusal(key)) await settleFile(file.id, { error: key });
+        await settleFile(file.id, { error: key });
       }
     }
   } finally {

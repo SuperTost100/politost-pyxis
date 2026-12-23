@@ -159,22 +159,34 @@ const progressText = (run: Extract<LostRun, { phase: "adding" }>) => ({
   name: run.name,
 });
 
-/** Keeps the keyboard where it was when the button it was on gives way to the next state's. */
-function useKeptFocus(state: string) {
+/**
+ * Keeps the keyboard where it was when the button it was on gives way to the next state's, and keeps what is shown there
+ * while the pointer or the keyboard is on it.
+ */
+function useKept(state: string) {
   const box = useRef<HTMLDivElement>(null);
   const inside = useRef(false);
   useEffect(() => {
     if (inside.current && !box.current?.contains(document.activeElement))
       box.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
   }, [state]);
+  // Taken off the page under the pointer or the focus, it never hears them leave.
+  useEffect(() => () => holdDone(false), []);
   return {
     ref: box,
     onFocus: () => {
       inside.current = true;
+      holdDone(true);
     },
     onBlur: (event: React.FocusEvent) => {
+      if (event.currentTarget.contains(event.relatedTarget as Node)) return;
       // A button that is taken away blurs to nothing; the focus is still ours to place.
-      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) inside.current = false;
+      if (event.relatedTarget) inside.current = false;
+      if (!event.currentTarget.matches(":hover")) holdDone(false);
+    },
+    onMouseEnter: () => holdDone(true),
+    onMouseLeave: (event: React.MouseEvent) => {
+      if (!event.currentTarget.contains(document.activeElement)) holdDone(false);
     },
   };
 }
@@ -192,7 +204,7 @@ export function LostImportsLine() {
   const [open, setOpen] = useState(false);
   const { offer, run } = lost;
   const shown = Boolean(offer || run);
-  const kept = useKeptFocus(run?.phase ?? "offer");
+  const kept = useKept(run?.phase ?? "offer");
   const card = useRef<HTMLDivElement>(null);
   // The line that was on the page from the start does not move in; one whose answer came later grows in.
   const [late] = useState(!lost.ready);
@@ -306,20 +318,11 @@ export function LostImportsLine() {
       <div className="px-lost-clip">
         <div
           className="px-lost-card"
+          {...kept}
           ref={(node) => {
             card.current = node;
             kept.ref.current = node;
           }}
-          onFocus={() => {
-            kept.onFocus();
-            holdDone(true);
-          }}
-          onBlur={(event) => {
-            kept.onBlur(event);
-            if (!event.currentTarget.contains(event.relatedTarget as Node)) holdDone(false);
-          }}
-          onMouseEnter={() => holdDone(true)}
-          onMouseLeave={() => holdDone(false)}
         >
           {content}
         </div>
@@ -335,7 +338,7 @@ export function LostImportsRow({ lost }: { lost: Lost }) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const { offer, run } = lost;
-  const kept = useKeptFocus(run?.phase ?? "offer");
+  const kept = useKept(run?.phase ?? "offer");
   return (
     <li className="px-jobs-problem px-lost-row">
       {run?.phase === "adding" ? (

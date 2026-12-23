@@ -1,5 +1,4 @@
 import type Database from "better-sqlite3";
-import { realpathSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { SOURCE_EXTENSIONS } from "../../shared/source-types";
@@ -11,8 +10,8 @@ import { uuidv7 } from "../../shared/ids";
  * student quits anyway, the ones after that point never reach core. The record is written before the first file and each
  * file is ticked off as it is settled; whatever is still `waiting` at the next start was lost, and the page offers it.
  *
- * An import that ends while the app runs forgets its record, whatever its result: the student saw it. So does one whose
- * reading they stopped in Attività.
+ * An import that ends while the app runs forgets its record, whatever its result: the student saw it. Stopping the reading
+ * of its files in Attività does not, because the page still adds the ones after them.
  */
 
 /** One picked file: the path as the student picked it, and the file it led to once core had checked it. */
@@ -72,15 +71,6 @@ export function settleImport(
 /** Drops the record of these imports: they ended with the app open, or the student does not want the files. */
 export function forgetImports(db: Database.Database, batchIds: string[]): void {
   db.prepare(`DELETE FROM import_batches WHERE id IN (SELECT value FROM json_each(?))`).run(JSON.stringify(batchIds));
-}
-
-/** The student stopped these jobs in Attività. The import they came with is cancelled on purpose, so its rest is not offered. */
-export function forgetStoppedImports(db: Database.Database, jobIds: string[]): void {
-  db.prepare(
-    `DELETE FROM import_batches WHERE id IN (
-       SELECT json_extract(params_json, '$.batch.id') FROM jobs
-       WHERE kind IN ('source-import', 'source-import-vision') AND id IN (SELECT value FROM json_each(?)))`,
-  ).run(JSON.stringify(jobIds));
 }
 
 /** Moves the offer from the first screen to Attività ("Non ora"), where it stays across starts. */
@@ -175,18 +165,19 @@ const EXTENSIONS = new Set(SOURCE_EXTENSIONS.map((ext) => `.${ext}`));
  * `file-access-denied` for anything else that is not the file the student picked.
  */
 export function recordedFileGrant(file: PickedFile): FileGrant {
-  let real: string;
+  let grant: FileGrant;
   try {
-    real = realpathSync(file.path);
-  } catch {
+    grant = pickedFileGrant(file.path);
+  } catch (error) {
+    if (error instanceof Error && error.message === "file-access-denied") throw error;
     throw new Error("import-file-missing");
   }
-  const grant = pickedFileGrant(file.path);
+  // The grant's own path is compared: looking the link up a second time could find another file than the one granted.
   if (
-    real !== file.realPath ||
+    grant.path !== file.realPath ||
     grant.directory ||
     !EXTENSIONS.has(extname(file.path).toLowerCase()) ||
-    !EXTENSIONS.has(extname(real).toLowerCase())
+    !EXTENSIONS.has(extname(grant.path).toLowerCase())
   )
     throw new Error("file-access-denied");
   return grant;

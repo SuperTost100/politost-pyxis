@@ -83,7 +83,8 @@ test("files a crash left out of an import are offered at the next start, and go 
     await expect(line.getByRole("status")).toHaveText("2 file aggiunti alla Libreria.");
     await expectNoAxeViolations(page, { include: [".px-lost"] });
     expect(await titles(page)).toEqual(["derivate", "integrali", "limiti", "serie"]);
-    // Focus holds it, so the student can still reach its link.
+    // The pointer or the focus holds it, so the student can still reach its link. It leaves once both are elsewhere.
+    await page.mouse.move(640, 700);
     await page.getByRole("textbox").first().focus();
     await expect(line).toHaveCount(0, { timeout: 15000 });
     await app.close();
@@ -149,8 +150,12 @@ test("lost files set aside wait in Attività across restarts, also when one of t
     await expect(row.getByRole("listitem")).toHaveText("derivate.txtNon si trova più dove l'avevi scelto.");
     expect(await titles(page)).toEqual(["limiti", "serie"]);
     writeFileSync(paths[2]!, "La derivata è la pendenza della retta tangente al grafico in un punto.\n");
-    await row.getByRole("button", { name: "Riprova" }).click();
+    await row.getByRole("button", { name: "Riprova" }).press("Enter");
     await expect(row.getByRole("status")).toHaveText("1 file aggiunto alla Libreria.");
+    // The row would leave after 6 seconds; the keyboard is on it, so it stays until the student closes it.
+    await expect(row.getByRole("button", { name: "Chiudi" })).toBeFocused();
+    await page.waitForTimeout(7000);
+    await expect(row.getByRole("button", { name: "Chiudi" })).toBeFocused();
     expect(await titles(page)).toEqual(["derivate", "limiti", "serie"]);
     expect(await page.evaluate(() => window.pyxis.invoke("sources.lostImports", {}))).toEqual([]);
   } finally {

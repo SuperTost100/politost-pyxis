@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { offerFor } from "./offer";
+import { canTryAgain, offerFor } from "./offer";
 
 type Batch = Parameters<typeof offerFor>[0][number];
 const batch = (id: string, over: Partial<Batch> = {}): Batch => ({
@@ -35,4 +35,9 @@ describe("the offer of an import's lost files", () => {
     expect(offerFor([batch("a", { waiting: [missing] })], "start", new Set())?.gone).toBe(true);
     expect(offerFor([batch("a", { waiting: [missing] }), batch("b")], "start", new Set())?.gone).toBe(false);
   });
+});
+
+it("keeps a file on record when it can go in later, and not when the file itself is the problem", () => {
+  for (const key of ["sources.lost.missing", "errors.coreRestarted", "sources.ocrDataOffline"]) expect(canTryAgain(key)).toBe(true);
+  for (const key of ["sources.fileEmpty", "sources.importFailed", "errors.fileAccessDenied"]) expect(canTryAgain(key)).toBe(false);
 });

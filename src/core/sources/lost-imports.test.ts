@@ -217,11 +217,17 @@ describe("files an import lost to a shutdown", () => {
     expect(await app.lost()).toEqual([]);
   });
 
-  it("forgets an import that ended with the app open, and one the student stopped in Attività", async () => {
+  it("forgets an import that ended with the app open", async () => {
+    const app = core();
+    await app.begin([app.write("a.txt"), app.write("b.txt")], { id: "ended" });
+    await app.request("sources.importForget", { ids: ["ended"] });
+    app.restart();
+    expect(await app.lost()).toEqual([]);
+  });
+
+  it("keeps the files not reached yet when the student stops the reading of the ones that are in", async () => {
     const app = core();
     const paths = ["a.txt", "b.txt", "c.txt"].map((name) => app.write(name));
-    await app.begin(paths, { id: "ended" });
-    await app.request("sources.importForget", { ids: ["ended"] });
     for (const [id, stop] of [
       ["one", (jobId: string) => app.request("jobs.cancel", { jobId })],
       ["all", () => app.request("jobs.stopAll", {})],
@@ -232,7 +238,10 @@ describe("files an import lost to a shutdown", () => {
       expect((await stop(value.jobId)).ok).toBe(true);
     }
     app.restart();
-    expect(await app.lost()).toEqual([]);
+    expect((await app.lost()).map(({ id, waiting }) => [id, waiting.length])).toEqual([
+      ["one", 2],
+      ["all", 2],
+    ]);
   });
 
   it("keeps two imports apart, and sets one aside across starts without the other", async () => {
