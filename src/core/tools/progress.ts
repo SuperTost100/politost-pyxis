@@ -8,6 +8,7 @@ import { OPEN_GAPS_WHERE, planMastery, planTarget } from "../plans/progress";
 import { readSteps } from "../plans/steps";
 import { readProfile } from "../profile/profile";
 import { finalResult } from "../study/attempt";
+import { buildingExams } from "./buildingExams";
 import type { Tool, ToolTurn } from "./server";
 
 /**
@@ -71,8 +72,12 @@ export function examProgress(db: Database.Database, planId: string, scale: Grade
     ).map((row) => [row.topicId, row.n]),
   );
   const graded = attempts.map((attempt) => ({ ...attempt, score: score(db, attempt.id) }));
+  const [building] = buildingExams(db, { planId, subject: null });
   return {
     exam: plan.title,
+    ...(building
+      ? { state: building.stopped ? "its building stopped before it was ready: the student can start it again from Esami" : "still being built: no topics or quizzes until it is ready" }
+      : {}),
     goal: gradeValue(target, scale),
     quizzesDone: attempts.length,
     quizzesListed:

@@ -87,6 +87,28 @@ export function goOnWithJob(db: Database.Database, jobId: string): void {
   if (!after || after.state !== "queued") throw new Error("tool-busy");
 }
 
+/** The job `j` that makes the map or the quiz of result `r`. */
+const MAKES = `((r.tool = 'create_map' AND j.id = json_extract(r.data_json, '$.jobId')) OR
+         (r.tool = 'create_quiz' AND j.kind = 'quiz-build' AND json_extract(j.params_json, '$.attemptId') = json_extract(r.data_json, '$.attemptId')))`;
+/** Result `r` belongs to a saved reply of its chat. */
+const SAVED = "EXISTS (SELECT 1 FROM messages m WHERE m.id = r.message_id AND m.chat_id = r.chat_id)";
+
+/**
+ * The maps and quizzes of the chat whose build ended, well or not, after `since` (the time of the latest reply the model
+ * wrote): their result ids, oldest first. The model read only that the build started, so the next turn tells it.
+ */
+export function endedSince(db: Database.Database, chatId: string, since: number): string[] {
+  return db
+    .prepare(
+      `SELECT r.id FROM chat_tool_results r JOIN jobs j ON ${MAKES}
+       WHERE r.chat_id = ? AND r.undone_json IS NULL AND ${SAVED}
+       GROUP BY r.id HAVING max(j.updated_at) > ? AND sum(j.state IN ('queued', 'running', 'interrupted')) = 0
+       ORDER BY r.rowid`,
+    )
+    .pluck()
+    .all(chatId, since) as string[];
+}
+
 /**
  * The jobs of the chat's maps and quizzes that a restart cut off, queued again: the card in the chat stays at work, as
  * it was when Pyxis closed. Other model work waits for the student in Attività, but this job was asked for in the chat
@@ -97,12 +119,9 @@ export function resumeToolJobs(db: Database.Database): void {
   const ids = db
     .prepare(
       `SELECT DISTINCT j.id FROM chat_tool_results r
-       JOIN jobs j ON (
-         (r.tool = 'create_map' AND j.id = json_extract(r.data_json, '$.jobId')) OR
-         (r.tool = 'create_quiz' AND j.kind = 'quiz-build' AND json_extract(j.params_json, '$.attemptId') = json_extract(r.data_json, '$.attemptId'))
-       )
+       JOIN jobs j ON ${MAKES}
        WHERE r.undone_json IS NULL AND r.tool IN ('create_map', 'create_quiz') AND j.state = 'interrupted'
-         AND EXISTS (SELECT 1 FROM messages m WHERE m.id = r.message_id AND m.chat_id = r.chat_id)`,
+         AND ${SAVED}`,
     )
     .pluck()
     .all() as string[];
