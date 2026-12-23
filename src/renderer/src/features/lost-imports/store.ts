@@ -26,6 +26,8 @@ const DONE_MS = 6000;
  * A page that is reloaded or starts again has none, so whatever is on record then was cut short.
  */
 const started = new Set<string>();
+/** The files whose subject this page already asked for: trying again must not restart a sort the student stopped. */
+const sorted = new Set<string>();
 
 export const lostImportsQuery = queryOptions({
   queryKey: ["lost-imports"],
@@ -139,9 +141,12 @@ async function addAgain(client: QueryClient, place: LostPlace): Promise<void> {
   // The subjects are chosen as they would have been: also for the files that got in before the import was cut short, but
   // not for one that was in the Library already, whose subject the student may have stopped Pyxis from choosing.
   const cut = batches.filter((batch) => offer.ids.includes(batch.id) && batch.sort);
-  const sorting = cut.length ? [...added, ...cut.flatMap((batch) => batch.added.filter((file) => !file.reused).map((file) => file.sourceId))] : [];
-  for (let from = 0; from < sorting.length; from += 2000)
-    await invoke("sources.sortSubjects", { sourceIds: sorting.slice(from, from + 2000) }).catch(reportError);
+  const sorting = (cut.length ? [...added, ...cut.flatMap((batch) => batch.added.filter((file) => !file.reused).map((file) => file.sourceId))] : [])
+    .filter((id) => !sorted.has(id));
+  for (let from = 0; from < sorting.length; from += 2000) {
+    const sourceIds = sorting.slice(from, from + 2000);
+    await invoke("sources.sortSubjects", { sourceIds }).then(() => sourceIds.forEach((id) => sorted.add(id)), reportError);
+  }
   void client.invalidateQueries({ queryKey: ["sources"] });
   void client.invalidateQueries({ queryKey: ["jobs"] });
   // Without an answer, the imports of the files that did not go in count as still on record, so they can be tried again.
