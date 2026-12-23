@@ -45,6 +45,7 @@ describe("Word equations as LaTeX", () => {
     ["a run split in two by Word", r("B") + r("i=1"), "Bi=1"],
     ["characters LaTeX reads as commands", r("50%#1_a{b}\\c&d~e"), "50\\%\\#1\\_a\\{b\\}\\backslash c\\&d\\sim e"],
     ["a dollar sign, which would end the formula", r("5$"), "5\\char36{}"],
+    ["a caret, which is no conjunction", r("a^b") + r("∧c"), "a\\text{\\textasciicircum{}}b\\wedge c"],
     ["a decimal comma", r("3,14+f(x,y)"), "3{,}14+f(x,y)"],
     ["a minus sign and primes", r("−x′+y″"), "-x'+y''"],
     ["characters that are scripts already", r("CO₂+m²+Ca²⁺"), "CO_{2}+m^{2}+Ca^{2+}"],
@@ -227,6 +228,24 @@ describe("Word equations as LaTeX", () => {
       expect(equationText(omml, true)).toBe(UNREAD_FORMULA);
   });
 
+  it("reads a structure whose character is a name every object has", () => {
+    const over = at("groupChr", pr("groupChrPr", { chr: "constructor", pos: "bot" }), e(r("x")));
+    const accent = at("acc", pr("accPr", { chr: "constructor" }), e(r("x")));
+    const sum = nary({ chr: "constructor" }, r("i"), r("n"), r("x"));
+    const fence = d({ begChr: "constructor", endChr: "toString" }, r("x"));
+    const run = r("x", '<m:scr m:val="constructor"/>');
+    const matrix = d({ begChr: "const", endChr: "ructor" }, m([r("x")]));
+    for (const omml of [over, accent, sum, fence, run, matrix]) expect(equationText(math(omml), false)).not.toContain("native code");
+  });
+
+  it("gives up an equation that hides how deep it is, before parsing it", () => {
+    const deep = (open: string) => open.repeat(30_000) + r("x") + "</m:box>".repeat(30_000);
+    const started = performance.now();
+    for (const omml of [deep('<m:box a="/>">'), deep("<m:box><!--</m:box>-->"), deep("<m:box></m:e>")]) expect(equationText(math(omml), false)).toBe(UNREAD_FORMULA);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(ommlToLatex(`<m:oMath><m:r><m:t a="/>">x</m:t></m:r></m:oMath>`)).toEqual(["x"]);
+  });
+
   it("does not expand the entities a file declares", () => {
     expect(equationText(math("<m:r><m:t>&bomb;</m:t></m:r>"), false)).toBe("$\\&bomb;$");
   });
@@ -332,5 +351,17 @@ describe("Word files with equations", () => {
     expect(extracted.pages[0]?.text).toBe("Biot\n\n$$Bi=\\frac{hL_{c}}{\\lambda}$$\n\nbasso");
     expect(extracted.scanned).toBe(false);
     expect(scanPictures(file, ".pptx")).toEqual([]);
+  });
+
+  it("puts each equation of a slide on its line, and keeps a price beside one from reading as math", () => {
+    const text = (inner: string) => `<a:r><a:t>${inner}</a:t></a:r>`;
+    const alone = (name: string) => `<a14:m><m:oMathPara ${M}>${math(r(name))}</m:oMathPara></a14:m>`;
+    const inline = `<a14:m><m:oMath ${M}>${r("z")}</m:oMath></a14:m>`;
+    const read = (inner: string) => extractPptx(pptxOf([{ text: `</a:t></a:r>${inner}<a:r><a:t>` }])).pages[0]?.text;
+    expect(read(text("A") + alone("x") + alone("y") + text("B"))).toBe("A\n\n$$x$$\n\n$$y$$\n\nB");
+    expect(read(text("Costa 5$, dove") + inline + text("è il costo"))).toBe("Costa 5\\$, dove $z$ è il costo");
+    const started = performance.now();
+    read(text(" ".repeat(200_000)) + inline + text("fine"));
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });

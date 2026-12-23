@@ -124,7 +124,7 @@ export async function extractDocx(
 ): Promise<ExtractedDocument> {
   const zip = openZip(bytes, OFFICE_ZIP_LIMITS);
   const parts: Record<string, Uint8Array> = {};
-  const equations: Equations = { mark: `eq${randomUUID().replaceAll("-", "")}`, found: [] };
+  const equations = noEquations();
   for (const name of zip.names)
     if (/\.(xml|rels)$/i.test(name)) parts[name] = markEquations(zip.read(name)!, equations);
   const { default: mammoth } = await import("mammoth");
@@ -149,25 +149,28 @@ export async function extractDocx(
   return { ...textSections(read, "heading"), scanned: pictures > 0 && thin };
 }
 
-/** The equations taken out of a Word file. `mark`, then `d` (a paragraph of its own) or `i`, its place in `found` and `;`, stands for each. */
+/** The equations taken out of a file. `mark`, then `d` (a paragraph of its own) or `i`, its place in `found` and `;`, stands for each. */
 type Equations = { mark: string; found: Array<string | null> };
+const noEquations = (): Equations => ({ mark: `eq${randomUUID().replaceAll("-", "")}`, found: [] });
+
+function markOf({ xml, display }: { xml: string | null; display: boolean }, { mark, found }: Equations): string {
+  found.push(xml);
+  return `${mark}${display ? "d" : "i"}${found.length - 1};`;
+}
 
 const MARK_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 /** A part of a Word file with a run of text in the place of each equation. A part without any is returned as it is. */
-function markEquations(part: Uint8Array, { mark, found }: Equations): Uint8Array {
+function markEquations(part: Uint8Array, equations: Equations): Uint8Array {
   const bytes = Buffer.from(part.buffer, part.byteOffset, part.byteLength);
   if (!bytes.includes("oMath") && !bytes.includes("OLEObject")) return part;
   return strToU8(
-    replaceEquations(strFromU8(part), ({ xml, display }) => {
-      found.push(xml);
-      return `<w:r xmlns:w="${MARK_NAMESPACE}"><w:t>${mark}${display ? "d" : "i"}${found.length - 1};</w:t></w:r>`;
-    }),
+    replaceEquations(strFromU8(part), (equation) => `<w:r xmlns:w="${MARK_NAMESPACE}"><w:t>${markOf(equation, equations)}</w:t></w:r>`),
   );
 }
 
 /**
- * The text mammoth read with each mark turned into its equation: in its sentence, or in a paragraph of its own. Only an
+ * The text of a file with each mark turned into its equation: in its sentence, or in a paragraph of its own. Only an
  * equation that reached the text is converted, so one in a deleted passage or in the second copy of a text box is not.
  */
 function placeEquations(text: string, { mark, found }: Equations): string {
@@ -274,13 +277,12 @@ function decodeXml(text: string): string {
 
 /** The text runs of a slide or notes part, in order, with its equations among them. */
 function runsOf(xml: string): string {
-  const equations = xml.includes("oMath");
-  const runs = equations ? replaceEquations(xml, (equation) => `<a:t>${encodeXml(equationText(equation.xml, equation.display))}</a:t>`) : xml;
+  const equations = noEquations();
+  const runs = xml.includes("oMath") ? replaceEquations(xml, (equation) => `<a:t>${markOf(equation, equations)}</a:t>`) : xml;
   const text = [...runs.matchAll(/<a:t[^<>]*>([^<]*)<\/a:t>/g)].map((part) => decodeXml(part[1] ?? "")).join(" ");
-  return (equations ? text.replace(/(?:^|\s+)(\$\$[^$]+\$\$)(?=\s|$)\s*/g, "\n\n$1\n\n").replace(/\n{3,}/g, "\n\n").replace(/ {2,}/g, " ") : text).trim();
+  if (!equations.found.length) return text.trim();
+  return placeEquations(text, equations).replace(/\n{3,}/g, "\n\n").replace(/ {2,}/g, " ").trim();
 }
-
-const encodeXml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Where a relationship target points, as a path inside the archive. `dir` is the folder of the part that names it. */
 function partPath(dir: string, target: string): string {

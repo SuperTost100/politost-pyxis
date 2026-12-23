@@ -112,13 +112,17 @@ export function ommlToLatex(xml: string): string[] {
   return formulas;
 }
 
-/** Refuses XML nested past `MAX_DEPTH` before it is parsed: linkedom takes half a minute over 100,000 levels. */
+/**
+ * Refuses XML nested past `MAX_DEPTH` before it is parsed: linkedom takes half a minute over 100,000 levels. Comments,
+ * character data and tags out of order, which Office never writes in an equation, could hide the depth: they are refused.
+ */
 function assertShallow(xml: string): void {
-  let depth = 0;
-  for (const [tag] of xml.matchAll(/<[^<>!?][^<>]*>/g)) {
-    if (tag.startsWith("</")) depth -= 1;
-    else if (!tag.endsWith("/>")) depth += 1;
-    if (depth > MAX_DEPTH) throw new Error("equation-too-deep");
+  const open: string[] = [];
+  for (const piece of xml.split("<").slice(1)) {
+    const tag = /^(\/?)([\w.:-]+)(?:[^"'>]|"[^"]*"|'[^']*')*>/.exec(piece);
+    if (!tag || (tag[1] && open.pop() !== tag[2])) throw new Error("equation-malformed");
+    if (!tag[1] && !tag[0].endsWith("/>")) open.push(tag[2]!);
+    if (open.length > MAX_DEPTH) throw new Error("equation-too-deep");
   }
 }
 
@@ -249,9 +253,11 @@ function normalText(text: string, style: Style): string {
   );
 }
 
+/** A table looked up with text of the file, so it has no `constructor` or other name every object answers to. */
+const lookup = <T>(entries: Record<string, T>): Record<string, T> => Object.assign(Object.create(null), entries);
 const table = (text: string) => {
   const parts = text.trim().split(/\s+/);
-  return Object.fromEntries(parts.flatMap((part, index) => (index % 2 ? [] : [[part, parts[index + 1]!] as const])));
+  return lookup(Object.fromEntries(parts.flatMap((part, index) => (index % 2 ? [] : [[part, parts[index + 1]!] as const]))));
 };
 
 const GREEK = table(`
@@ -271,7 +277,7 @@ const SYMBOLS: Record<string, string> = {
   ...GREEK,
   ...LARGE,
   ...table(`
-    \\ \\backslash { \\{ } \\} % \\% # \\# & \\& _ \\_ $ \\char36{} ~ \\sim ^ \\wedge " \\text{"} \` \\text{\`}
+    \\ \\backslash { \\{ } \\} % \\% # \\# & \\& _ \\_ $ \\char36{} ~ \\sim ^ \\text{\\textasciicircum{}} " \\text{"} \` \\text{\`}
     − - ‐ - ‑ - – - ∗ * ′ ' ″ '' ‴ ''' ⁗ '''' ’ ' ⁄ / ∕ /
     ± \\pm ∓ \\mp × \\times ÷ \\div · \\cdot ⋅ \\cdot ∙ \\cdot • \\bullet ∘ \\circ ⋆ \\star ⊕ \\oplus ⊖ \\ominus ⊗ \\otimes ⊙ \\odot
     ≤ \\leq ≥ \\geq ⩽ \\leqslant ⩾ \\geqslant ≪ \\ll ≫ \\gg ≠ \\neq ≈ \\approx ≃ \\simeq ≅ \\cong ∼ \\sim ≡ \\equiv ∝ \\propto
@@ -328,9 +334,9 @@ function plainOf(char: string, style: Style): [char: string, style: Style] {
   return [char.normalize("NFKC"), { ...PLAIN, sty, scr: second ?? (sty ? "" : first) }];
 }
 
-const ALPHABET_COMMANDS: Record<string, string> = {
+const ALPHABET_COMMANDS = lookup<string>({
   script: "\\mathcal", fraktur: "\\mathfrak", "double-struck": "\\mathbb", "sans-serif": "\\mathsf", monospace: "\\mathtt",
-};
+});
 
 /** Letters or digits in the style of their run. Plain Latin letters are italic in both Word and LaTeX. */
 function styled(latex: string, style: Style): string {
@@ -429,7 +435,7 @@ function sign(text: string, style: Style): string {
 const wordySub = (text: string) => (/^[\x20-\x7e]+$/.test(text) ? text : wordy(text));
 
 /** The command of each accent, for one letter and for more. */
-const ACCENTS: Record<string, [one: string, more: string]> = {
+const ACCENTS = lookup<[one: string, more: string]>({
   "\u0300": ["\\grave", "\\grave"],
   "\u0301": ["\\acute", "\\acute"],
   "\u0302": ["\\hat", "\\widehat"],
@@ -448,9 +454,9 @@ const ACCENTS: Record<string, [one: string, more: string]> = {
   "\u20db": ["\\dddot", "\\dddot"],
   "\u20dc": ["\\ddddot", "\\ddddot"],
   "\u20e1": ["\\overleftrightarrow", "\\overleftrightarrow"],
-};
+});
 /** The accents some programs write with a spacing character. */
-const ACCENT_ALIASES: Record<string, string> = { "^": "\u0302", ˆ: "\u0302", "~": "\u0303", "˜": "\u0303", "¯": "\u0304", "‾": "\u0305", "→": "\u20d7", "⃑": "\u20d7", "˙": "\u0307", "¨": "\u0308" };
+const ACCENT_ALIASES = lookup<string>({ "^": "\u0302", ˆ: "\u0302", "~": "\u0303", "˜": "\u0303", "¯": "\u0304", "‾": "\u0305", "→": "\u20d7", "⃑": "\u20d7", "˙": "\u0307", "¨": "\u0308" });
 
 /** The commands of a character drawn over or under a group. */
 const OVER = table(`⏞ \\overbrace → \\overrightarrow ← \\overleftarrow ↔ \\overleftrightarrow ¯ \\overline ‾ \\overline ⏜ \\overgroup`);
@@ -463,7 +469,7 @@ const DELIMITERS: Record<string, string> = table(`
 `);
 /** Content taller than a line, which the delimiters round it stretch to. */
 const TALL = /\\(?:frac|genfrac|binom|sum|prod|coprod|o?i+nt|big[a-z]+|begin|sqrt|over|under|boxed|mathop|left)/;
-const MATRICES: Record<string, string> = { "()": "pmatrix", "[]": "bmatrix", "{}": "Bmatrix", "||": "vmatrix", "‖‖": "Vmatrix" };
+const MATRICES = lookup<string>({ "()": "pmatrix", "[]": "bmatrix", "{}": "Bmatrix", "||": "vmatrix", "‖‖": "Vmatrix" });
 
 /** What a script goes on: a letter, a number or a command as it is, anything longer in braces. */
 const scripted = (latex: string) => (/^(?:[A-Za-z]|\d+|\\[A-Za-z]+|\\(?:math[a-z]+|boldsymbol|text|operatorname)\{[^{}]*\})$/.test(latex) ? latex : `{${latex}}`);
