@@ -5,8 +5,8 @@
     "claude": {
       "own": "^claude-",
       "never": "fable",
-      "featureRoles": { "chat": "mid" },
       "lowEffort": ["outline", "quiz", "exercises"],
+      "featureRoles": { "chat": "mid" },
       "roles": {
         "fast": {
           "effort": "low",
