@@ -3578,8 +3578,8 @@
     "terms": "A test sends one short sentence to the provider you pick.",
     "disclosure": "The text, the retrieved passages and the attachments leave this computer and go to that AI tool's vendor. The tool also receives your flashcards, when it writes new ones or you ask about them, and the quiz grades and topic states of an exam, when you ask about your results.",
     "disclosureLocal": "Every task uses the model on this computer, so nothing leaves it.",
-    "disclosureMixed_one": "{{local}} runs on this computer, so nothing leaves it for that. For {{cloud}}, the text, the retrieved passages and the attachments go to that AI tool's vendor. The tool also receives your flashcards, when it writes new ones or you ask about them, and the quiz grades and topic states of an exam, when you ask about your results.",
-    "disclosureMixed_other": "{{local}} run on this computer, so nothing leaves it for them. For {{cloud}}, the text, the retrieved passages and the attachments go to that AI tool's vendor. The tool also receives your flashcards, when it writes new ones or you ask about them, and the quiz grades and topic states of an exam, when you ask about your results.",
+    "disclosureMixed_one": "{{local}} runs on this computer, so nothing leaves it for that. For {{cloud}}, the text, the retrieved passages and the attachments go to that AI tool's vendor. When that tool writes flashcards or you ask it about yours, it also receives the ones you have. When you ask it about your results, it receives the quiz grades and topic states of an exam.",
+    "disclosureMixed_other": "{{local}} run on this computer, so nothing leaves it for them. For {{cloud}}, the text, the retrieved passages and the attachments go to that AI tool's vendor. When that tool writes flashcards or you ask it about yours, it also receives the ones you have. When you ask it about your results, it receives the quiz grades and topic states of an exam.",
     "acknowledge": "I understand",
     "notice": {
       "title": "What leaves this computer",

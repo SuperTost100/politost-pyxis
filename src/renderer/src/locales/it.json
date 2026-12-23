@@ -3578,8 +3578,8 @@
     "terms": "Una prova invia una frase corta al fornitore scelto.",
     "disclosure": "Il testo, i brani recuperati e gli allegati escono da questo computer e arrivano al fornitore dello strumento. Lo strumento riceve anche le tue flashcard, quando ne scrive di nuove o chiedi di quelle che hai, e i voti dei quiz e lo stato degli argomenti di un esame, quando chiedi dei tuoi risultati.",
     "disclosureLocal": "Tutte le attività usano il modello su questo computer, quindi non esce nulla.",
-    "disclosureMixed_one": "{{local}} gira su questo computer, quindi per questa non esce nulla. Per {{cloud}}, il testo, i brani recuperati e gli allegati arrivano al fornitore dello strumento. Lo strumento riceve anche le tue flashcard, quando ne scrive di nuove o chiedi di quelle che hai, e i voti dei quiz e lo stato degli argomenti di un esame, quando chiedi dei tuoi risultati.",
-    "disclosureMixed_other": "{{local}} girano su questo computer, quindi per queste non esce nulla. Per {{cloud}}, il testo, i brani recuperati e gli allegati arrivano al fornitore dello strumento. Lo strumento riceve anche le tue flashcard, quando ne scrive di nuove o chiedi di quelle che hai, e i voti dei quiz e lo stato degli argomenti di un esame, quando chiedi dei tuoi risultati.",
+    "disclosureMixed_one": "{{local}} gira su questo computer, quindi per questa non esce nulla. Per {{cloud}}, il testo, i brani recuperati e gli allegati arrivano al fornitore dello strumento. Quando quello strumento scrive flashcard o gli chiedi delle tue, riceve anche quelle che hai. Quando gli chiedi dei tuoi risultati, riceve i voti dei quiz e lo stato degli argomenti di un esame.",
+    "disclosureMixed_other": "{{local}} girano su questo computer, quindi per queste non esce nulla. Per {{cloud}}, il testo, i brani recuperati e gli allegati arrivano al fornitore dello strumento. Quando quello strumento scrive flashcard o gli chiedi delle tue, riceve anche quelle che hai. Quando gli chiedi dei tuoi risultati, riceve i voti dei quiz e lo stato degli argomenti di un esame.",
     "acknowledge": "Ho capito",
     "notice": {
       "title": "Cosa esce da questo computer",

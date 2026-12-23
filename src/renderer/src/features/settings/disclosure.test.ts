@@ -70,11 +70,11 @@ describe("what leaves this computer", () => {
     };
     const en = await translator("en");
     expect(disclosureText({ t: en, language: "en", features })).toBe(
-      "Chat and maps run on this computer, so nothing leaves it for them. For exams, lessons, flashcards, photos and grading, the text, the retrieved passages and the attachments go to that AI tool's vendor. The tool also receives your flashcards, when it writes new ones or you ask about them, and the quiz grades and topic states of an exam, when you ask about your results.",
+      "Chat and maps run on this computer, so nothing leaves it for them. For exams, lessons, flashcards, photos and grading, the text, the retrieved passages and the attachments go to that AI tool's vendor. When that tool writes flashcards or you ask it about yours, it also receives the ones you have. When you ask it about your results, it receives the quiz grades and topic states of an exam.",
     );
     const it_ = await translator("it");
     expect(disclosureText({ t: it_, language: "it", features })).toBe(
-      "La chat e le mappe girano su questo computer, quindi per queste non esce nulla. Per gli esami, le lezioni, le flashcard, le foto e le correzioni, il testo, i brani recuperati e gli allegati arrivano al fornitore dello strumento. Lo strumento riceve anche le tue flashcard, quando ne scrive di nuove o chiedi di quelle che hai, e i voti dei quiz e lo stato degli argomenti di un esame, quando chiedi dei tuoi risultati.",
+      "La chat e le mappe girano su questo computer, quindi per queste non esce nulla. Per gli esami, le lezioni, le flashcard, le foto e le correzioni, il testo, i brani recuperati e gli allegati arrivano al fornitore dello strumento. Quando quello strumento scrive flashcard o gli chiedi delle tue, riceve anche quelle che hai. Quando gli chiedi dei tuoi risultati, riceve i voti dei quiz e lo stato degli argomenti di un esame.",
     );
     expect(
       disclosureText({
