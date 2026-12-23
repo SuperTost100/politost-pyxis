@@ -189,6 +189,21 @@ describe("generated topic cards", () => {
     db.close();
   });
 
+  it("lists an old prefix card whose back the student edited, because it stays", async () => {
+    const db = fixture();
+    const [edited] = seedCards(db, { planId: "plan", topicId: "topic", pairs: [{ front: "What is velocity?", back: passages[0][1], passageId: passages[0][0] }] });
+    db.prepare("UPDATE cards SET back = 'Displacement over time.' WHERE id = ?").run(edited);
+    const prompts: string[] = [];
+    const { run } = counting();
+    await generateTopicCards(db, { planId: "plan", topicId: "topic" }, async (input) => {
+      prompts.push(input.prompt);
+      return run!(input);
+    });
+    expect((JSON.parse(prompts[0]!) as { existing: string[] }).existing).toEqual(["What is velocity?"]);
+    expect(db.prepare("SELECT removed FROM cards WHERE id = ?").pluck().get(edited)).toBe(0);
+    db.close();
+  });
+
   it("never turns an exercise into a card", async () => {
     const db = fixture();
     db.prepare(

@@ -126,7 +126,7 @@ export function cardIssues(
 
 /**
  * Fronts the topic's cards have already, sent with each batch so a fact stated twice in the chapter gets one card. An
- * old prefix card nobody studied is left out: `saveBatch` replaces it, so it covers nothing.
+ * old prefix card nobody studied or edited is left out: `saveBatch` replaces it, so it covers nothing.
  */
 const EXISTING_MAX = 30;
 const EXISTING_CHARS = 80;
@@ -136,8 +136,10 @@ function topicFronts(db: Database.Database, { planId, topicId }: Params): string
     db
       .prepare(
         `SELECT front FROM cards WHERE plan_id = ? AND topic_id = ? AND removed = 0
-           AND (prompt_template IS NOT NULL OR seed_key IS NULL
-             OR EXISTS (SELECT 1 FROM card_reviews cr WHERE cr.card_id = cards.id))
+           AND NOT (prompt_template IS NULL AND seed_key IS NOT NULL AND grounding = 'sources'
+             AND NOT EXISTS (SELECT 1 FROM card_reviews cr WHERE cr.card_id = cards.id)
+             AND EXISTS (SELECT 1 FROM passages p WHERE p.id = cards.passage_id
+               AND TRIM(cards.back) = TRIM(substr(p.text, 1, 600), char(9, 10, 13, 32))))
          ORDER BY created_at DESC, rowid DESC LIMIT ?`,
       )
       .pluck()
