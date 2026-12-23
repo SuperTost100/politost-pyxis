@@ -119,6 +119,9 @@ function paragraphTitles(rows: Passage[]): string[] {
   }
   return [...titles.values()];
 }
+function fileName(db: Database.Database, sourceId: string): string {
+  return (db.prepare("SELECT title FROM sources WHERE id = ?").pluck().get(sourceId) as string | undefined) ?? "";
+}
 function requirePlan(db: Database.Database, id: string): void {
   if (!db.prepare("SELECT id FROM plans WHERE id = ?").get(id))
     throw new IpcError("plan-missing", "errors.notAvailable");
@@ -387,7 +390,7 @@ export function registerPlanJobs(
             )
               ctx.addIssue({
                 code: "custom",
-                message: `No topic uses source ${sourceId}`,
+                message: `No topic uses the file ${JSON.stringify(fileName(db, sourceId))}`,
               });
           if (
             known.size &&
@@ -398,10 +401,21 @@ export function registerPlanJobs(
               message: "Every grounded topic needs a source segment",
             });
         });
+        const packed = new Set(
+          segments
+            .filter((segment) => segment.packed)
+            .map((segment) => segment.sourceId),
+        );
         // Folded sources keep only a sample per segment, so a synopsis restores the course sequence.
-        const outline = segments.map((segment) => ({
+        const outline = segments.map((segment, index) => ({
           segmentId: segment.id,
-          sourceId: segment.sourceId,
+          // A file's name goes in with its first segment only, with the ID its synopsis has when it has one.
+          ...(segments[index - 1]?.sourceId === segment.sourceId
+            ? {}
+            : {
+                file: fileName(db, segment.sourceId),
+                ...(packed.has(segment.sourceId) ? { sourceId: segment.sourceId } : {}),
+              }),
           label: segment.label,
           passages: segment.passageIds.length,
           sample: segment.sample,
@@ -409,11 +423,6 @@ export function registerPlanJobs(
         const sampleBudget = Math.max(
           1,
           Math.floor(48000 / Math.max(outline.length, 1)),
-        );
-        const packed = new Set(
-          segments
-            .filter((segment) => segment.packed)
-            .map((segment) => segment.sourceId),
         );
         for (const snapshot of params.snapshots ?? []) {
           params.synopses ??= {};

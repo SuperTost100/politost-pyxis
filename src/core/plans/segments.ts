@@ -23,6 +23,25 @@ export type Segment = {
 
 const sectionOf = (row: SegmentRow) => row.section_path ?? "Material";
 
+/** Longest sample of one segment. */
+const SAMPLE_CHARS = 600;
+
+/** A passage's text without its Markdown heading lines, which the segment's label already gives. */
+function bodyText(text: string): string {
+  return text.replace(/^#{1,6} .*$/gm, "").trim();
+}
+
+/**
+ * What the model reads of a segment: the opening of its first passages rather than all of the first one, so a long
+ * section shows what it goes on to, and a passage that is only a heading takes no room.
+ */
+function sampleOf(group: SegmentRow[]): string {
+  const texts = group.map((row) => bodyText(row.text)).filter(Boolean).slice(0, 4);
+  if (!texts.length) return group[0]?.text.trim().slice(0, SAMPLE_CHARS) ?? "";
+  const each = Math.floor(SAMPLE_CHARS / texts.length);
+  return texts.map((text) => text.slice(0, each).trim()).join(" … ");
+}
+
 function chunk<T>(items: T[], parts: number): T[][] {
   const size = Math.ceil(items.length / parts);
   return Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
@@ -51,7 +70,7 @@ export function buildSegments(
       sourceId,
       label,
       passageIds: group.map((row) => row.id),
-      sample: group[0]?.text ?? "",
+      sample: sampleOf(group),
       packed,
     });
   for (const [sourceId, list] of bySource) {
