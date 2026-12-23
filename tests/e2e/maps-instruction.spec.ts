@@ -214,7 +214,7 @@ test("a map asked for in the student's own words reaches the engine, and a secon
     dialog = await openDialog();
     await choose(dialog, "Materia", "Analisi 1");
     await choose(dialog, "Argomento", "Limiti · 2 mappe");
-    await dialog.getByRole("button", { name: "Crea la mappa" }).click();
+    await dialog.getByRole("button", { name: "Apri la mappa" }).click();
     await expect(page).toHaveURL(/#\/maps\/an\/t-limits\?from=maps$/);
     await expect(page.locator(".react-flow__node").first()).toBeVisible();
     await expect(page.locator(".px-map-working")).toHaveCount(0);
