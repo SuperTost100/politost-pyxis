@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { faintDisabledButtons } from "./axe";
 import { launchPyxis, setUp } from "./app-under-test";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
@@ -97,7 +98,7 @@ test("Consegna says why it waits in every layout, and its tooltip says the same"
   const { app, page, done } = await launch();
   try {
     const reasons = {
-      plain: "Potrai consegnare quando tutte le domande saranno pronte.",
+      plain: "Sto scrivendo le ultime 6 domande: potrai consegnare quando sono pronte.",
       timed: "Potrai rispondere quando tutte le domande saranno pronte. Il tempo parte in quel momento.",
     };
     for (const size of [
@@ -115,10 +116,29 @@ test("Consegna says why it waits in every layout, and its tooltip says the same"
         const side = page.getByRole("complementary", { name: "Domande" });
         const handIn = side.getByRole("button", { name: "Consegna" });
         await expect(handIn, `${size.name} ${kind}`).toBeDisabled();
-        const note = side.locator(".px-qz-note");
+        const note = side.locator(".px-qz-reason");
         await expect(note, `${size.name} ${kind}: the reason shows`).toBeVisible();
         await expect(note).toHaveText(reasons[kind]);
         await expect(handIn, `${size.name} ${kind}: the tooltip says the same`).toHaveAttribute("title", reasons[kind]);
+        await expect(handIn).toHaveAccessibleDescription(reasons[kind]);
+        await expect(note.locator(".px-logo-working"), `${size.name} ${kind}: Pyxis is at work`).toBeVisible();
+        await expect(side.locator(".px-qz-count")).toHaveText("0 di 2 date · 6 in arrivo");
+        // After the last written question Avanti waits too: what it waits for is a line, never a button's name.
+        if (kind === "plain") {
+          await side.getByRole("button", { name: "Domanda 2" }).click();
+          const nav = page.locator(".px-qz-nav");
+          await expect(nav.getByRole("button", { name: "Avanti" })).toBeDisabled();
+          await expect(nav.getByRole("status")).toHaveText("Sto preparando la prossima domanda.");
+          await expect(nav.getByRole("button", { name: "Avanti" })).toHaveAccessibleDescription("Sto preparando la prossima domanda.");
+          await expect(page.getByRole("button", { name: /In attesa/ })).toHaveCount(0);
+          for (const theme of ["light", "dark"] as const) {
+            await page.evaluate((value) => window.pyxis.setAppearance(value), theme);
+            await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+            expect(await faintDisabledButtons(page), `${size.name} ${theme}`).toEqual([]);
+            await saveShot(page, `quiz/waiting-${size.name}-${theme}.png`);
+          }
+          await page.evaluate(() => window.pyxis.setAppearance("light"));
+        }
         // The strip holds the button and the reason, and nothing runs off it or off the window.
         const card = (await side.boundingBox())!;
         for (const box of [(await handIn.boundingBox())!, (await note.boundingBox())!]) {
@@ -149,7 +169,8 @@ test("Consegna says why it waits in every layout, and its tooltip says the same"
     const handIn = side.getByRole("button", { name: "Consegna" });
     await expect(handIn).toBeDisabled();
     const stoppedReason = "Prima completa la preparazione del quiz: potrai consegnare quando tutte le domande saranno pronte.";
-    await expect(side.locator(".px-qz-note")).toHaveText(stoppedReason);
+    await expect(side.locator(".px-qz-reason")).toHaveText(stoppedReason);
+    await expect(side.locator(".px-qz-reason .px-logo-working"), "nothing is being written").toHaveCount(0);
     await expect(handIn).toHaveAttribute("title", stoppedReason);
     const alert = page.getByRole("alert");
     await expect(alert).toContainText("Lo strumento ha dato una risposta che non riesco a usare.");

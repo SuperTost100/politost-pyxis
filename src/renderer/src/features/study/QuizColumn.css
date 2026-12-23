@@ -99,6 +99,15 @@
   box-shadow: inset 0 0 0 1px var(--border);
   background: transparent;
 }
+/* While Pyxis writes it, a pale fill comes and goes under the number; the number itself keeps its colour. */
+.px-qz-num.is-coming {
+  animation: px-qz-coming 1.8s ease-in-out infinite;
+}
+@keyframes px-qz-coming {
+  50% {
+    background: color-mix(in srgb, var(--surface-raised) 60%, var(--surface));
+  }
+}
 .px-qz-num.is-loading {
   cursor: default;
   background: var(--surface-raised);
@@ -125,10 +134,7 @@
   line-height: 1.45;
   color: var(--ink-muted);
 }
-.px-qz-busy .px-logo {
-  flex: none;
-}
-/* What the tool is doing for the work above, a line under it: the same size, and the seconds are not a live region. */
+/* What the tool is doing for the questions on their way, a line under the reason Consegna waits: the same size, and the seconds are not a live region. */
 .px-qz-busy-note {
   font-size: calc(12.5px * var(--text-scale, 1));
 }
@@ -180,6 +186,12 @@
 }
 .px-qz-nav > .px-qz-grow {
   flex: 1;
+}
+.px-qz-nav > .px-btn {
+  flex: none;
+}
+.px-qz-nav > .px-btn-why {
+  margin-right: var(--space-2);
 }
 .px-qz-nav-confirm {
   grid-area: confirm;
@@ -328,10 +340,10 @@
   .px-qz-handin > .px-ctl-reveal {
     grid-column: 1 / -1;
   }
-  .px-qz-note:not(.is-reason) {
+  .px-qz-note {
     display: none;
   }
-  .px-qz-note.is-reason {
+  .px-qz-reason {
     grid-column: 1 / -1;
   }
   .px-qz-sheet {
@@ -345,5 +357,8 @@
 @media (prefers-reduced-motion: reduce) {
   .px-qz-num {
     transition: none;
+  }
+  .px-qz-num.is-coming {
+    animation: none;
   }
 }

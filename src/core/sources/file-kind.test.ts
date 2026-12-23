@@ -41,6 +41,8 @@ describe("the kind of each Library file", () => {
     });
     expect(listSources(db).find((source) => source.id === "long")?.pages).toBe(300);
     expect(listSources(db).find((source) => source.id === "temi")?.pages).toBeNull();
+    // With the type and the length, the day it was added tells two files with one title apart.
+    expect(listSources(db).find((source) => source.id === "temi")?.addedAt).toBe(1);
   });
 
   it("is the student's choice once they make one, and stays through a rename", () => {

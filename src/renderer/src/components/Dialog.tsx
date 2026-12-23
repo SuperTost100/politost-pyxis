@@ -14,6 +14,8 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { grow } from "../lib/grow";
 import { Button } from "./Button";
+import { ButtonReason } from "./ButtonReason";
+import { Reveal } from "./Controls";
 import { IconButton } from "./IconButton";
 import { menuTakesEscape } from "./ItemMenu";
 import { Logo } from "./Logo";
@@ -79,6 +81,7 @@ export function Dialog({
   description,
   children,
   actions = [],
+  reason,
   cancel,
   onClose,
   width = "sm",
@@ -98,6 +101,8 @@ export function Dialog({
   children?: ReactNode;
   /** In reading order. The extra ones (`side: "start"`) go on the left, the others after Annulla. */
   actions?: DialogAction[];
+  /** Why the confirming action cannot be used yet, over the buttons, when what is missing may be out of sight above. */
+  reason?: string;
   /** Annulla's label (Annulla when left out), or false for a dialog that only informs, which gets the X instead. */
   cancel?: string | false;
   onClose: () => void;
@@ -126,6 +131,7 @@ export function Dialog({
   const node = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descriptionId = useId();
+  const reasonId = useId();
   // Kept on the page while it shrinks away.
   const [mounted, setMounted] = useState(open);
   if (open && !mounted) setMounted(true);
@@ -236,6 +242,7 @@ export function Dialog({
         variant={action.tone === "danger" ? "danger-solid" : (action.tone ?? "primary")}
         disabled={busy || answered || action.disabled}
         focusKey={action.focusKey}
+        describedBy={reason && action.disabled ? reasonId : undefined}
         onClick={() => void action.onClick()}
       >
         {action.working ? <Logo size={16} working decorative /> : null}
@@ -350,6 +357,11 @@ export function Dialog({
           </div>
           {actions.length || cancel !== false ? (
             <div className="px-dialog-foot">
+              {reason ? (
+                <Reveal className="px-dialog-why">
+                  <ButtonReason id={reasonId}>{reason}</ButtonReason>
+                </Reveal>
+              ) : null}
               {start.length ? <div className="px-dialog-start">{start.map(button)}</div> : null}
               {cancel !== false ? (
                 <span className="px-dialog-button" data-dialog-role="cancel">

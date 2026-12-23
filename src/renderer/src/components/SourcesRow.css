@@ -67,6 +67,10 @@
   color: var(--ink);
   font-weight: 600;
 }
+.px-sources-twin {
+  color: var(--ink-subtle);
+  font-weight: 400;
+}
 .px-sources-row .px-chevron {
   margin-inline-start: 2px;
 }
