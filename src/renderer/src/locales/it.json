@@ -706,6 +706,7 @@
       "readText": "Testo letto da questa pagina",
       "readTextPhoto": "Testo letto dalla foto",
       "noReadText": "Non ho letto testo qui.",
+      "notShared": "Questo file non è arrivato con l'esame: ne hai solo i brani che l'esame cita. Per leggerlo tutto, aggiungilo alle fonti.",
       "ownApp": "Qui vedi il testo che ho letto dal file. Impaginazione e figure le trovi aprendolo nel suo programma.",
       "ownAppSlides": "Qui vedi il testo che ho letto dalle slide. Le slide vere le trovi aprendo il file.",
       "unreadFormula": "Dove leggi {{mark}}, nel file c'è una formula che non sono riuscito a leggere.",

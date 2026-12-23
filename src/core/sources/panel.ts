@@ -51,6 +51,8 @@ type Located = {
   sha: string | null;
   /** The passage's document is the source's latest. A source opened without a passage always is. */
   current: boolean;
+  /** That document was read from the file the source has now, whichever reading of it this is. */
+  sameFile: boolean;
 };
 
 /** The source a request names, with the document the citation was read from (the latest one without a passage). */
@@ -65,12 +67,14 @@ function locate(db: Database.Database, input: { sourceId?: string; passageId?: s
     )
     .get(input.passageId ?? null, input.passageId ?? null, input.sourceId ?? null) as Row | undefined;
   if (!row) return null;
-  const tree = row.tree_json ? (JSON.parse(row.tree_json) as { blobSha?: unknown; kind?: unknown }) : {};
+  const tree = row.tree_json ? (JSON.parse(row.tree_json) as { blobSha?: unknown; sourceSha?: unknown; kind?: unknown }) : {};
   const current = row.version == null || row.version === row.latest;
   // An older version keeps its own original and kind in its tree; the source's columns hold the current one's.
-  const sha = typeof tree.blobSha === "string" ? tree.blobSha : current ? row.blob_sha : null;
+  // `sourceSha` is what an import records: the hash of the file, checked against its bytes when it came along.
+  const sameFile = current || (row.blob_sha !== null && (tree.blobSha ?? tree.sourceSha) === row.blob_sha);
+  const sha = typeof tree.blobSha === "string" ? tree.blobSha : sameFile ? row.blob_sha : null;
   const kind = typeof tree.kind === "string" ? tree.kind : row.kind;
-  return { row, kind, sha, current };
+  return { row, kind, sha, current, sameFile };
 }
 
 /** Where the bytes of the original are now: the stored copy, the linked file read in place, or nowhere. */
@@ -78,7 +82,7 @@ function originalPath(db: Database.Database, workspace: string, at: Located): { 
   if (at.sha && blobSize(workspace, at.sha) !== null) {
     const blob = readBlob(workspace, at.sha);
     // The source's column describes its current file. An older version's copy has its type in the blob's own record.
-    return { path: blob.file, mime: (at.current ? at.row.mime : null) ?? blob.mime };
+    return { path: blob.file, mime: (at.sameFile ? at.row.mime : null) ?? blob.mime };
   }
   if (!linkedFile(db, at.row.id)) return null;
   try {
@@ -153,7 +157,9 @@ export function panelSource(db: Database.Database, workspace: string, input: { s
     /** The original can't be read: a linked file moved, renamed or deleted, or a stored copy that is gone. */
     missing: linked?.missing === true || (!original && (Boolean(at.sha) || linked !== null)),
     /** The citation comes from an older version than the file now holds, so its page may have moved or gone. */
-    changed: !at.current,
+    changed: !at.sameFile,
+    /** The citation comes from an earlier reading, of this file or of the one before it. */
+    older: !at.current,
     originUrl: row.origin_url,
     pages: counts.pages,
     slides: counts.slides,

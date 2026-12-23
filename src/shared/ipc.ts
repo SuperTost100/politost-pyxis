@@ -4165,6 +4165,7 @@ export const requests = {
         linked: z.boolean(),
         missing: z.boolean(),
         changed: z.boolean(),
+        older: z.boolean(),
         originUrl: z.string().nullable(),
         pages: z.number().nullable(),
         slides: z.number().nullable(),

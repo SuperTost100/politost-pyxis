@@ -65,6 +65,7 @@ it("opens a stored PDF at the cited page and reads only the bytes asked for", as
     size: 5000,
     missing: false,
     changed: false,
+    older: false,
     pages: 412,
     passage: { id: "p35", page: 35, sectionPath: "2.2 Moto rettilineo" },
   });

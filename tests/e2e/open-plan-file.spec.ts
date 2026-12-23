@@ -879,3 +879,53 @@ test("a file picked in the dialog on Esami adds the exam and leaves the window o
     removeTestFolder(userData);
   }
 });
+
+test("a shared exam without its files takes the text from the Library, and says which file didn't come", async () => {
+  test.setTimeout(120000);
+  const { app, page, userData } = await start([]);
+  try {
+    await skipSetup(page);
+    const text = "Il lavoro di una forza costante vale F per s.\n\n".repeat(40) + "La potenza è lavoro nel tempo.";
+    const mine = await page.evaluate(
+      async (text) => (await window.pyxis.invoke("sources.paste", { title: "La mia dispensa", text })).sourceId,
+      text,
+    );
+    const stored = () =>
+      page.evaluate(
+        async (id) => (await window.pyxis.invoke("sources.list", {})).find((row: { id: string }) => row.id === id) as { status: string; blobSha: string } | undefined,
+        mine,
+      );
+    await expect.poll(async () => (await stored())?.status, { timeout: 30000 }).toBe("ready");
+    const { size } = (await page.evaluate((id) => window.pyxis.invoke("sources.panel", { sourceId: id }), mine))!;
+    const exam = plan("Fisica prestata", {
+      sources: [
+        { id: "a", kind: "text", title: "Dispensa", sha: (await stored())!.blobSha, bytes: size, mime: "text/plain" },
+        { id: "b", kind: "docx", title: "Appunti di laboratorio", sha: "a".repeat(64), bytes: 10, mime: null },
+      ],
+    });
+    await page.goto(page.url().replace(/#.*$/, "#/exams/get"));
+    await expect(page.getByRole("heading", { level: 1, name: "Apri un esame condiviso" })).toBeVisible();
+    await page.locator('input[type="file"]').first().setInputFiles({ name: "fisica.pyxis", mimeType: "application/json", buffer: Buffer.from(exam) });
+    // The Library copy is the choice already made, so the student only adds the exam.
+    await page.getByRole("button", { name: "Aggiungi ai miei esami", exact: true }).click();
+    await expect(page).toHaveURL(/#\/plans\//);
+    const database = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { readOnly: true });
+    const imported = database.prepare("SELECT id, title FROM sources WHERE library = 0").all() as Array<{ id: string; title: string }>;
+    database.close();
+    const open = (title: string) =>
+      page.evaluate(
+        (sourceId) => window.dispatchEvent(new CustomEvent("pyxis:source-viewer", { detail: { sourceId } })),
+        imported.find((row) => row.title === title)!.id,
+      );
+    const panel = page.locator("aside.source-panel");
+    await open("Dispensa");
+    await expect(panel).toContainText("La potenza è lavoro nel tempo.");
+    await open("Appunti di laboratorio");
+    await expect(panel).toContainText("Questo file non è arrivato con l'esame");
+    await expect(panel).not.toContainText("Non ho letto testo qui.");
+    await shoot(page, "not-shared");
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});

@@ -26,6 +26,7 @@ const source = (fields: Partial<PanelSource>): PanelSource => ({
   linked: false,
   missing: false,
   changed: false,
+  older: false,
   originUrl: null,
   pages: 412,
   slides: null,
