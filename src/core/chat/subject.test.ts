@@ -373,6 +373,29 @@ describe("a chat's subject", () => {
     db.close();
   });
 
+  it("stays unset when the answer cites only files of another subject, or of none", async () => {
+    const db = library([
+      { id: "cir", subject: "Circuiti", texts: ["La costante di tempo di una serie RC.", "Condensatori in serie: la costante equivalente.", "Resistenze in serie e costante di tempo."] },
+      { id: "molle", subject: null, texts: ["Molle in serie: la costante equivalente è minore."] },
+      { id: "other", subject: "Storia", texts: filler },
+    ]);
+    const citing = async (title: string) => {
+      const result = await askTurn(db, {
+        text: "Costante equivalente in serie",
+        embed: null,
+        python: null,
+        run: async (call): Promise<EngineResult> => {
+          const label = new RegExp(`(\\[P\\d+\\]) .*"${title}"`).exec(call.prompt)![1];
+          return { text: `Ecco ${label}.`, model: "m", provider: "claude", inputTokens: 1 };
+        },
+      });
+      return chatSubject(db, result.chatId);
+    };
+    expect(await citing("File cir")).toBe("Circuiti");
+    expect(await citing("File molle")).toBeNull();
+    db.close();
+  });
+
   it("is picked in a Library with one subject, and not from files without a subject", async () => {
     const one = library([{ id: "fis", subject: "Fisica 2", texts: [...physics, ...filler] }]);
     expect(chatSubject(one, (await ask(one, "Campo elettrico di un filo carico")).chatId)).toBe("Fisica 2");
