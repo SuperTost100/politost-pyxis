@@ -56,6 +56,8 @@ describe("bounded source segments", () => {
     const [segment] = buildSegments(rows("doc", 3, () => "Kinematics").map((row, i) => ({ ...row, text: texts[i]! })).concat(rows("doc", 1, () => "Dynamics")));
     expect(segment!.sample).toBe("Position is a vector. … Speed is its rate of change.");
     expect(buildSegments([{ ...rows("a", 1, () => "A")[0]!, text: "## A" }])[0]!.sample).toBe("## A");
+    const code = "```python\n# compute the mean\nm = sum(x) / n\n```";
+    expect(buildSegments([{ ...rows("a", 1, () => "A")[0]!, text: `## A\n${code}\n## B\nThen divide.` }])[0]!.sample).toBe(`${code}\n\nThen divide.`);
   });
 
   it("shares the segment budget between sources", () => {

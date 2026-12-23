@@ -390,7 +390,7 @@ export function registerPlanJobs(
             )
               ctx.addIssue({
                 code: "custom",
-                message: `No topic uses the file ${JSON.stringify(fileName(db, sourceId))}`,
+                message: `No topic uses the file ${JSON.stringify(fileName(db, sourceId))}, which starts at segment ${segments.find((segment) => segment.sourceId === sourceId)!.id}`,
               });
           if (
             known.size &&

@@ -26,9 +26,15 @@ const sectionOf = (row: SegmentRow) => row.section_path ?? "Material";
 /** Longest sample of one segment. */
 const SAMPLE_CHARS = 600;
 
-/** A passage's text without its Markdown heading lines, which the segment's label already gives. */
+/** A fenced block of code up to its closing fence or the end of the text, or else a Markdown heading line. */
+const FENCE_OR_HEADING = /^(`{3,}|~{3,})[\s\S]*?(?:^\1|(?![\s\S]))|^#{1,6} .*$/gm;
+
+/**
+ * A passage's text without its Markdown heading lines, which the segment's label already gives. A line that starts with
+ * `#` in a block of code is a comment and stays.
+ */
 function bodyText(text: string): string {
-  return text.replace(/^#{1,6} .*$/gm, "").trim();
+  return text.replace(FENCE_OR_HEADING, (match, fence?: string) => (fence ? match : "")).trim();
 }
 
 /**
