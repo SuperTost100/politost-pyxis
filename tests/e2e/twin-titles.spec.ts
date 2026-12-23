@@ -130,6 +130,8 @@ test("Sources that share a title say what tells them apart wherever they are lis
     await expect(page.getByText("Dispensa").first()).toBeVisible();
 
     // Search, the exam's own material and the picker that adds to it say the same.
+    // The shortcut works from when the page knows that no exam simulation is running, which is when its button shows.
+    await expect(page.locator(".px-side-search")).toBeVisible();
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("limiti");
     const found = page.getByRole("dialog").getByRole("option", { name: /limiti/i });
