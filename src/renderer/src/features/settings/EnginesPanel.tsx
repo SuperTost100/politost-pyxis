@@ -19,9 +19,9 @@ import { Notice } from "../../components/Notice";
 import { ProviderSetup } from "../../components/ProviderSetup";
 import { Working } from "../../components/Working";
 import { engineStatus, keyStatus, manualChoice } from "../../lib/engineStatus";
-import { invoke, onBroadcast } from "../../lib/ipc";
+import { invoke } from "../../lib/ipc";
 import { engineChoiceQuery, engineFeaturesQuery, enginesQuery, engineSwitchedOffQuery } from "../../lib/queries";
-import { isConnected, limitWhen, movedOrder, shownOrder, toggledUse } from "../../lib/toolOrder";
+import { isConnected, limitText, movedOrder, shownOrder, toggledUse } from "../../lib/toolOrder";
 import { displayModelName } from "@shared/model-names";
 import { roleItems, roleModelName, roleSummary, roles as roleOrder, rolesOfModel, type Role } from "../../lib/toolRoles";
 import { useEngineNames } from "../../lib/useEngineNames";
@@ -68,19 +68,6 @@ function readAdvanced(): boolean {
 }
 function detailOf(err: unknown): string {
   return err && typeof err === "object" && "detail" in err && typeof err.detail === "string" ? err.detail : "";
-}
-
-/**
- * When a tool that is out of requests has them again, as its row says it: at a time today, tomorrow at a time, or on
- * a day for a limit that lasts longer, such as a weekly one.
- */
-export function limitText(t: TFunction, language: string, until: number, now = Date.now()): string {
-  const when = limitWhen(until, now);
-  const time = new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit" }).format(until);
-  if (when !== "later") return t(`engines.limit.${when}`, { time });
-  return t("engines.limit.later", {
-    day: new Intl.DateTimeFormat(language, { weekday: "long", day: "numeric", month: "long" }).format(until),
-  });
 }
 
 /**
@@ -305,7 +292,8 @@ export function EnginesPanel() {
   const toConnect = rows.filter((row) => row.kind === "cli" && !isConnected(row));
   const keyed = rows.filter((row) => row.kind === "api" && keys.data?.configured.includes(vendorOf(row.id)));
   // The model each role runs for every tool, read from the catalog core plans from, so the row says what the planner
-  // runs and cannot go stale when a tool's list or a refusal changes it: `engine.auto` and every refresh read it again.
+  // runs and cannot go stale when a tool's list or a refusal changes it: `engine.auto` (through `EnginesSync`) and every
+  // refresh read it again.
   // A tool still to connect gets the model file's preferred models. An API provider counts once its key is saved.
   const roleProviders = providers.filter((provider) => !provider.endsWith("-api") || keys.data?.configured.includes(vendorOf(provider)));
   const roleQueries = useQueries({
@@ -318,8 +306,7 @@ export function EnginesPanel() {
     string,
     RequestOutput<"engines.roles"> | undefined
   >;
-  // A newer model file changes the roles without any other change to the page.
-  useEffect(() => onBroadcast("engine.auto", () => void client.invalidateQueries({ queryKey: ["engine-roles"] })), [client]);
+  // A newer model file changes the roles without any other change to the page: `EnginesSync` reads them again.
   /** The engine's own name for a model, normalized to one display spelling. */
   const modelLabel = (provider: string, id: string) => {
     const listed = modelsByProvider[provider]?.find((model) => model.id === id)?.name;
@@ -608,7 +595,7 @@ export function EnginesPanel() {
    */
   const detailOfTool = (row: Engine) =>
     inUse(row) && isLimited(row)
-      ? limitText(t, i18n.language, row.limitedUntil!)
+      ? limitText(t, i18n.language, row.limitedUntil!, Date.now(), row.limitGuessed)
       : [
           row.kind === "cli" ? TOOL_PROGRAMS[row.id] : undefined,
           names.modelsLine(row.id, featuresInUse, row.refusedModels, inUse(row)) || row.version,
@@ -642,7 +629,7 @@ export function EnginesPanel() {
       detail: detailOfTool(row),
       roles: roleList.length ? roleList : undefined,
       notes: [
-        ...(limitedNow ? [limitText(t, i18n.language, row.limitedUntil!)] : []),
+        ...(limitedNow ? [limitText(t, i18n.language, row.limitedUntil!, Date.now(), row.limitGuessed)] : []),
         ...(refused.length ? [t("engines.notIncluded", { count: refused.length, models: refused.join(", ") })] : []),
       ],
       position: order && using ? place : undefined,

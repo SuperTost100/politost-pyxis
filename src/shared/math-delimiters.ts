@@ -15,6 +15,21 @@ export function mathSpans(text: string): Array<[number, number]> {
   return [...text.matchAll(MATH_SPAN)].map((m) => [m.index, m.index + m[0].length]);
 }
 
+/**
+ * A formula for a line of a list, such as a search result: its LaTeX on one line, without the comments that would then
+ * take in the rest of it, or null for one too tall for it, which takes several lines or holds a matrix. A dollar sign
+ * inside is escaped, and a lone backslash at the end goes, so the formula can go between two.
+ */
+export function lineFormula(latex: string): string | null {
+  if (/\\\\|\\begin\b/.test(latex)) return null;
+  return latex
+    .replace(/(?<!\\)%.*$/gm, "")
+    .replace(/\s+/g, " ")
+    .replace(/(?<!\\)\$/g, "\\$")
+    .trim()
+    .replace(/\s*\\$/, "");
+}
+
 /** A `$…$` or `$$…$$` pair with something between the dollars, spaces at its edges included, as the renderer draws it. */
 const DOLLAR_FORMULA = /\$(?=[^$]*\S)[^$]+\$/;
 
@@ -93,7 +108,7 @@ const TEXT_COMMANDS = /\\(?:text|textbf|textit|textrm|textsf|texttt|textnormal|m
 const TEXT_COMMAND_NAMES = "text|textbf|textit|textrm|textsf|texttt|textnormal|mbox|mathrm|emph";
 
 /** Two words in a row outside the commands that hold words: a sentence, which a formula is not. */
-function hasProse(latex: string): boolean {
+export function hasProse(latex: string): boolean {
   return /\p{L}{2,}[ \t]+\p{L}{2,}/u.test(latex.replace(TEXT_COMMANDS, "").replace(/\\[A-Za-z]+/g, ""));
 }
 
@@ -104,7 +119,9 @@ type Prose = { from: number; to: number; leaf: MdNode | null; container: MdNode 
 function proseOf(node: MdNode): Prose[] {
   const found: Prose[] = [];
   const visit = (child: MdNode, leaf: MdNode | null, container: MdNode | null) => {
-    if (child.type === "text") found.push({ from: start(child), to: end(child), leaf, container });
+    // A bare web address after an unclosed `[` is split out of its text after parsing, and those pieces have no place in
+    // the source: they are left as they are, as code is.
+    if (child.type === "text" && child.position) found.push({ from: start(child), to: end(child), leaf, container });
     const isLeaf = ["paragraph", "heading", "tableCell"].includes(child.type);
     for (const grandchild of child.children ?? []) visit(grandchild, isLeaf ? child : leaf, isLeaf ? container : child);
   };
@@ -177,8 +194,9 @@ const MATH_SYNTAX = /[=+*/^_\\{}<>-]/;
  * its closing dollar sign.
  */
 function pairsAPrice(text: string, node: MdNode): boolean {
+  if (node.type !== "inlineMath") return false;
   const from = start(node);
-  if (node.type !== "inlineMath" || text[from + 1] === "$") return false;
+  if (text[from + 1] === "$") return false;
   const value = node.value ?? "";
   const startsWithNumber = /^\s*\d/.test(value);
   const words = /\p{L}{2,}/u.test(value) && !MATH_SYNTAX.test(value);
@@ -243,9 +261,7 @@ function convertEdits(text: string): Edit[] {
   for (const [open, close] of pairs) {
     const body = text.slice(open.at + 2, close.at);
     if (open.kind === "[") {
-      // The block's lines start as the container's do, so a formula in a quote or a list item stays in it.
-      const line = text.slice(text.lastIndexOf("\n", open.at - 1) + 1, open.at);
-      const lead = continuation(/^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d+[.)](?=[ \t])))*[ \t]*/.exec(line)![0]);
+      const lead = containerLead(text, open.at);
       edits.push({ from: open.at, to: close.at + 2, text: `\n${lead}$$\n${lead}${body.trim()}\n${lead}$$\n${lead}` });
       continue;
     }
@@ -430,6 +446,15 @@ const closesFence = (line: string, width: number) => (/^[ \t>]*(\$+)[ \t]*$/.exe
 const continuation = (prefix: string) => prefix.replace(/[-*+](?=[ \t])|\d+[.)](?=[ \t])/g, (marker) => " ".repeat(marker.length));
 
 /**
+ * What a new line put in `text` at `at` starts with to stay in the quote or list item the line of `at` is in, so a
+ * display formula written there doesn't end it.
+ */
+export function containerLead(text: string, at: number): string {
+  const line = text.slice(text.lastIndexOf("\n", at - 1) + 1, at);
+  return continuation(/^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d+[.)](?=[ \t])))*[ \t]*/.exec(line)![0]);
+}
+
+/**
  * The first `$$` block of `text` that remark-math reads differently from what its writer meant, as an edit. The block's
  * lines are the parser's (`node.value`, without the quote marks and indentation of the container it is in), and a new line
  * starts with what the container's lines start with.
@@ -489,6 +514,40 @@ function promotions(text: string): Edit[] {
   return edits;
 }
 
+/**
+ * Punctuation that a writer put right after a `$$` block, at the start of the paragraph that follows it in the same
+ * container: a full stop, comma, semicolon, colon, question or exclamation mark followed by a space or the end of its
+ * line, so ".5" and "..." stay text. As edits that move it to the end of the formula, where display maths keeps it, so it
+ * never opens the next paragraph alone. After a last line that ends in a TeX comment it goes on a line of its own.
+ */
+function blockPunctuation(text: string): Edit[] {
+  const edits: Edit[] = [];
+  walk(parseMarkdown(text), (node, parent) => {
+    if (node.type !== "math") return;
+    const from = start(node);
+    const to = end(node);
+    const block = text.slice(from, to);
+    const width = /^\$+/.exec(block)?.[0].length ?? 0;
+    const lastBreak = block.lastIndexOf("\n");
+    if (!width || lastBreak < 0 || !closesFence(block.slice(lastBreak + 1), width)) return false;
+    // An empty formula has no line of its own: on the opening fence the command would be read as the fence's info.
+    if (!(node.value ?? "").trim()) return false;
+    const after = /^((?:\n[ \t>]*)*\n[ \t>]*)([.,;:!?])(?=[ \t\n]|$)[ \t]*/.exec(text.slice(to));
+    if (!after) return false;
+    const mark = to + after[1]!.length;
+    // Indented code, another quote or a paragraph outside this formula's quote or item is not the sentence it ends.
+    const next = parent?.children?.[parent.children.indexOf(node) + 1];
+    if (next?.type !== "paragraph" || start(next) !== mark) return false;
+    const lastLine = block.slice(block.lastIndexOf("\n", lastBreak - 1) + 1, lastBreak);
+    const comment = /(^|[^\\])(\\\\)*%/.test(lastLine);
+    const prefix = /^[ \t>]*/.exec(block.slice(lastBreak + 1))![0];
+    edits.push({ from: from + lastBreak, to: from + lastBreak, text: `${comment ? `\n${prefix}` : ""}\\text{${after[2]}}` });
+    edits.push({ from: mark, to: to + after[0].length, text: "" });
+    return false;
+  });
+  return edits;
+}
+
 /** `text` with the edits `next` finds made one at a time, each on the parse of what the last one left. */
 function untilDone(text: string, next: (text: string) => Edit | null): string {
   for (let round = 0; round < 40; round += 1) {
@@ -502,11 +561,13 @@ function untilDone(text: string, next: (text: string) => Edit | null): string {
 /**
  * Puts a `$$ … $$` that starts and ends at a line edge on lines of its own. remark-math reads `$$x$$` on one line as
  * inline math, so without this a model's display formula renders small and left-aligned like body text. The blocks that
- * remark-math misreads (`nextBlockEdit`) are put right first, as `normalizeMathDelimiters` does.
+ * remark-math misreads (`nextBlockEdit`) are put right first, as `normalizeMathDelimiters` does, and punctuation the
+ * writer put after a block goes inside it (`blockPunctuation`).
  */
 export function displayMathLines(input: string): string {
   const right = untilDone(input, nextBlockEdit);
-  return applyEdits(right, promotions(right));
+  const promoted = applyEdits(right, promotions(right));
+  return applyEdits(promoted, blockPunctuation(promoted));
 }
 
 /**

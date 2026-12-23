@@ -207,5 +207,7 @@ describe("a stopped photo import does not stay extracting", () => {
     expect(handlers.remove({ sourceId: result.sourceId, confirmed: false })).toEqual({ removed: true, inUse: false });
     await expect.poll(jobState(db, result.jobId)).toBe("cancelled");
     expect(sourceStatus(db, result.sourceId)).toBe("removed");
+    // The student stopped nothing, and there is no source left to resume the import of.
+    expect(runner.list()).toEqual([]);
   });
 });

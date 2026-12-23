@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
-import { importSmartbook, passagePlaces, passagesAround, smartbookMeta } from "./smartbook";
+import { addSmartbookVersion, importSmartbook, parseSmartbook, passagePlaces, passagesAround, smartbookMeta, storeSmartbook } from "./smartbook";
+import { parseMarkdown } from "../../shared/markdown-tree";
 import { uuidv7 } from "../../shared/ids";
 import { retrieve } from "./retrieve";
 
@@ -49,6 +50,50 @@ describe("importSmartbook", () => {
     expect(retrieve(db, "vettore").hits).toHaveLength(1);
   });
 
+  it("imports a chapter full of image blocks that never close without freezing", () => {
+    // content-core 0.4.0 scanned to the end of the text once per opening: this chapter took about 7 s there.
+    const db = openDatabase(":memory:");
+    const started = performance.now();
+    const imported = importSmartbook(
+      db,
+      pack({
+        "smartbook.json": JSON.stringify({
+          id: "open-images",
+          title: "Open images",
+          access: "public",
+          chapters: [{ id: "c1", number: 1, title: "Moti", file: "01.md" }],
+        }),
+        "chapters/01.md": "## p1 | Energia\n" + ':::image{src="a\n'.repeat(16_000),
+      }),
+    );
+    expect(imported.passages).toBeGreaterThan(0);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it("stores a book's boxes as quotes, a numbered formula inside one included, and exercises too", () => {
+    const db = openDatabase(":memory:");
+    importSmartbook(
+      db,
+      pack({
+        "smartbook.json": JSON.stringify({
+          id: "boxes",
+          title: "Boxes",
+          access: "public",
+          specVersion: "1.3",
+          chapters: [{ id: "c1", number: 1, title: "Moti", file: "01.md" }],
+        }),
+        "chapters/01.md":
+          '## p1 | Energia\nPrima.\n\n:::mistake{id="1.1" title="Il segno di $W$"}\nErrore.\n\n:::formula{id="1.1" label="lavoro"}\n$$\nW = F s\n$$\n:::\n\nFine.\n:::\n\nDopo.\n',
+        "esercizi.md": ':::exercise{id="e1" chapter="1"}\nQuanto vale?\n:::solution\n:::remark\nDue.\n:::\n:::\n:::\n',
+      }),
+    );
+    const { text } = db.prepare("SELECT text FROM passages").get() as { text: string };
+    expect(text).not.toContain(":::");
+    expect(text).toMatch(/^Prima\.\n\n> \*\*Errore tipico:\*\* Il segno di \$W\$\n>\n> Errore\./);
+    expect(text).toMatch(/> \$\$\n> W = F s\n> \$\$\n>\n> Fine\.\n\nDopo\.$/);
+    expect((db.prepare("SELECT answer FROM exercises").get() as { answer: string }).answer).toBe("> **Osservazione**\n>\n> Due.");
+  });
+
   it("replaces a {{formula:N}} mention with the formula, in any chapter and in exercises, and keeps one the book lacks", () => {
     const db = openDatabase(":memory:");
     importSmartbook(
@@ -77,6 +122,89 @@ describe("importSmartbook", () => {
     const exercise = db.prepare("SELECT prompt, answer FROM exercises").get() as { prompt: string; answer: string };
     expect(exercise.prompt).toBe("Calcola il modulo con $|\\vec{v}| = \\sqrt{v_x^2 + v_y^2}$.");
     expect(exercise.answer).toBe("Il modulo è $|\\vec{v}| = \\sqrt{v_x^2 + v_y^2}$.");
+  });
+
+  it("keeps a formula of several lines inside the list item, quote or box that mentions it", () => {
+    const parsed = parseSmartbook(
+      pack({
+        "smartbook.json": JSON.stringify({
+          id: "lists",
+          title: "Lists",
+          access: "public",
+          chapters: [{ id: "c1", number: 1, title: "Limiti", file: "01.md" }],
+        }),
+        "chapters/01.md": [
+          "## p1 | Segno",
+          ':::formula{id="1.1" label="segno"}\n$$\n\\begin{cases}\nx > 0 \\\\\nx < 0\n\\end{cases}\n$$\n:::',
+          "",
+          "1. Studia il segno.\n2. Usa ({{formula:1.1}}) e **concludi**.\n   - Caso limite {{formula:1.1}}\n   - Altro caso.\n3. Rispondi.",
+          "",
+          "> 1. Vale {{formula:1.1}} sempre.\n> 2. Fine.",
+          "",
+          ':::remark{id="1.2" title="Ordine"}\n- Prima {{formula:1.1}}\n- Poi.\n:::',
+        ].join("\n"),
+      }),
+    );
+    type Node = { type: string; children?: Node[] };
+    const shape = (node: Node): unknown =>
+      node.type === "list" || node.type === "blockquote" || node.type === "listItem" || node.type === "root"
+        ? { [node.type]: (node.children ?? []).map(shape) }
+        : node.type;
+    const text = parsed.paragraphs[0]!.text;
+    expect(shape(parseMarkdown(text))).toEqual({
+      root: [
+        "math",
+        {
+          list: [
+            { listItem: ["paragraph"] },
+            {
+              listItem: [
+                "paragraph",
+                "math",
+                "paragraph",
+                { list: [{ listItem: ["paragraph", "math"] }, { listItem: ["paragraph"] }] },
+              ],
+            },
+            { listItem: ["paragraph"] },
+          ],
+        },
+        { blockquote: [{ list: [{ listItem: ["paragraph", "math", "paragraph"] }, { listItem: ["paragraph"] }] }] },
+        { blockquote: ["paragraph", { list: [{ listItem: ["paragraph", "math"] }, { listItem: ["paragraph"] }] }] },
+      ],
+    });
+    // The item reads on after the formula, and no blank line is left under one that ends its item.
+    expect(text).toContain("2. Usa (\n   $$\n   \\begin{cases}\n   x > 0 \\\\\n   x < 0\n   \\end{cases}\n   $$\n   ) e **concludi**.");
+    expect(text).toContain("     $$\n   - Altro caso.");
+  });
+
+  it("keeps a citation of a passage stored with a list item its formula ended when the book is updated", () => {
+    const db = openDatabase(":memory:");
+    const parsed = parseSmartbook(
+      pack({
+        "smartbook.json": JSON.stringify({
+          id: "lists",
+          title: "Lists",
+          access: "public",
+          chapters: [{ id: "c1", number: 1, title: "Limiti", file: "01.md" }],
+        }),
+        "chapters/01.md":
+          '## p1 | Segno\n:::formula{id="1.1" label="segno"}\n$$\n\\begin{cases} x \\\\ y \\end{cases}\n$$\n:::\n\n1. Usa {{formula:1.1}} e concludi.\n\n## p2 | Altro\nUn testo.\n',
+      }),
+    );
+    const { sourceId } = storeSmartbook(db, parsed);
+    // The passages as versions before this one stored them, one of them with a word the book has changed since.
+    db.prepare("UPDATE passages SET text = replace(text, char(10) || '   ', char(10))").run();
+    db.prepare("UPDATE passages SET text = 'Un vecchio testo.' WHERE text = 'Un testo.'").run();
+    db.exec("INSERT INTO plans (id, title, created_at, updated_at) VALUES ('p', 'Piano', 1, 1)");
+    db.exec("INSERT INTO items (id, plan_id, kind, body_json, created_at) VALUES ('lesson', 'p', 'lesson', '{}', 1)");
+    db.exec("INSERT INTO item_passages (item_id, passage_id) SELECT 'lesson', id FROM passages");
+    addSmartbookVersion(db, sourceId, parsed, { sha: "b" });
+    expect(
+      db.prepare("SELECT p.text, ip.stale FROM item_passages ip JOIN passages p ON p.id = ip.passage_id ORDER BY p.rowid").all(),
+    ).toEqual([
+      { text: expect.stringContaining("1. Usa \n$$\n"), stale: 0 },
+      { text: "Un vecchio testo.", stale: 1 },
+    ]);
   });
 
   it("drops markup a book generator leaked into chapters and exercises (#35)", () => {

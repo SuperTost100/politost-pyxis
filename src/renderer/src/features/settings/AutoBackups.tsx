@@ -8,6 +8,7 @@ import { Notice } from "../../components/Notice";
 import { router } from "../../app/router";
 import type { Locale } from "../../locales/i18n";
 import "./AutoBackups.css";
+import { momentText } from "../../lib/dates";
 
 const KEY = ["auto-backups"];
 
@@ -71,11 +72,7 @@ export function BackupsGroup({
   const save = (next: AutoBackupStatus | null) => {
     if (next) client.setQueryData(KEY, next);
   };
-  const when = (at: number) =>
-    new Date(at).toLocaleString(i18n.language, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
+  const when = (at: number) => momentText(at, i18n.language);
   const number = new Intl.NumberFormat(i18n.language, {
     maximumFractionDigits: 1,
   });

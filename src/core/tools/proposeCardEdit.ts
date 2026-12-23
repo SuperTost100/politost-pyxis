@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import type { CardEditProposalView } from "../../shared/ipc";
-import { plainName, propose, ProposalStale, registerProposalKind, type ProposalKind } from "./proposals";
+import { AFTER_PROPOSAL, plainName, PROPOSAL_REPLY, propose, ProposalStale, registerProposalKind, type ProposalKind } from "./proposals";
 import type { Tool } from "./server";
 
 /**
@@ -44,7 +44,7 @@ export const CARD_EDIT_DESCRIPTION = [
   "Proposes new text for flashcards already in the student's deck, any of them, the ones the student wrote by hand included. It changes nothing by itself: the student sees each card's text now and after as a card in your answer, and applies it or not.",
   "Call it only when the student asks to fix, rewrite or change cards. Read the cards with read_flashcards first, by `ids` when a listed text was cut, and give each card's id with the whole new `front`, `back` or both: what you give replaces that side as it is.",
   `At most ${CARDS_PER_EDIT} cards per proposal, and one proposal of this kind per answer: for more, propose the first ${CARDS_PER_EDIT} and tell the student they can ask for the rest next.`,
-  "After the call, say in one short sentence that you prepared the changes and that nothing changes until the student applies them on the card. Never say the cards are changed: you will be told what the student chose in their next message.",
+  AFTER_PROPOSAL,
 ].join(" ");
 
 type Text = { front: string; back: string };
@@ -163,7 +163,7 @@ export function proposeCardEditTool(db: Database.Database): Tool {
         text: [
           `Shown to the student as a card to apply: new text for ${count} flashcard${count === 1 ? "" : "s"}${handMade ? `, ${handMade} of them written by the student` : ""}.`,
           skipped ? `${skipped} already read as you proposed and were left out.` : "",
-          "They have not decided yet, and nothing has changed. In one short sentence say what you prepared and that nothing changes until they apply it on the card; never say the cards are changed.",
+          `They have not decided yet, and nothing has changed. ${PROPOSAL_REPLY}`,
         ]
           .filter(Boolean)
           .join(" "),

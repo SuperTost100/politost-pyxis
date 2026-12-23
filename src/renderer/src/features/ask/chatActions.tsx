@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useMatch, useNavigate } from "react-router";
 import { useConfirm } from "../../components/Dialog";
 import { invoke } from "../../lib/ipc";
+import { saveErrorKey } from "../../lib/saveError";
 import { textBase64 } from "../share/ExportButton";
 import { draftKey } from "./attachments";
 import { attachQueue, drafts } from "./draftSession";
@@ -71,8 +72,8 @@ export function useChatActions() {
             });
       if (result === "saved") void message.success({ key, content: t("export.saved") });
       else message.destroy(key);
-    } catch {
-      void message.error({ key, content: t("export.failed") });
+    } catch (error) {
+      void message.error({ key, content: t(saveErrorKey(error, "export.failed")) });
     } finally {
       exporting.current = false;
     }

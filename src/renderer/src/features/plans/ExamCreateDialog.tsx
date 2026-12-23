@@ -15,7 +15,7 @@ import {
 import { Dialog } from "../../components/Dialog";
 import { Icon, type IconName } from "../../components/Icon";
 import { Notice } from "../../components/Notice";
-import { errorProvider, useEngineError } from "../../lib/engineError";
+import { errorParams, errorProvider, useEngineError } from "../../lib/engineError";
 import { invoke } from "../../lib/ipc";
 import { pastPapersQuery } from "../../lib/queries";
 import type { MadeActivity } from "./making";
@@ -125,6 +125,7 @@ export function ExamCreateDialog({
   const [error, setError] = useState<{
     text: string;
     action?: { label: string; onClick: () => void };
+    missing?: boolean;
   } | null>(null);
   // Each opening of the dialog has a number, and a request acts only while its opening is still the current one: closing
   // the dialog, or leaving it for a page, moves the number on, so a reply that comes after cannot touch the next opening.
@@ -212,7 +213,7 @@ export function ExamCreateDialog({
           : code.includes("past-empty")
             ? "examPage.createDialog.pastEmpty"
             : "planOverview.failed";
-    setError(describeEngineError(key, errorProvider(err)));
+    setError(describeEngineError(key, errorProvider(err), errorParams(err)));
   }
 
   async function create() {
@@ -501,7 +502,7 @@ export function ExamCreateDialog({
             </div>
             {error ? (
               <div className="px-acd-error">
-                <Notice tone="danger" action={error.action}>
+                <Notice tone={error.missing ? "warning" : "danger"} action={error.action}>
                   {error.text}
                 </Notice>
               </div>

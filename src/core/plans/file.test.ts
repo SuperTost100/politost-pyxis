@@ -20,7 +20,8 @@ import { importSmartbook, smartbookChapters } from "../sources/smartbook";
 import { loadLesson } from "../study/lesson";
 import { readQuiz } from "../study/quizJobs";
 import { topicExercises } from "../study/exercises";
-import { deleteCard, rateCard } from "../study/cards";
+import { deleteCard, dueCards, rateCard, undoRating } from "../study/cards";
+import { newCard, review, type ScheduleState } from "../study/schedule";
 import { currentSelfRatings, rateExercise } from "../study/selfRating";
 import { planHandlers } from "./handlers";
 import { saveProfile } from "../profile/profile";
@@ -182,8 +183,10 @@ describe("plan file", () => {
       )
       .get(restored) as { rating: string; state_json: string };
     expect(review.rating).toBe("good");
+    // The review at 80 000 is after this import at 70 000, so it is filed at the import and its due date moves back
+    // with it.
     expect(JSON.parse(review.state_json)).toEqual({
-      dueAt: 90000,
+      dueAt: 80000,
       intervalDays: 0,
       ease: 2.5,
     });
@@ -432,6 +435,113 @@ describe("plan file", () => {
       ["answer_given", { score: 1 }],
       ["lesson_completed", { nodeId: node.id }],
     ]);
+  });
+
+  it("files a card review dated in the future at the time of the import", () => {
+    // A sender's clock that runs ahead, or a crafted file, would keep that review the latest one for good.
+    const db = openDatabase(":memory:");
+    importPlan(
+      db,
+      {
+        version: 1,
+        title: "Futuro",
+        topics: [{ title: "Moti", position: 0, grounding: "general" }],
+        nodes: [],
+        cards: [
+          {
+            front: "F",
+            back: "B",
+            topic: 0,
+            schedule: { rating: "good", state: { intervalDays: 1, ease: 2.5, dueAt: 5 }, at: 4_102_444_800_000 },
+          },
+        ],
+      },
+      1_000_000,
+    );
+    expect(db.prepare(`SELECT reviewed_at FROM card_reviews`).get()).toEqual({ reviewed_at: 1_000_000 });
+    const card = db.prepare(`SELECT id FROM cards`).get() as { id: string };
+    const rated = rateCard(db, card.id, "easy", 2_000_000);
+    const latest = db
+      .prepare(`SELECT id FROM card_reviews WHERE card_id = ? ORDER BY reviewed_at DESC, rowid DESC LIMIT 1`)
+      .get(card.id) as { id: string };
+    expect(latest.id).toBe(rated.reviewId);
+  });
+
+  it("schedules a card reviewed in the future from the time of the import, so it comes due after its interval", () => {
+    // Two Good ratings on 1 January 2100: the card is in Review, due some days after that review.
+    const future = 4_102_444_800_000;
+    const state = review(review(newCard(future), "good", future), "good", future + 600_000);
+    const at = future + 600_000;
+    const interval = state.dueAt - at;
+    expect(state.intervalDays).toBeGreaterThan(0);
+    const db = openDatabase(":memory:");
+    const now = Date.UTC(2026, 11, 21, 10);
+    const planId = importPlan(
+      db,
+      {
+        version: 1,
+        title: "Futuro",
+        topics: [{ title: "Moti", position: 0, grounding: "general" }],
+        nodes: [],
+        cards: [{ front: "F", back: "B", topic: 0, schedule: { rating: "good", state, at } }],
+      },
+      now,
+    );
+    const saved = JSON.parse(
+      (db.prepare(`SELECT state_json FROM card_reviews`).get() as { state_json: string }).state_json,
+    ) as ScheduleState;
+    expect(saved.fsrs?.last_review).toBe(new Date(now).toISOString());
+    expect(saved.dueAt).toBe(now + interval);
+    expect(saved.fsrs?.due).toBe(new Date(now + interval).toISOString());
+    expect(saved.intervalDays).toBe(state.intervalDays);
+    expect(dueCards(db, planId, now + interval - 1)).toHaveLength(0);
+    const due = dueCards(db, planId, now + interval);
+    expect(due).toHaveLength(1);
+    // Rated when due, the card is scheduled from that rating, not from 2100.
+    const next = rateCard(db, due[0]!.id, "good", now + interval);
+    expect(next.fsrs?.last_review).toBe(new Date(now + interval).toISOString());
+    expect(next.dueAt).toBeLessThan(future);
+  });
+
+  it("keeps a last review at the earliest date a file can hold when the review itself is in the future", () => {
+    // Moved back with its review, the earliest representable date would fall out of range and stop the import.
+    const db = openDatabase(":memory:");
+    const now = Date.UTC(2026, 11, 21, 10);
+    const earliest = "-271821-04-20T00:00:00.000Z";
+    const due = new Date(now + 86_400_000).toISOString();
+    const state = {
+      intervalDays: 1,
+      ease: 5,
+      dueAt: Date.parse(due),
+      fsrs: {
+        due,
+        stability: 3,
+        difficulty: 5,
+        elapsed_days: 0,
+        scheduled_days: 1,
+        learning_steps: 0,
+        reps: 1,
+        lapses: 0,
+        state: 2,
+        last_review: earliest,
+      },
+    };
+    importPlan(
+      db,
+      planFileSchema.parse({
+        version: 1,
+        title: "Bordo",
+        topics: [{ title: "Moti", position: 0, grounding: "general" }],
+        nodes: [],
+        cards: [{ front: "F", back: "B", topic: 0, schedule: { rating: "good", state, at: now + 1 } }],
+      }),
+      now,
+    );
+    const saved = JSON.parse(
+      (db.prepare(`SELECT state_json FROM card_reviews`).get() as { state_json: string }).state_json,
+    ) as ScheduleState;
+    expect(saved.fsrs?.last_review).toBe(earliest);
+    expect(saved.dueAt).toBe(Date.parse(due) - 1);
   });
 
   it("refuses a node that points past the topic list", () => {
@@ -1062,6 +1172,25 @@ describe("progress that names removed cards", () => {
     expect(planMastery(fresh, copy, now).map((t) => t.mastery)).toEqual(
       planMastery(db, planId, now).map((t) => t.mastery),
     );
+  });
+
+  it("moves a future rating's event with its review, so undoing the rating removes both", () => {
+    const db = openDatabase(":memory:");
+    const { planId, topicId } = bookPlan(db);
+    db.prepare(
+      `INSERT INTO cards (id, plan_id, topic_id, front, back, grounding, created_at)
+       VALUES ('c', ?, ?, 'f', 'b', 'sources', 1)`,
+    ).run(planId, topicId);
+    rateCard(db, "c", "good", 4_102_444_800_000);
+    const file = exportPlan(db, planId, { progress: true });
+
+    const fresh = openDatabase(":memory:");
+    const copy = importPlan(fresh, planFileSchema.parse(file), 1_000_000);
+    const review = fresh.prepare("SELECT id FROM card_reviews").get() as { id: string };
+    undoRating(fresh, review.id);
+    expect(
+      fresh.prepare("SELECT count(*) AS n FROM learning_events WHERE plan_id=? AND kind='card_rated'").get(copy),
+    ).toEqual({ n: 0 });
   });
 
   it("still rejects a file whose progress names a card it does not contain", () => {

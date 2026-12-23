@@ -14,7 +14,7 @@ import { fetchPlanText } from "./plan-fetch";
 import { endsWithMainWindow, firstWindowHold, needsMainWindow, windowAction } from "./main-window";
 import { isPlanFileName, planFileFromArgv, readOpenedPlan } from "./plan-open";
 import { openTerminal } from "./terminal";
-import { stageWorkspaceMove } from "./workspace-move";
+import { stageWorkspaceMove, switchWorkspace } from "./workspace-move";
 import {
   AutoBackups,
   checkBackupDestination,
@@ -22,6 +22,7 @@ import {
   startLiveBackupWorker,
 } from "./auto-backup";
 import { commitRestore, RestoreRecoveryRequired } from "./restore-commit";
+import { ImportGuard, leaveImportDialog } from "./leave-import";
 import { StudyReminders } from "./reminders";
 import {
   isReminderTime,
@@ -100,6 +101,7 @@ import {
 import {
   ensureWorkspace,
   ensureWorkspaceDirs,
+  configuredWorkspacePath,
   saveWorkspacePath,
 } from "./workspace";
 import {
@@ -748,15 +750,25 @@ function createWindow(route?: string): void {
   });
   mainWindow.on("resize", saveBoundsSoon);
   mainWindow.on("move", saveBoundsSoon);
-  mainWindow.on("close", () => {
+  mainWindow.on("close", (event) => {
+    if (importGuard.holds(() => mainWindow?.close())) {
+      event.preventDefault();
+      return;
+    }
     clearTimeout(boundsTimer);
     saveBounds();
   });
   // On macOS the app outlives its window; core restart messages must not reach a destroyed one. Elsewhere the app is
   // its main window: the hidden windows that run work for it stay open after they answer, so `window-all-closed` cannot
   // be what ends it (see `main-window.ts`).
+  // A reload or a crash ends what the page was adding.
+  mainWindow.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) importGuard.reset();
+  });
+  mainWindow.webContents.on("render-process-gone", () => importGuard.reset());
   mainWindow.on("closed", () => {
     mainWindow = null;
+    importGuard.reset();
     if (endsWithMainWindow(process.platform)) app.quit();
   });
 
@@ -1089,6 +1101,15 @@ function installSpellChecker(): void {
   applySpellCheckerLanguages(session.defaultSession, menuLanguage ?? systemLanguage());
 }
 
+/** Asks before a close or a quit that would lose files still being added. */
+const importGuard = new ImportGuard(async (left) => {
+  const options = leaveImportDialog(menuLanguage ?? systemLanguage(), left);
+  const { response } = mainWindow
+    ? await dialog.showMessageBox(mainWindow, options)
+    : await dialog.showMessageBox(options);
+  return response === 1;
+});
+
 let newerWorkspaceShown = false;
 
 async function showNewerWorkspace(): Promise<void> {
@@ -1375,17 +1396,21 @@ function registerIpc(): void {
       throw new Error("drop-invalid");
     const extensions = new Set(SOURCE_EXTENSIONS.map((ext) => `.${ext}`));
     const grants: FileGrant[] = [];
-    for (const path of paths as string[]) {
+    // The positions of the paths left out, so the page can name each one.
+    const refused: number[] = [];
+    for (const [index, path] of (paths as string[]).entries()) {
       try {
         grants.push(droppedFileGrant(path, extensions));
       } catch {
-        // Counted below. Folders, unsupported types and unreadable paths are reported, not imported.
+        // Folders, unsupported types and unreadable paths are reported, not imported.
+        refused.push(index);
       }
     }
     if (grants.length) await grantFiles(grants);
     return {
       paths: grants.map((grant) => grant.selectedPath),
-      skipped: paths.length - grants.length,
+      skipped: refused.length,
+      refused,
     };
   });
   ipcMain.handle(mainChannels.dropFolderGrant, async (event, paths: unknown) => {
@@ -1437,6 +1462,10 @@ function registerIpc(): void {
     menuLanguage = language;
     installMenu();
     installSpellChecker();
+  });
+  ipcMain.on(mainChannels.importing, (event, left: unknown) => {
+    if (event.sender.id !== mainWindow?.webContents.id) return;
+    if (Number.isSafeInteger(left) && (left as number) >= 0) importGuard.set(left as number);
   });
   ipcMain.handle(mainChannels.navState, (event, state: unknown) => {
     requireMainSender(event, "menu-untrusted-sender");
@@ -1523,7 +1552,7 @@ function registerIpc(): void {
       confirmed: input.confirmed,
     });
   });
-  registerArtifactHandlers(() => mainWindow, e2eSeam);
+  registerArtifactHandlers(() => mainWindow, e2eSeam, () => workspacePath);
   function keyProvider(provider: unknown): "anthropic" | "openai" {
     if (provider !== "anthropic" && provider !== "openai")
       throw new Error("unknown-provider");
@@ -1740,26 +1769,25 @@ function registerIpc(): void {
         if (!coreChild || coreExited(coreChild)) await resumeCore();
         throw error;
       }
-      let move: Awaited<ReturnType<typeof stageWorkspaceMove>> | undefined;
-      try {
-        move = await stageWorkspaceMove(original, target);
-        saveWorkspacePath(move.path);
-        workspacePath = move.path;
-        await startCore(true);
-        holdCore = false;
-      } catch (error) {
-        await pauseCore();
-        const recovery = move ? await move.recoveryPath() : original;
-        saveWorkspacePath(recovery);
-        workspacePath = recovery;
-        if (move && recovery !== move.path) {
-          // Refusal to delete a replaced destination must not select it.
-          // recoveryPath has already checked the original copy is healthy.
-          await move.rollback().catch(() => undefined);
-        }
-        await resumeCore();
-        throw error;
-      }
+      const move = await switchWorkspace(original, {
+        stage: () => stageWorkspaceMove(original, target),
+        save: saveWorkspacePath,
+        configured: configuredWorkspacePath,
+        use: (path) => {
+          workspacePath = path;
+        },
+        start: async () => {
+          await startCore(true);
+          holdCore = false;
+        },
+        pause: pauseCore,
+        // A core that cannot start says so, as after a restore, instead of leaving the window waiting.
+        resume: () =>
+          resumeCore().catch(() => {
+            mainWindow?.webContents.send(mainChannels.coreUnavailable, true);
+          }),
+        halt: () => mainWindow?.webContents.send(mainChannels.coreUnavailable, true),
+      });
       const cleaned = await move.commit().catch(() => false);
       return { status: "moved", path: workspacePath, cleanupPending: !cleaned };
     } finally {
@@ -2063,6 +2091,11 @@ let installerAfterQuit: string | null = null;
 let quitAfterAutoBackup = false;
 
 app.on("before-quit", (event) => {
+  // First, before anything below stops: the student may choose to stay.
+  if (importGuard.holds(() => app.quit())) {
+    event.preventDefault();
+    return;
+  }
   // No check may start a backup from here on. A running one is stopped below.
   autoBackups?.dispose();
   reminders?.dispose();

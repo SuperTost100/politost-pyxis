@@ -303,3 +303,8 @@
   line-height: calc(20px * var(--text-scale, 1));
   font-weight: 400;
 }
+/* Secondary text in any of the styles above. `:where` gives it no weight, so a component's own colour wins wherever its
+   stylesheet loads. */
+:where(.ink-muted) {
+  color: var(--ink-muted);
+}

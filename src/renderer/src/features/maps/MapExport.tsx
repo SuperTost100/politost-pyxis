@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MapAddress } from "@shared/concept-map";
 import { invoke } from "../../lib/ipc";
+import { saveErrorKey } from "../../lib/saveError";
 import { textBase64 } from "../share/ExportButton";
 
 export type MapExportFormat = "markdown" | "svg" | "pdf";
@@ -58,8 +59,8 @@ export function useMapExport(props: {
       if (result === "saved")
         void message.success({ key, content: t("export.saved") });
       else message.destroy(key);
-    } catch {
-      void message.error({ key, content: t("export.failed") });
+    } catch (error) {
+      void message.error({ key, content: t(saveErrorKey(error, "export.failed")) });
     } finally {
       setBusy(false);
     }

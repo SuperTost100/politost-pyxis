@@ -16,7 +16,10 @@
   color: var(--ink-subtle);
   font: 500 calc(12.5px * var(--text-scale, 1)) / 1 var(--font-sans);
 }
+/* The whole row, not only as wide as its text: a boxed part of a formula reaches a pixel past the text, and the face would
+   scroll for it. */
 .px-formula-preview-face {
+  flex: 1;
   min-width: 0;
   overflow: auto hidden;
   padding-block: 2px;

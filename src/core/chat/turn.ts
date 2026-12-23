@@ -24,6 +24,7 @@ import {
 import { isAbort, IpcError, toIpcError, type AttachmentError, type MessageFile, type ToolResultView } from "../../shared/ipc";
 import { armChatTools, chatTools, revokeChatTools } from "../tools/server";
 import { dayWithWeekday, examContext } from "../tools/proposePath";
+import { SOLVER_TOOL } from "../tools/solver";
 import {
   describeToolBlocks,
   dropStrayToolResults,
@@ -62,7 +63,7 @@ import {
   contextBlock,
   dataBlock,
 } from "./prompts";
-import { askedSubject, guessSubject, liveSubject, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
+import { askedSubject, guessSubject, liveSubject, liveSubjectName, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy } from "./subject";
 import {
   contextHash,
   currentSession,
@@ -334,11 +335,30 @@ export function replyGrounding(turn: {
   attached: boolean;
   /** The passages came from outside the chat's subject, which had nothing on the question. */
   widened?: boolean;
+  /**
+   * The turn was not a question to the Library: it called a tool, brought a file, or its reply only asks something back.
+   * Citing nothing, such a reply makes no claim about where an answer came from.
+   */
+  aside?: boolean;
 }): Grounding | null {
   if (turn.cited > 0) return turn.widened ? "wider" : "sources";
   if (turn.attached) return "sources";
-  if (!turn.selected) return null;
+  if (!turn.selected || turn.aside) return null;
   return "general";
+}
+
+/** Characters a reply that only asks something back stays within: two or three short sentences. */
+const ASKS_BACK_MAX = 300;
+
+/**
+ * Whether a reply only asks the student something back, such as which topic a quiz should be on: a few short sentences
+ * that end on a question mark, with no formula or block. To a request that is not a question it answers nothing, so it
+ * says nothing about the Library. A question answered by a question (a tutor's guiding one) keeps its note.
+ * shortcut: judged by the shape of both messages; the model would have to mark its own replies to be sure.
+ */
+export function asksBack(body: string): boolean {
+  const text = splitFollowups(splitChecks(body).body).body.trim();
+  return text.length > 0 && text.length <= ASKS_BACK_MAX && /\?["»”)]*$/.test(text) && !/\$|\\\[|```|~~~/.test(text);
 }
 
 /** `wider` is stored as `mixed`, a value the column has allowed from the start. */
@@ -1255,6 +1275,12 @@ async function answer(
       subject || null,
       chatId,
     );
+    // A question that names one subject in full (an answer to "which subject?" included) is about that subject, in a chat
+    // without an exam whose subject the student has not set: the turn searches it, its tools use it, and the chat takes it
+    // with the reply. The chip's choice and an exam's chat stay as they are.
+    const allSubjects = () => db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE").pluck().all() as string[];
+    const inQuestion = chosen === undefined && !planId && subjectBy !== "student" ? askedSubject(allSubjects(), input.text) : null;
+    const namedSubject = inQuestion && inQuestion.toLocaleLowerCase() !== subject.toLocaleLowerCase() ? inQuestion : null;
     // The text of the question is what the student typed. What OCR read from a photo is kept beside the file.
     const userBody = input.text;
     const pending = db
@@ -1316,9 +1342,19 @@ async function answer(
       ).run(uuidv7(now + 5), userMessageId, source.sha, source.mime, now, doc.name, doc.size, doc.use);
     }
     db.prepare(`UPDATE chats SET updated_at = ? WHERE id = ?`).run(now, chatId);
-    return { sourceIds, subject, subjectBy, userMessageId, attachedIds, inserted, before };
+    return {
+      sourceIds,
+      subject: namedSubject ?? subject,
+      subjectBy: namedSubject ? ("pyxis" as const) : subjectBy,
+      named: namedSubject,
+      namedNow: liveSubjectName(db, namedSubject),
+      userMessageId,
+      attachedIds,
+      inserted,
+      before,
+    };
   };
-  const { sourceIds, subject, subjectBy, userMessageId, attachedIds, inserted, before } = commitStaged(db, input.workspace ?? "", blobs, () =>
+  const { sourceIds, subject, subjectBy, named, namedNow, userMessageId, attachedIds, inserted, before } = commitStaged(db, input.workspace ?? "", blobs, () =>
     persist(reused),
   );
   // The files are tied to the question they went with, whatever the send does next.
@@ -1399,6 +1435,9 @@ async function answer(
   // Where the chat's tools put what they make when the chat has no subject yet: the one Pyxis picks, or else the one subject
   // every relevant passage of this search belongs to. A tool that makes something there gives the chat that subject.
   const settled = picked ?? (searches && !narrowed && !subjectBy ? settledSubject(votes) : null);
+  // The reply may run for minutes, and the student may rename these subjects meanwhile: the final write reads them again.
+  const pickedNow = liveSubjectName(db, picked);
+  const settledNow = liveSubjectName(db, settled);
   const found = {
     ...gathered,
     hits: [
@@ -1453,7 +1492,13 @@ async function answer(
     : "";
   // A subject Pyxis gave the chat is not the student's choice: the model must not hold the student to it.
   const subjectLine = subject
-    ? `Subject: ${oneLine(subject)}.${subjectBy === "pyxis" ? " Pyxis chose it from the student's material, not the student: when the student names another subject, your tools put what they make there." : ""}`
+    ? `Subject: ${oneLine(subject)}.${
+        named
+          ? " The student named it in this message: when they name another subject, your tools put what they make there."
+          : subjectBy === "pyxis"
+            ? " Pyxis chose it from the student's material, not the student: when the student names another subject, your tools put what they make there."
+            : ""
+      }`
     : "";
   const pinned = chatContext(db, chatId);
   const pinnedBlock = pinned
@@ -1584,7 +1629,14 @@ async function answer(
   const tally: Record<string, number> = startingTally(db, chatId, resume);
   /** This turn's reply holds the student's results: read_progress ran, or the reply it continues had them. */
   const readResults = () => (tally.results ?? 0) > 0 || Boolean(input.resumeFrom?.results);
-  const place = () => ({ planId: planId ?? null, subject: subject || settled || null });
+  /** A tool other than the stronger model was called, made something or not: the turn asked for an action. */
+  let acted = false;
+  /** The turn was about something other than the Library: an action, or a file it brought, read or not. */
+  const aside = () => acted || attachedIds.length > 0 || thisTurnFile || (taken?.leftOut.length ?? 0) > 0;
+  const asked = /\?["»”)]*\s*$/.test(input.text);
+  // The subject is read again at each call, so a rename during the reply files under the current name.
+  const subjectNow = liveSubjectName(db, subject || null);
+  const place = () => ({ planId: planId ?? null, subject: (subject ? subjectNow() : settledNow()) ?? null });
   const toolTurn: Parameters<typeof armChatTools>[0] = {
     chatId,
     tally,
@@ -1600,7 +1652,7 @@ async function answer(
       const subjects = db.prepare("SELECT name FROM subjects ORDER BY name COLLATE NOCASE").pluck().all() as string[];
       if (subject) {
         const asked = askedSubject(subjects, input.text);
-        return asked && asked.toLocaleLowerCase() !== subject.toLocaleLowerCase()
+        return asked && asked.toLocaleLowerCase() !== (here.subject ?? subject).toLocaleLowerCase()
           ? { planId: null, subject: asked, guessed: "asked" }
           : here;
       }
@@ -1621,6 +1673,7 @@ async function answer(
       language: where.language,
     }),
     started: (tool) => {
+      if (tool !== SOLVER_TOOL) acted = true;
       let mark = marks.find((entry) => entry.tool === tool && !entry.server && entry.callId !== undefined);
       if (mark) mark.server = true;
       else {
@@ -1685,6 +1738,8 @@ async function answer(
         stopped: true,
         error,
         results: readResults(),
+        aside: aside(),
+        asked,
         replacing: Boolean(replacing && !input.resumeFrom),
         now,
       },
@@ -1884,6 +1939,8 @@ async function answer(
     error: null,
     figures,
     results: readResults(),
+    aside: aside(),
+    asked,
     replacing: Boolean(replacing && !input.resumeFrom),
     now,
   });
@@ -1895,8 +1952,9 @@ async function answer(
   const made = marks.flatMap((mark) => (mark.resultId ? [mark.resultId] : []));
   const guessedIn = guessedSubjects(db, chatId, made);
   // What the tools filed outside the search's subject (the subject the student named, say) counts before the search.
-  const filedIn = guessedIn.length > 0 ? (guessedIn.length === 1 ? guessedIn[0]! : null) : settled;
-  const pyxisSubject = guessedIn.length > 0 ? filedIn : (picked ?? (filedIn && made.length > 0 ? filedIn : null));
+  const filedIn = guessedIn.length > 0 ? (guessedIn.length === 1 ? guessedIn[0]! : null) : settledNow();
+  // The subject the question named in full comes before the search's pick: it is the student's word.
+  const pyxisSubject = guessedIn.length > 0 ? filedIn : (namedNow() ?? pickedNow() ?? (filedIn && made.length > 0 ? filedIn : null));
   if (pyxisSubject) {
     const scopeNow = readScope(db, chatId);
     // A subject Pyxis chose moves with what the student asked to make in another one.
@@ -1980,6 +2038,10 @@ type SavedReply = {
   figures?: Record<string, string>;
   /** The reply's turn read the student's results (`read_progress`): see `messages.results`. */
   results?: boolean;
+  /** The turn called a tool other than the stronger model, or brought a file (see replyGrounding). */
+  aside?: boolean;
+  /** The student's message is a question: it ends with a question mark (see `asksBack`). */
+  asked?: boolean;
   /**
    * It answers a question again (`regenerateTurn`), which keeps it only if it is not stopped: the older proposals it
    * would close stay open until then.
@@ -2017,6 +2079,7 @@ function saveReply(
     cited: linked.length,
     attached: meta.attached,
     widened: meta.widened || (within != null && linked.some((cite) => !within.has(cite.sourceId))),
+    aside: meta.aside || (!meta.asked && asksBack(parsed.body)),
   });
   // A finished reply from general knowledge records what the search did, in the column a stopped reply keeps its passages in.
   const note = !meta.stopped && grounding === "general" ? meta.searched : undefined;

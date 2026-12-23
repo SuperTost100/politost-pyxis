@@ -26,10 +26,6 @@
 .px-import-page h1 {
   margin: 0;
 }
-/* The title takes the focus when the page opens: the page moves on, and no box is drawn around it. */
-.px-import-page h1[tabindex="-1"]:focus {
-  outline: none;
-}
 /* The exam's own head leaves a long author or label unbroken; here every line of it comes from the file. */
 .px-import-page .px-exam-date {
   overflow-wrap: anywhere;

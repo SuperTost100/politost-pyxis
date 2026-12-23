@@ -15,7 +15,7 @@ import { IconButton } from "../../components/IconButton";
 import { Logo } from "../../components/Logo";
 import { useEngineError } from "../../lib/engineError";
 import { invoke } from "../../lib/ipc";
-import { limitWhen } from "../../lib/toolOrder";
+import { limitBack } from "../../lib/toolOrder";
 import {
   finishedLabelKey,
   jobContext,
@@ -31,6 +31,7 @@ import { JobDebug } from "./JobDebug";
 import { jobErrorEngine } from "./jobErrors";
 import type { ToolLimits } from "./outOfRequests";
 import "./JobsPanel.css";
+import { dateFormat } from "../../lib/dates";
 
 type Act = (
   request: "jobs.cancel" | "jobs.retry" | "jobs.resume" | "jobs.dismiss" | "jobs.resumeAll",
@@ -312,20 +313,7 @@ function RequestCard({
 /** When a tool's requests are back, as the row says it: what the Wait button offers and what the row under it tells. */
 function useWhen() {
   const { t, i18n } = useTranslation();
-  return (until: number) => {
-    const when = limitWhen(until, Date.now());
-    const time = new Intl.DateTimeFormat(i18n.language, { hour: "2-digit", minute: "2-digit" }).format(until);
-    const day = new Intl.DateTimeFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" }).format(until);
-    return {
-      when,
-      time,
-      day,
-      /** "Tornano domani alle 06:00." */
-      text: t(`jobs.out.back.${when}`, { time, day }),
-      /** "domani alle 06:00", to follow a verb. */
-      at: t(`jobs.out.at.${when}`, { time, day }),
-    };
-  };
+  return (until: number, guessed = false) => limitBack(t, i18n.language, until, Date.now(), guessed);
 }
 
 /**
@@ -359,7 +347,7 @@ function OutOfRequestsCard({
   const name = tool?.name ?? engine ?? "";
   const until = engine ? tools.limits.get(engine) : undefined;
   const next = tools.next(engine);
-  const when = until === undefined ? undefined : whenOf(until);
+  const when = until === undefined ? undefined : whenOf(until, !!engine && tools.guessed.has(engine));
   const named = (action: string) => (many ? undefined : t("jobs.actionOn", { action, name: nameOf(first) }));
   // Each choice starts every job of the row, and the row goes when they leave the list.
   const send = (run: (job: JobView) => Promise<unknown>) => {
@@ -450,7 +438,10 @@ function WaitingRow({
       <div className="px-jobs-body">
         <p className="px-jobs-what">{nameOf(job)}</p>
         <p className="px-jobs-sub">
-          {t(retired ? "jobs.out.waitingRetired" : "jobs.out.waiting", { tool, when: whenOf(until).at })}
+          {t(retired ? "jobs.out.waitingRetired" : engine && tools.guessed.has(engine) ? "jobs.out.waitingGuessed" : "jobs.out.waiting", {
+            tool,
+            when: whenOf(until).at,
+          })}
         </p>
       </div>
       <IconButton
@@ -556,7 +547,7 @@ function BatchRow({ batch, act, finished = false }: { batch: JobBatch; act: Act;
           </span>
           {latest ? (
             <time className="px-jobs-when" dateTime={latest.toISOString()}>
-              {new Intl.DateTimeFormat(i18n.language, { hour: "2-digit", minute: "2-digit" }).format(latest)}
+              {dateFormat(i18n.language, { hour: "2-digit", minute: "2-digit" })(latest)}
             </time>
           ) : null}
           <span className="px-chevron px-jobs-caret" aria-hidden />
@@ -615,10 +606,10 @@ function FinishedRow({ job, act }: { job: JobView; act: Act }) {
   });
   const where = jobWhere(job);
   const at = new Date(job.updatedAt);
-  const time = new Intl.DateTimeFormat(i18n.language, {
+  const time = dateFormat(i18n.language, {
     hour: "2-digit",
     minute: "2-digit",
-  }).format(at);
+  })(at);
   return (
     <li className="px-jobs-row">
       {/* Work another tool finished has the arrows of a change, so the line under it needs no box. */}

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { openDatabase } from "../db/connection";
 import { SCHEMA_VERSION } from "../db/migrate";
 import type { GenerateInput } from "../engine/generate";
@@ -168,14 +169,17 @@ describe("create_map", () => {
     jobs(db);
     const map = (await mapTool(db).run(turn({ planId: null, subject: "Fisica 1" }), mapInput.parse({ topic: "Dinamica" }))).text;
     const quiz = (await quizTool(db).run(turn({ planId: "mech", subject: null }), quizInput.parse({ topic: "Dinamica" }))).text;
-    // The card under the reply changes when the build ends; the model's sentence does not, so it must hold either way.
-    for (const text of [map, quiz, MAP_DESCRIPTION, QUIZ_DESCRIPTION]) {
+    // The card under the reply changes when the build ends; the model's sentence does not, so it must hold however the
+    // build ends, a failed one included: "you can open it from its card" stood under a card that said the map was not made.
+    const tutor = loadTemplate("chat.tutor").body;
+    for (const text of [map, quiz, MAP_DESCRIPTION, QUIZ_DESCRIPTION, tutor]) {
       expect(text).not.toMatch(/\bminutes?\b|\bseconds?\b|a moment/i);
-      expect(text).toMatch(/true (both )?while it is (built|written) and once it is ready/);
+      expect(text).toMatch(/true whatever the (build|writing|job) comes to: ready, still at work or failed/);
+      expect(text).toMatch(/Do not say that (it|the map|the quiz) is ready or made/);
+      expect(text).not.toMatch(/can open it from its card/);
     }
     for (const text of [map, quiz]) expect(text).toMatch(/never that you are preparing it/);
     // The card sits where the call was made, above the sentence written after it: the model names no place for it.
-    const tutor = loadTemplate("chat.tutor").body;
     for (const text of [map, quiz, MAP_DESCRIPTION, QUIZ_DESCRIPTION, tutor]) {
       expect(text).not.toMatch(/\bbelow\b(?! or above)|under your answer|qui sotto/i);
       expect(text).toMatch(/never (say )?where (the card|it) is on the page/);
@@ -502,6 +506,89 @@ describe("create_quiz", () => {
     expect(params.input).toMatchObject({ scope: "plan", count: 4, focus: "attrito" });
     // Across the exam, the passages that name the words come first and alone.
     expect(params.snapshot).toMatchObject({ focus: "attrito", passages: [{ id: "p2" }] });
+    db.close();
+  });
+
+  it("takes the kinds of question the student asked for, each once", () => {
+    expect(quizInput.parse({ topic: "attrito", kinds: ["open"] }).kinds).toEqual(["open"]);
+    expect(quizInput.parse({ topic: "attrito" }).kinds).toBeUndefined();
+    expect(quizInput.safeParse({ topic: "attrito", kinds: [] }).success).toBe(false);
+    expect(quizInput.safeParse({ topic: "attrito", kinds: ["mcq", "mcq"] }).success).toBe(false);
+    expect(quizInput.safeParse({ topic: "attrito", kinds: ["essay"] }).success).toBe(false);
+    // The model learns where to put the kinds, open answers included, and that the topic names only the subject matter.
+    expect(QUIZ_DESCRIPTION).toMatch(/`kinds`/);
+    expect(QUIZ_DESCRIPTION).toMatch(/"open"/);
+    expect(loadTemplate("chat.tutor").body).toMatch(/create_quiz[^\n]*kinds of question/);
+  });
+
+  it("writes only the kinds the student asked for, and the card counts the questions it has", async () => {
+    const db = fixture();
+    jobs(db);
+    const tool = quizTool(db);
+    const choice = await tool.run(turn({ planId: "mech", subject: null }), quizInput.parse({ topic: "Dinamica", questions: 4, kinds: ["mcq"] }));
+    expect(choice.text).toContain("multiple choice");
+    const open = await tool.run(turn({ planId: "mech", subject: null }), quizInput.parse({ topic: "Dinamica", questions: 1, kinds: ["open"] }));
+    expect(open.text).toContain("open answer");
+    for (const id of [choice.shown!.resultId, open.shown!.resultId]) await until(() => quizOf(db, id).job === "done", () => quizOf(db, id));
+    expect(quizOf(db, choice.shown!.resultId).kinds).toEqual({ mcq: 4 });
+    expect(quizOf(db, open.shown!.resultId)).toMatchObject({ count: 1, kinds: { open: 1 } });
+    db.close();
+  });
+
+  it("takes how many questions of each kind, and says what is wrong with numbers it cannot follow", () => {
+    expect(quizInput.parse({ topic: "attrito", counts: { mcq: 3, tf: 1 } }).counts).toEqual({ mcq: 3, tf: 1 });
+    // The same total or the same kinds said twice are no contradiction.
+    expect(quizInput.safeParse({ topic: "attrito", questions: 4, kinds: ["tf", "mcq"], counts: { mcq: 3, tf: 1 } }).success).toBe(true);
+    const refusal = (input: Record<string, unknown>) => {
+      const parsed = quizInput.safeParse({ topic: "attrito", ...input });
+      return parsed.success ? null : z.prettifyError(parsed.error);
+    };
+    expect(refusal({ counts: { mcq: 3, tf: 0 } })).toMatch(/Give a kind at least 1 question, or leave it out[^]*counts\.tf/);
+    expect(refusal({ counts: { mcq: -1 } })).toContain("Give a kind at least 1 question, or leave it out");
+    expect(refusal({ counts: {} })).toContain("Name at least one kind");
+    expect(refusal({ counts: { mcq: 8, open: 4 } })).toContain("A quiz has at most 10 questions, and these add up to 12");
+    expect(refusal({ questions: 10, counts: { open: 3 } })).toContain("`counts` adds up to 3 and `questions` is 10");
+    expect(refusal({ kinds: ["mcq"], counts: { mcq: 3, tf: 1 } })).toContain("`kinds` and `counts` name different kinds");
+    expect(refusal({ counts: { essay: 2 } })).toContain("essay");
+    expect(refusal({ counts: { mcq: 2.5 } })).not.toBeNull();
+  });
+
+  it("writes as many questions of each kind as the student asked for, also when its build stops half way and goes on", async () => {
+    const db = fixture();
+    // A saved exercise of the topic is an open question that is in the quiz before the model is asked.
+    const exercise = db.prepare(`INSERT INTO exercises (id, prompt, answer, locator_json, created_at) VALUES (?, ?, 'Azione e reazione.', '{"kind":"generated","topicId":"dyn"}', 1)`);
+    for (const id of ["ex1", "ex2", "ex3"]) exercise.run(id, `Enuncia il principio ${id}.`);
+    let calls = 0;
+    const gate = held(quizRun!);
+    jobs(db, { quiz: async (input) => (++calls === 1 ? quizRun!(input) : gate.run!(input)) });
+    const outcome = await quizTool(db).run(
+      turn({ planId: "mech", subject: null }),
+      quizInput.parse({ topic: "Dinamica", counts: { mcq: 5, tf: 1, open: 1 } }),
+    );
+    expect(outcome.text).toContain('a quiz of 7 questions (5 multiple choice, 1 true or false, 1 open answer) on "Dinamica"');
+    const id = outcome.shown!.resultId;
+    expect(quizOf(db, id).count).toBe(7);
+    const { attemptId } = quizOf(db, id);
+    await until(() => calls === 2, () => readQuiz(db, attemptId));
+    expect(undoToolResult(db, "chat", id)).toMatchObject({ undone: true, stopped: true });
+    const build = db.prepare("SELECT id FROM jobs WHERE kind = 'quiz-build'").pluck().get() as string;
+    await until(() => jobOf(db, build).state === "cancelled", () => jobOf(db, build));
+    gate.release();
+    restoreToolResult(db, "chat", id);
+    await until(() => quizOf(db, id).job === "done", () => quizOf(db, id));
+    expect(quizOf(db, id)).toMatchObject({ count: 7, kinds: { mcq: 5, tf: 1, open: 1 } });
+    db.close();
+  });
+
+  it("gives the quiz's page and results the card's title, not the title of the topic its route opens", async () => {
+    const db = fixture();
+    jobs(db);
+    const { id } = await makeQuiz(db, "la forza d'attrito");
+    await until(() => quizOf(db, id).job === "done", () => quizOf(db, id));
+    const card = quizOf(db, id);
+    // The route opens the topic of its first question, Dinamica, while the quiz is on the words the student used.
+    expect(card).toMatchObject({ topic: "La forza d'attrito", routeTopicId: "dyn" });
+    expect(readQuiz(db, card.attemptId).title).toBe("La forza d'attrito");
     db.close();
   });
 

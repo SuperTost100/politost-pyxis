@@ -359,10 +359,21 @@ describe("the lit section of a visit", () => {
     expect(section(walk(pop("a", 0, "/maps/s1"), push("b", 1, "/cards/due", { via: "outside" })))).toBe("flashcards");
   });
 
-  it("is kept from the page that opened it: a map from an exam keeps Esami, Settings over it too", () => {
+  it("is kept from the page that opened it: a map from an exam keeps Esami", () => {
     const map = walk(pop("a", 0, "/exams"), push("b", 1, "/plans/p"), push("c", 2, "/maps/s1/t1"));
     expect(section(map)).toBe("exams");
-    expect(section(arrive(map, push("d", 3, "/settings/profile")))).toBe("exams");
+  });
+
+  it("is none for Settings, whatever opened it, and a page opened from Settings lights its own", () => {
+    const map = walk(pop("a", 0, "/exams"), push("b", 1, "/plans/p"), push("c", 2, "/maps/s1/t1"));
+    const settings = arrive(map, push("d", 3, "/settings/profile"));
+    expect(section(settings)).toBeNull();
+    // Another Settings page takes this entry's place, and still lights none.
+    expect(section(arrive(settings, replace("e", 3, "/settings/data")))).toBeNull();
+    expect(section(walk(pop("a", 0, "/ask/c1"), push("b", 1, "/settings/about")))).toBeNull();
+    // The sidebar follows the page being opened from the start of the navigation, before the trail records it.
+    expect(sectionFor(map, { key: "d", path: "/settings/profile" })).toBeNull();
+    expect(section(arrive(settings, push("e", 4, "/plans/p")))).toBe("exams");
   });
 
   it("lights Flashcard for every flashcard opened from the section, and Esami for those opened from an exam", () => {

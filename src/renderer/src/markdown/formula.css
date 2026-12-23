@@ -6,6 +6,21 @@
   overflow-wrap: anywhere;
 }
 
+/* An inline formula and the punctuation right after it (`bindPunctuation` in plugins.ts). KaTeX draws a formula as a row of
+   inline blocks, and Chromium may break a line after the last one even before a full stop. Drawn inline, that last block
+   keeps to the run's no-wrap rule, so the punctuation stays on its line; a long formula still wraps between its other
+   parts. The glyphs land where they did: only the block's own box changes. */
+.px-formula-run {
+  white-space: nowrap;
+}
+.px-formula-run > .katex {
+  /* A row kept on one line sets --formula-wrap to nowrap, or its formulas would still break. */
+  white-space: var(--formula-wrap, normal);
+}
+.px-formula-run > .katex > .katex-html > .katex-base:last-child {
+  display: inline;
+}
+
 /* A formula still being written, until its closing delimiter arrives: a quiet bar of about its size, in its place. */
 .px-formula-pending {
   display: inline-block;

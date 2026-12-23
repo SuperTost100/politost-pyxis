@@ -234,10 +234,21 @@ const bridge: PyxisBridge = {
     ipcRenderer.invoke(mainChannels.revealLinkedFolder, folderId),
   showOpenDialog: (options: OpenDialogOptions) =>
     ipcRenderer.invoke(mainChannels.openDialog, options),
-  grantDroppedFiles: (files: File[]) => {
+  grantDroppedFiles: async (files: File[]) => {
     // A file built in script has no path on disk and comes back empty.
-    const paths = Array.from(files, (file) => webUtils.getPathForFile(file));
-    return ipcRenderer.invoke(mainChannels.dropGrant, paths);
+    const list = Array.from(files);
+    const paths = list.map((file) => webUtils.getPathForFile(file));
+    const granted = (await ipcRenderer.invoke(mainChannels.dropGrant, paths)) as {
+      paths: string[];
+      skipped: number;
+      refused: number[];
+    };
+    // Main says which positions it refused; the names are the dropped files' own, as the student saw them.
+    return {
+      paths: granted.paths,
+      skipped: granted.skipped,
+      skippedNames: granted.refused.map((index) => list[index]?.name ?? "").filter(Boolean),
+    };
   },
   grantDroppedFolders: (files: File[]) => {
     const paths = Array.from(files, (file) => webUtils.getPathForFile(file));
@@ -347,6 +358,7 @@ const bridge: PyxisBridge = {
     },
   },
   saveArtifact: (input) => ipcRenderer.invoke(mainChannels.artifactSave, input),
+  saveArtifactWhere: (input) => ipcRenderer.invoke(mainChannels.artifactSaveWhere, input),
   captureView: (rect) => ipcRenderer.invoke(mainChannels.viewCapture, rect),
   exportPdf: (input) => ipcRenderer.invoke(mainChannels.pdfExport, input),
   printData: () => ipcRenderer.invoke(mainChannels.printData),
@@ -355,6 +367,7 @@ const bridge: PyxisBridge = {
     ipcRenderer.invoke(mainChannels.updatesCheck, force === true),
   setMenuLanguage: (language: MenuLanguage) =>
     ipcRenderer.invoke(mainChannels.menuLanguage, language),
+  setImporting: (left) => ipcRenderer.send(mainChannels.importing, left),
   setNavState: (state: NavState) => ipcRenderer.invoke(mainChannels.navState, state),
   onMenuCommand: (cb) => {
     const listener = (_event: unknown, command: unknown) => {

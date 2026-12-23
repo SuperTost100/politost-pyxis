@@ -74,6 +74,7 @@ const RETRY_FIRST = new Set([
   "engines.errors.cli-failed",
   "engines.errors.timeout",
   "engines.errors.stream-truncated",
+  "engines.errors.network",
   "engines.errors.aborted",
 ]);
 

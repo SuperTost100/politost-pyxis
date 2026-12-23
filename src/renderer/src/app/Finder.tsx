@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { foldText } from "@shared/fold-text";
 import { mapPath } from "../features/maps/mapPath";
+import { MathText } from "../components/math/MathText";
 import { openSourceViewer } from "../components/SourceViewer";
 import { RenameField, type ChatActions } from "../features/ask/chatActions";
 import { groupChats, titleMatches, type ChatGroup } from "../features/ask/chatList";
@@ -242,9 +243,11 @@ export function Finder({
             {row.sub ? <span className="px-finder-sub">{row.sub}</span> : null}
             {row.snippet ? (
               <span className="px-finder-snippet">
-                {row.snippet.text.slice(0, row.snippet.start)}
-                <mark>{row.snippet.text.slice(row.snippet.start, row.snippet.end)}</mark>
-                {row.snippet.text.slice(row.snippet.end)}
+                <MathText dollarsOnly text={row.snippet.text.slice(0, row.snippet.start)} />
+                <mark>
+                  <MathText dollarsOnly text={row.snippet.text.slice(row.snippet.start, row.snippet.end)} />
+                </mark>
+                <MathText dollarsOnly text={row.snippet.text.slice(row.snippet.end)} />
               </span>
             ) : null}
           </div>

@@ -10,6 +10,7 @@ import { MathText } from "../../components/math/MathText";
 import { Logo } from "../../components/Logo";
 import { Notice } from "../../components/Notice";
 import { useGradeScale } from "../../lib/useGradeScale";
+import { dateFormat, dayText } from "../../lib/dates";
 import { partsQuery, plannerQuery } from "../../lib/queries";
 import {
   needsWeeklyHours,
@@ -20,6 +21,7 @@ import {
 } from "./pathRows";
 import { keepsLessonStep, partPath, partsHeading, partsLine, type Outline } from "./partsText";
 import { reopenPath, stepPath } from "./reopen";
+import { DrillStopped } from "./DrillStopped";
 import type { useGapDrill } from "./useGapDrill";
 import "./PlanPath.css";
 
@@ -51,11 +53,11 @@ const stepIcons: Record<StepChip["state"], IconName> = {
 /** "lun 9 nov" from a YYYY-MM-DD day, read as a local date. */
 function shortDay(day: string, language: string): string {
   const [year, month, date] = day.split("-").map(Number);
-  return new Intl.DateTimeFormat(language, {
+  return dateFormat(language, {
     weekday: "short",
     day: "numeric",
     month: "short",
-  }).format(new Date(year!, month! - 1, date!));
+  })(new Date(year!, month! - 1, date!));
 }
 
 /**
@@ -169,10 +171,10 @@ export function PlanPath({
     if (expected) return expected;
     if (row.last)
       return t("progress.lastStudied", {
-        date: new Intl.DateTimeFormat(i18n.language, {
+        date: dateFormat(i18n.language, {
           day: "numeric",
           month: "short",
-        }).format(row.last.at),
+        })(row.last.at),
       });
     return t("progress.neverStudied");
   }
@@ -317,17 +319,7 @@ export function PlanPath({
           {t("plans.path.hoursHint")}
         </Notice>
       ) : null}
-      {drill.stopped != null ? (
-        <Notice
-          tone="danger"
-          action={{
-            label: t("components.notice.retry"),
-            onClick: drill.retry,
-          }}
-        >
-          {t(drill.readFailed ? "examPage.reviewReadFailed" : "examPage.reviewFailed")}
-        </Notice>
-      ) : null}
+      <DrillStopped drill={drill} failed={t("examPage.reviewFailed")} readFailed={t("examPage.reviewReadFailed")} />
       <ol
         className="px-xpath-list"
         aria-label={t("plans.path.label", { count: rows.length })}
@@ -535,9 +527,7 @@ export function PlanPath({
                                   : `plans.${item.kind}`,
                           )}{" "}
                           ·{" "}
-                          {new Date(item.createdAt).toLocaleDateString(
-                            i18n.language,
-                          )}
+                          {dayText(item.createdAt, i18n.language)}
                         </button>
                       ))}
                     </p>
@@ -576,11 +566,11 @@ export function PlanPath({
                 {exam?.label?.trim() || t("plans.path.exam")}
               </span>
               <span className="px-xpath-sub">
-                {new Intl.DateTimeFormat(i18n.language, {
+                {dateFormat(i18n.language, {
                   weekday: "long",
                   day: "numeric",
                   month: "long",
-                }).format(plan.examAt)}
+                })(plan.examAt)}
               </span>
             </div>
           </li>

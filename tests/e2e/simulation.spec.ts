@@ -360,11 +360,12 @@ test("a failure that is not a missing AI tool is red with no Settings action, ev
     await page.reload();
     const answer = page.getByRole("textbox", { name: "La tua risposta" });
     await expect(answer).toBeVisible();
-    const settings = page.getByRole("button", { name: "Apri le Impostazioni" });
+    const settings = page.getByRole("button", { name: "Collega uno strumento" });
 
-    // Handing in with no AI tool to grade: the one case that asks to set one up, so amber, with the way to Settings.
+    // Handing in with no AI tool to grade: the one case that asks to set one up, so amber, with the way to Settings, in
+    // the words every AI action uses when no tool is connected.
     await page.getByRole("button", { name: "Consegna" }).first().click();
-    const missing = page.locator(".px-notice", { hasText: "Scegli uno strumento per la correzione" });
+    const missing = page.locator(".px-notice", { hasText: "Nessuno strumento AI è collegato, e a Pyxis ne serve uno per farlo." });
     await expect(missing).toBeVisible();
     await expect(missing).toHaveClass(/\bis-warning\b/);
     await expect(settings).toBeVisible();
@@ -414,7 +415,7 @@ test("a running exam keeps the student in: the Attività list offers no link tha
     const reached = page.url();
     await page.getByRole("banner").getByRole("button", { name: /^Attività/ }).click();
     // Nothing leaves a running exam, so the link to Settings is there but off, and says why.
-    const toTools = page.getByRole("button", { name: "Strumenti AI", exact: true });
+    const toTools = page.getByRole("button", { name: "Collega uno strumento", exact: true });
     await expect(toTools).toBeDisabled();
     await expect(toTools).toHaveAttribute("title", "Non puoi uscire: si esce consegnando o allo scadere del tempo");
     await toTools.click({ force: true });

@@ -67,11 +67,13 @@ export async function publicAddresses(
   resolve: (hostname: string) => Promise<string[]>,
 ): Promise<string[]> {
   allowed(url);
-  if (blockedAddress(url.hostname)) throw new Error("link-scheme");
-  const addresses = await resolve(url.hostname);
+  // An address on this computer or a private network is `link-private`, so the student is told why an http link failed.
+  if (blockedAddress(url.hostname)) throw new Error("link-private");
+  // An IPv6 address is written in brackets in a URL (`https://[2606:4700::1111]/`), and looked up without them.
+  const addresses = await resolve(url.hostname.replace(/^\[(.*)\]$/, "$1"));
   const safe = addresses.filter((address) => !blockedAddress(address));
-  if (addresses.length === 0 || safe.length !== addresses.length)
-    throw new Error("link-scheme");
+  if (safe.length !== addresses.length) throw new Error("link-private");
+  if (addresses.length === 0) throw new Error("link-scheme");
   return safe;
 }
 

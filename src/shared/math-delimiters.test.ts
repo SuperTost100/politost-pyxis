@@ -83,6 +83,18 @@ describe("normalizeMathDelimiters", () => {
   });
 });
 
+describe("an unclosed bracket before a web address", () => {
+  it("reads the text instead of failing on the pieces the address is split into", () => {
+    for (const text of ["[x https://e.org/c t", "[x\\]https://e.org/c and $x$"]) {
+      expect(() => normalizeMathDelimiters(text), text).not.toThrow();
+      expect(() => hasFormula(text), text).not.toThrow();
+      expect(() => displayMathLines(text), text).not.toThrow();
+      expect(() => holdOpenMath(text), text).not.toThrow();
+    }
+    expect(normalizeMathDelimiters("[x https://e.org/c t")).toBe("[x https://e.org/c t");
+  });
+});
+
 describe("displayMathLines", () => {
   it("moves a lone $$ … $$ line onto lines of its own", () => {
     expect(displayMathLines("Testo\n\n$$ F = ma $$\n\nAltro")).toBe("Testo\n\n$$\nF = ma\n$$\n\nAltro");
@@ -108,6 +120,53 @@ describe("displayMathLines", () => {
     const both = "`a` $$x^2$$ `b`";
     expect(displayMathLines(both)).toBe(both);
     expect(displayMathLines("`code`\n$$x^2$$")).toBe("`code`\n$$\nx^2\n$$");
+  });
+});
+
+describe("punctuation after a display formula", () => {
+  it("goes inside the formula, so it never opens the next paragraph alone", () => {
+    expect(displayMathLines("La serie\n$$\n\\sum \\frac{1}{n^q}\n$$\n. Per q ≥ 1 diverge")).toBe(
+      "La serie\n$$\n\\sum \\frac{1}{n^q}\\text{.}\n$$\nPer q ≥ 1 diverge",
+    );
+    // A blank line between them, a comma, and punctuation that is all its line holds.
+    expect(displayMathLines("$$\nx^2\n$$\n\n, dove x > 0")).toBe("$$\nx^2\\text{,}\n$$\n\ndove x > 0");
+    expect(displayMathLines("$$\nx^2\n$$\n.\n\nAltro")).toBe("$$\nx^2\\text{.}\n$$\n\n\nAltro");
+    // In a list item the formula's lines keep the item's indent.
+    expect(displayMathLines("1. Passo\n   $$\n   x^2\n   $$\n   ; poi")).toBe("1. Passo\n   $$\n   x^2\\text{;}\n   $$\n   poi");
+  });
+
+  it("moves only punctuation that opens a paragraph next to the formula, in the same container", () => {
+    expect(displayMathLines("> $$\n> x^2\n> $$\n> . dentro")).toBe("> $$\n> x^2\\text{.}\n> $$\n> dentro");
+    // Indented code, a separate quote, and a paragraph outside the quote that holds the formula are not its sentence.
+    const code = "$$\nx^2\n$$\n\n    . codice";
+    expect(displayMathLines(code)).toBe(code);
+    const quote = "$$\nx^2\n$$\n\n> . citazione";
+    expect(displayMathLines(quote)).toBe(quote);
+    const outside = "> $$\n> x^2\n> $$\n\n. fuori";
+    expect(displayMathLines(outside)).toBe(outside);
+  });
+
+  it("puts the punctuation on a line of its own after a formula that ends in a TeX comment", () => {
+    expect(displayMathLines("$$\nx^2 % il quadrato\n$$\n. Poi")).toBe("$$\nx^2 % il quadrato\n\\text{.}\n$$\nPoi");
+    expect(displayMathLines("1. Passo\n   $$\n   x % c\n   $$\n   ; poi")).toBe(
+      "1. Passo\n   $$\n   x % c\n   \\text{;}\n   $$\n   poi",
+    );
+    // An escaped percent sign is a character, not a comment.
+    expect(displayMathLines("$$\n50\\%\n$$\n. Poi")).toBe("$$\n50\\%\\text{.}\n$$\nPoi");
+  });
+
+  it("leaves the punctuation after an empty formula where it is, since the fence has no line to take it", () => {
+    const empty = "$$\n$$\n. Poi";
+    expect(displayMathLines(empty)).toBe(empty);
+  });
+
+  it("leaves text that only starts with a number or an ellipsis, and a formula on one line that stays inline", () => {
+    const decimal = "$$\nx^2\n$$\n.5 è il valore";
+    expect(displayMathLines(decimal)).toBe(decimal);
+    const words = "$$\nx^2\n$$\nPer q ≥ 1";
+    expect(displayMathLines(words)).toBe(words);
+    const inline = "La serie $$\\sum a_n$$. Per q ≥ 1 diverge";
+    expect(displayMathLines(inline)).toBe(inline);
   });
 });
 

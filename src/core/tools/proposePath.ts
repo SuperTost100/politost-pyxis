@@ -10,7 +10,7 @@ import { savePlanSettings } from "../plans/settings";
 import { editPlanTopics, PATH_TOPICS_MAX, TOPIC_TITLE_MAX } from "../plans/topicsEdit";
 import { queueSyllabusChecks } from "../sources/syllabus";
 import { toolRunner } from "./jobs";
-import { plainName, propose, ProposalStale, registerProposalKind, type ProposalContext, type ProposalKind } from "./proposals";
+import { AFTER_PROPOSAL, plainName, PROPOSAL_REPLY, propose, ProposalStale, registerProposalKind, type ProposalContext, type ProposalKind } from "./proposals";
 import { quizTopic } from "./quiz";
 import type { Tool, ToolTurn } from "./server";
 
@@ -79,7 +79,7 @@ export const PATH_DESCRIPTION = [
   "Give only what the student asked to change. To move the exam by a number of days (\"two days later\", \"una settimana prima\"), give exam_date_shift_days and let Pyxis count from the date of the next session; never ask the student for a date the context block already names. Name topics by their title in the path. Removing a topic archives it: its lessons, flashcards and grades stay, and come back if it is added again.",
   "The weekly hours are the student's for all their exams, not for this one only.",
   "If a title does not match the path, the result lists the path's topics: then call again with titles from that list, or ask the student.",
-  "One proposal of this kind per answer. After the call, say in one short sentence what you prepared and that nothing changes until the student presses Apply on the card. Never say the change is made: you will be told what the student chose in their next message.",
+  `One proposal of this kind per answer. ${AFTER_PROPOSAL}`,
 ].join(" ");
 
 type TopicAfter = { id: string | null; title: string; added: boolean; restored: boolean; movedFrom: number | null };
@@ -483,7 +483,7 @@ export function proposePathTool(db: Database.Database): Tool {
       turn.tally[PATH_TOOL] = 1;
       const { action } = made;
       return {
-        text: `Shown to the student as a card to confirm: ${summary(action)}.${action.already.length ? ` Left out because ${action.already.join(" and ")}.` : ""} They have not decided yet and nothing has changed. In one short sentence say what you prepared and that nothing changes until they apply it; do not list the changes again and never say they are done.`,
+        text: `Shown to the student as a card to confirm: ${summary(action)}.${action.already.length ? ` Left out because ${action.already.join(" and ")}.` : ""} They have not decided yet and nothing has changed. ${PROPOSAL_REPLY} Do not list the changes again.`,
         shown: { resultId: made.resultId },
       };
     },

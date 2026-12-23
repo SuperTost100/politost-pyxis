@@ -38,7 +38,7 @@ import {
 } from "@xyflow/react";
 import { BackControl } from "../../components/BackControl";
 import { Dialog } from "../../components/Dialog";
-import { useEngineError } from "../../lib/engineError";
+import { isEngineMissing, useEngineError } from "../../lib/engineError";
 import { jobErrorEngine, jobErrorKey } from "../jobs/jobErrors";
 import { noteForArrival } from "../../app/arrival-note";
 import { forgetPlaces } from "../../app/history";
@@ -58,6 +58,7 @@ import { MathText } from "../../components/math/MathText";
 import { invoke } from "../../lib/ipc";
 import { useStillHere } from "../../lib/useStillHere";
 import { claimOnce, wasClaimed } from "../../lib/claimOnce";
+import { saveErrorKey } from "../../lib/saveError";
 import { safeFileName } from "@shared/file-name";
 import { MAP_INSTRUCTION_MAX, mapColors as fills, type MapAddress, type MapOp } from "@shared/concept-map";
 import "@xyflow/react/dist/style.css";
@@ -278,6 +279,8 @@ export function MapPage() {
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  // A build refused because no AI tool is connected: the line says so and offers the way to connect one, not Riprova.
+  const [toolMissing, setToolMissing] = useState(false);
   const [jobId, setJobId] = useState<string>();
   // The Nuova mappa dialog opens this page with `build` set, so the map is built without a second click. It waits for
   // the page to know the scope has no map and no build, then starts one; the working mark shows meanwhile.
@@ -623,7 +626,9 @@ export function MapPage() {
   }, [nothingMatched, job?.jobId, working]);
   // A build that starts again, here or from Attività, clears what the last one left.
   useEffect(() => {
-    if (building) setNotice("");
+    if (!building) return;
+    setNotice("");
+    setToolMissing(false);
   }, [building]);
   const radial = graph?.layout === "radial";
   const folded = useMemo(
@@ -1131,12 +1136,14 @@ export function MapPage() {
     if (!job) return;
     setBusy(true);
     setNotice("");
+    setToolMissing(false);
     if (graph) setFresh(true);
     try {
       await invoke("jobs.resumeAll", { jobIds: [job.jobId] });
-    } catch {
+    } catch (err) {
       setFresh(false);
-      setNotice(t("map.generateFailed"));
+      if (isEngineMissing(err)) setToolMissing(true);
+      else setNotice(t("map.generateFailed"));
       setBusy(false);
       return;
     }
@@ -1190,6 +1197,7 @@ export function MapPage() {
   async function generateMaps(instruction = retrying ? (job?.instruction ?? "") : "", changing = false) {
     setBusy(true);
     setNotice("");
+    setToolMissing(false);
     // A request that found nothing waits in Attività for the student to change it, so changing it takes it out there.
     const replaced = changing && nothingMatched ? job?.jobId : undefined;
     try {
@@ -1210,9 +1218,10 @@ export function MapPage() {
       await client.invalidateQueries({
         queryKey: ["map-build", scopeKey],
       });
-    } catch {
+    } catch (err) {
       setFresh(false);
-      setNotice(t("map.generateFailed"));
+      if (isEngineMissing(err)) setToolMissing(true);
+      else setNotice(t("map.generateFailed"));
     } finally {
       setBusy(false);
     }
@@ -1263,8 +1272,8 @@ export function MapPage() {
         base64: png,
       });
       if (result === "saved") void message.success(t("export.saved"));
-    } catch {
-      setNotice(t("map.exportFailed"));
+    } catch (error) {
+      setNotice(t(saveErrorKey(error, "map.exportFailed")));
     } finally {
       setBusy(false);
     }
@@ -1600,22 +1609,40 @@ export function MapPage() {
           {notice}
         </p>
       ) : null}
-      {recoverable && job ? (() => {
+      {toolMissing ? (() => {
+        const missing = describeEngineError("engines.errors.engine-missing");
+        return (
+          <div className="px-map-notice px-map-recover">
+            <Notice tone="warning" action={missing.action}>
+              {missing.text}
+            </Notice>
+          </div>
+        );
+      })() : null}
+      {recoverable && job && !toolMissing ? (() => {
         const errorKey = job.state === "failed" && job.error ? jobErrorKey(job.error) : undefined;
         const failure =
           job.state === "failed" && job.error && errorKey && errorKey !== "jobs.failedGeneral"
             ? describeEngineError(errorKey, jobErrorEngine(job.error))
             : undefined;
+        // A build that failed for want of an AI tool says so in the shared sentence alone.
+        const forTool = Boolean(failure) && isEngineMissing(job.error ?? "");
         return (
           // How the last build ended, as a notice with its way back: Riprova or Riprendi, and Chiudi, as in Attività.
+          // A build that failed for want of an AI tool offers the way to connect one instead while none is connected,
+          // since Riprova could not work, and Riprova once one is.
           <div className="px-map-notice px-map-recover">
             <Notice
-              tone={job.state === "failed" ? "danger" : job.state === "cancelled" ? "info" : "warning"}
-              action={{
-                label: t(job.state === "failed" ? "maps.retry" : "jobs.resume"),
-                disabled,
-                onClick: () => void (job.state === "failed" ? retryBuild() : resumeBuild()),
-              }}
+              tone={job.state === "failed" && !forTool ? "danger" : job.state === "cancelled" ? "info" : "warning"}
+              action={
+                failure?.missing
+                  ? failure.action
+                  : {
+                      label: t(job.state === "failed" ? "maps.retry" : "jobs.resume"),
+                      disabled,
+                      onClick: () => void (job.state === "failed" ? retryBuild() : resumeBuild()),
+                    }
+              }
               secondary={{ label: t("jobs.dismiss"), disabled, onClick: () => void dismissBuild() }}
               details={job.state === "failed" && job.error?.trim() ? job.error.trim().slice(0, 2000) : undefined}
             >
@@ -1624,9 +1651,11 @@ export function MapPage() {
                   ? failure
                     ? `${t("map.lastFailed")}. ${failure.text}`
                     : t("map.lastFailed")
-                  : failure
-                    ? `${t("map.generateFailed")} ${failure.text}`
-                    : t("map.generateFailed")
+                  : failure && forTool
+                    ? failure.text
+                    : failure
+                      ? `${t("map.generateFailed")} ${failure.text}`
+                      : t("map.generateFailed")
                 : t(job.state === "cancelled" ? "map.stopped" : "map.lastInterrupted")}
             </Notice>
           </div>

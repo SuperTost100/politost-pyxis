@@ -8,7 +8,7 @@ import { unfinishedActivities } from "../plans/unfinished";
 import { jobRow } from "./jobs";
 import { TOPIC_TITLE_MAX } from "../plans/topicsEdit";
 import { chatExam } from "./proposePath";
-import { digest, plainName, propose, ProposalStale, registerProposalKind, type ProposalContext, type ProposalKind } from "./proposals";
+import { AFTER_PROPOSAL, digest, plainName, PROPOSAL_REPLY, propose, ProposalStale, registerProposalKind, type ProposalContext, type ProposalKind } from "./proposals";
 import { handedIn, matchTitle, quizTopic, restorableQuiz, restoreQuiz, undoQuiz, type QuizData, type QuizUndone } from "./quiz";
 import { CHAT_MADE, VISIBLE } from "./readFlashcards";
 import type { Tool, ToolTurn } from "./server";
@@ -86,7 +86,7 @@ export const DELETE_DESCRIPTION = [
   `At most ${CARDS_PER_DELETION} flashcards per deletion.`,
   "Call it only when the student asks to delete such a thing. Never call it on your own initiative, and never to make room for something new unless they asked.",
   "Nothing else can be deleted from the chat: not an exam, a source, a chat, a grade, a quiz already handed in, or the review history. Say so plainly when asked.",
-  "One proposal of this kind per answer. After the call, say in one short sentence that you prepared it and that nothing is deleted until the student confirms on the card. Never say it is deleted: you will be told what the student chose in their next message.",
+  `One proposal of this kind per answer. ${AFTER_PROPOSAL}`,
 ].join(" ");
 
 type Cards = {
@@ -642,7 +642,7 @@ export function proposeDeleteTool(db: Database.Database): Tool {
       if ("refused" in made) return { declined: true, text: made.refused };
       turn.tally[TOOL] = 1;
       return {
-        text: `Shown to the student as a card to confirm: deleting ${describe(made.action)}.${guessed} They have not decided yet, and nothing is deleted. In one short sentence say what you prepared and that nothing is deleted until they confirm on the card; never say it is deleted.`,
+        text: `Shown to the student as a card to confirm: deleting ${describe(made.action)}.${guessed} They have not decided yet, and nothing is deleted. ${PROPOSAL_REPLY}`,
         shown: { resultId: made.resultId },
       };
     },

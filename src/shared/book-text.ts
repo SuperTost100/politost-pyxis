@@ -1,3 +1,4 @@
+import { bookBoxes } from "./book-boxes";
 import { mathSpans, resolveBookRefs } from "./math-delimiters";
 
 /** The first line that is prose: display formulas (whole `$$ … $$` blocks) and comments are skipped. */
@@ -26,8 +27,9 @@ function firstTextLine(raw: string): string {
  * nothing, so plans saved before it existed read the same way.
  */
 export function topicTitle(raw: string, max = 90): string {
-  const line = firstTextLine(raw.replace(/^p\d+\s+(?=\S)/, ""));
+  const line = firstTextLine(bookBoxes(raw.replace(/^p\d+\s+(?=\S)/, "")));
   const text = resolveBookRefs(line)
+    .replace(/^(?:>\s*)+/, "")
     .replace(/^#{1,6}\s*/, "")
     .replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, "$1$2")
     .replace(/\s+/g, " ")

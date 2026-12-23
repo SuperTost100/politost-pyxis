@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/connection";
 import { engineHandlers } from "./handlers";
 import { selectionFor } from "./selection";
+import { rememberModels } from "./efforts";
 import { endConversations, getFunnel, runTurn } from "./funnel";
 vi.mock("./funnel", async (original) => {
   const actual = await original<typeof import("./funnel")>();
@@ -179,6 +180,35 @@ describe("engine configuration removal", () => {
       db.prepare("SELECT count(*) AS count FROM feature_engines").get(),
     ).toEqual({ count: 0 });
     db.close();
+  });
+});
+
+describe("model ids from the screen", () => {
+  it("never lets a model or effort reach a tool's command line as a flag, nor a model the tool did not list", async () => {
+    const db = openDatabase(":memory:");
+    const handlers = engineHandlers(db, () => undefined);
+    const calls = vi.mocked(runTurn).mock.calls.length;
+    for (const model of ["--dangerously-skip-permissions", "-p", "gpt test", "gpt\ntest", ""])
+      expect(() => handlers.setFeature({ feature: "default", provider: "codex", model }), model).toThrow();
+    expect(() => handlers.setFeature({ feature: "default", provider: "codex", model: "gpt", effort: "--yolo" })).toThrow();
+    await expect(handlers.test({ provider: "codex", model: "--yolo" })).rejects.toMatchObject({ code: "invalid-selection" });
+    await expect(handlers.test({ provider: "codex", model: "gpt", effort: "-x" })).rejects.toMatchObject({
+      code: "invalid-selection",
+    });
+    expect(vi.mocked(runTurn).mock.calls.length).toBe(calls);
+    // Once the tool's models were listed, only those.
+    rememberModels("codex", [{ id: "gpt-listed", efforts: [] }]);
+    try {
+      expect(() => handlers.setFeature({ feature: "default", provider: "codex", model: "gpt-other" })).toThrow();
+      handlers.setFeature({ feature: "default", provider: "codex", model: "gpt-listed" });
+      expect(selectionFor(db, "plan")).toMatchObject({ provider: "codex", model: "gpt-listed" });
+      await expect(handlers.test({ provider: "codex", model: "gpt-other" })).rejects.toMatchObject({
+        code: "invalid-selection",
+      });
+    } finally {
+      rememberModels("codex", []);
+      db.close();
+    }
   });
 });
 

@@ -118,6 +118,7 @@ export function readQuiz(
   const body = JSON.parse(row.body_json) as {
     config?: { count: number; timerMinutes?: number };
     explanation?: string;
+    title?: string;
     complete?: boolean;
     questions: Array<{
       id: string;
@@ -158,6 +159,7 @@ export function readQuiz(
   return {
     draft,
     explanation: body.explanation,
+    title: body.title,
     timerMinutes: body.config?.timerMinutes,
     deadlineAt: savedBody?.deadlineAt,
     submittedAt: row.submitted_at ?? undefined,

@@ -15,6 +15,7 @@ describe("job error text", () => {
     expect(jobErrorKey("page-empty")).toBe("sources.pageEmpty");
     expect(jobErrorKey("link-timeout")).toBe("sources.linkFailed");
     expect(jobErrorKey("link-scheme")).toBe("sources.linkScheme");
+    expect(jobErrorKey("link-private")).toBe("sources.linkPrivate");
     expect(jobErrorKey("source-worker-memory")).toBe("sources.workerMemory");
     expect(jobErrorKey("engine-disclosure-required")).toBe("engines.errors.disclosure-required");
     expect(jobErrorKey("engine-disclosure-timeout")).toBe("engines.errors.disclosure-required");

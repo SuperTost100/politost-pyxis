@@ -1,10 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { mainChannels } from "../shared/bridge";
 import { MAX_ARTIFACT_BASE64 } from "../shared/plan-file";
 import { APP_PAGE } from "./app-protocol";
+import { checkBackupDestination } from "./auto-backup";
 import { captureRect } from "./capture-rect";
 
 const fileName = z
@@ -49,6 +50,8 @@ type PrintJob = { markdown: string; svg?: string; ready: () => void };
 export function registerArtifactHandlers(
   mainWindow: () => BrowserWindow | null,
   e2eSeam: () => boolean,
+  /** The workspace in use: its database and files are open in core, and no export may be written over them. */
+  workspace: () => string,
 ): void {
   let printing = false;
   const printJobs = new Map<number, PrintJob>();
@@ -56,10 +59,8 @@ export function registerArtifactHandlers(
     if (senderId !== mainWindow()?.webContents.id)
       throw new Error("export-untrusted-sender");
   }
-  async function save(
-    filename: string,
-    bytes: Buffer,
-  ): Promise<"saved" | "cancelled"> {
+  /** Writes the file where the student chose, and answers with that path, or null when they cancelled. */
+  async function save(filename: string, bytes: Buffer): Promise<string | null> {
     const window = mainWindow();
     if (!window || window.isDestroyed()) throw new Error("window-closed");
     const extension = filename.split(".").at(-1)!;
@@ -70,14 +71,23 @@ export function registerArtifactHandlers(
           defaultPath: filename,
           filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
         });
-    if (result.canceled || !result.filePath) return "cancelled";
+    if (result.canceled || !result.filePath) return null;
+    // A save dialog can point at pyxis.db in a workspace the student moved where they can see it, and confirming the
+    // overwrite would replace the database core has open. Backups are checked the same way.
+    checkBackupDestination(result.filePath, { workspace: workspace() });
     await writeFile(result.filePath, bytes);
-    return "saved";
+    return result.filePath;
   }
   ipcMain.handle(mainChannels.artifactSave, async (event, input: unknown) => {
     authorize(event.sender.id);
     const parsed = artifact.parse(input);
-    return save(parsed.filename, Buffer.from(parsed.base64, "base64"));
+    return (await save(parsed.filename, Buffer.from(parsed.base64, "base64"))) ? "saved" : "cancelled";
+  });
+  ipcMain.handle(mainChannels.artifactSaveWhere, async (event, input: unknown) => {
+    authorize(event.sender.id);
+    const parsed = artifact.parse(input);
+    const path = await save(parsed.filename, Buffer.from(parsed.base64, "base64"));
+    return path ? { folder: dirname(path) } : null;
   });
   ipcMain.handle(mainChannels.viewCapture, async (event, input: unknown) => {
     authorize(event.sender.id);
@@ -161,10 +171,8 @@ export function registerArtifactHandlers(
         generateTaggedPDF: true,
         generateDocumentOutline: true,
       });
-      return await save(
-        parsed.filename.replace(/\.[^.]+$/, "") + ".pdf",
-        bytes,
-      );
+      const path = await save(parsed.filename.replace(/\.[^.]+$/, "") + ".pdf", bytes);
+      return path ? "saved" : "cancelled";
     } finally {
       if (timer) clearTimeout(timer);
       printJobs.delete(senderId);

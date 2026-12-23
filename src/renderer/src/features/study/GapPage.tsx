@@ -9,6 +9,7 @@ import { Logo } from "../../components/Logo";
 import { Notice } from "../../components/Notice";
 import { openGapsQuery, usePlan } from "../../lib/queries";
 import { readGapStart } from "../plans/gapDrillRequest";
+import { DrillStopped } from "../plans/DrillStopped";
 import { useGapDrill } from "../plans/useGapDrill";
 import { GapSentence } from "./GapSentence";
 import "./GapPage.css";
@@ -63,9 +64,7 @@ export function GapPage() {
         ) : missing ? (
           <Notice tone="info">{t("gaps.gone")}</Notice>
         ) : drill.stopped != null ? (
-          <Notice tone="danger" action={{ label: t("components.notice.retry"), onClick: drill.retry }}>
-            {t(drill.readFailed ? "gaps.readFailed" : "gaps.failed")}
-          </Notice>
+          <DrillStopped drill={drill} failed={t("gaps.failed")} readFailed={t("gaps.readFailed")} />
         ) : (
           <>
             <div className="px-gp-working" role="status">

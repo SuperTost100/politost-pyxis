@@ -5,6 +5,7 @@ import { plainReading } from "../features/ask/outline";
 import { grow } from "../lib/grow";
 import { saveImage } from "../lib/imageActions";
 import { ZOOM_START, ZOOM_STEPS, zoomFrom } from "../lib/viewerZoom";
+import { saveErrorKey } from "../lib/saveError";
 import { Icon } from "./Icon";
 import { InlineMarkdown } from "./InlineMarkdown";
 import "./ImageViewer.css";
@@ -48,7 +49,7 @@ export function ImageViewer({
   // The picture's proportions, once it has loaded, so the card is sized to fit the window in both directions.
   const [ratio, setRatio] = useState(1.6);
   const [saved, setSaved] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const closing = useRef(false);
 
   useEffect(() => {
@@ -104,11 +105,11 @@ export function ImageViewer({
   }
 
   async function download() {
-    setFailed(false);
+    setFailed(null);
     try {
       if (await saveImage(src, filename)) setSaved(true);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailed(saveErrorKey(error, "components.viewer.saveFailed"));
     }
   }
 
@@ -192,7 +193,7 @@ export function ImageViewer({
         </figure>
       </div>
       <span className="visually-hidden" role="status">
-        {saved ? t("components.viewer.saved") : failed ? t("components.viewer.saveFailed") : ""}
+        {saved ? t("components.viewer.saved") : failed ? t(failed) : ""}
       </span>
     </div>,
     document.body,

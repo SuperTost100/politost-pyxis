@@ -755,6 +755,11 @@ test("open answer: its formula is read back in words, and the optional steps are
     await expect(answer).toHaveText("La velocità vale ");
     await expect(reads).toHaveCount(0);
     await expect(spoken).toHaveText("");
+    // A formula typed without dollar signs, as a student types it, reads as it would between them.
+    await answer.fill("x^{2}+1");
+    await expect(reads).toHaveText("Si leggex al quadrato più 1");
+    await answer.fill("La velocità vale ");
+    await expect(reads).toHaveCount(0);
     // A formula is read back in words under the field, and said to a screen reader once the typing pauses.
     await page.getByRole("button", { name: "Inserisci formula nella risposta" }).click();
     const keys = page.getByRole("group", { name: "Tastiera per formule" });

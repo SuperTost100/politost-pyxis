@@ -183,6 +183,24 @@ describe("a reply to a question that came with a file", () => {
     db.close();
   });
 
+  it("makes no claim about the Library when the file the question is about could not be read", async () => {
+    const { db, workspace, write, attached } = setup();
+    // A Library with material, which the question about the file does not match.
+    db.prepare("INSERT INTO sources (id, kind, title, status, library, created_at, updated_at) VALUES ('lib', 'text', 'Appunti', 'ready', 1, 1, 1)").run();
+    db.prepare("INSERT INTO source_documents (id, source_id, version, tree_json, created_at) VALUES ('d-lib', 'lib', 1, '{}', 1)").run();
+    db.prepare("INSERT INTO passages (id, source_id, document_id, text, created_at) VALUES ('lib-p', 'lib', 'd-lib', 'La serie geometrica converge se la ragione è minore di uno.', 1)").run();
+    const result = await askTurn(db, {
+      text: "cosa dice questo file?",
+      ...(await attached(write("rotto.pdf", "%PDF rotto"))),
+      workspace,
+      run: async () => reply,
+    });
+    expect(result.leftOut).toEqual([expect.objectContaining({ name: "rotto.pdf" })]);
+    expect(result.message?.grounding).toBeNull();
+    expect(readChat(db, result.chatId).at(-1)).toMatchObject({ grounding: null });
+    db.close();
+  });
+
   it("says it used the attached file when the reply cites it", async () => {
     const { db, workspace, write, attached } = setup();
     const result = await askTurn(db, {
