@@ -176,6 +176,34 @@ describe("generated topic cards", () => {
     expect(removed(oldStudied)).toBe(0);
   });
 
+  it("does not list a prefix card it is about to replace among the cards the topic has", async () => {
+    const db = fixture();
+    seedCards(db, { planId: "plan", topicId: "topic", pairs: [{ front: "What is velocity?", back: passages[0][1], passageId: "p1" }] });
+    const prompts: string[] = [];
+    const { run } = counting();
+    await generateTopicCards(db, { planId: "plan", topicId: "topic" }, async (input) => {
+      prompts.push(input.prompt);
+      return run!(input);
+    });
+    expect((JSON.parse(prompts[0]!) as { existing: string[] }).existing).toEqual([]);
+    db.close();
+  });
+
+  it("lists an old prefix card whose back the student edited, because it stays", async () => {
+    const db = fixture();
+    const [edited] = seedCards(db, { planId: "plan", topicId: "topic", pairs: [{ front: "What is velocity?", back: passages[0][1], passageId: passages[0][0] }] });
+    db.prepare("UPDATE cards SET back = 'Displacement over time.' WHERE id = ?").run(edited);
+    const prompts: string[] = [];
+    const { run } = counting();
+    await generateTopicCards(db, { planId: "plan", topicId: "topic" }, async (input) => {
+      prompts.push(input.prompt);
+      return run!(input);
+    });
+    expect((JSON.parse(prompts[0]!) as { existing: string[] }).existing).toEqual(["What is velocity?"]);
+    expect(db.prepare("SELECT removed FROM cards WHERE id = ?").pluck().get(edited)).toBe(0);
+    db.close();
+  });
+
   it("never turns an exercise into a card", async () => {
     const db = fixture();
     db.prepare(
@@ -223,16 +251,18 @@ it("covers every passage in successive bounded batches without a 20-passage ceil
       "INSERT INTO topic_passages(topic_id,passage_id) VALUES('topic',?)",
     ).run(id);
   }
-  let calls = 0;
+  const sizes: number[] = [];
+  const existing: number[] = [];
   await generateTopicCards(
     db,
     { planId: "plan", topicId: "topic" },
     async (input) => {
-      calls++;
       const payload = JSON.parse(input.prompt) as {
+        existing: string[];
         passages: { id: string; text: string }[];
       };
-      expect(payload.passages.length).toBeLessThanOrEqual(5);
+      sizes.push(payload.passages.length);
+      existing.push(payload.existing.length);
       const structured = {
         cards: payload.passages.map((p) => ({
           kind: "qa",
@@ -250,7 +280,11 @@ it("covers every passage in successive bounded batches without a 20-passage ceil
       };
     },
   );
-  expect(calls).toBe(5);
+  // Each worker's first call is short, so the first cards show sooner; the rest go ten at a time.
+  expect(sizes).toEqual([4, 4, 10, 6]);
+  // Later calls see the fronts written so far, so a fact the chapter states twice gets one card.
+  expect(existing.slice(0, 2)).toEqual([0, 0]);
+  expect(existing[3]).toBeGreaterThan(0);
   expect(
     db
       .prepare(
@@ -272,7 +306,7 @@ it("stores each batch as its call returns, two calls at a time, and reports the 
     );
     db.prepare("INSERT INTO topic_passages(topic_id,passage_id) VALUES('topic',?)").run(id);
   }
-  // Ten passages: two batches of five. Each call waits until the test lets it answer.
+  // Ten passages: each worker's first batch of four, then the last two. Each call waits until the test lets it answer.
   const pending: Array<{ ids: string[]; answer: () => void }> = [];
   const done: number[] = [];
   const build = generateTopicCards(
@@ -305,12 +339,17 @@ it("stores each batch as its call returns, two calls at a time, and reports the 
   expect(stored()).toBe(0);
   // The first answer is stored, and reported, while the second call is still out.
   pending[0]!.answer();
-  await vi.waitFor(() => expect(stored()).toBe(5));
-  expect(done).toEqual([0.5]);
+  await vi.waitFor(() => expect(stored()).toBe(4));
+  expect(done).toEqual([0.4]);
+  // The worker that answered first takes the last two passages while the other call is still out.
+  await vi.waitFor(() => expect(pending).toHaveLength(3));
+  expect(pending[2]!.ids).toHaveLength(2);
   pending[1]!.answer();
+  await vi.waitFor(() => expect(stored()).toBe(8));
+  pending[2]!.answer();
   await build;
   expect(stored()).toBe(10);
-  expect(done).toEqual([0.5, 1]);
+  expect(done).toEqual([0.4, 0.8, 1]);
   expect(new Set(pending.flatMap((call) => call.ids)).size).toBe(10);
   db.close();
 });
