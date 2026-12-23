@@ -392,6 +392,39 @@ test("Ask: a chat opened from an exam with no subject says it is that exam, not 
   }
 });
 
+test("Ask: a message sent while a saved chat is still opening goes as soon as the chat is there", async () => {
+  test.setTimeout(150000);
+  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY: REPLY, PYXIS_E2E_READ_DELAY: "chats.read=2500" });
+  const db = seedLibrary(userData);
+  try {
+    db.exec(`
+      INSERT INTO chats(id,title,created_at,updated_at) VALUES ('c-slow','Serie',1,1);
+      INSERT INTO messages(id,chat_id,role,body,created_at) VALUES ('m-slow','c-slow','user','Che cos''è una serie?',1);
+    `);
+    const sent = () => db.prepare("SELECT body FROM messages WHERE chat_id = 'c-slow' AND role = 'user' ORDER BY rowid").all().map((row) => row["body"]);
+    await openAsk(page, "/ask/c-slow");
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("E una serie geometrica?");
+    await box.press("Enter");
+    // Still opening: the text waits in the composer.
+    await expect(box).toHaveText("E una serie geometrica?");
+    await expect.poll(sent, { timeout: 30000 }).toEqual(["Che cos'è una serie?", "E una serie geometrica?"]);
+    await expect(box).toHaveText("");
+
+    // Changed after Enter, it stays for the student to send.
+    await expect(page.getByRole("button", { name: "Interrompi" })).toHaveCount(0, { timeout: 60000 });
+    await openAsk(page, "/ask/c-slow");
+    await box.fill("E la ragione");
+    await box.press("Enter");
+    await box.pressSequentially(" qual è?");
+    await expect(page.getByText("Che cos'è una serie?")).toBeVisible({ timeout: 15000 });
+    await expect(box).toHaveText("E la ragione qual è?");
+    expect(sent()).toHaveLength(2);
+  } finally {
+    await finish(app, userData, db);
+  }
+});
+
 test("Ask: an answer that cites no source says so when passages were found, and where Pyxis looked when nothing was", async () => {
   test.setTimeout(150000);
   // The recorded engine answers without a citation, so the passages the search finds are left unused.
