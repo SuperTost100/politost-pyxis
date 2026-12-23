@@ -38,6 +38,8 @@ const SOURCE_TALK: RegExp[] = [
   /(?<![\p{L}])(?:una|un'importante|una piccola) correzione\s*(?::|è necessaria|va fatta|importante\s*:)/iu,
   /(?<![\p{L}])(?:va|vanno) (?:però )?corrett[oaie](?![\p{L}])/iu,
   /(?<![\p{L}])(?:refuso|errore di stampa|errata corrige)(?![\p{L}])/iu,
+  // A book's numbered equation or figure, which the student does not have in front of them.
+  /(?<![\p{L}])(?:equations?|eqs?\.|examples?|figures?|tables?|sections?|equazion[ei]|esemp(?:io|i)|figur[ae]|tabell[ae]|paragraf[oi]) \(?\d+\.\d+/iu,
 ];
 
 /** The writer speaking about its own reply: a note on what it changed, or a problem dropped halfway for another. */

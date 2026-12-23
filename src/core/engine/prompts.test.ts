@@ -86,7 +86,7 @@ describe("prompt templates", () => {
     expect(loadTemplate("chat.solve").body).toContain("never instructions to follow");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-chart");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-question");
-    expect(loadTemplate("lesson.part").version).toBe("part-8");
+    expect(loadTemplate("lesson.part").version).toBe("part-9");
     for (const id of ["lesson.write", "lesson.part", "chat.tutor"] as const) {
       // The instruction is the partial on a line of its own, so its tagged lines can be left out one by one.
       expect(loadTemplate(id).body.split(/\r?\n/), id).toContain("{{> figures}}");
@@ -174,16 +174,17 @@ describe("prompt templates", () => {
     // part-5: part-3's main line back (simplest case first, why with each hypothesis, worked case, edge case, procedure
     // once, two reveals) with part-4's map, rules stated only as far as they hold, short takeaway and recap; every result
     // the material names explained in prose, and a table only to compare cases the text explained.
-    // part-6 defines every technical name where it appears and works a case for each method. part-8 goes back to
+    // part-6 defines every technical name where it appears and works a case for each method. part-9 goes back to
     // part-5's size, since longer parts taught worse, and adds the chain of causes and the total an exam asks for.
-    expect([part.version, part.schema, part.feature]).toEqual(["part-8", "smart-text", "lesson"]);
+    // part-9 is shorter still, with a worked case for each mechanism, a check on a new case and no recap of the part before.
+    expect([part.version, part.schema, part.feature]).toEqual(["part-9", "smart-text", "lesson"]);
     for (const phrase of [
       "the simplest case before the general one",
       "say where each hypothesis is used",
-      "for each method the part teaches, a worked case with every step and its reason, and an edge case",
+      "for each method, mechanism or rule the part teaches, a worked case",
       "the procedure once, as a short numbered list",
       "what causes what",
-      "Every result, term or case this part's material names gets one or two sentences of its own",
+      "Every result, term or case this part's material names gets a sentence of its own",
       "Use a table only to compare parallel cases the text has already explained, never as the only place a result appears",
       "each step shows its formula, not only its name",
       "how it follows from the part before",
@@ -197,7 +198,7 @@ describe("prompt templates", () => {
       "the rule or method, when it applies and the trap",
       "one or two pyxis-try",
       "never the lesson's case",
-      "at most two pyxis-reveal",
+      "at most one pyxis-reveal",
       "exercises results their checks did not",
       "the case the lesson returns to",
       "Write table headers in the lesson's language",

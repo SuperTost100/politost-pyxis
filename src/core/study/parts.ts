@@ -714,7 +714,7 @@ export const PART_SECTIONS = { min: 2, max: 3 } as const;
  * Words of a teaching part, as `partWords` counts them, so a reveal's hidden answer is not counted. The prompt asks for
  * at most `PART_WORDS_ASKED`; the check leaves some room above that.
  */
-export const PART_WORDS = { min: 200, max: 1000 } as const;
+export const PART_WORDS = { min: 150, max: 1000 } as const;
 export const PART_WORDS_ASKED = 800;
 /** What a second reply may still be: sections and words a page can show, though off the shape asked for. */
 export const LENIENT_SECTIONS = { min: 1, max: 4 } as const;

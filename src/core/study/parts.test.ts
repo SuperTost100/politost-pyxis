@@ -802,7 +802,7 @@ describe("partShape", () => {
     ["one section", [section("Solo", 300), checkBlock("a"), takeawayBlock("Fatto.")], /has 1 ## sections\. Write 2 or 3\./],
     [
       "four sections",
-      [section("A", 80), section("B", 80), section("C", 80), section("D", 80), checkBlock("a"), takeawayBlock("Fatto.")],
+      [section("A", 60), section("B", 60), section("C", 80), section("D", 80), checkBlock("a"), takeawayBlock("Fatto.")],
       /has 4 ## sections/,
     ],
     ["no check", [section("A"), section("B"), takeawayBlock("Fatto.")], /does not end with one pyxis-check/],
@@ -811,8 +811,8 @@ describe("partShape", () => {
       [section("A"), section("B"), checkBlock("a"), "E adesso un'ultima cosa.", takeawayBlock("Fatto.")],
       /does not end with one pyxis-check/,
     ],
-    ["too few words", [section("A", 80), section("B", 80), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 200/],
-    ["too many words", [section("A", 550), section("B", 550), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 200/],
+    ["too few words", [section("A", 60), section("B", 60), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 150/],
+    ["too many words", [section("A", 550), section("B", 550), checkBlock("a"), takeawayBlock("Fatto.")], /words\. Write between 150/],
     [
       "three reveals",
       [section("A"), reveals(1), section("B"), reveals(2), checkBlock("a"), takeawayBlock("Fatto.")],
@@ -855,6 +855,8 @@ describe("partShape", () => {
     expect(partShape(part(check({})), first).ok).toBe(true);
     const source = partShape(part(check({}), "Il materiale dice che il gradiente è nullo, ma non è così."), first);
     expect(source.ok === false && source.problems).toEqual([expect.stringContaining('"Il materiale dice che il gradiente')]);
+    const numbered = partShape(part(check({}), "Come mostra la figura 7.8, il lavoro è nullo."), first);
+    expect(numbered.ok === false && numbered.problems).toEqual([expect.stringContaining("figura 7.8")]);
     const place = partShape(part(check({ explanation: "L'ultima opzione confonde il segno." })), first);
     expect(place.ok === false && place.problems).toEqual([expect.stringContaining("refers to an option by its place")]);
     const same = partShape(part(check({ options: ["uno", "Uno ", "tre"] })), first);
@@ -1003,7 +1005,7 @@ describe("writePart", () => {
     expect([item.kind, item.prompt_template, item.prompt_version, item.engine_provider]).toEqual([
       "lesson",
       "lesson.part",
-      "part-8",
+      "part-9",
       "claude",
     ]);
     const body = JSON.parse(item.body_json) as { cacheKey: string; markdown: string };
