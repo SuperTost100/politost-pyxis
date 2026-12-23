@@ -1321,8 +1321,9 @@ export function MapPage() {
       try {
         // The capture takes what the window shows, and a frame callback comes before its frame is drawn: on a slow
         // machine the picture still had the menu and the tools. An opacity animation is ready once its first frame is
-        // on screen, and with it everything the page changed before.
-        const drawn = element.animate({ opacity: [0.999, 1] }, { duration: 1000 });
+        // on screen, and with it everything the page changed before. Its delay outlasts the wait, so it never changes a
+        // pixel: without it the picture could hold the canvas a touch see-through.
+        const drawn = element.animate({ opacity: [0.999, 1] }, { duration: 1000, delay: 60_000 });
         await drawn.ready;
         drawn.cancel();
         await frame();
