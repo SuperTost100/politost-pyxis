@@ -26,7 +26,8 @@ import {
 import type { MapScope } from "./scope";
 import { listAllMaps } from "./library";
 import { addSubject } from "../plans/subjects";
-function fixture(count = 50) {
+/** `count` passages with `chars` characters of text each; by default three calls' worth of material. */
+function fixture(count = 50, chars = count > 4 ? 2000 : 0) {
   const db = openDatabase(":memory:");
   db.prepare(
     "INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('default', ?, 1)",
@@ -46,7 +47,7 @@ function fixture(count = 50) {
         Array.from(
           { length: count },
           (_, i) =>
-            `## p${i} | Concetto ${i}\nIl concetto ${i} descrive un moto.\n`,
+            `## p${i} | Concetto ${i}\nIl concetto ${i} descrive un moto.\n${"x".repeat(chars)}\n`,
         ).join("\n"),
       ),
     }),
@@ -70,13 +71,14 @@ function response(data: unknown) {
   };
 }
 /** What a request with an instruction is answered with: the map, or that this part has nothing for the request. */
-function focused(answer: { nodes: unknown[]; edges: unknown[] } | "nothing") {
+function focused(answer: { concepts: string[]; nodes: unknown[]; edges: unknown[] } | "nothing") {
   return { result: answer === "nothing" ? { kind: "nothing" } : { kind: "map", ...answer } };
 }
 function plainMap(prompt: string) {
   const data = JSON.parse(prompt) as { passages: { id: string }[] };
   const ids = [...new Set(data.passages.map((p) => p.id))];
   return {
+    concepts: [],
     nodes: Array.from({ length: 8 }, (_, i) => ({
       id: `n${i}`,
       label: `Concetto ${i}`,
@@ -160,6 +162,7 @@ describe("M10 model maps", () => {
       const at = ++part;
       return response({
         ...data,
+        concepts: [],
         nodes: data.nodes.map((node, i) => ({
           ...node,
           // Each part names its own root, and every part also names the concept " Moto " in its own spelling.
@@ -225,6 +228,73 @@ describe("M10 model maps", () => {
     expect(graph.nodes).toHaveLength(8);
     db.close();
   });
+  it("shows the model short passage IDs and settles small slips without a second call", async () => {
+    const { db, input } = fixture(4);
+    const prompts: string[] = [];
+    await generateMaps(db, input, async (call) => {
+      prompts.push(call.prompt);
+      const node = (id: string, parent: string | null, sources: string[]) => ({ id, label: `Concetto ${id}`, parent, sources });
+      return response({
+        concepts: [],
+        nodes: [
+          // The root cites nothing and "a" cites a passage that is not there.
+          node("root", null, []),
+          node("a", "root", ["p1", "p9"]),
+          ...["b", "c", "d", "e", "f", "g"].map((id) => node(id, "a", ["p2"])),
+        ],
+        edges: [
+          "Se $x \\to 0$, b causa sempre c: vale | b -> c:  causa: $x^2$ ",
+          "c -> b: è causato da",
+          "d -> e",
+          "d -> e: ",
+          "f -> f: sé stesso",
+          "g -> missing: vede",
+          "a → b: contiene",
+        ],
+      });
+    });
+    expect(prompts).toHaveLength(1);
+    expect((JSON.parse(prompts[0]!) as { passages: Array<{ id: string }> }).passages.map((passage) => passage.id)).toEqual(["p1", "p2", "p3", "p4"]);
+    const { graph } = readStoredMap(db, input)!;
+    const ids = db.prepare("SELECT passage_id FROM topic_passages").pluck().all() as string[];
+    const of = (id: string) => graph.nodes.find((item) => item.id === id)!.sources!;
+    expect(of("a")).toHaveLength(1);
+    expect(ids).toContain(of("a")[0]);
+    expect(of("root")).toEqual(of("a"));
+    expect(graph.edges.filter((edge) => edge.label)).toEqual([
+      { from: "a", to: "b", label: "contiene" },
+      { from: "b", to: "c", label: "causa: x²" },
+    ]);
+    expect(graph.edges).toHaveLength(8);
+    db.close();
+  });
+  it("makes a branch and its child of the same name one concept", async () => {
+    const { db, input } = fixture(4);
+    await generateMaps(db, input, async () => {
+      const node = (id: string, parent: string | null, label: string, source = "p1") => ({ id, label, parent, sources: [source] });
+      return response({
+        concepts: [],
+        nodes: [
+          node("root", null, "Respirazione"),
+          node("same-as-root", "root", "Respirazione: consuma ossigeno"),
+          node("a", "root", "Glicolisi"),
+          node("b", "a", "glicolisi: scinde il glucosio", "p2"),
+          node("c", "b", "Resa: 2 ATP"),
+          ...["d", "e", "f"].map((id) => node(id, "a", `Fase ${id}`)),
+          node("g", "root", "Catena"),
+        ],
+        edges: ["b -> g: rifornisce", "a -> b: contiene"],
+      });
+    });
+    const { graph } = readStoredMap(db, input)!;
+    const parent = (id: string) => graph.nodes.find((item) => item.id === id)?.parent;
+    expect(graph.nodes.map((item) => item.id).sort()).toEqual(["a", "c", "d", "e", "f", "g", "root", "same-as-root"]);
+    expect(graph.nodes.find((item) => item.id === "a")).toMatchObject({ label: "glicolisi: scinde il glucosio", parent: "root" });
+    expect(graph.nodes.find((item) => item.id === "a")!.sources).toHaveLength(2);
+    expect(parent("c")).toBe("a");
+    expect(graph.edges.filter((edge) => edge.label)).toEqual([{ from: "a", to: "g", label: "rifornisce" }]);
+    db.close();
+  });
   it("does not start a second build for a scope that already has one", async () => {
     const { db, input } = fixture(1);
     let release!: () => void;
@@ -252,7 +322,7 @@ describe("M10 model maps", () => {
   });
   it("retains every character when one passage exceeds a map input limit", () => {
     const { db, input } = fixture(1);
-    const text = "x".repeat(50001);
+    const text = "x".repeat(100001);
     db.prepare("UPDATE passages SET text = ?").run(text);
     const params = prepareMaps(db, input);
     expect(
@@ -263,7 +333,7 @@ describe("M10 model maps", () => {
     ).toBe(text);
     expect(
       params.parts.every(
-        (p) => p.passages.reduce((n, p) => n + p.text.length, 0) <= 18000,
+        (p) => p.passages.reduce((n, p) => n + p.text.length, 0) <= 48000,
       ),
     ).toBe(true);
     db.close();
@@ -654,6 +724,7 @@ describe("maps made on request", () => {
     registerMapJobs(many, runner, async (call) => {
       const { passages } = JSON.parse(call.prompt) as { passages: Array<{ id: string }> };
       const plain = {
+        concepts: [],
         nodes: Array.from({ length: 8 }, (_, i) => ({
           id: `n${i}`,
           label: `Concetto ${i}`,
@@ -687,6 +758,7 @@ describe("a focused request and the parts that have nothing for it", () => {
     const count = kind === "small" ? 3 : 8;
     return response(
       focused({
+        concepts: [],
         nodes: Array.from({ length: count }, (_, i) => ({
           id: `n${i}`,
           label: i ? `${root} ${part ?? 1}, concetto ${i}` : `${root} ${part ?? 1}`,
@@ -724,7 +796,7 @@ describe("a focused request and the parts that have nothing for it", () => {
     const runner = createRunner(db, () => {});
     registerMapJobs(db, runner, async (item) => {
       const sent = JSON.parse(item.prompt) as { instruction?: string };
-      const plain = reply(item, "small").structured as { result: { nodes: unknown[]; edges: unknown[] } };
+      const plain = reply(item, "small").structured as { result: { concepts: string[]; nodes: unknown[]; edges: unknown[] } };
       return sent.instruction ? response(focused(plain.result)) : response(plain.result);
     });
     enqueueMaps(db, runner, input);
@@ -892,7 +964,7 @@ describe("map requests with an instruction", () => {
     }, "solo i principi");
     const shapes = sent!.properties.result.anyOf.map((shape) => Object.keys(shape.properties));
     expect(shapes.map((keys) => keys[0])).toEqual(["kind", "kind"]);
-    expect(shapes[0]).toEqual(["kind", "nodes", "edges"]);
+    expect(shapes[0]).toEqual(["kind", "concepts", "nodes", "edges"]);
     db.close();
   });
 });

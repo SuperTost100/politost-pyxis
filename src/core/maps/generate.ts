@@ -28,6 +28,7 @@ import {
   type StoredMap,
 } from "./store";
 import { mergeGraphs } from "./merge";
+import { spokenText } from "../../shared/spoken-math";
 import { isTopicScope, requireScope, type MapScope } from "./scope";
 import { subjectPassages } from "./subject-sources";
 
@@ -61,9 +62,16 @@ type Params = {
    */
   title?: string;
 };
+/**
+ * How much of a topic one call reads. A chapter fits in one call, so its map has one hierarchy with every concept in it
+ * once; parts that are read apart repeat each other's concepts and cannot link to them.
+ */
+const PART_CHARS = 48_000;
 /** What a map is made of. A request without an instruction needs at least eight concepts; one with it may be smaller. */
 function mapShape(minNodes: number) {
   return z.object({
+    /** What an exam on the material asks about, listed before the nodes so that none is forgotten. Not stored. */
+    concepts: z.array(z.string().max(300)).max(120),
     nodes: z
       .array(
         z.object({
@@ -74,33 +82,86 @@ function mapShape(minNodes: number) {
         }),
       )
       .min(minNodes)
-      .max(25),
-    edges: z
-      .array(
-        z.object({
-          from: z.string(),
-          to: z.string(),
-          label: z.string().max(160).optional(),
-        }),
-      )
-      .max(150),
+      .max(90),
+    /**
+     * "full statement | n2 -> n9: label". As objects, the model gave most of them a key of its own invention after a long list of nodes,
+     * and the tool then had the whole map written again.
+     */
+    edges: z.array(z.string().max(1000)).max(150),
   });
 }
 type Generated = z.infer<ReturnType<typeof mapShape>>;
-function graphOf(value: Generated): ConceptGraph {
-  const edges = [...value.edges];
-  for (const node of value.nodes)
-    if (
-      node.parent &&
-      !edges.some((edge) => edge.from === node.parent && edge.to === node.id)
-    )
-      edges.push({ from: node.parent, to: node.id });
-  return {
-    layout: "tree",
-    undo: null,
-    nodes: value.nodes.map((node) => ({ ...node, x: 0, y: 0, pinned: false })),
-    edges,
-  };
+/** The concepts and the label of a written link; the statement before them only makes the model say it in full first. */
+function readLink(written: string, known: ReadonlySet<string>): { from: string; to: string; label: string } {
+  for (const match of written.matchAll(/([^\s|]+)\s*(?:->|→)\s*([^\s|:]+)\s*:/g))
+    if (known.has(match[1]!) && known.has(match[2]!))
+      return {
+        from: match[1]!,
+        to: match[2]!,
+        // The canvas draws a link's label as plain text.
+        label: spokenText(written.slice(match.index + match[0].length), true).slice(0, 160),
+      };
+  return { from: "", to: "", label: "" };
+}
+/**
+ * The concepts with a branch and a child of the same name made one: under "Glycolysis", "Glycolysis: splits glucose" is
+ * the branch itself, so the branch takes the child's label, sources and children. `into` gives the concept each child
+ * became.
+ */
+function foldRepeats(nodes: Generated["nodes"]): { nodes: Generated["nodes"]; into: Map<string, string> } {
+  const name = (label: string) => label.split(":")[0]!.trim().toLowerCase();
+  const kept = new Map(nodes.map((node) => [node.id, { ...node }]));
+  const into = new Map<string, string>();
+  // An answer with an ID given twice is refused later, as it was written.
+  if (kept.size !== nodes.length) return { nodes, into };
+  for (const node of nodes) {
+    const child = kept.get(node.id)!;
+    const parent = child.parent === null ? undefined : kept.get(child.parent);
+    if (!parent || parent === child || parent.parent === null || parent.label.includes(":") || name(parent.label) !== name(child.label)) continue;
+    parent.label = child.label;
+    parent.sources = [...parent.sources, ...child.sources].slice(0, 24);
+    kept.delete(child.id);
+    into.set(child.id, parent.id);
+    for (const other of kept.values()) if (other.parent === child.id) other.parent = parent.id;
+  }
+  return { nodes: [...kept.values()], into };
+}
+/**
+ * The answer as a graph. The slips that need no second call are settled here: a source the model was not given is
+ * dropped, a concept that cites nothing takes the sources of the concepts under it, and a link between concepts that is
+ * unreadable or unlabelled, points at itself, is given twice or names a concept that is not there is left out. `ids`
+ * holds the passage ID behind each short one the model saw.
+ */
+function graphOf(value: Generated, ids: ReadonlyMap<string, string>): ConceptGraph {
+  const folded = foldRepeats(value.nodes);
+  const nodes = folded.nodes.map((node) => ({
+    ...node,
+    sources: [...new Set(node.sources.flatMap((id) => ids.get(id) ?? []))],
+    x: 0,
+    y: 0,
+    pinned: false,
+  }));
+  // Children come after their parents in most answers, so the last concepts are settled first.
+  for (const node of [...nodes].reverse())
+    if (!node.sources.length)
+      node.sources = [...new Set(nodes.filter((child) => child.parent === node.id).flatMap((child) => child.sources))].slice(0, 24);
+  const parents = new Map(nodes.map((node) => [node.id, node.parent]));
+  const edges: ConceptGraph["edges"] = nodes.flatMap((node) => (node.parent ? [{ from: node.parent, to: node.id }] : []));
+  const seen = new Set<string>();
+  const given = new Set(value.nodes.map((node) => node.id));
+  for (const written of value.edges) {
+    const link = readLink(written, given);
+    const [from, to] = [link.from, link.to].map((id) => folded.into.get(id) ?? id) as [string, string];
+    const label = link.label;
+    const pair = JSON.stringify([from, to].sort());
+    if (from === to || !parents.has(from) || !parents.has(to) || !label || seen.has(pair)) continue;
+    seen.add(pair);
+    if (parents.get(from) === to) continue;
+    const own = edges.find((known) => known.from === from && known.to === to);
+    if (own) own.label = label;
+    else edges.push({ from, to, label });
+  }
+  return { layout: "tree", undo: null, nodes, edges };
 }
 /** The instruction as a request carries it: trimmed, with an empty one meaning none, and no longer than an edit's. */
 function cleanInstruction(instruction: string | undefined): string | undefined {
@@ -161,13 +222,7 @@ function prepareTopicMap(db: Database.Database, input: Input & { planId: string;
     size = 0;
   };
   for (const unit of units) {
-    if (
-      current.length &&
-      (size + unit.text.length > 18000 ||
-        current.length >= 24 ||
-        (current[0]!.section !== unit.section && current.length >= 8))
-    )
-      push();
+    if (current.length && size + unit.text.length > PART_CHARS) push();
     current.push(unit);
     size += unit.text.length;
   }
@@ -212,26 +267,30 @@ async function buildPart(
   run?: GenerateInput["run"],
   signal?: AbortSignal,
 ) {
-  const ids = new Set(part.passages.map((passage) => passage.id));
+  // The model sees and writes back p1, p2, ... instead of a passage's 36-character ID.
+  const passageIds = [...new Set(part.passages.map((passage) => passage.id))];
+  const short = new Map(passageIds.map((id, index) => [id, `p${index + 1}`]));
+  const ids = new Map([...short].map(([id, alias]) => [alias, id]));
   const check = (value: Generated, ctx: z.RefinementCtx) => {
+    const graph = graphOf(value, ids);
     try {
-      validateGraph(graphOf(value));
+      validateGraph(graph);
     } catch {
       ctx.addIssue({
         code: "custom",
-        message:
-          "Nodes need one root, unique IDs, valid parents, an acyclic tree and valid unique edge references",
+        message: "Nodes need one root, unique IDs, valid parents and an acyclic tree",
       });
+      return;
     }
-    const covered = new Set(value.nodes.flatMap((node) => node.sources));
-    // A map made on request may leave out what the request does not ask for; one without covers every passage.
-    if (!params.instruction)
-      for (const id of ids)
-        if (!covered.has(id))
-          ctx.addIssue({ code: "custom", message: `Missing passage ${id}` });
-    if ([...covered].some((id) => !ids.has(id)))
-      ctx.addIssue({ code: "custom", message: "Unknown passage ID" });
-    if (ids.size && value.nodes.some((node) => !node.sources.length))
+    const cited = new Set(graph.nodes.flatMap((node) => node.sources ?? []));
+    // A map made on request may leave out what the request does not ask for. One without leaves out examples and asides,
+    // but a map that cites less than half of the passages has skipped material.
+    if (!params.instruction && cited.size < passageIds.length / 2)
+      ctx.addIssue({
+        code: "custom",
+        message: `The nodes cite ${cited.size} of ${passageIds.length} passages. Cover the material from the first passage to the last`,
+      });
+    if (passageIds.length && graph.nodes.some((node) => !node.sources?.length))
       ctx.addIssue({
         code: "custom",
         message: "Each grounded node needs source passages",
@@ -264,8 +323,12 @@ async function buildPart(
       title,
       ...(params.parts.length > 1 ? { part: position + 1, of: params.parts.length } : {}),
       ...(params.instruction ? { instruction: params.instruction } : {}),
-      language: params.language,
-      passages: part.passages,
+      // A section's name goes in with its first passage only.
+      passages: part.passages.map((passage, index) => ({
+        id: short.get(passage.id),
+        ...(passage.section === part.passages[index - 1]?.section ? {} : { section: passage.section }),
+        text: passage.text,
+      })),
     }),
   });
   const answer = params.instruction
@@ -273,13 +336,13 @@ async function buildPart(
     : (result.data as Generated);
   if ("kind" in answer && answer.kind === "nothing")
     return { passageIds: [], graph: null, provider: result.provider, model: result.model };
-  const value = answer as Generated;
+  const graph = graphOf(answer as Generated, ids);
   return {
     // A map made on request lists only the passages its concepts cite.
     passageIds: params.instruction
-      ? [...ids].filter((id) => value.nodes.some((node) => node.sources.includes(id)))
-      : [...ids],
-    graph: graphOf(value),
+      ? passageIds.filter((id) => graph.nodes.some((node) => node.sources?.includes(id)))
+      : passageIds,
+    graph,
     provider: result.provider,
     model: result.model,
   };

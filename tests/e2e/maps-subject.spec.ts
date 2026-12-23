@@ -36,7 +36,8 @@ test("a map belongs to a subject: built without an exam, listed by subject, with
   const labels = ["Cinematica", "Velocità", "Accelerazione", "Moto rettilineo", "Moto circolare", "Vettori", "Traiettoria", "Spostamento"];
   // The reply is looked up by the first property of the map's schema.
   const mapReplies = {
-    nodes: {
+    concepts: {
+      concepts: [],
       nodes: labels.map((label, i) => ({ id: `n${i}`, label, parent: i ? "n0" : null, sources: "{{allPassages}}" })),
       edges: [],
     },
@@ -318,7 +319,7 @@ function partReply(root: string, concepts: Concept[]) {
     for (const child of children)
       nodes.push({ id: `n${nodes.length}`, label: child, parent: id, sources: "{{allPassages}}" });
   }
-  return { nodes, edges: [] };
+  return { concepts: [], nodes, edges: [] };
 }
 // The first part has the most concepts, twelve at its first level, so it is the branch that does not fit the canvas.
 const kinematics: Concept[] = [
@@ -392,7 +393,7 @@ test("one request makes one map, even when the topic's material is read in three
   test.setTimeout(180_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-maps-parts-"));
   // Each part answers with a root that names what it covers, and "Velocità" is in two of them.
-  const mapReplies = { nodes: branches.map((branch) => partReply(branch.name, branch.concepts)) };
+  const mapReplies = { concepts: branches.map((branch) => partReply(branch.name, branch.concepts)) };
   const app = await launchPyxis({
     userData,
     env: { PYXIS_E2E_MAP_REPLIES: JSON.stringify(mapReplies), PYXIS_E2E_MAP_DELAY: "1500" },
@@ -405,7 +406,7 @@ test("one request makes one map, even when the topic's material is read in three
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
     await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
-    // Fifty passages are three parts of the model's reading: 24, 24 and 2.
+    // Fifty passages of 2,000 characters are three parts of the model's reading: 24, 24 and 2.
     const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     seedSubjects(db, [{ id: "phys", name: "Fisica I" }]);
     seedSource(db, {
@@ -415,7 +416,7 @@ test("one request makes one map, even when the topic's material is read in three
       document: { id: "mazzoldi-doc" },
       passages: Array.from({ length: 50 }, (_, i) => ({
         id: `pa-${i + 1}`,
-        text: `Il concetto ${i + 1} descrive un moto e le sue grandezze.`,
+        text: `Il concetto ${i + 1} descrive un moto e le sue grandezze. `.repeat(50).slice(0, 2000),
         section: "Moto",
       })),
     });
@@ -528,7 +529,7 @@ test("one request makes one map, even when the topic's material is read in three
 test("a stopped build is not a failure, and the open page follows a build that is resumed elsewhere", async () => {
   test.setTimeout(180_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-maps-stopped-"));
-  const mapReplies = { nodes: partReply("Moto", kinematics) };
+  const mapReplies = { concepts: partReply("Moto", kinematics) };
   const app = await launchPyxis({
     userData,
     env: { PYXIS_E2E_MAP_REPLIES: JSON.stringify(mapReplies), PYXIS_E2E_MAP_DELAY: "4000" },
