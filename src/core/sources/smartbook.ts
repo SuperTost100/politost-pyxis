@@ -14,7 +14,7 @@ import { fileKindOf, isFileKind } from "../../shared/file-kind";
 import { MATERIAL_KINDS, type MaterialKind } from "../../shared/linked-folders";
 import type { PassageHit } from "./retrieve";
 import { suggestSourceRebuild } from "../plans/views";
-import { bookBoxes } from "../../shared/book-boxes";
+import { bookBoxes, boxLabels } from "../../shared/book-boxes";
 import { containerLead } from "../../shared/math-delimiters";
 
 /**
@@ -46,6 +46,9 @@ export type ImportedSmartbook = {
   exercises: number;
 };
 
+/** Each passage of a paragraph repeats its boxes' names, so a made-up paragraph with thousands of boxes stores none. */
+const MAX_LABELS = 100;
+
 export type ParsedSmartbook = {
   config: SmartbookConfig;
   paragraphs: Array<{
@@ -54,6 +57,8 @@ export type ParsedSmartbook = {
     paragraph: string;
     /** The title in the paragraph's `## p1 | Title` line. */
     title?: string;
+    /** The names of the paragraph's boxes with their numbers (`boxLabels`), when a box has one. */
+    boxes?: string[];
     section: string;
     start: number;
     end: number;
@@ -91,7 +96,9 @@ export function parseSmartbook(bytes: Uint8Array): ParsedSmartbook {
   const paragraphs: ParsedSmartbook["paragraphs"] = [];
   for (const { chapter, parsed } of chapters) {
     for (const paragraph of parsed.paragraphs) {
-      const text = bookBoxes(formulaMentions(withFormulas(paragraph.content, parsed.formulas), formulas));
+      const content = formulaMentions(withFormulas(paragraph.content, parsed.formulas), formulas);
+      const text = bookBoxes(content);
+      const boxes = boxLabels(content);
       if (text)
         for (const chunk of text.length > 2800
           ? chunkText(text)
@@ -101,6 +108,7 @@ export function parseSmartbook(bytes: Uint8Array): ParsedSmartbook {
             chapter: chapter.number,
             paragraph: paragraph.id,
             title: paragraph.title,
+            ...(boxes.length <= MAX_LABELS && boxes.some((label) => /\d$/.test(label)) ? { boxes } : {}),
             section: `${chapter.number}. ${chapter.title}`,
           });
         }
@@ -332,6 +340,8 @@ function insertBookPassages(
         chapter: paragraph.chapter,
         paragraph: paragraph.paragraph,
         ...(paragraph.title ? { title: paragraph.title } : {}),
+        // The whole paragraph's boxes on each of its passages: the reader joins them again before it numbers the boxes.
+        ...(paragraph.boxes ? { boxes: paragraph.boxes } : {}),
       }),
       paragraph.section,
       paragraph.start,
@@ -503,7 +513,7 @@ function mapPassages(
     id: string;
     text: string;
     section_path: string | null;
-    locator_json: string;
+    locator_json: string | null;
     char_start?: number;
   }>,
 ) {
@@ -511,9 +521,11 @@ function mapPassages(
     id: row.id,
     text: row.text,
     sectionPath: row.section_path,
-    locator: JSON.parse(row.locator_json) as {
-      chapter: number;
-      paragraph: string;
+    // An excerpt or an imported plan can store a passage without its place.
+    locator: (row.locator_json ? JSON.parse(row.locator_json) : {}) as {
+      chapter?: number;
+      paragraph?: string;
+      boxes?: string[];
     },
   }));
 }
@@ -554,7 +566,7 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
     id: string;
     text: string;
     section_path: string | null;
-    locator_json: string;
+    locator_json: string | null;
     char_start: number;
     char_end: number;
   }>;
@@ -683,7 +695,7 @@ export function passagesAround(db: Database.Database, passageId: string) {
  * One chapter of a parsed package as the reader shows it, the same paragraphs a stored book gives for that chapter, for
  * a book read before it is added: nothing is stored, so the ids only tell the paragraphs apart.
  */
-export function parsedChapter(parsed: ParsedSmartbook, chapter: number): Array<{ id: string; text: string }> {
+export function parsedChapter(parsed: ParsedSmartbook, chapter: number): Array<{ id: string; text: string; boxes?: string[] }> {
   const own = parsed.paragraphs.filter((paragraph) => paragraph.chapter === chapter);
   return mergeViewerParagraphs(
     own.map((paragraph, index) => ({
@@ -694,21 +706,22 @@ export function parsedChapter(parsed: ParsedSmartbook, chapter: number): Array<{
         chapter: paragraph.chapter,
         paragraph: paragraph.paragraph,
         ...(paragraph.title ? { title: paragraph.title } : {}),
+        ...(paragraph.boxes ? { boxes: paragraph.boxes } : {}),
       },
     })),
     own.map((paragraph) => paragraph.start),
-  ).map(({ id, text }) => ({ id, text }));
+  ).map(({ id, text, boxes }) => ({ id, text, boxes }));
 }
 
 function mergeViewerParagraphs<
   T extends {
     text: string;
-    locator: { chapter?: number; paragraph?: string };
+    locator: { chapter?: number; paragraph?: string; boxes?: string[] };
     sectionPath?: string | null;
     current?: boolean;
   },
->(rows: T[], starts: number[]): T[] {
-  const result: T[] = [];
+>(rows: T[], starts: number[]): Array<T & { boxes?: string[] }> {
+  const result: Array<T & { boxes?: string[] }> = [];
   let end = 0;
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
@@ -721,11 +734,15 @@ function mergeViewerParagraphs<
       previous.sectionPath === row.sectionPath
     ) {
       const overlap = Math.max(0, end - start);
-      previous.text += (start > end ? "\n" : "") + row.text.slice(overlap);
+      // Passages are stored without the spaces around them. Beside a box the blank line that was there comes back: with a
+      // plain line break, Markdown would read what follows as more of the box.
+      const quoted = row.text.startsWith(">") || previous.text.slice(previous.text.lastIndexOf("\n") + 1).startsWith(">");
+      const gap = start - end > 1 && quoted ? "\n\n" : start > end ? "\n" : "";
+      previous.text += gap + row.text.slice(overlap);
       if (row.current) previous.current = true;
       end = Math.max(end, start + row.text.length);
     } else {
-      result.push({ ...row });
+      result.push({ ...row, ...(row.locator.boxes ? { boxes: row.locator.boxes } : {}) });
       end = start + row.text.length;
     }
   }
