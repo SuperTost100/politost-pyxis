@@ -49,7 +49,9 @@ export const REFERRING = new Set([
   "aumento", "aumenta", "aumentano", "diminuisce", "diminuiscono",
   "sono", "era", "hai", "detto", "capito", "certo", "esatto", "perfetto", "okay", "più", "meno", "molto", "dell", "nell", "sull",
   "dall", "della", "delle", "degli", "dello", "nel", "nella", "nelle", "dal", "dalla", "alla", "alle", "agli", "mia", "mio",
-  "miei", "mie",
+  "miei", "mie", "circa", "modo", "modi", "maniera", "maniere", "elenco", "lista", "principale", "principali", "importante",
+  "importanti", "essenziale", "essenziali", "riassumilo", "riassumila", "riassumili", "riassumile", "riassumimi", "riassumermi", "spiegamelo", "spiegamela",
+  "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "quindici", "venti",
   // English
   "example", "examples", "another", "detail", "details", "detailed", "continue", "more", "less", "again", "short", "shorter",
   "brief", "briefly", "simple", "simpler", "simply", "only", "just", "final", "numeric", "numerical", "line", "lines",
@@ -57,6 +59,7 @@ export const REFERRING = new Set([
   "result", "solution", "solve", "exercise", "problem", "question", "questions", "map", "flashcards", "topic", "chapter",
   "chapters", "book", "make", "write", "create", "let", "talk", "now", "then", "why", "when", "where", "which", "who", "are",
   "happens", "changes", "double", "doubles", "halve", "halves", "increase", "increases", "decrease", "decreases",
+  "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "fifteen", "twenty", "list", "way", "main", "important",
   "was", "for", "from", "with", "all", "one", "yes", "sure", "same", "previous", "last",
 ]);
 

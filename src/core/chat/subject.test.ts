@@ -1108,6 +1108,20 @@ describe("a chat about a file", () => {
     db.close();
   });
 
+  it("stays with the file when a follow-up only says how long or in what way", async () => {
+    const db = library([
+      { id: "ele", title: "Conduzione elettrica", subject: "Elettrotecnica", texts: electric },
+      { id: "fis", title: "Fisica 1", subject: null, texts: ["In due modi, in dieci righe: la maniera più importante è una lista di cinque forze.", "Riassumilo circa in tre parti principali."] },
+    ]);
+    const { chatId } = await ask(db, M1[0]!);
+    for (const text of ["Riassumi tutto in due righe", "Riassumilo in circa dieci righe", "Fammi una lista dei cinque concetti principali", "Spiegamelo in tre modi"]) {
+      const { prompt } = await ask(db, text, chatId);
+      expect(prompt, text).toContain('"Conduzione elettrica" (the file this is about)');
+      expect(prompt, text).not.toContain("cinque forze");
+    }
+    db.close();
+  });
+
   it("leaves a file it was never told about for a topic no file holds", async () => {
     const db = shelf();
     const { chatId } = await ask(db, "Cos'è il rapporto tra tensione e corrente?");

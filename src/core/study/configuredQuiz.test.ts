@@ -94,6 +94,32 @@ describe("configured quizzes", () => {
     db.close();
   });
 
+  it("reads the whole file for a quiz named after it, and more than a title when little text names the subject matter", () => {
+    const db = fixture();
+    const add = db.prepare("INSERT INTO passages (id, source_id, document_id, text, created_at) VALUES (?, 'src', 'doc', ?, ?)");
+    const link = db.prepare("INSERT INTO topic_passages (topic_id, passage_id) VALUES ('topic', ?)");
+    db.exec("DELETE FROM topic_passages; DELETE FROM passages; UPDATE sources SET title = 'Conduzione elettrica'; INSERT INTO plan_sources (plan_id, source_id, role) VALUES ('plan', 'src', 'material')");
+    const texts = {
+      title: "Conduzione elettrica. Appunti per il corso.",
+      ohm: "La legge di Ohm lega tensione e corrente. ".repeat(20),
+      joule: `Effetto Joule: ${"la potenza cresce con il quadrato della corrente elettrica. ".repeat(30)}`,
+      temp: "La resistività cresce con la temperatura. ".repeat(20),
+    };
+    Object.entries(texts).forEach(([id, text], index) => {
+      add.run(id, text, index + 1);
+      link.run(id);
+    });
+    const read = (focus: string, sourceIds?: string[]) =>
+      prepareQuiz(db, { planId: "plan", scope: "plan", count: 4, focus, ...(sourceIds ? { sourceIds } : {}) }).passages.map((passage) => passage.id);
+    expect(read("Conduzione elettrica", ["src"])).toEqual(["title", "ohm", "joule", "temp"]);
+    // The exam's only file, its title and its subject's name mean all of it too.
+    expect(read("Conduzione elettrica")).toEqual(["title", "ohm", "joule", "temp"]);
+    // One subject matter keeps to the passages that name it when they are enough to ask about, and has them first when not.
+    expect(read("Effetto Joule", ["src"])).toEqual(["joule"]);
+    expect(read("temperatura", ["src"])).toEqual(["temp", "title", "ohm", "joule"]);
+    db.close();
+  });
+
   it("asks at most ten questions, in one validated batch, whatever count is sent", async () => {
     const db = fixture();
     let calls = 0;

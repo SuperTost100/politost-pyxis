@@ -249,10 +249,13 @@ export function prepareQuiz(
   if (config.scope === "page" && !allPassages.length)
     throw new Error("page-empty");
   // A quiz across the exam on one subject matter reads the passages that name it, when some do, rather than a sample of
-  // the whole exam that may hold none of them.
+  // the whole exam that may hold none of them. When they hold little text, such as a title and the line under it, the
+  // rest follows them, or every question would be about that line.
   if (focus && config.scope === "plan") {
-    const named = mentioning(allPassages, focus);
-    if (named.length) allPassages.splice(0, allPassages.length, ...named);
+    const named = mentioning(allPassages, withoutNames(focus, wholeNames(db, input.planId, input.sourceIds)));
+    const chars = named.reduce((sum, passage) => sum + passage.text.length, 0);
+    const rest = named.length && chars < THIN_CHARS ? allPassages.filter((passage) => !named.includes(passage)) : [];
+    if (named.length) allPassages.splice(0, allPassages.length, ...named, ...rest);
   }
   const count = Math.min(80, allPassages.length);
   const passages = Array.from(
@@ -293,13 +296,36 @@ export function prepareQuiz(
   };
 }
 
+/** Less text than about one full passage is too little to write a quiz from. */
+const THIN_CHARS = 1_400;
+
+const wordsOf = (text: string) => foldText(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** The names that mean all of what a quiz is written from: its files' titles, or else the exam's, its subject's and its only file's. */
+function wholeNames(db: Database.Database, planId: string, sourceIds?: readonly string[]): string[] {
+  const titles = db.prepare("SELECT title FROM sources WHERE id IN (SELECT value FROM json_each(?))").pluck();
+  if (sourceIds?.length) return titles.all(JSON.stringify(sourceIds)) as string[];
+  const files = db.prepare("SELECT source_id FROM plan_sources WHERE plan_id = ? AND role = 'material'").pluck().all(planId) as string[];
+  const plan = db
+    .prepare("SELECT p.title, s.name FROM plans p LEFT JOIN subjects s ON s.id = p.subject_id WHERE p.id = ?")
+    .get(planId) as { title: string; name: string | null };
+  return [plan.title, plan.name ?? "", ...(files.length === 1 ? (titles.all(JSON.stringify(files)) as string[]) : [])];
+}
+
+/** `focus` without the names it says in full: "Conduzione elettrica" asks for the whole file of that name, not for its title. */
+function withoutNames(focus: string, names: readonly string[]): string {
+  const said = wordsOf(focus);
+  const whole = names.map(wordsOf).filter((name) => name.length > 0 && name.every((word) => said.includes(word)));
+  return said.filter((word) => !whole.some((name) => name.includes(word))).join(" ");
+}
+
 /**
  * The passages whose text holds a word of `focus` of four letters or more, ignoring case and accents, most words first.
  * shortcut: plain word matching, no stemming or embeddings, so "attriti" misses "attrito"; the search index would do
  * better once a quiz from the chat needs it.
  */
 function mentioning<T extends { text: string }>(passages: T[], focus: string): T[] {
-  const words = [...new Set(foldText(focus).split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 4))];
+  const words = [...new Set(wordsOf(focus).filter((word) => word.length >= 4))];
   if (!words.length) return [];
   return passages
     .map((passage, index) => {
