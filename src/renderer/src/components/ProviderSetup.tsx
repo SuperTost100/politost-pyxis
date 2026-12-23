@@ -120,6 +120,9 @@ function useEngineSignIn(provider: InstallableProvider, done: () => void) {
     setWaiting(true);
     setFailed(false);
     setDetail("");
+    // A code typed for an earlier attempt is no use to this one.
+    setCodeFor(null);
+    setCode("");
     setStatus(t("engines.waitingSignIn"));
     return invoke("engines.login", { provider }).then(
       (event) => {
@@ -148,9 +151,14 @@ function useEngineSignIn(provider: InstallableProvider, done: () => void) {
       className="px-form-inline"
       onSubmit={(event) => {
         event.preventDefault();
-        void invoke("engines.sendCode", { provider: codeFor, code }).catch(() =>
-          setFailed(true),
-        );
+        const mine = attempt.current;
+        void invoke("engines.sendCode", { provider: codeFor, code }).catch(() => {
+          // The sign-in may have ended or been cancelled meanwhile, and then this one is over already.
+          if (attempt.current !== mine || !pending.current) return;
+          stopWaiting();
+          setStatus(null);
+          setFailed(true);
+        });
         setCodeFor(null);
         setCode("");
         setStatus(t("engines.waitingSignIn"));

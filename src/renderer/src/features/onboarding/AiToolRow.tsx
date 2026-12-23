@@ -72,19 +72,16 @@ export function AiToolRow({
   const outdated = !done && row?.outdated === true;
   const waiting = signIn.waiting;
   const ended = endedAt !== null && !installed;
-  const failed = install.state === "failed" && !installed;
   let installStep: "running" | "failed" | "done" = "done";
   if (install.state === "running") installStep = "running";
   // A tool found after its install failed was put there by hand, as the failure's hint says.
-  else if (failed) installStep = "failed";
+  else if (install.state === "failed" && !installed) installStep = "failed";
   else if (ended && !waiting)
     installStep = readAt === endedAt ? "running" : "failed";
   const open =
     !done &&
     !outdated &&
-    (install.state === "running" ||
-      failed ||
-      (picked && (installed || ended || waiting)));
+    (installStep !== "done" || (picked && (installed || waiting)));
 
   // Picking another tool walks away from this one's sign-in.
   useEffect(() => {

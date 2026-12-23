@@ -53,7 +53,8 @@ function fakeBins(options: { claude: boolean | null; codex: boolean | null }) {
 
 /**
  * Stand-ins for a tool that is not installed yet: an installer and the program it puts in place. Both wait while their
- * `hold` file is there and fail while their `fail` file is, so a test can stop on each state of the two steps.
+ * `hold` file is there and fail while their `fail` file is, so a test can stop on each state of the two steps. With
+ * `install.empty` the installer says it is done and leaves no program.
  */
 function heldTool(bin: string) {
   const file = (name: string) => join(bin, name);
@@ -83,12 +84,13 @@ esac
     `echo "Installing $1 into $HOME/.local/bin"
 while [ -f '${file("install.hold")}' ]; do sleep 0.1; done
 if [ -f '${file("install.fail")}' ]; then echo "curl: (6) Could not resolve host: claude.ai" >&2; exit 6; fi
+if [ -f '${file("install.empty")}' ]; then echo "Done"; exit 0; fi
 mkdir -p "$HOME/.local/bin"
 cp '${staged}' "$HOME/.local/bin/$1"
 echo "Done: $1 2.1.0"
 `,
   );
-  type Switch = "install.hold" | "install.fail" | "sign-in.hold" | "sign-in.fail";
+  type Switch = "install.hold" | "install.fail" | "install.empty" | "sign-in.hold" | "sign-in.fail";
   return {
     env: { PYXIS_E2E_INSTALLER: installer },
     set: (name: Switch) => writeFileSync(file(name), ""),
@@ -819,16 +821,48 @@ test("First setup: cancelling one tool's install leaves another's sign-in alone,
     await expect(aiState(page, "ChatGPT")).toHaveText("Accesso in corso");
     await expect(steps(page, "ChatGPT")).toBeVisible();
 
+    // An installer that says it is done and leaves no program did not work, and its row says so behind another tool too.
+    held.clear("install.fail");
+    held.set("install.empty");
+    await button(aiRow(page, "Claude"), "Collega anche questa: Claude").click();
+    await expect(aiState(page, "Claude")).toHaveText("Installazione in corso");
+    await button(aiRow(page, "ChatGPT"), "Accedi a ChatGPT").click();
+    held.clear("install.hold");
+    await expect(aiState(page, "Claude")).toHaveText("Non installato", { timeout: 30000 });
+    await expect(aiState(page, "ChatGPT")).toHaveText("Accesso in corso");
+
     // The install fails, and the student follows the hint: the vendor's page, then back here.
+    held.set("install.hold");
+    await button(steps(page, "Claude"), "Riprova").click();
+    await button(steps(page, "Claude"), "Annulla").click();
+    held.set("install.fail");
     held.clear("install.hold");
     await button(aiRow(page, "Claude"), "Collega anche questa: Claude").click();
-    await expect(aiState(page, "Claude")).toHaveText("Non installato");
+    await expect(steps(page, "Claude").getByRole("alert")).toHaveText("L'installazione di Claude non è riuscita.");
     held.installByHand();
     // Coming back to the window reads the tools again.
     await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
     await expect(steps(page, "Claude").getByText("Claude è installato")).toBeVisible({ timeout: 40000 });
     await expect(steps(page, "Claude").getByRole("alert")).toHaveCount(0);
-    await expect(button(steps(page, "Claude"), "Accedi con Claude")).toBeVisible();
+
+    // A code typed for a sign-in the student left is not in the field of the next one.
+    held.set("sign-in.hold");
+    await clickSettled(page, aiRow(page, "Claude").getByRole("button", { name: /^Accedi (con|a) Claude$/ }));
+    const code = steps(page, "Claude").getByRole("textbox", { name: "Codice di accesso" });
+    await code.fill("vecchio");
+    await button(aiRow(page, "ChatGPT"), "Accedi a ChatGPT").click();
+    await button(aiRow(page, "Claude"), "Accedi a Claude").click();
+    await expect(code).toHaveValue("");
+
+    // Core restarts, and the sign-in is gone with it: the code can't be sent, and the step says so and can be tried again.
+    await code.fill("nuovo");
+    await app.evaluate(({ app }) => {
+      const core = app.getAppMetrics().find((metric) => metric.name === "pyxis-core");
+      process.kill(core!.pid);
+    });
+    await button(steps(page, "Claude"), "Invia").click();
+    await expect(steps(page, "Claude").getByRole("alert")).toHaveText("Accesso non completato.", { timeout: 15000 });
+    await expect(button(steps(page, "Claude"), "Riprova")).toBeVisible();
   } finally {
     await app.close();
     removeTestFolder(userData);
