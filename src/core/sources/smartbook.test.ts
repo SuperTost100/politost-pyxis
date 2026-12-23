@@ -124,6 +124,16 @@ describe("importSmartbook", () => {
     }
   });
 
+  it("stores no box numbers for a paragraph with more boxes than a book has", () => {
+    const boxes = (count: number) => {
+      const chapter = `## p1 | Riquadri\n${Array.from({ length: count }, (_, index) => `:::remark{id="1.${index + 1}"}\nTesto.\n:::`).join("\n\n")}\n`;
+      const book = { id: "many", title: "Many", access: "public", specVersion: "1.3", chapters: [{ id: "c1", number: 1, title: "Uno", file: "01.md" }] };
+      return parseSmartbook(pack({ "smartbook.json": JSON.stringify(book), "chapters/01.md": chapter })).paragraphs[0]!.boxes?.length;
+    };
+    expect(boxes(100)).toBe(100);
+    expect(boxes(101)).toBeUndefined();
+  });
+
   it("replaces a {{formula:N}} mention with the formula, in any chapter and in exercises, and keeps one the book lacks", () => {
     const db = openDatabase(":memory:");
     importSmartbook(

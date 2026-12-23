@@ -46,6 +46,9 @@ export type ImportedSmartbook = {
   exercises: number;
 };
 
+/** Each passage of a paragraph repeats its boxes' names, so a made-up paragraph with thousands of boxes stores none. */
+const MAX_LABELS = 100;
+
 export type ParsedSmartbook = {
   config: SmartbookConfig;
   paragraphs: Array<{
@@ -105,7 +108,7 @@ export function parseSmartbook(bytes: Uint8Array): ParsedSmartbook {
             chapter: chapter.number,
             paragraph: paragraph.id,
             title: paragraph.title,
-            ...(boxes.some((label) => /\d$/.test(label)) ? { boxes } : {}),
+            ...(boxes.length <= MAX_LABELS && boxes.some((label) => /\d$/.test(label)) ? { boxes } : {}),
             section: `${chapter.number}. ${chapter.title}`,
           });
         }

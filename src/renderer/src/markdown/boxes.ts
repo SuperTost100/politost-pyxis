@@ -42,8 +42,9 @@ function box(quote: HastNode): HastNode | null {
   const words = rest.filter((node) => !isMark(node)).map(textOf).join("").trim();
   // Words after a name without its colon belong to a sentence: "**Teorema** è una parola greca".
   if (words && !known.titled) return null;
-  // A title is a line of its own above the text. A sentence that starts on the name's line is the text itself.
-  const title = !words || (body.length > 0 && !/[.:;,]$/.test(words));
+  // A title is a line of its own above the text. A sentence that starts on the name's line is the text itself, but not
+  // after a number, which only the reader writes and always from the book's own title.
+  const title = !words || (body.length > 0 && (/\d$/.test(known.name) || !/[.:;,]$/.test(words)));
   const name = element("strong", ["px-box-name"], [{ type: "text", value: known.name }]);
   const head = element(
     "header",

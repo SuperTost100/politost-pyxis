@@ -44,6 +44,8 @@ describe("a book's boxes, drawn", () => {
   it("have name, number and title on the first line, and the text apart from it", () => {
     const html = book(':::definition{id="2.1" title="Limite finito di $f$"}\nSi dice che **tende a** $\\ell$.\n:::');
     expect(html).toMatch(/<strong class="px-box-name">Definizione 2\.1<\/strong> <span class="px-box-title">Limite finito di <span class="katex">/);
+    // A numbered box comes from the book, so its line is the title even when it ends like a sentence.
+    expect(book(':::example{id="1.1" title="Attenzione."}\nTesto.\n:::')).toContain(head("Esempio 1.1", "Attenzione."));
     expect(html).toMatch(/<\/header>\s*<div class="px-box-body"><p>Si dice che <strong>tende a<\/strong> /);
   });
 
