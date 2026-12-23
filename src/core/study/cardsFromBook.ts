@@ -9,9 +9,12 @@ import type { Runner } from "../jobs/runner";
 import { aboutPlan } from "./jobAbout";
 import { putSetting } from "../settings";
 import { requireTopic } from "./openLesson";
+import { snappingPassageIds } from "./passageIds";
 
 const TEMPLATE = "cards.generate";
-const BATCH = 5;
+/** Passages per call. The first call of each worker takes fewer, so the first cards show sooner. */
+const BATCH = 10;
+const FIRST_BATCH = 4;
 const ACTIVE = "('queued', 'running', 'interrupted')";
 
 type Params = { planId: string; topicId: string; selection?: ReturnType<typeof selectionFor> };
@@ -119,6 +122,29 @@ export function cardIssues(
   )
     issues.push(`The front must not be the start of the back or the ${sourceName}`);
   return issues;
+}
+
+/**
+ * Fronts the topic's cards have already, sent with each batch so a fact stated twice in the chapter gets one card. An
+ * old prefix card nobody studied or edited is left out: `saveBatch` replaces it, so it covers nothing.
+ */
+const EXISTING_MAX = 30;
+const EXISTING_CHARS = 80;
+
+function topicFronts(db: Database.Database, { planId, topicId }: Params): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT front FROM cards WHERE plan_id = ? AND topic_id = ? AND removed = 0
+           AND NOT (prompt_template IS NULL AND seed_key IS NOT NULL AND grounding = 'sources'
+             AND NOT EXISTS (SELECT 1 FROM card_reviews cr WHERE cr.card_id = cards.id)
+             AND EXISTS (SELECT 1 FROM passages p WHERE p.id = cards.passage_id
+               AND TRIM(cards.back) = TRIM(substr(p.text, 1, 600), char(9, 10, 13, 32))))
+         ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+      )
+      .pluck()
+      .all(planId, topicId, EXISTING_MAX) as string[]
+  ).map((front) => front.slice(0, EXISTING_CHARS));
 }
 
 /** Passages that no generated card (kept, edited or deleted) points to yet, and that a build has not skipped. */
@@ -241,7 +267,8 @@ function saveBatch(
 const PARALLEL_CALLS = 2;
 
 /**
- * Writes cards for the topic's passages that have none yet, five passages per model call and two calls at a time. Each
+ * Writes cards for the topic's passages that have none yet, ten passages per model call (four in each worker's first)
+ * and two calls at a time. Each
  * batch is stored as its call returns, so the page can show its cards before the rest arrive; `onProgress` gets the
  * share of passages done after each batch.
  */
@@ -267,18 +294,21 @@ export async function generateTopicCards(
   async function worker() {
     // A failed call stops the other worker from starting a new batch; the batch it already has out is still stored.
     while (!signal?.aborted && !failed) {
-      const batch = pendingPassages(db, input, attempted, BATCH);
+      const batch = pendingPassages(db, input, attempted, attempted.size < FIRST_BATCH * PARALLEL_CALLS ? FIRST_BATCH : BATCH);
       if (!batch.length) return;
       for (const row of batch) attempted.add(row.id);
       const schema = batchSchema(batch);
       try {
         const result = await generate({
           selection,
-          run,
+          // Cards restate what the passages say and code checks each one: where the model file says so, at low effort.
+          lowEffort: "cards",
+          run: snappingPassageIds(run, batch.map((row) => row.id)),
           signal,
           schema,
           system,
           prompt: JSON.stringify({
+            existing: topicFronts(db, input),
             passages: batch.map((row) => ({
               id: row.id,
               text: row.text.slice(0, 1500),

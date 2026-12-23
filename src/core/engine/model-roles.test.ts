@@ -304,13 +304,16 @@ describe("a tool only runs its maker's models", () => {
 });
 
 describe("the calls that run at the lowest effort, as data", () => {
-  it("gives the outline and a lesson's parts to every tool and the quiz to Antigravity, as the shipped file says", () => {
+  it("gives the outline and a lesson's parts to every tool, the quiz to Antigravity and the flashcards to Claude, as the shipped file says", () => {
     for (const tool of ["claude", "codex", "antigravity", "anthropic-api", "openai-api", "ollama"])
       for (const call of ["outline", "part"]) expect(lowEffortOn(tool, call), `${tool} ${call}`).toBe(true);
     expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "part", "quiz"]);
     expect(lowEffortOn("antigravity", "quiz")).toBe(true);
     for (const tool of ["claude", "codex", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "quiz")).toBe(false);
     expect(lowEffortOn("antigravity", "chat")).toBe(false);
+    // Measured on Claude Sonnet 5.5 only: the other tools keep their flashcard calls at the task's level.
+    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "part", "cards"]);
+    for (const tool of ["codex", "antigravity", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "cards"), tool).toBe(false);
   });
 
   it("follows a newer copy of the file, with no change to the code", () => {
