@@ -15,8 +15,7 @@ const MAX_CARDS = 8;
 const TEXT_MAX = 6000;
 /** Source passages sent along so a card can name where its fact comes from. */
 const PASSAGES_MAX = 4;
-/** Enough of a passage to tell which one states a card's fact; the text itself is what the cards are written from. */
-const PASSAGE_CHARS = 400;
+const PASSAGE_CHARS = 600;
 
 export type CardPlaces = {
   /** Every subject, in the student's order. */

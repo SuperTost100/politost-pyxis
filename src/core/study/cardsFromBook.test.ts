@@ -176,6 +176,19 @@ describe("generated topic cards", () => {
     expect(removed(oldStudied)).toBe(0);
   });
 
+  it("does not list a prefix card it is about to replace among the cards the topic has", async () => {
+    const db = fixture();
+    seedCards(db, { planId: "plan", topicId: "topic", pairs: [{ front: "What is velocity?", back: passages[0][1], passageId: "p1" }] });
+    const prompts: string[] = [];
+    const { run } = counting();
+    await generateTopicCards(db, { planId: "plan", topicId: "topic" }, async (input) => {
+      prompts.push(input.prompt);
+      return run!(input);
+    });
+    expect((JSON.parse(prompts[0]!) as { existing: string[] }).existing).toEqual([]);
+    db.close();
+  });
+
   it("never turns an exercise into a card", async () => {
     const db = fixture();
     db.prepare(
