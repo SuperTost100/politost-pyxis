@@ -340,14 +340,28 @@ select.px-ctl-field.is-pinned {
     flex-wrap: wrap;
   }
   .engines-tool > .px-ctl-text {
-    flex-basis: calc(100% - 96px);
+    flex-basis: 100%;
   }
   .engines-tool-state {
     white-space: normal;
   }
-  /* Past the grip (20px), the place (16px) and the gaps after them. */
-  .engines-tool:has(> .engines-tool-n) > .engines-tool-state {
-    margin-left: 60px;
+  /* Past the grip (20px) and the gap after it. */
+  .engines-tool:has(> .engines-grip) {
+    & > .px-ctl-text {
+      flex-basis: calc(100% - 32px);
+    }
+    & > .engines-tool-state {
+      margin-left: 32px;
+    }
+  }
+  /* Past the place (16px) and its gap too. */
+  .engines-tool:has(> .engines-tool-n) {
+    & > .px-ctl-text {
+      flex-basis: calc(100% - 60px);
+    }
+    & > .engines-tool-state {
+      margin-left: 60px;
+    }
   }
   .engines-tool > .engines-tool-state + * {
     margin-left: auto;

@@ -830,6 +830,21 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
       await saveShot(page, `maps-opening/big-${where}.png`);
     }
 
+    // A map nobody has moved follows the window: made smaller, it is still whole and centred.
+    await open("small");
+    await page.setViewportSize({ width: 640, height: 640 });
+    await expect
+      .poll(async () => {
+        const canvas = (await page.locator(".px-map-canvas").boundingBox())!;
+        const boxes = await conceptBoxes(page);
+        const middle = (Math.min(...boxes.map((box) => box.x)) + Math.max(...boxes.map((box) => box.x + box.w))) / 2;
+        return Math.abs(middle - (canvas.x + canvas.width / 2));
+      })
+      .toBeLessThan(2);
+    expect(await outOfSight(page)).toEqual([]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open("big");
+
     // Opening one branch leaves the others closed.
     await fold("a1").click();
     await expect(fold("a1")).toHaveAttribute("aria-expanded", "true");
