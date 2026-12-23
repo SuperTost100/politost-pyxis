@@ -123,7 +123,8 @@ describe.skipIf(!live)("chat evaluation, live", () => {
       throw new Error("PYXIS_EVAL_CASES, PYXIS_EVAL_MATERIALS, PYXIS_EVAL_ENGINE and PYXIS_EVAL_OUT are required");
     const [provider, model, effort] = engine.split("/");
     if (!provider || !model) throw new Error("PYXIS_EVAL_ENGINE is provider/model/effort");
-    const solver = process.env["PYXIS_EVAL_SOLVER"] ?? `${provider}/claude-opus-5-5/high`;
+    // The stronger model is always one of the tool that answers the chat, so only Claude has a default here.
+    const solver = process.env["PYXIS_EVAL_SOLVER"] ?? (provider === "claude" ? "claude/claude-opus-5-5/high" : "off");
     const only = (process.env["PYXIS_EVAL_ONLY"] ?? "").split(",").filter(Boolean);
     const cases = (JSON.parse(readFileSync(casesPath, "utf8")) as Case[]).filter(
       (item) => only.length === 0 || only.includes(item.id),
@@ -136,7 +137,8 @@ describe.skipIf(!live)("chat evaluation, live", () => {
     try {
       for (const item of cases) {
         const file = join(out, `${item.id}.json`);
-        if (existsSync(file) || stopped) continue;
+        // A case that failed in an earlier run is asked again.
+        if (stopped || (existsSync(file) && !(JSON.parse(readFileSync(file, "utf8")) as { error: string | null }).error)) continue;
         const meta = JSON.parse(readFileSync(join(materials, item.material, "meta.json"), "utf8")) as Meta;
         const source = readFileSync(join(materials, item.material, "source.md"), "utf8");
         const db = openDatabase(":memory:");
@@ -184,10 +186,13 @@ describe.skipIf(!live)("chat evaluation, live", () => {
                 },
               });
               chatId = result.chatId;
+              if (!result.message || result.message.stopped) throw new Error("the turn ended without a whole reply");
               const replyMs = Date.now() - started;
               // The math check runs after the reply is saved; it is waited for here so its call counts with this turn.
               await settleChecks();
               const calls = rec.state.calls.slice(before);
+              // The stronger model and the math check keep their failures to themselves, and a quota one ends the run.
+              if (isLimit(calls.map((call) => call.error ?? "").join(" "), rec.state.limit)) throw new Error("usage limit in a helper call");
               const stored = readChat(db, chatId).at(-1);
               turns.push({
                 question,
