@@ -165,6 +165,7 @@ export function registerWrongQuestionJobs(
             grade: answer,
           }));
           snapshot.config.count = kept.length + 1;
+          snapshot.wholeTopic = true;
           await generateQuiz(snapshot, run, ctx.signal);
           ctx.signal.throwIfAborted();
           const written = snapshot.questions.at(-1)!;

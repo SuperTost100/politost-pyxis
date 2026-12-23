@@ -166,6 +166,8 @@ export type QuizSnapshot = {
   rejected?: string[];
   /** What every question is about, in the student's words (`QuizInput.focus`). */
   focus?: string;
+  /** Every call reads all the passages: the questions already there are on other topics, so they tell no share. */
+  wholeTopic?: boolean;
   provenance?: { provider: string; model: string };
 };
 
@@ -341,7 +343,6 @@ export async function generateQuiz(
   // The model sees each passage under a short label (P1, P2...) and cites it so: a 36-character id repeated in every
   // question was about a fourteenth of a quiz's output tokens. A reply that cites a real id is accepted too.
   const labels = passageLabels(passages);
-  const known = new Set([...labels.keys(), ...passages.map((row) => row.id)]);
   let firstCall = true;
   // A blank whose answer stands in its stem is left out and asked for again in the next call: a repair would rewrite the
   // whole batch for one question. After GIVEAWAY_DROPS such blanks the quiz keeps them, so a stubborn model still ends.
@@ -369,6 +370,15 @@ export async function generateQuiz(
       kindCounts.set(kind, kindCounts.get(kind)! + 1);
       return kind;
     });
+    const sent = batchPassages(
+      passages.map((row, i) => ({ id: `P${i + 1}`, text: row.text.slice(0, 1000) })),
+      questions.length,
+      batchCount,
+      config.count,
+      Boolean(snapshot.focus || snapshot.wholeTopic),
+    );
+    // Only what this call was sent can be cited, by its label or its real id.
+    const known = new Set(sent.flatMap((row) => [row.id, labels.get(row.id)!]));
     const schema = z
       .object({ questions: z.array(questionSchema).length(batchCount) })
       .superRefine((batch, ctx) => {
@@ -377,7 +387,8 @@ export async function generateQuiz(
             (stem) => stem.trim().toLowerCase(),
           ),
         );
-        batch.questions.forEach((question, i) => {
+        // Checked as the student will see them, with no passage marks.
+        batch.questions.map(withoutPassageMarks).forEach((question, i) => {
           if (!config.types.includes(question.kind))
             ctx.addIssue({
               code: "custom",
@@ -437,13 +448,8 @@ export async function generateQuiz(
               message: "Matching labels must be distinct",
               path: ["questions", i],
             });
-          // Two left items with the same right item can be swapped, so a student who swaps them is marked wrong. A remark
-          // in brackets after the item ("0 (also annihilated)") does not make it a different item.
-          if (
-            question.kind === "matching" &&
-            new Set(question.pairs.map((pair) => foldText(pair[1]!).replace(/\s+\([^()]*\)/g, "").trim())).size !==
-              question.pairs.length
-          )
+          // Two left items with the same right item can be swapped, so a student who swaps them is marked wrong.
+          if (question.kind === "matching" && sameItem(question.pairs.map((pair) => pair[1]!)))
             ctx.addIssue({
               code: "custom",
               message: "Each right item must fit exactly one left item: two pairs have the same right item",
@@ -489,13 +495,7 @@ export async function generateQuiz(
         count: batchCount,
         types: config.types,
         questionKinds,
-        passages: batchPassages(
-          passages.map((row, i) => ({ id: `P${i + 1}`, text: row.text.slice(0, 1000) })),
-          questions.length,
-          batchCount,
-          config.count,
-          Boolean(snapshot.focus),
-        ),
+        passages: sent,
         previousQuestions: questions.map((question) => question.stem),
         ...(snapshot.rejected?.length
           ? { rejectedQuestions: snapshot.rejected }
@@ -620,6 +620,16 @@ export function batchPassages<T>(passages: T[], asked: number, size: number, cou
     if (end - start < least && end < passages.length) end += 1;
   }
   return passages.slice(start, end);
+}
+
+/**
+ * Whether two of the items are one: written alike, or one is the other with a remark in brackets ("0" and "0 (also
+ * annihilated)"). Two items that differ only in their brackets, "present (indicative)" and "present (subjunctive)", are two.
+ */
+function sameItem(items: string[]): boolean {
+  const folded = items.map((item) => foldText(item).trim());
+  const bare = folded.map((item) => item.replace(/\s+\([^()]*\)/g, "").trim());
+  return folded.some((item, i) => folded.some((other, j) => i !== j && (item === other || item === bare[j])));
 }
 
 /** The short labels a model sees passages under, P1 for the first, mapped to the passages' ids. */

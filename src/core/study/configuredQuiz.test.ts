@@ -689,6 +689,67 @@ it("asks again when two matching pairs have the same right item", async () => {
     reply({ questions: [(calls++, matching(["$f(x)$", "$f(y)$", "watt"]))] }),
   );
   expect(calls).toBe(1);
+  // Two remarks that tell two items apart are part of them.
+  calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["matching"] }, async () =>
+    reply({ questions: [(calls++, matching(["present (indicative)", "present (subjunctive)", "watt"]))] }),
+  );
+  expect(calls).toBe(1);
+  db.close();
+});
+
+it("accepts a citation only of a passage the batch was sent, and sends a replacement the whole topic", async () => {
+  const db = fixture();
+  const snapshot = () => ({
+    ...prepareQuiz(db, { planId: "plan", topicId: "topic", count: 10, types: ["tf"] }),
+    passages: Array.from({ length: 40 }, (_, i) => ({ id: `id-${i + 1}`, text: `Passage ${i + 1}` })),
+  });
+  const sent: string[][] = [];
+  let calls = 0;
+  const run: Parameters<typeof generateQuiz>[1] = async (input) => {
+    const data = JSON.parse(input.prompt.split("\n")[0]!) as { count: number; passages: Array<{ id: string }> };
+    sent.push(data.passages.map((row) => row.id));
+    // The first reply cites a passage of the topic that this batch was not sent.
+    const cited = calls++ === 0 ? "P40" : data.passages[0]!.id;
+    return reply({
+      questions: Array.from({ length: data.count }, (_, i) => ({
+        kind: "tf",
+        stem: `Claim ${calls}-${i}`,
+        explanation: "Because.",
+        correct: true,
+        passageIds: [cited],
+      })),
+    });
+  };
+  const quiz = snapshot();
+  await generateQuiz(quiz, run, undefined, undefined, 5);
+  expect(sent[0]).not.toContain("P40");
+  expect(quiz.questions).toHaveLength(10);
+  expect(calls).toBe(3);
+  expect(quiz.questions[0]!.sourceIds).toEqual(["id-1"]);
+  // A diagnostic's replacement stands after questions on other topics: they say nothing of what this topic has covered.
+  sent.length = 0;
+  const replacement = { ...snapshot(), questions: quiz.questions.slice(0, 9), wholeTopic: true };
+  await generateQuiz(replacement, run);
+  expect(sent[0]).toHaveLength(40);
+  db.close();
+});
+
+it("asks again when two options are the same once their passage marks are gone", async () => {
+  const mcq = (options: string[]) => ({
+    kind: "mcq",
+    stem: "Which quantity is a vector?",
+    explanation: "Velocity has a direction.",
+    options,
+    correct: 0,
+    passageIds: ["p"],
+  });
+  const db = fixture();
+  let calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["mcq"] }, async () =>
+    reply({ questions: [calls++ === 0 ? mcq(["Velocity [P1]", "Velocity [P2]", "Mass", "Time"]) : mcq(["Velocity", "Speed", "Mass", "Time"])] }),
+  );
+  expect(calls).toBe(2);
   db.close();
 });
 
