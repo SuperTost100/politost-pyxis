@@ -298,7 +298,10 @@ export async function generateQuiz(
 ) {
   const { config, questions, passages, selection } = snapshot;
   const plan = { language: snapshot.language };
-  const known = new Set(passages.map((row) => row.id));
+  // The model sees each passage under a short label (P1, P2...) and cites it so: a 36-character id repeated in every
+  // question was about a fourteenth of a quiz's output tokens. A reply that cites a real id is accepted too.
+  const labels = passageLabels(passages);
+  const known = new Set([...labels.keys(), ...passages.map((row) => row.id)]);
   let firstCall = true;
   while (questions.length < config.count) {
     // Batches split the rest evenly: ten in batches of four are four, three and three. The first call of a split build
@@ -437,11 +440,12 @@ export async function generateQuiz(
         count: batchCount,
         types: config.types,
         questionKinds,
-        passages: batchPassages(passages, questions.length, batchCount, config.count, Boolean(snapshot.focus)).map(
-          (row) => ({
-            id: row.id,
-            text: row.text.slice(0, 1000),
-          }),
+        passages: batchPassages(
+          passages.map((row, i) => ({ id: `P${i + 1}`, text: row.text.slice(0, 1000) })),
+          questions.length,
+          batchCount,
+          config.count,
+          Boolean(snapshot.focus),
         ),
         previousQuestions: questions.map((question) => question.stem),
         ...(snapshot.rejected?.length
@@ -451,7 +455,8 @@ export async function generateQuiz(
       }),
     });
     snapshot.provenance = { provider: result.provider, model: result.model };
-    for (const row of (result.data as z.infer<typeof schema>).questions) {
+    for (const reply of (result.data as z.infer<typeof schema>).questions) {
+      const row = { ...reply, passageIds: reply.passageIds.map((id) => labels.get(id) ?? id) };
       const base = {
         id: uuidv7(),
         generatedBy: { provider: result.provider, model: result.model },
@@ -556,6 +561,11 @@ export function batchPassages<T>(passages: T[], asked: number, size: number, cou
     if (end - start < least && end < passages.length) end += 1;
   }
   return passages.slice(start, end);
+}
+
+/** The short labels a model sees passages under, P1 for the first, mapped to the passages' ids. */
+export function passageLabels(passages: Array<{ id: string }>): Map<string, string> {
+  return new Map(passages.map((row, i) => [`P${i + 1}`, row.id]));
 }
 
 /** A copy in random order, so an option's position says nothing about the answer. */

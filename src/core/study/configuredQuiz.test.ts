@@ -393,9 +393,9 @@ describe("configured quizzes", () => {
     const seen: string[][] = [];
     const run: GenerateInput["run"] = async (input) => {
       const content = JSON.parse(input.prompt) as {
-        passages: Array<{ id: string }>;
+        passages: Array<{ id: string; text: string }>;
       };
-      seen.push(content.passages.map((row) => row.id));
+      seen.push(content.passages.map((row) => row.text));
       return reply({
         questions: Array.from({ length: 10 }, (_, i) => ({
           kind: "tf",
@@ -413,13 +413,15 @@ describe("configured quizzes", () => {
       { ...base, scope: "page", sourceId: "src", page: 3 },
       run,
     );
-    expect(seen[0]).toEqual(["p", "p3"]);
-    expect(seen[1]).toEqual(["p3"]);
+    expect(seen[0]).toEqual(["Velocity is displacement per time.", "Page three text."]);
+    expect(seen[1]).toEqual(["Page three text."]);
     // Plan and page quizzes belong to no single topic and keep their scope.
     const rows = db
       .prepare("SELECT topic_id, body_json FROM items ORDER BY created_at")
       .all() as Array<{ topic_id: string | null; body_json: string }>;
     expect(rows.map((row) => row.topic_id)).toEqual([null, null]);
+    // The model cites passages by the label it saw (P1), and the quiz keeps the passage's own id.
+    expect(rows.map((row) => JSON.parse(row.body_json).questions[0].sourceIds)).toEqual([["p"], ["p3"]]);
     expect(
       rows.map((row) => JSON.parse(row.body_json).config.scope).sort(),
     ).toEqual(["page", "plan"]);
@@ -642,8 +644,8 @@ it("marks a quiz written without the plan's sources as general knowledge", async
 
 it.each([
   ["antigravity", "low"],
-  // The model file gives the lowest effort for a quiz to Antigravity only: the other tools keep the lesson's level.
-  ["claude", "medium"],
+  // The model file gives the lowest effort for a quiz to Antigravity and Claude: Codex keeps the lesson's level.
+  ["claude", "low"],
   ["codex", "medium"],
 ])("writes every batch on %s at effort %s", async (provider, expected) => {
   rememberModels(provider, [{ id: "model-A", efforts: [{ id: "low" }, { id: "medium" }] }]);

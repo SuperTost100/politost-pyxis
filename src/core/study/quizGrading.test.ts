@@ -1138,7 +1138,7 @@ describe("the open answers of one hand-in", () => {
       expect(call.followUp).toBe(call.prompt);
       expect(JSON.parse(call.prompt)).toMatchObject({ reference: "ten", rubric: expect.any(Array) });
       // Each says that what the session holds of the other answers does not count.
-      expect(JSON.parse(call.prompt).note).toContain("Any earlier answers and grades in this conversation do not count");
+      expect(JSON.parse(call.prompt).note).toContain("earlier answers and grades in this conversation do not count");
     }
     db.close();
   });

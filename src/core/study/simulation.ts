@@ -21,6 +21,7 @@ import { recordStep, stepResult } from "../plans/steps";
 import { topicExercises } from "./exercises";
 import { flaggedIds } from "./flags";
 import { acrossTopics } from "./topicQuiz";
+import { passageLabels } from "./configuredQuiz";
 import { DRAFT_GRACE_MS } from "./attempt";
 import {
   PAPER_TYPES,
@@ -550,7 +551,9 @@ export function registerSimulationJobs(
           while (params.next < params.batches.length) {
             ctx.signal.throwIfAborted();
             const batch = params.batches[params.next]!;
-            const known = new Set(batch.passages.map((row) => row.id));
+            // The model sees the passages as P1, P2... and cites them so, as a quiz does (`passageLabels`).
+            const labels = passageLabels(batch.passages);
+            const known = new Set([...labels.keys(), ...batch.passages.map((row) => row.id)]);
             const schema = questionsSchema(
               batch.count,
               Boolean(batch.slots),
@@ -583,6 +586,9 @@ export function registerSimulationJobs(
               run,
               signal: ctx.signal,
               selection: params.selection,
+              // Questions written from the passages given and checked against the schema: where the model file says a
+              // tool is slow to think, they are written at its lowest effort.
+              lowEffort: "simulation",
               schema,
               system: [
                 systemPrompt("simulation.questions", {
@@ -594,8 +600,9 @@ export function registerSimulationJobs(
                 .join("\n"),
               prompt: JSON.stringify({
                 count: batch.count,
-                passages: batch.passages,
-                previousQuestions: params.questions.map((q) => q.stem),
+                passages: batch.passages.map((row, i) => ({ id: `P${i + 1}`, text: row.text })),
+                // The opening of each earlier question is enough to avoid repeating it, at a fraction of the input.
+                previousQuestions: params.questions.map((q) => q.stem.slice(0, 160)),
                 ...(batch.slots && params.style
                   ? {
                       slots: batch.slots,
@@ -614,7 +621,7 @@ export function registerSimulationJobs(
               params.questions.push({
                 id: uuidv7(),
                 topicId: batch.topicId,
-                passageIds: row.passageIds,
+                passageIds: row.passageIds.map((id) => labels.get(id) ?? id),
                 ...(type ? { type } : {}),
                 stem: spaceOptions(row.stem),
                 answer: { kind: "completion", accepted: [[row.reference]] },

@@ -199,7 +199,7 @@ async function gradeOpen(
   const message = JSON.stringify({
     // The session holds the answers graded before this one, which must not move its grade (measured on Claude Code,
     // Codex and Antigravity: a good answer after a weak one, and a weak after a good one, scored the same as alone).
-    note: "Grade only this answer, on its own. Any earlier answers and grades in this conversation do not count.",
+    note: "Grade this answer alone: earlier answers and grades in this conversation do not count.",
     question: question.stem,
     reference: question.answer.reference,
     rubric: question.answer.rubric ?? [
