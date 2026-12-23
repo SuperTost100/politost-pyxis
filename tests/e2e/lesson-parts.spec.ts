@@ -963,9 +963,11 @@ test("a lesson part receives numbered passages and pointing at a source tints th
     "",
     partText("Intorni").split("\n").slice(12).join("\n"),
   ].join("\n");
+  // The passages after the cited ones make further parts: "Continua" names the next one by its long title.
+  const further = passages.slice(2).map((passage) => ({ ...passage, section: "La capacità termica e il calore specifico" }));
   const { page, prompts, close } = await start(
     [{ markdown: citedPart }],
-    [{ id: "t-cited", title: "Distanza in Rn", passages: citedPassages }],
+    [{ id: "t-cited", title: "Distanza in Rn", passages: [...citedPassages, ...further] }],
   );
   try {
     await open(page, "t-cited");
@@ -1000,6 +1002,20 @@ test("a lesson part receives numbered passages and pointing at a source tints th
         "Distanza nel piano",
         "La distanza euclidea fra due punti usa la radice della somma dei quadrati",
       ]);
+
+    // The source opened beside the lesson leaves the part a narrow column: the buttons at its end stay in their card.
+    await p15.click();
+    await expect(page.locator(".source-viewer-head")).toBeVisible();
+    await animationsSettled(page);
+    const foot = page.locator(".px-part-foot");
+    await foot.scrollIntoViewIfNeeded();
+    await saveShot(page, "lesson-parts/foot-beside-source.png");
+    expect(
+      await foot.evaluate((card) => {
+        const right = card.getBoundingClientRect().right;
+        return [...card.querySelectorAll("button")].filter((button) => button.getBoundingClientRect().right > right).map((button) => button.textContent);
+      }),
+    ).toEqual([]);
   } finally {
     await close();
   }

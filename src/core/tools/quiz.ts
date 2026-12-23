@@ -6,11 +6,11 @@ import type { QuizResultView } from "../../shared/ipc";
 import { QUIZ_MAX_QUESTIONS, quizMinutes } from "../../shared/quiz";
 import { SCHEMA_VERSION } from "../db/migrate";
 import { activityOf } from "../jobs/activity";
-import { countedKinds, countsTotal, quizCounts, quizKinds } from "../study/configuredQuiz";
+import { countedKinds, countsTotal, filesNotStudied, quizCounts, quizKinds } from "../study/configuredQuiz";
 import { enqueueQuiz } from "../study/quizJobs";
 import { goOnWithJob, insertRows, jobRow, jobState, readRows, showJob, stopJob, toolRunner } from "./jobs";
 import { buildingExams, buildingText } from "./buildingExams";
-import { askForSubject, filedSubject, guessedNote, looseNames } from "./flashcards";
+import { askForFile, askForSubject, fileNames, filedSubject, guessedNote, looseNames } from "./flashcards";
 import type { FilePlace, Tool } from "./server";
 
 /** Characters of the topic the model names. */
@@ -224,6 +224,7 @@ export function quizTool(db: Database.Database): Tool {
           text: "This answer already created a quiz, and one answer may create one. Nothing more was created: tell the student they can ask for another quiz in their next message.",
         };
       const filed: FilePlace = turn.fileIn?.([args.topic]) ?? turn.place();
+      if (filed.unclear) return { declined: true, text: askForFile("the quiz", filed.unclear) };
       // Naming a subject would not help: the questions come from an exam's material, and this file is in no exam.
       if (!filed.planId && !filed.subject && filed.loose?.length)
         return {
@@ -234,8 +235,18 @@ export function quizTool(db: Database.Database): Tool {
         return { declined: true, text: askForSubject(db, "the quiz", filed.candidates) };
       const exam = quizExam(db, filed);
       if ("refused" in exam) return { declined: true, text: exam.refused };
+      const sourceIds = filed.files?.map((file) => file.id);
+      const missing = filesNotStudied(db, exam.planId, sourceIds ?? []);
+      if (missing.length > 0) {
+        const absent = filed.files!.filter((file) => missing.includes(file.id));
+        return {
+          declined: true,
+          text: `This chat is about ${fileNames(filed.files!)}, and the exam ${exam.title} does not study ${fileNames(absent)}. In Pyxis a quiz is written from an exam's material, so no quiz was created. Tell the student that they can add ${absent.length === 1 ? "that file" : "those files"} to that exam in Esami and then ask again, and offer to ask them a few questions here instead.`,
+        };
+      }
       turn.tally.quizzes = 1;
-      const topic = quizTopic(db, exam.planId, args.topic);
+      // A topic of the exam can hold other files too, so a quiz on the chat's file spans the exam within that file.
+      const topic = sourceIds?.length ? null : quizTopic(db, exam.planId, args.topic);
       const count = args.counts ? countsTotal(args.counts) : (args.questions ?? QUIZ_MAX_QUESTIONS);
       const title = topic?.exact ? topic.title : asTitle(args.topic);
       const resultId = db.transaction(() => {
@@ -247,6 +258,7 @@ export function quizTool(db: Database.Database): Tool {
           ...(args.kinds ? { types: args.kinds } : {}),
           ...(args.counts ? { counts: args.counts } : {}),
           title,
+          ...(sourceIds?.length ? { sourceIds } : {}),
           // An exam topic named exactly needs no words beside it; anything else tells the questions what to be about.
           ...(topic?.exact ? {} : { focus: args.topic }),
         });

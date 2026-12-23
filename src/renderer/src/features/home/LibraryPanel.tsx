@@ -705,7 +705,8 @@ export function LibraryPanel({
   const matching = sources.filter(
     (source) =>
       (filterType === "all" || source.fileKind === filterType) &&
-      titleMatches(source.title),
+      // A subject's name finds its files.
+      (titleMatches(source.title) || titleMatches(source.subject ?? "")),
   );
   // A hit whose source was removed since the search would open nothing.
   const hits = (passages.data ?? []).filter(

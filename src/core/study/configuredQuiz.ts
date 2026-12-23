@@ -13,6 +13,7 @@ import {
 } from "../engine/prompts";
 import { lowEffortOn } from "../engine/model-roles";
 import { selectionFor, strongestSelection } from "../engine/selection";
+import { spread } from "../maps/subject-sources";
 import { requireTopic } from "./openLesson";
 import { foldText } from "../../shared/fold-text";
 import { stripPassageRefsOutsideCode } from "../../shared/smart-text";
@@ -168,6 +169,8 @@ export type QuizInput = {
    * than the title of the topic their route opens.
    */
   title?: string;
+  /** The files a quiz across the exam is written from, for a quiz asked for in a chat about them. Absent, all of them. */
+  sourceIds?: string[];
 };
 export type QuizSnapshot = {
   config: z.infer<typeof quizConfig>;
@@ -191,6 +194,19 @@ export type QuizSnapshot = {
   wholeTopic?: boolean;
   provenance?: { provider: string; model: string };
 };
+
+/** Whether passage `p` is from one of the files bound twice as a JSON array, or from an exam's own copy of one. */
+const OF_FILES = `(p.source_id IN (SELECT value FROM json_each(?))
+  OR p.source_id IN (SELECT copy.id FROM sources copy JOIN sources file ON file.blob_sha = copy.blob_sha WHERE file.id IN (SELECT value FROM json_each(?))))`;
+
+/** Those of the files that no topic of the exam has a passage of. */
+export function filesNotStudied(db: Database.Database, planId: string, sourceIds: readonly string[]): string[] {
+  const studied = db.prepare(
+    `SELECT 1 FROM topics t JOIN topic_passages tp ON tp.topic_id = t.id JOIN passages p ON p.id = tp.passage_id
+      WHERE t.plan_id = ? AND t.archived_at IS NULL AND ${OF_FILES} LIMIT 1`,
+  );
+  return sourceIds.filter((id) => !studied.get(planId, JSON.stringify([id]), JSON.stringify([id])));
+}
 
 export function prepareQuiz(
   db: Database.Database,
@@ -231,6 +247,7 @@ export function prepareQuiz(
           grade: { kind: "open" as const, answer: "", reference: row.answer! },
         }))
     : [];
+  const files = input.sourceIds?.length ? JSON.stringify(input.sourceIds) : null;
   const allPassages = (
     config.scope === "topic"
       ? db
@@ -242,6 +259,7 @@ export function prepareQuiz(
           .prepare(
             `SELECT DISTINCT p.id, p.text, p.created_at FROM topics t JOIN topic_passages tp ON tp.topic_id = t.id JOIN passages p ON p.id = tp.passage_id
              WHERE t.plan_id = ? AND t.archived_at IS NULL AND (? = 'plan' OR (p.source_id = ? AND json_extract(p.locator_json, '$.page') = ?))
+               AND (? IS NULL OR ${OF_FILES})
              ORDER BY p.created_at, p.id`,
           )
           .all(
@@ -249,25 +267,30 @@ export function prepareQuiz(
             config.scope,
             config.sourceId ?? null,
             config.page ?? null,
+            files,
+            files,
+            files,
           )
   ) as Array<{ id: string; text: string }>;
   // A page quiz without that page's text would silently turn into general knowledge.
   if (config.scope === "page" && !allPassages.length)
     throw new Error("page-empty");
   // A quiz across the exam on one subject matter reads the passages that name it, when some do, rather than a sample of
-  // the whole exam that may hold none of them.
+  // the whole exam that may hold none of them. In a quiz on a file they may hold little text, such as its title and the
+  // line under it: the rest of the file then follows them, or every question would be about that line. It follows too when
+  // the focus is a name of the whole and something else ("Effetto Joule e temperatura").
+  let first: typeof allPassages = [];
+  let rest = allPassages;
   if (focus && config.scope === "plan") {
-    const named = mentioning(allPassages, focus);
-    if (named.length) allPassages.splice(0, allPassages.length, ...named);
+    const asked = withoutNames(focus, wholeNames(db, input.planId, input.sourceIds));
+    first = mentioning(allPassages, asked.words);
+    const chars = first.reduce((sum, passage) => sum + passage.text.length, 0);
+    const naming = new Set(first);
+    if (first.length) rest = asked.andWhole || (files && chars < THIN_CHARS) ? allPassages.filter((passage) => !naming.has(passage)) : [];
   }
-  const count = Math.min(80, allPassages.length);
-  const passages = Array.from(
-    { length: count },
-    (_, i) =>
-      allPassages[
-        Math.floor((i * (allPassages.length - 1)) / Math.max(1, count - 1))
-      ]!,
-  );
+  // The rest gets at least half the room, or all it needs when that is less.
+  first = spread(first, Math.max(PASSAGES / 2, PASSAGES - rest.length));
+  const passages = [...first, ...spread(rest, PASSAGES - first.length)];
   const passageTopics: Record<string, string> = {};
   const memberships = db
     .prepare(
@@ -301,6 +324,36 @@ export function prepareQuiz(
   };
 }
 
+/** Less text than about one full passage is too little to write a quiz on a file from. */
+const THIN_CHARS = 1_400;
+/** The most passages a quiz is written from. */
+const PASSAGES = 80;
+
+const wordsOf = (text: string) => foldText(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** The names that mean all of what a quiz is written from: its files' titles, or else the exam's, its subject's and its only file's. */
+function wholeNames(db: Database.Database, planId: string, sourceIds?: readonly string[]): string[] {
+  const titles = db.prepare("SELECT title FROM sources WHERE id IN (SELECT value FROM json_each(?))").pluck();
+  if (sourceIds?.length) return titles.all(JSON.stringify(sourceIds)) as string[];
+  const files = db.prepare("SELECT source_id FROM plan_sources WHERE plan_id = ? AND role = 'material'").pluck().all(planId) as string[];
+  const plan = db
+    .prepare("SELECT p.title, s.name FROM plans p LEFT JOIN subjects s ON s.id = p.subject_id WHERE p.id = ?")
+    .get(planId) as { title: string; name: string | null };
+  return [plan.title, plan.name ?? "", ...(files.length === 1 ? (titles.all(JSON.stringify(files)) as string[]) : [])];
+}
+
+/**
+ * `focus` without the names it says in full: "Conduzione elettrica" asks for the whole file of that name, not for its
+ * title. `andWhole` when an "and" joins such a name to the words left, which then asks for both.
+ */
+function withoutNames(focus: string, names: readonly string[]): { words: string; andWhole: boolean } {
+  const said = wordsOf(focus);
+  const whole = names.map(wordsOf).filter((name) => name.length > 0 && name.every((word) => said.includes(word)));
+  const left = said.filter((word) => !whole.some((name) => name.includes(word)));
+  const and = (word?: string) => word === "e" || word === "ed" || word === "and";
+  return { words: left.join(" "), andWhole: left.length < said.length && (and(left[0]) || and(left.at(-1))) };
+}
+
 /**
  * The engine that checks a quiz written by `writer`: the strongest one, when the model file says both tools run the check
  * at their lowest effort (`quiz-check`). A tool it does not name was not measured, and its quizzes go unchecked, as do
@@ -323,7 +376,7 @@ export function checkerFor(db: Database.Database, writer: QuizSnapshot["selectio
  * better once a quiz from the chat needs it.
  */
 function mentioning<T extends { text: string }>(passages: T[], focus: string): T[] {
-  const words = [...new Set(foldText(focus).split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 4))];
+  const words = [...new Set(wordsOf(focus).filter((word) => word.length >= 4))];
   if (!words.length) return [];
   return passages
     .map((passage, index) => {

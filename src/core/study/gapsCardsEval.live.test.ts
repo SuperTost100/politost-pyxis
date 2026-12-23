@@ -37,7 +37,9 @@ import { insertGap, assignAnswers } from "./gapRows";
  * an open gap, then the gap analysis job and the drill builder run on it. A case is
  * `{ id, questions: [{ kind: "mcq" | "tf" | "completion" | "open", stem, options?, correct?, reference?, explanation,
  * pick, score? }] }`. In `cards` mode the topic's deck is built, then ten cards are asked for the topic, then cards for
- * the middle of the chapter as pasted text. Every call's time and tokens go to stats.json, the outputs to outputs.json.
+ * the middle of the chapter as pasted text. With PYXIS_EVAL_FOCUS set (empty for none) it makes only PYXIS_EVAL_COUNT
+ * cards on that focus from the whole subject, as the new-flashcard form does, for a subject that already has the fronts
+ * listed in the JSON file PYXIS_EVAL_HAVE. Every call's time and tokens go to stats.json, the outputs to outputs.json.
  */
 const live = process.env["PYXIS_LIVE_GAPS_CARDS_EVAL"] === "1";
 
@@ -308,6 +310,16 @@ describe.skipIf(!live)("mistakes and flashcards evaluation, live", () => {
           results.push({ id: item.id, misconception: gap.misconception, severity: gap.severity, drill });
         }
         outputs["cases"] = results;
+      } else if (process.env["PYXIS_EVAL_FOCUS"] !== undefined) {
+        const focus = process.env["PYXIS_EVAL_FOCUS"] || undefined;
+        const count = Number(process.env["PYXIS_EVAL_COUNT"] ?? 15);
+        const have = process.env["PYXIS_EVAL_HAVE"];
+        const add = db.prepare("INSERT INTO cards (id, subject_id, front, back, created_at) VALUES (?, ?, ?, '…', 1)");
+        if (have) (JSON.parse(readFileSync(have, "utf8")) as string[]).forEach((front, i) => add.run(`have-${i}`, subjectId, front));
+        const subject = (await step("subject", () => proposeSubjectCards(db, { subjectId, focus, count }, rec.run))) as
+          | { cards: unknown[] }
+          | undefined;
+        outputs["subject"] = subject?.cards ?? null;
       } else {
         await step("deck", () => generateTopicCards(db, { planId, topicId }, rec.run));
         outputs["deck"] = db

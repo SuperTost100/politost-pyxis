@@ -1,11 +1,11 @@
 # Lesson evaluation pipeline
 
-These commands measure how well a text teaches a chapter: an exam written from the chapter, simulated students tested before and after reading each text, blind pairwise judging by three models, and audits with counts. The spec they follow is `/home/tost/.t3/scratch/2026-12-09-pyxis-teaching/eval/SPEC.md`.
+These commands measure how well a text teaches a chapter: an exam written from the chapter, simulated students tested before and after reading each text, blind pairwise judging by three models, and audits with counts. The spec they follow is `eval/SPEC.md` in the study folder.
 
-Every command reads and writes under the study folder, called `$S` below (`/home/tost/.t3/scratch/2026-12-09-pyxis-teaching`; set `PYXIS_EVAL_DIR` to use another). Run them from the repository root with Node 26:
+Every command reads and writes under the study folder, called `$S` below and set with `PYXIS_EVAL_DIR`, which has no default. Run them from the repository root with Node 26:
 
 ```sh
-export PATH=$HOME/.local/node/node-v26.12.1-linux-x64/bin:$PATH
+export PYXIS_EVAL_DIR=<study folder>
 E="npx tsx scripts/lesson-eval/eval.ts"
 ```
 

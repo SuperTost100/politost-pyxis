@@ -1148,8 +1148,10 @@ export function MapPage() {
   // A window that changes size opens the map again at that size, once it settles: whole if the student had opened it whole,
   // or else with the levels that now fit. One who has moved the view or folded a branch is left where they are.
   const refit = useRef(() => {});
+  const refitted = useRef<typeof graph>(undefined);
   refit.current = () => {
     if (shownMap !== activeId || foldedByHand.current || !viewUntouched()) return;
+    refitted.current = graph;
     if (opening.whole) fitMap();
     else showAll(false);
   };
@@ -1165,6 +1167,12 @@ export function MapPage() {
       window.removeEventListener("resize", resized);
     };
   }, []);
+  // Concepts may be wider in a wide window than in a narrow one (see MapPage.css), and one that was closed is measured
+  // only once it shows again. The view opened for the sizes known before, so it opens once more for the new ones. After
+  // an edit the view stays where it is.
+  useEffect(() => {
+    if (refitted.current && refitted.current === graph) refit.current();
+  }, [sizes]);
 
   async function commit(
     action: () => Promise<NonNullable<typeof graph>>,
