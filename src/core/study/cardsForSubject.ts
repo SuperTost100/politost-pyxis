@@ -7,6 +7,7 @@ import { planLanguage, systemPrompt } from "../engine/prompts";
 import { selectionFor } from "../engine/selection";
 import { spread, subjectPassages, subjectSourceIds, SUBJECT_MAP } from "../maps/subject-sources";
 import { interestsLine } from "../profile/context";
+import { latestDocument } from "../sources/documents";
 import { retrieveWithModel } from "../sources/retrieve";
 import { cardIssues, cardOf, faces, norm } from "./cardsFromBook";
 import { withSources, type ProposedCard } from "./cardsFromText";
@@ -114,7 +115,9 @@ export function fitPassages(rows: Passage[], ranked: boolean): Passage[] {
 /**
  * The passages a request is written from. A topic reads its own passages, a subject the sources a whole-subject map
  * reads. With a focus, the retrieval that grounds a chat answer ranks them by it, and a focus that matches nothing in the
- * material is refused rather than answered from general knowledge. Without one, they are taken evenly across the material.
+ * material is refused rather than answered from general knowledge. A short file it finds then comes whole, the best
+ * passages first: in one about heat conduction, "le formule della conduzione" also means the sections on fins and Biot,
+ * which don't have those words. Without a focus, they are taken evenly across the material.
  */
 async function passagesFor(
   db: Database.Database,
@@ -139,7 +142,7 @@ async function passagesFor(
     });
     const hits = found.hits.flatMap((hit) => (byId.has(hit.id) ? [byId.get(hit.id)!] : [])).slice(0, PASSAGES);
     if (!hits.length) throw new IpcError("cards-nothing-matched", "flashcards.new.errors.nothingMatched");
-    return fitPassages(hits, true);
+    return fitPassages(rows.length > PASSAGES ? hits : [...hits, ...rows.filter((row) => !hits.includes(row))], true);
   }
   const sourceIds = subjectSourceIds(db, input.subjectId);
   if (!sourceIds.length) throw new IpcError("cards-no-material", "flashcards.new.errors.noMaterial");
@@ -160,11 +163,20 @@ async function passagesFor(
         .all(JSON.stringify(sourceIds)) as Array<{ id: string; title: string }>
     ).map((row) => [row.id, row.title]),
   );
+  const ofSource = db.prepare(
+    `SELECT id, text, source_id AS sourceId, section_path AS sectionPath FROM passages p
+      WHERE source_id = ? AND document_id = ${latestDocument("p.source_id")} ORDER BY rowid LIMIT ${PASSAGES + 1}`,
+  );
+  const taken = new Set(found.hits.map((hit) => hit.id));
+  const rest = [...new Set(found.hits.map((hit) => hit.sourceId))].flatMap((id) => {
+    const rows = ofSource.all(id) as Array<{ id: string; text: string; sourceId: string; sectionPath: string | null }>;
+    return rows.length > PASSAGES ? [] : rows.filter((row) => !taken.has(row.id));
+  });
   return fitPassages(
-    found.hits.map((hit) => ({
-      id: hit.id,
-      text: hit.text,
-      section: [titles.get(hit.sourceId), hit.sectionPath].filter(Boolean).join(" › "),
+    [...found.hits, ...rest].slice(0, PASSAGES).map((row) => ({
+      id: row.id,
+      text: row.text,
+      section: [titles.get(row.sourceId), row.sectionPath].filter(Boolean).join(" › "),
     })),
     true,
   );

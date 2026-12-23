@@ -139,8 +139,8 @@ describe("proposeSubjectCards", () => {
     const request = seen[0]!.request;
     expect(request).toMatchObject({ subject: "Fisica 1", topic: "Cinematica", focus: "accelerazione", count: 5 });
     expect(request.avoid).toEqual(["Che cos'è la velocità?"]);
-    // The topic's passages that match the focus, not the other topic's.
-    expect(request.passages.map((passage) => passage.id)).toEqual(["p2"]);
+    // The topic's passages, the ones that match the focus first, and not the other topic's.
+    expect(request.passages.map((passage) => passage.id)).toEqual(["p2", "p1"]);
     expect(request.passages[0]!.section).toBe("Mazzoldi › Capitolo 1");
     expect(seen[0]!.system).toContain("Write flashcards for a student from the course passages of one subject");
     expect(result).toEqual({
@@ -186,6 +186,19 @@ describe("proposeSubjectCards", () => {
         subject_id: "phys",
       },
     ]);
+  });
+
+  it("reads a short file whole when the focus is in it, best passages first, and keeps to the matches in a long one", async () => {
+    const db = fixture();
+    const ids = async () => {
+      const { seen, run } = recorded([card("Forza?", "p3")]);
+      await proposeSubjectCards(db, { subjectId: "phys", focus: "le formule della dinamica", count: 15 }, run);
+      return seen[0]!.request.passages.map((passage) => passage.id);
+    };
+    expect(await ids()).toEqual(["p3", "p1", "p2"]);
+    const add = db.prepare("INSERT INTO passages(id,source_id,document_id,text,created_at) VALUES(?,'book','doc','Il calore passa dal corpo caldo al freddo.',9)");
+    for (let i = 0; i < 30; i++) add.run(`more-${i}`);
+    expect(await ids()).toEqual(["p3"]);
   });
 
   it("sends a passage whole, so a formula in its second half gets a card", async () => {
