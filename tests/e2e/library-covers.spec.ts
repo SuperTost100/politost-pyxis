@@ -128,10 +128,12 @@ test("Every file in the Library is drawn by its kind, a book by its subject's sy
   try {
     await page.setViewportSize({ width: 1280, height: 900 });
     await shelf(page, "Analisi Matematica 1").getByRole("button", { name: /^Mostra tutti/ }).click();
+    // Two subjects each hold an "Esercizi serie 3", so both covers say the file type under the title.
+    const nameOf = (title: string) => (title === "Esercizi serie 3" ? `${title} PDF` : title);
     for (const file of library()) {
       const subject = SUBJECTS.find((row) => row.id === file.subject)?.name;
       const item = subject
-        ? shelf(page, subject).locator(".px-cover", { has: page.getByRole("button", { name: file.title, exact: true }) })
+        ? shelf(page, subject).locator(".px-cover", { has: page.getByRole("button", { name: nameOf(file.title), exact: true }) })
         : page.locator(`[data-unsorted-id="${file.id}"]`);
       await expect.soft(item.locator(".px-cover-art"), file.title).toHaveAttribute("data-kind", file.expect);
     }

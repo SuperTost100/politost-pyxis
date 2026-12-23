@@ -36,6 +36,7 @@ import {
   useSources,
   useSubjects,
 } from "../../lib/queries";
+import { useSourceNames } from "../../lib/sourceNames";
 import { classifyFile } from "@shared/file-kind";
 import { FileCover } from "../../components/FileCover";
 import { coverColour } from "../home/shelf";
@@ -750,6 +751,7 @@ function ExamAside({
   const papers = useQuery(pastPapersQuery(planId));
   // The Library's list knows each file's kind and subject, so Materiale draws the covers the shelf draws.
   const library = useSources();
+  const names = useSourceNames();
   const subjects = useSubjects();
   // Subject names are unique regardless of case, as the exam names its subject.
   const subjectId = plan.subject
@@ -990,7 +992,10 @@ function ExamAside({
                   <span className="px-exam-art">
                     <FileCover kind={cover.kind} colour={cover.colour} symbol={cover.symbol} scale={0.62} />
                   </span>
-                  <span className="px-exam-cov-title">{cover.title}</span>
+                  <span className="px-exam-cov-caption">
+                    <span className="px-exam-cov-title">{cover.title}</span>
+                    {names.mark(cover.id) ? <span className="px-exam-cov-sub">{names.mark(cover.id)}</span> : null}
+                  </span>
                 </button>
               </li>
             ))}

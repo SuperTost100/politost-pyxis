@@ -46,3 +46,46 @@ export async function expectNoAxeViolations(
     ),
   ).toEqual([]);
 }
+
+/**
+ * The buttons on screen that cannot be used and whose label is under 4.5:1. Axe leaves disabled controls out of
+ * `color-contrast`, as WCAG does, while the app keeps them readable (docs/design-system/controls.md, "States"). Icon
+ * buttons have no label to read.
+ */
+export async function faintDisabledButtons(page: Page): Promise<string[]> {
+  await animationsSettled(page);
+  return page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true })!;
+    // Colours are laid over each other as the page does, so a mix or a see-through fill is measured as it is seen.
+    const luminance = (layers: string[]) => {
+      context.clearRect(0, 0, 1, 1);
+      for (const layer of layers) {
+        context.fillStyle = layer;
+        context.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((channel) => {
+        const value = channel / 255;
+        return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    return [...document.querySelectorAll<HTMLButtonElement>("button.ant-btn:disabled")]
+      .filter((button) => button.innerText.trim() && button.checkVisibility() && button.getClientRects().length)
+      .flatMap((button) => {
+        const grounds: string[] = [];
+        for (let node: Element | null = button; node; node = node.parentElement)
+          grounds.unshift(getComputedStyle(node).backgroundColor);
+        const style = getComputedStyle(button);
+        const [light, dark] = [luminance([...grounds, style.color]), luminance(grounds)].sort((a, b) => b - a);
+        const ratio = (light! + 0.05) / (dark! + 0.05);
+        const name = button.innerText.trim().slice(0, 40);
+        return Number(style.opacity) < 1
+          ? [`"${name}" is faded to ${style.opacity}`]
+          : ratio < 4.5
+            ? [`"${name}" is ${ratio.toFixed(2)}:1`]
+            : [];
+      });
+  });
+}

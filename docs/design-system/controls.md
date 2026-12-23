@@ -74,7 +74,9 @@ All three use `--radius-field`.
 - **Hover** darkens the fill a little; a ghost button gains the `--surface-raised` fill.
 - **Focus** is the 2px ring in `--focus-ring`, shown only from the keyboard.
 - **Press** scales the button to 0.98 in 100ms on pointer-down and back on release. No ripple, no bounce. With reduced motion only the colour changes.
-- **Disabled** fades to 45% opacity.
+- **Disabled** is the subtle ink on a pale fill (`--surface-raised` at 60%, over whatever is under it), whatever the tier, never the button's own colours faded: at least 4.7:1 in light and 5:1 in dark. An icon button has no label to read, so its icon fades to 45%.
+- **Why it is disabled** is one line beside it, `ButtonReason`, when the control itself doesn't show it (an empty field right above it does). The line says what is missing. When Pyxis is what the student waits for, it has the working mark: "Sto scrivendo le ultime 3 domande: potrai consegnare quando sono pronte." The button points at it with `describedBy`, and a dialog takes it as `reason`.
+- **A status is never a button.** A button that waits keeps its own name ("Avanti") and the line says what is going on.
 - **Working:** a button that starts work keeps its place and says what it is doing, with the working mark, until the work is done. It never turns into a bare spinner.
 
 ### Where the main action goes

@@ -12,6 +12,7 @@ import { jobErrorKey } from "../jobs/jobErrors";
 import { LibraryPanel } from "../home/LibraryPanel";
 import "./PastPapers.css";
 import { pastPapersQuery } from "../../lib/queries";
+import { useSourceNames } from "../../lib/sourceNames";
 
 type Papers = RequestOutput<"study.pastPapers">;
 type Paper = Papers["papers"][number];
@@ -34,6 +35,7 @@ function typeList(
  */
 export function PastPapers({ planId }: { planId: string }) {
   const { t } = useTranslation();
+  const names = useSourceNames();
   const navigate = useNavigate();
   const client = useQueryClient();
   const confirm = useConfirm();
@@ -132,7 +134,7 @@ export function PastPapers({ planId }: { planId: string }) {
           {list.map((paper) => (
             <li key={paper.sourceId} className="px-paper">
               <div className="px-paper-text">
-                <span className="body-strong">{paper.title}</span>
+                <span className="body-strong">{names.name({ id: paper.sourceId, title: paper.title })}</span>
                 {paper.status === "ready" ? (
                   <span className="meta">
                     {[
@@ -184,7 +186,7 @@ export function PastPapers({ planId }: { planId: string }) {
                   onClick={() =>
                     void confirm({
                       title: t("pastPapers.removeTitle"),
-                      body: t("pastPapers.removeBody", { title: paper.title }),
+                      body: t("pastPapers.removeBody", { title: names.name({ id: paper.sourceId, title: paper.title }) }),
                       // The file stays in the Library, so the button keeps its own verb.
                       confirm: t("pastPapers.removeConfirm"),
                       // The dialog stays, busy, until the paper is out; a failure is said above the list.

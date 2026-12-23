@@ -6,6 +6,7 @@ import { useNavigate } from "react-router";
 import type { CardEditProposalView, DeleteProposalView, ExamProposalView, PathProposalView, ProposalView, ToolResultView } from "@shared/ipc";
 import { ActivityNote } from "../../components/ActivityNote";
 import { Button } from "../../components/Button";
+import { ButtonReason } from "../../components/ButtonReason";
 import { Icon, type IconName } from "../../components/Icon";
 import { InlineMarkdown } from "../../components/InlineMarkdown";
 import { MarkdownView } from "../../components/MarkdownView";
@@ -17,6 +18,7 @@ import { emptyDraft } from "../plans/examSessions";
 import type { WizardSeed } from "../plans/wizardSeed";
 import "./Proposal.css";
 import { dateFormat } from "../../lib/dates";
+import { useSourceNames } from "../../lib/sourceNames";
 
 type Action = "apply" | "decline" | "reopen" | "undo";
 
@@ -220,9 +222,9 @@ function AskCard({
       {children}
       <div className="px-toolres-actions px-ask-actions">{actions}</div>
       {ready ? null : (
-        <p className="small px-toolres-more" role={held ? "status" : undefined}>
+        <ButtonReason working className="px-ask-wait">
           {t(held ? "components.toolResult.proposal.locked" : "components.toolResult.proposal.waiting")}
-        </p>
+        </ButtonReason>
       )}
       {failure}
     </section>
@@ -440,6 +442,7 @@ function ExamCard(props: CardProps<ExamProposalView>) {
   const navigate = useNavigate();
   const describeEngineError = useEngineError(navigate);
   const day = useDay();
+  const names = useSourceNames({ enabled: view.sources.length > 0 });
   const own = (key: string, values?: Record<string, unknown>) => t(`components.toolResult.proposal.exam.${key}`, values);
   if (view.state === "expired") return expired(props, t("components.toolResult.proposal.expired"));
   if (view.state === "applied" && view.created) {
@@ -541,7 +544,7 @@ function ExamCard(props: CardProps<ExamProposalView>) {
     };
     navigate("/plans/new", { state: { wizard: seed, step: 0 } });
   };
-  const list = new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(view.sources.map((source) => source.title));
+  const list = new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(view.sources.map(names.name));
   return (
     <AskCard
       title={own("title", { title: view.title })}

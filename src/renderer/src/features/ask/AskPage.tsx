@@ -210,6 +210,7 @@ const Reply = memo(function Reply({
         passageId: cite.passageId,
         sourceId: cite.sourceId || undefined,
         title: cite.sourceTitle,
+        file: cite.file,
         page: cite.locator.page,
         slide: cite.locator.slide,
         chapter: cite.locator.chapter,

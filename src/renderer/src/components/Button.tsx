@@ -21,6 +21,7 @@ export function Button({
   hasPopup,
   controls,
   pressed,
+  describedBy,
   keepFocus,
   keyShortcuts,
   title,
@@ -46,6 +47,8 @@ export function Button({
   controls?: string;
   /** For a button that toggles a state, such as "Segna per dopo": whether it is on. */
   pressed?: boolean;
+  /** The line that says why it cannot be used, `ButtonReason`'s id (`aria-describedby`). */
+  describedBy?: string;
   /** A click leaves focus where it was, for buttons that act on the field being typed in. */
   keepFocus?: boolean;
   /** The key that presses it, for assistive technology (`aria-keyshortcuts`). */
@@ -70,6 +73,7 @@ export function Button({
       aria-haspopup={hasPopup}
       aria-controls={controls}
       aria-pressed={pressed}
+      aria-describedby={describedBy}
       aria-keyshortcuts={keyShortcuts}
       title={title}
       data-focus-key={focusKey}

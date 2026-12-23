@@ -338,6 +338,13 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
+.px-exam-cov-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-subtle);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 1.3;
+}
 .px-exam-art {
   align-self: end;
   justify-self: start;

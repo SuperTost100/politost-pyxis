@@ -10,12 +10,10 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { RequestOutput } from "@shared/ipc";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { usePlace } from "../../app/usePlace";
 import { BackControl } from "../../components/BackControl";
-import { useConfirm } from "../../components/Dialog";
 import { PLAN_TITLE_MAX } from "@shared/plan-file";
 import { useLeaveGuard } from "../../app/useLeaveGuard";
 import { ErrorState } from "../../components/ErrorState";
@@ -26,6 +24,7 @@ import { errorDetails } from "../../lib/errorDetails";
 import { goalFraction, goalInput, goalRange } from "../../lib/grade";
 import { invoke } from "../../lib/ipc";
 import { engineFeaturesQuery, plannerQuery, usePlan } from "../../lib/queries";
+import { useSourceNames } from "../../lib/sourceNames";
 import { refreshPlan } from "../../lib/refreshPlan";
 import { useGradeScale } from "../../lib/useGradeScale";
 import { decimalSeparator, formatHours, formatMinutes } from "../home/plannerFormat";
@@ -33,6 +32,7 @@ import { CalendarButton } from "../share/CalendarButton";
 import { ExportButton } from "../share/ExportButton";
 import { AttachSourcesDialog } from "./AttachSourcesDialog";
 import { setPlanArchived } from "./archivePlan";
+import { useAskDeleteExam } from "./deleteExam";
 import { hoursSuggestion, keptHoursEdit, MAX_WEEKLY_HOURS, saveThenRefresh } from "./examSettingsData";
 import { ExamSessionsField } from "./ExamSessionsField";
 import { RebuildDialog } from "./RebuildDialog";
@@ -103,6 +103,7 @@ function ActionRow({ title, help, children }: { title: string; help: string; chi
  */
 export function ExamSettingsPage() {
   const { t, i18n } = useTranslation();
+  const names = useSourceNames();
   const grade = useGradeScale();
   const { planId = "" } = useParams();
   const navigate = useNavigate();
@@ -122,8 +123,7 @@ export function ExamSettingsPage() {
   const [error, setError] = useState(false);
   const [rebuildOpen, setRebuildOpen] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
-  const confirm = useConfirm();
-  const asking = useRef(false);
+  const askDeleteExam = useAskDeleteExam();
 
   // "Set the hours" on the exam's page opens this page at the weekly hours, with the focus in the field once it can take
   // it (it waits for the planner). That is decided once, when the field can first take the focus: it goes there only if
@@ -241,28 +241,10 @@ export function ExamSettingsPage() {
       navigate("/exams");
     });
   }
-  /** Says what goes with the exam, then deletes it while the dialog stays, busy. A failure is said on the page. */
-  async function askDelete() {
-    if (asking.current || !data) return;
-    asking.current = true;
+  function askDelete() {
+    if (!data) return;
     setError(false);
-    try {
-      // Read now so the question can count what goes; without the counts it says what goes in general terms.
-      const counts = await client
-        .fetchQuery({ queryKey: ["plan-footprint", planId], queryFn: () => invoke("plans.footprint", { planId }), staleTime: 0 })
-        .catch(() => null);
-      const answer = await confirm({
-        title: t("examSettings.deleteTitle", { title: data.title }),
-        body: <DeleteBody counts={counts} archived={data.archivedAt != null} />,
-        confirm: t("plans.delete"),
-        tone: "danger",
-        extra: data.archivedAt != null ? undefined : t("examSettings.archiveInstead"),
-        run: remove,
-      });
-      if (answer === "extra") archive(true);
-    } finally {
-      asking.current = false;
-    }
+    void askDeleteExam({ id: planId, title: data.title, archived: data.archivedAt != null }, { remove, archive: () => archive(true) });
   }
 
   // Before the returns below: a hook after them would run on some renders and not others.
@@ -450,6 +432,7 @@ export function ExamSettingsPage() {
                       <p className="small ink-muted">
                         {[
                           t(`sources.kind.${source.kind}`, { defaultValue: source.kind }),
+                          ...names.beyondType(source.id),
                           t("sources.sectionCount", { count: source.sections }),
                         ].join(" · ")}
                       </p>
@@ -511,7 +494,7 @@ export function ExamSettingsPage() {
             <ActionRow title={t("examSettings.exportTitle")} help={t("examSettings.exportHelp")}>
               <ExportButton planId={planId} kind="plan" disabled={busy} />
             </ActionRow>
-            <ActionRow title={t("examSettings.calendarTitle")} help={t("examSettings.calendarHelp")}>
+            <ActionRow title={t("examSettings.calendarTitle")} help={calendarBlocked ?? t("examSettings.calendarHelp")}>
               <CalendarButton planId={planId} disabled={busy} blocked={calendarBlocked} />
             </ActionRow>
           </Group>
@@ -538,7 +521,7 @@ export function ExamSettingsPage() {
                 danger
                 icon={<Trash2 size={16} aria-hidden />}
                 disabled={busy}
-                onClick={() => void askDelete()}
+                onClick={() => askDelete()}
               >
                 {t("examSettings.delete")}
               </Button>
@@ -589,30 +572,5 @@ export function ExamSettingsPage() {
         </>
       ) : null}
     </div>
-  );
-}
-
-/** What deleting the exam takes with it, as the dialog's body: its counts, or in general terms without them. */
-function DeleteBody({ counts, archived }: { counts: RequestOutput<"plans.footprint"> | null; archived: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <>
-      <p>{t("examSettings.deleteIntro")}</p>
-      <ul>
-        {counts ? (
-          <>
-            {counts.topics > 0 ? <li>{t("examSettings.lose.topics", { count: counts.topics })}</li> : null}
-            {counts.lessons > 0 ? <li>{t("examSettings.lose.lessons", { count: counts.lessons })}</li> : null}
-            {counts.quizzes > 0 ? <li>{t("examSettings.lose.quizzes", { count: counts.quizzes })}</li> : null}
-            {counts.simulations > 0 ? <li>{t("examSettings.lose.simulations", { count: counts.simulations })}</li> : null}
-            {counts.cards > 0 ? <li>{t("examSettings.lose.cards", { count: counts.cards })}</li> : null}
-          </>
-        ) : (
-          <li>{t("examSettings.lose.all")}</li>
-        )}
-        <li>{t("examSettings.lose.mastery")}</li>
-      </ul>
-      <p>{archived ? t("examSettings.deleteKeep") : `${t("examSettings.deleteKeep")} ${t("examSettings.deleteArchiveHint")}`}</p>
-    </>
   );
 }

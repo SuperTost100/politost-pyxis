@@ -98,7 +98,7 @@ const proposedCardSchema = z.object({
   back: z.string().max(NEW_CARDS.face),
   passageId: z.string().nullable(),
   // Where the passage comes from, for the chip that names it; a reply carries it, saving does not read it.
-  source: z.object({ title: z.string(), page: z.number().int().nullable() }).nullish(),
+  source: z.object({ sourceId: z.string().optional(), title: z.string(), page: z.number().int().nullable() }).nullish(),
 });
 
 /** One mixed review: its remaining cards and one progress count over cards plus questions (LES-13). */
@@ -3293,6 +3293,8 @@ export const requests = {
         kindChosen: z.boolean(),
         /** The number of the last page the read found, when the file has pages. */
         pages: z.number().int().positive().nullable(),
+        /** When the file was added, which tells apart two files with the same title, type and length. */
+        addedAt: z.number(),
       }),
     ),
   },
@@ -3552,6 +3554,8 @@ export const requests = {
               sourceTitle: z.string().optional(),
               subject: z.string().nullable().optional(),
               attached: z.boolean().optional(),
+              /** An attached file's type, length and date, which the Library's list does not give: they tell it from a file with the same title. */
+              file: z.object({ kind: z.string(), pages: z.number().int().positive().nullable(), addedAt: z.number() }).optional(),
               /** The version of the file the passage was read from. */
               version: z.number().optional(),
             }),

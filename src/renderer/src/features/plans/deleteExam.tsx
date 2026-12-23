@@ -1,0 +1,67 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
+import { useTranslation } from "react-i18next";
+import type { RequestOutput } from "@shared/ipc";
+import { useConfirm } from "../../components/Dialog";
+import { invoke } from "../../lib/ipc";
+
+/**
+ * The question before an exam is deleted, for its settings page and its card in Esami. It says what goes with the exam,
+ * then runs `remove` while the dialog stays, busy. "Archivia invece" runs `archive`. A failure is the caller's to show.
+ */
+export function useAskDeleteExam() {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const confirm = useConfirm();
+  const asking = useRef(false);
+  return async (
+    exam: { id: string; title: string; archived: boolean },
+    actions: { remove: () => Promise<unknown>; archive: () => void; onClosed?: () => void },
+  ) => {
+    if (asking.current) return;
+    asking.current = true;
+    try {
+      // Read now so the question can count what goes; without the counts it says what goes in general terms.
+      const counts = await client
+        .fetchQuery({ queryKey: ["plan-footprint", exam.id], queryFn: () => invoke("plans.footprint", { planId: exam.id }), staleTime: 0 })
+        .catch(() => null);
+      const answer = await confirm({
+        title: t("examSettings.deleteTitle", { title: exam.title }),
+        body: <DeleteBody counts={counts} archived={exam.archived} />,
+        confirm: t("plans.delete"),
+        tone: "danger",
+        extra: exam.archived ? undefined : t("examSettings.archiveInstead"),
+        run: actions.remove,
+        onClosed: actions.onClosed,
+      });
+      if (answer === "extra") actions.archive();
+    } finally {
+      asking.current = false;
+    }
+  };
+}
+
+/** What deleting the exam takes with it, as the dialog's body: its counts, or in general terms without them. */
+function DeleteBody({ counts, archived }: { counts: RequestOutput<"plans.footprint"> | null; archived: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <p>{t("examSettings.deleteIntro")}</p>
+      <ul>
+        {counts ? (
+          <>
+            {counts.topics > 0 ? <li>{t("examSettings.lose.topics", { count: counts.topics })}</li> : null}
+            {counts.lessons > 0 ? <li>{t("examSettings.lose.lessons", { count: counts.lessons })}</li> : null}
+            {counts.quizzes > 0 ? <li>{t("examSettings.lose.quizzes", { count: counts.quizzes })}</li> : null}
+            {counts.simulations > 0 ? <li>{t("examSettings.lose.simulations", { count: counts.simulations })}</li> : null}
+            {counts.cards > 0 ? <li>{t("examSettings.lose.cards", { count: counts.cards })}</li> : null}
+          </>
+        ) : (
+          <li>{t("examSettings.lose.all")}</li>
+        )}
+        <li>{t("examSettings.lose.mastery")}</li>
+      </ul>
+      <p>{archived ? t("examSettings.deleteKeep") : `${t("examSettings.deleteKeep")} ${t("examSettings.deleteArchiveHint")}`}</p>
+    </>
+  );
+}
