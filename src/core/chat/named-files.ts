@@ -197,6 +197,7 @@ export function filesOfTurn(
   let cited: string[] = [];
   let latest: string[] | undefined;
   let open = true;
+  const replies: string[] = [];
   for (const row of rows) {
     if (row.role === "assistant") {
       const ids = cites.pluck().all(row.id) as string[];
@@ -208,17 +209,31 @@ export function filesOfTurn(
     }
     if (row.files) break;
     const before = namedFiles(db, row.body, chat.here, files);
-    if (before.unclear.length > 0 && open) {
-      const picked = pickedOf(before.unclear, text);
+    let theirs = before.files;
+    if (before.unclear.length > 0) {
+      const picked = open ? pickedOf(before.unclear, text) : [];
       if (picked.length > 0) return { ...about(picked, true), request: row.body, rest: before.rest };
-      if (refersBack(text)) return { ...about([], false), unclear: before.unclear };
+      theirs = chosenOf(before.unclear, replies);
+      if (theirs.length === 0 && open && refersBack(text)) return { ...about([], false), unclear: before.unclear };
     }
+    replies.unshift(row.body);
     open &&= refersBack(row.body);
-    if (before.files.length === 0) continue;
-    if (latest && !latest.some((id) => before.files.some((file) => file.id === id))) break;
-    return about(before.files, false);
+    if (theirs.length === 0) continue;
+    if (latest && !latest.some((id) => theirs.some((file) => file.id === id))) break;
+    return about(theirs, false);
   }
   return chat.loose && cited.length === 1 ? { ...about([], false), ids: cited } : about([], false);
+}
+
+/** The file the replies after a "which one?" settled on, oldest first: the last one picked before a reply about something else. */
+function chosenOf(files: readonly NamedFile[], replies: readonly string[]): NamedFile[] {
+  let chosen: NamedFile[] = [];
+  for (const reply of replies) {
+    const picked = pickedOf(files, reply);
+    if (picked.length > 0) chosen = picked;
+    if (!refersBack(reply)) break;
+  }
+  return chosen;
 }
 
 /** The files an answer to "which one?" means: those of the one title and subject that hold the most of its words. */

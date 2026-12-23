@@ -1175,6 +1175,26 @@ describe("a chat about a file", () => {
     db.close();
   });
 
+  it("goes on with the file a reply picked, and asks no more", async () => {
+    const db = library([
+      { id: "lun", title: "Formulario lungo", subject: null, texts: electric },
+      { id: "bre", title: "Formulario breve", subject: null, texts: heat },
+    ]);
+    const { chatId, prompt } = await ask(db, "Riassumi il file Formulario");
+    expect(prompt).toMatch(/fits more than one file/);
+    for (const [text, file] of [
+      ["quello lungo", "Formulario lungo"],
+      ["Fammi una mappa", "Formulario lungo"],
+      ["e quello breve?", "Formulario breve"],
+      ["Fammi una mappa", "Formulario breve"],
+    ] as const) {
+      const { prompt } = await ask(db, text, chatId);
+      expect(prompt, text).not.toMatch(/fits more than one file/);
+      expect(prompt, text).toContain(`"${file}" (the file this is about)`);
+    }
+    db.close();
+  });
+
   it("asks which file when the name fits several, makes nothing, and goes on with the one the student says", async () => {
     const db = shelf();
     setTools(chatToolList(db, false));
