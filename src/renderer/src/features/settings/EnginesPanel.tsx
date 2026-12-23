@@ -18,7 +18,7 @@ import { LocalModelCard, localQueryKey } from "../../components/LocalModel";
 import { Notice } from "../../components/Notice";
 import { ProviderSetup } from "../../components/ProviderSetup";
 import { Working } from "../../components/Working";
-import { engineStatus, keyStatus, manualChoice } from "../../lib/engineStatus";
+import { engineStatus, hasModelsToChoose, keyStatus, manualChoice } from "../../lib/engineStatus";
 import { invoke } from "../../lib/ipc";
 import { engineChoiceQuery, engineFeaturesQuery, enginesQuery, engineSwitchedOffQuery } from "../../lib/queries";
 import { isConnected, limitText, movedOrder, shownOrder, toggledUse } from "../../lib/toolOrder";
@@ -539,6 +539,15 @@ export function EnginesPanel() {
   // A local model the student turned on is an engine too.
   const nothingReady = overview.isSuccess && !readyRows.some(inUse) && !local.data?.enabled;
 
+  // The model of each kind of work is chosen among the connected tools and the local model. Undefined until both are
+  // read, so the menus don't show for a moment and go away.
+  const modelsAvailable =
+    overview.isError || hasModelsToChoose(rows) || local.data?.enabled === true
+      ? true
+      : overview.isPending || local.isPending
+        ? undefined
+        : false;
+
   // A move made from a row's menu is said here; a drag is announced by the list itself.
   const [said, setSaid] = useState("");
   function move(from: number, to: number) {
@@ -907,6 +916,7 @@ export function EnginesPanel() {
             })}
           </ControlList>
           <EngineTasks
+            available={modelsAvailable}
             features={features.data}
             overview={overview.data}
             modelsByProvider={modelsByProvider}

@@ -22,9 +22,11 @@ const followsChat = (feature: Feature) => feature === "solve";
 /**
  * The model and the reasoning effort of each kind of work, for a student who wants to set them by hand. "Automatic"
  * leaves a kind of work to Pyxis, which follows the order of the tools and says which model that means today; a model
- * picked here pins the work to it and tints the field.
+ * picked here pins the work to it and tints the field. With no tool connected there is nothing to choose, so one line
+ * says what is missing in place of the menus.
  */
 export function EngineTasks({
+  available,
   features,
   overview,
   modelsByProvider,
@@ -42,6 +44,8 @@ export function EngineTasks({
   off,
   onOff,
 }: {
+  /** Whether some tool or the local model offers models to choose. Undefined until that is known. */
+  available: boolean | undefined;
   features: Features | undefined;
   overview: Engine[] | undefined;
   modelsByProvider: Record<string, Model[]>;
@@ -72,6 +76,20 @@ export function EngineTasks({
   const headingId = useId();
   const levelLabel = (id: string) => t(`engines.effortLevel.${id}`, { defaultValue: id });
   const groups = [...new Set(choices.map((choice) => choice.group))];
+  if (!available)
+    return (
+      <section className="engines-section" aria-labelledby={headingId}>
+        <h3 className="px-ctl-group-title" id={headingId}>
+          {t("engines.perFeature")}
+        </h3>
+        {available === false ? (
+          <div className="engines-nomodel">
+            <p>{t("engines.noModels")}</p>
+            {pinned > 0 ? <p className="small engines-hint">{t("engines.noModelsPinned")}</p> : null}
+          </div>
+        ) : null}
+      </section>
+    );
   return (
     <section className="engines-section" aria-labelledby={headingId}>
       <div className="engines-heading">
