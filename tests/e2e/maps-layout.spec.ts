@@ -95,15 +95,12 @@ test("MAP-05 large map: left-to-right layout, folding, quiet cross-links", async
   ] as const;
   // The reply is looked up by the first property of the map's schema.
   const mapReplies = {
-    nodes: {
+    concepts: {
+      concepts: [],
       nodes: nodes.map((node) => ({ ...node, sources: "{{allPassages}}" })),
       edges: [
-        ...nodes.slice(1).map((node) => ({
-          from: node.parent,
-          to: node.id,
-          label: "comprende",
-        })),
-        ...links.map(([from, to, label]) => ({ from, to, label })),
+        ...nodes.slice(1).map((node) => `${node.parent} -> ${node.id}: comprende`),
+        ...links.map(([from, to, label]) => `${from} -> ${to}: ${label}`),
       ],
     },
   };
