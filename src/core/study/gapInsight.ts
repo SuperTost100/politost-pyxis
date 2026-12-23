@@ -392,7 +392,9 @@ export function registerGapInsightJobs(
           });
           ctx.signal.throwIfAborted();
           const data = result.data as z.infer<typeof analysisSchema>;
-          const text = clip(data.misconception, 200);
+          // The prompt asks for at most 200 characters and the model runs up to a tenth past them; the room keeps the
+          // sentence whole.
+          const text = clip(data.misconception, 300);
           // Compare with every other gap's reading on the topic. Another analysis may land while the embeddings run, so look
           // again until nothing new is left to compare; the last read and the write below share one synchronous step.
           let status: Nearest["status"] = "distinct";
