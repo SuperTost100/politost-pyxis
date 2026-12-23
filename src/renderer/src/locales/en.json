@@ -1662,7 +1662,7 @@
       "markdown": "Editable text with formulas and source references.",
       "anki": "A deck for Anki with basic and cloze flashcards.",
       "csv": "Flashcards in a CSV file for Anki or a spreadsheet.",
-      "pyxis": "Topics, lessons, questions, flashcards and maps in an exam you can import into Pyxis."
+      "pyxis": "Topics, fully written lessons, questions, flashcards and maps in an exam you can import into Pyxis."
     }
   },
   "pastPapers": {
