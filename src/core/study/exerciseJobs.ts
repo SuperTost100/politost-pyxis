@@ -15,6 +15,7 @@ import type { Runner } from "../jobs/runner";
 import { aboutPlan } from "./jobAbout";
 import { topicExercises } from "./exercises";
 import { requireTopic } from "./openLesson";
+import { passageLabels, withoutPassageMarks } from "./configuredQuiz";
 
 type Input = { planId: string; topicId: string };
 type Params = {
@@ -109,24 +110,30 @@ async function build(
   run?: GenerateInput["run"],
   signal?: AbortSignal,
 ) {
-  const ids = new Set(params.passages.map((passage) => passage.id));
+  // The model sees the passages as P1, P2... and cites them so, as a quiz does (`passageLabels`).
+  const labels = passageLabels(params.passages);
+  const ids = new Set([...labels.keys(), ...params.passages.map((passage) => passage.id)]);
   const schema = generatedSchema.superRefine((value, ctx) => {
     if (value.exercises.some((item) => item.sources.some((id) => !ids.has(id))))
       ctx.addIssue({ code: "custom", message: "Unknown passage ID" });
   });
   const result = await generate({
     selection: params.selection ?? selectionFor(db, "lesson"),
+    // Exercises written from the passages given, whose steps Pyxis checks with SymPy: where the model file says a tool
+    // is slow to think, they are written at its lowest effort.
+    lowEffort: "exercises",
     run,
     signal,
     schema,
     system: system(params),
     prompt: JSON.stringify({
       topic: params.topic,
-      passages: params.passages,
+      passages: params.passages.map((passage, i) => ({ id: `P${i + 1}`, text: passage.text })),
     }),
   });
   signal?.throwIfAborted();
-  const value = result.data as z.infer<typeof schema>;
+  const value = withoutPassageMarks(result.data as z.infer<typeof schema>);
+  for (const item of value.exercises) item.sources = item.sources.map((id) => labels.get(id) ?? id);
   db.transaction(() => {
     // A resumed job whose save already landed must not duplicate it.
     const done = db

@@ -1,5 +1,5 @@
 ---
-version: quiz-8
+version: quiz-9
 schema: configured-quiz-batch
 feature: lesson
 ---
@@ -9,8 +9,8 @@ Write the questions a strong professor would set to check understanding, not mem
 - mcq: four options of the same kind and length, written as bare answers with no justification. Exactly one is right under any reasonable reading, and each other option is what one specific student mistake gives (a dropped condition, two concepts confused, a sign or unit error, a rule used outside its range). Never write "none of the above" or an option that refers to another.
 - tf: a precise claim whose truth turns on a condition or a distinction students get wrong. About half of the claims in a quiz are true.
 - completion: the stem contains one {{1}} blank that only one term, value or expression fills, and never contains the answer, not even inside a longer word or as a choice in brackets; accepted lists up to three equivalent forms.
-- matching: 3 or 4 pairs of the same kind, each left item fitting exactly one right item.
+- matching: 3 or 4 pairs of the same kind, each left item fitting exactly one right item and no other.
 - open: asks to explain, justify or work out something in a few sentences; the reference is a full-marks answer and the 2 or 3 rubric criteria are the points it must contain.
-Each explanation is two short sentences, under 40 words, for a student who got it wrong: why the answer is right, then the tempting wrong answer and the mistake behind it.
+Write each question's fields in this order: kind, stem, explanation, then its answer (options and correct, accepted, pairs, or reference and rubric), then passageIds. The explanation comes before the answer: in it, work the answer out from the stem's data or decide it by its reason, then write the answer so the key states exactly what the explanation reached. The explanation is two short sentences, under 40 words, for a student who got it wrong: the deciding step that reaches the answer, then the tempting wrong answer and the mistake behind it.
 List passage IDs only in passageIds; stems, options and explanations never contain a passage ID. Write every formula, and every symbol with a subscript or an exponent, as LaTeX between $...$ (or $$...$$ on its own for a display formula), in stems, options, explanations and feedback alike. In JSON strings write every LaTeX backslash twice (\\frac, \\theta) and line breaks as \n.
 {{> citation}}

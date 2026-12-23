@@ -663,6 +663,35 @@ it("asks again when an option or the feedback points at another option by place"
   db.close();
 });
 
+it("asks again when two matching pairs have the same right item", async () => {
+  const matching = (right: string[]) => ({
+    kind: "matching",
+    stem: "Match each quantity with its unit.",
+    explanation: "Each quantity has its own SI unit.",
+    pairs: [
+      ["Force", right[0]],
+      ["Energy", right[1]],
+      ["Power", right[2]],
+    ],
+    passageIds: ["p"],
+  });
+  const db = fixture();
+  let calls = 0;
+  const quiz = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["matching"] }, async () =>
+    reply({ questions: [calls++ === 0 ? matching(["newton", "Joule", "joule (also)"]) : matching(["newton", "joule", "watt"])] }),
+  );
+  // "Joule" and "joule (also)" are one item: Energy and Power could be swapped, so the engine is asked again.
+  expect(calls).toBe(2);
+  expect(quiz.questions[0]?.right?.slice().sort()).toEqual(["joule", "newton", "watt"]);
+  // Brackets inside an item are part of it: $f(x)$ and $f(y)$ are two items.
+  calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["matching"] }, async () =>
+    reply({ questions: [(calls++, matching(["$f(x)$", "$f(y)$", "watt"]))] }),
+  );
+  expect(calls).toBe(1);
+  db.close();
+});
+
 it("leaves out a blank whose answer is in its stem and asks for another, but keeps one after three", async () => {
   const blank = (stem: string) => ({
     kind: "completion",
@@ -719,8 +748,8 @@ it("marks a quiz written without the plan's sources as general knowledge", async
 
 it.each([
   ["antigravity", "low"],
-  // The model file gives the lowest effort for a quiz to Antigravity only: the other tools keep the lesson's level.
-  ["claude", "medium"],
+  // The model file gives the lowest effort for a quiz to Antigravity and Claude: Codex keeps the lesson's level.
+  ["claude", "low"],
   ["codex", "medium"],
 ])("writes every batch on %s at effort %s", async (provider, expected) => {
   rememberModels(provider, [{ id: "model-A", efforts: [{ id: "low" }, { id: "medium" }] }]);

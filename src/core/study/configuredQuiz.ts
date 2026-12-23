@@ -92,34 +92,36 @@ export const quizConfig = z.object({
   timerMinutes: z.number().int().min(1).max(180).optional(),
 });
 const text = z.string().trim().min(1).max(5000);
-const common = {
-  stem: text,
-  explanation: text,
-  passageIds: z.array(z.string()).max(8),
-};
+// The fields in the order the model writes them: the explanation works out the answer before the answer fields state it.
+const lead = { stem: text, explanation: text };
+const sources = { passageIds: z.array(z.string()).max(8) };
 const questionSchema = z.discriminatedUnion("kind", [
   z.object({
-    ...common,
     kind: z.literal("mcq"),
+    ...lead,
     options: z.array(text).length(4),
     correct: z.number().int().min(0).max(3),
+    ...sources,
   }),
-  z.object({ ...common, kind: z.literal("tf"), correct: z.boolean() }),
+  z.object({ kind: z.literal("tf"), ...lead, correct: z.boolean(), ...sources }),
   z.object({
-    ...common,
     kind: z.literal("completion"),
+    ...lead,
     accepted: z.array(text).min(1).max(8),
+    ...sources,
   }),
   z.object({
-    ...common,
     kind: z.literal("matching"),
+    ...lead,
     pairs: z.array(z.array(text).length(2)).min(3).max(6),
+    ...sources,
   }),
   z.object({
-    ...common,
     kind: z.literal("open"),
+    ...lead,
     reference: text,
     rubric: z.array(text).min(2).max(4),
+    ...sources,
   }),
 ]);
 
@@ -434,6 +436,18 @@ export async function generateQuiz(
               code: "custom",
               message: "Matching labels must be distinct",
               path: ["questions", i],
+            });
+          // Two left items with the same right item can be swapped, so a student who swaps them is marked wrong. A remark
+          // in brackets after the item ("0 (also annihilated)") does not make it a different item.
+          if (
+            question.kind === "matching" &&
+            new Set(question.pairs.map((pair) => foldText(pair[1]!).replace(/\s+\([^()]*\)/g, "").trim())).size !==
+              question.pairs.length
+          )
+            ctx.addIssue({
+              code: "custom",
+              message: "Each right item must fit exactly one left item: two pairs have the same right item",
+              path: ["questions", i, "pairs"],
             });
           if (
             question.kind === "completion" &&

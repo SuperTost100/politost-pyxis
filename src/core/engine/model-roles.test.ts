@@ -304,11 +304,14 @@ describe("a tool only runs its maker's models", () => {
 });
 
 describe("the calls that run at the lowest effort, as data", () => {
-  it("gives the outline to every tool and the quiz to Antigravity, as the shipped file says", () => {
+  it("gives the outline to every tool, the quiz to Antigravity and Claude and exercises to Claude, as the shipped file says", () => {
     for (const tool of ["claude", "codex", "antigravity", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "outline")).toBe(true);
     expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "quiz"]);
-    expect(lowEffortOn("antigravity", "quiz")).toBe(true);
-    for (const tool of ["claude", "codex", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "quiz")).toBe(false);
+    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "quiz", "exercises"]);
+    for (const tool of ["antigravity", "claude"]) expect(lowEffortOn(tool, "quiz")).toBe(true);
+    for (const tool of ["codex", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "quiz")).toBe(false);
+    for (const tool of ["codex", "antigravity", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "exercises")).toBe(false);
+    expect(lowEffortOn("claude", "exercises")).toBe(true);
     expect(lowEffortOn("antigravity", "chat")).toBe(false);
   });
 
@@ -316,10 +319,10 @@ describe("the calls that run at the lowest effort, as data", () => {
     const file = copy();
     file.updatedAt = "2099-01-01T00:00:00Z";
     file.tools.antigravity!.lowEffort = ["outline"];
-    file.tools.claude!.lowEffort = ["outline", "quiz", "a-call-this-build-does-not-know"];
+    file.tools.claude!.lowEffort = ["outline", "a-call-this-build-does-not-know"];
     expect(adoptModelFile(file)).toBe(true);
     expect(lowEffortOn("antigravity", "quiz")).toBe(false);
-    expect(lowEffortOn("claude", "quiz")).toBe(true);
+    expect(lowEffortOn("claude", "quiz")).toBe(false);
   });
 
   it("falls back to the outline alone for a copy that does not say", () => {

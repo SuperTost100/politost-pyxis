@@ -49,9 +49,11 @@ describe("prompt templates", () => {
       expect(loadTemplate(id).body, id).toContain(
         "The student reads the explanation after a wrong pick too, so never call any option but the answer correct",
       );
-    // quiz-8 asks for questions that apply the material, options that each come from one student mistake, and feedback
-    // that names the tempting wrong answer.
-    expect(loadTemplate("quiz.batch").version).toBe("quiz-8");
+    // quiz-9 asks for questions that apply the material, options that each come from one student mistake, and feedback
+    // that names the tempting wrong answer. The explanation is written before the answer and works it out, so at a low
+    // effort the key follows the working instead of a guess.
+    expect(loadTemplate("quiz.batch").version).toBe("quiz-9");
+    expect(loadTemplate("quiz.batch").body).toContain("The explanation comes before the answer");
     expect(loadTemplate("quiz.batch").body).toContain("never write \"all of the above\"");
     // The chat has one template, chat.tutor, the same for the whole chat: it explains, solves, guides and checks as the
     // message asks, with the maths checks and the figure instruction in every answer. The language and the kinds that can
@@ -142,7 +144,9 @@ describe("prompt templates", () => {
       expect(loadTemplate(id).body, id).toContain("write every LaTeX backslash twice");
     }
     expect(loadTemplate("chat.checks").version).toBe("2");
-    expect(loadTemplate("exercise.generate").version).toBe("exercise-2");
+    // exercise-3 asks for two exercises whose steps give their reason and are worked out before the final answer.
+    expect(loadTemplate("exercise.generate").version).toBe("exercise-3");
+    expect(loadTemplate("exercise.generate").body).toContain("Work the exercise out in the steps before writing the final answer");
     // A topic's parts are planned from a JSON request whose part counts come from code; a rejected reply is asked again
     // with its problems in that request.
     const outline = loadTemplate("lesson.outline");
