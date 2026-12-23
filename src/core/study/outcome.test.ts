@@ -86,6 +86,12 @@ describe("attemptOutcome", () => {
       "INSERT INTO jobs (id, kind, params_json, state, progress, created_at, updated_at) VALUES ('read', 'gap-insight', ?, 'succeeded', 1, 1, 1)",
     ).run(JSON.stringify({ planId: "plan", topicId: "limits", attemptId: "a1", analysis: { gapId: "old" } }));
     expect(attemptOutcome(db, "a1").gaps).toEqual([expect.objectContaining({ id: "old", misconception: "Confondi 0·∞ con 0." })]);
+    // The gap the analysis wrote may have been joined to another, and that one to this older gap.
+    const joined = db.prepare("INSERT INTO gaps (id, plan_id, topic_id, opened_at, closed_at, origin, merged_into) VALUES (?, 'plan', 'limits', ?, ?, 'answers', ?)");
+    joined.run("second", SUBMITTED, SUBMITTED, "old");
+    joined.run("first", SUBMITTED, SUBMITTED, "second");
+    db.prepare("UPDATE jobs SET params_json = json_set(params_json, '$.analysis.gapId', 'first') WHERE id = 'read'").run();
+    expect(attemptOutcome(db, "a1").gaps).toEqual([expect.objectContaining({ id: "old", misconception: "Confondi 0·∞ con 0." })]);
   });
 
   it("calls a gap serious exactly when the exam page does", () => {

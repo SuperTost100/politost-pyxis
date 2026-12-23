@@ -40,11 +40,13 @@ type KeptWindow = {
 /**
  * What `window.json` keeps of the window, for the next start. A maximised, full-screen or minimised window has the size it
  * goes back to, and says that it was maximised: its own bounds reach past the screen's edges on Windows. A window placed
- * at the screen's side keeps the bounds it has there.
+ * at the screen's side keeps the bounds it has there. `before` is whether it was maximised when last kept: a window that is
+ * minimised or full-screen does not say.
  */
-export function windowToKeep(win: KeptWindow): Box & { maximized?: true } {
-  if (win.isMaximized()) return { ...win.getNormalBounds(), maximized: true };
-  return win.isFullScreen() || win.isMinimized() ? win.getNormalBounds() : win.getBounds();
+export function windowToKeep(win: KeptWindow, before: boolean): Box & { maximized?: true } {
+  const away = win.isFullScreen() || win.isMinimized();
+  if (away ? before : win.isMaximized()) return { ...win.getNormalBounds(), maximized: true };
+  return away ? win.getNormalBounds() : win.getBounds();
 }
 
 /** The least height the window can take: 640, or the free height of the lowest screen, where 640 would go under the taskbar. */

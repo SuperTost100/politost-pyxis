@@ -77,9 +77,13 @@ export function attemptOutcome(
       .prepare(
         `SELECT DISTINCT g.id, g.topic_id, t.title, g.severity, g.closed_at,
            CASE WHEN g.opened_at >= @at OR EXISTS (
-             SELECT 1 FROM jobs j JOIN gaps r ON r.id = json_extract(j.params_json, '$.analysis.gapId')
-             WHERE j.kind = 'gap-insight' AND json_extract(j.params_json, '$.attemptId') = @attempt
-               AND g.id IN (r.id, r.merged_into)
+             -- The gap this attempt's analysis wrote, and the ones it was joined to since.
+             WITH RECURSIVE written(id) AS (
+               SELECT json_extract(params_json, '$.analysis.gapId') FROM jobs
+               WHERE kind = 'gap-insight' AND json_extract(params_json, '$.attemptId') = @attempt
+               UNION SELECT merged_into FROM gaps JOIN written ON gaps.id = written.id
+             )
+             SELECT 1 FROM written WHERE written.id = g.id
            ) THEN g.misconception END AS misconception
          FROM gap_answers ga JOIN gaps g ON g.id = ga.gap_id JOIN topics t ON t.id = g.topic_id
          WHERE ga.attempt_id = @attempt AND g.topic_id IS NOT NULL AND g.merged_into IS NULL

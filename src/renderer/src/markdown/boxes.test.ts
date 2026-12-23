@@ -103,4 +103,13 @@ describe("a book's boxes, drawn", () => {
     expect(html).toContain("px-box is-statement");
     expect(html).not.toMatch(/<img|<script|<b |onerror/);
   });
+
+  it("keep the formula of a title in bold drawn, and name the box without its source", () => {
+    const html = draw("> **Teorema su $x^2$.** Vale sempre.");
+    expect(html).toMatch(/<strong class="px-box-name">Teorema su <span class="px-formula-run"><span class="katex">/);
+    const label = /role="group" aria-label="([^"]*)"/.exec(html)?.[1];
+    expect(label).toBe("Teorema su x2");
+    expect(html).toContain("<p>Vale sempre.</p>");
+    expect(draw("> **Teorema dell'impulso**. Vale.")).toContain('<strong class="px-box-name">Teorema dell');
+  });
 });

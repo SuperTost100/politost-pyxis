@@ -64,4 +64,17 @@ describe("viewOf", () => {
     expect(drawn(at.x, at.y, view)).toEqual([300, 330]);
     expect(boardPoint({ x: 900, y: -40 }, size, view)).toEqual({ x: 1200, y: 0 });
   });
+
+  it("does not shrink a scaled board again while the pen is dragged past its edges", () => {
+    const size = { width: 600, height: 700 };
+    const old = line([1198, 1300]);
+    const drawing = { width: 12, points: [{ x: 500, y: 500 }] };
+    let view = viewOf([old, drawing], size, 60);
+    const first = view.scale;
+    for (let i = 0; i < 50; i += 1) {
+      drawing.points.push(boardPoint({ x: 900, y: 900 }, size, view, drawing.width / 2));
+      view = viewOf([old, drawing], size, 60);
+    }
+    expect(view.scale).toBeCloseTo(first, 9);
+  });
 });

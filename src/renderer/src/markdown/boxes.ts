@@ -16,6 +16,9 @@ type HastNode = {
 };
 
 const textOf = (node: HastNode): string => node.value ?? (node.children ?? []).map(textOf).join("");
+/** The text a reader sees. KaTeX writes a formula twice, once for screen readers with its LaTeX beside it. */
+const shownText = (node: HastNode): string =>
+  node.tagName === "annotation" || node.properties?.["ariaHidden"] ? "" : (node.value ?? (node.children ?? []).map(shownText).join(""));
 const element = (tagName: string, className: string[], children: HastNode[]): HastNode => ({
   type: "element",
   tagName,
@@ -32,6 +35,13 @@ function trimStart(nodes: HastNode[], ending = /^\s+/): HastNode[] {
   return value ? [{ ...first, value }, ...rest] : rest;
 }
 
+function trimEnd(nodes: HastNode[]): HastNode[] {
+  const last = nodes.at(-1);
+  if (last?.type !== "text") return nodes;
+  const value = (last.value ?? "").replace(/\s*[.:]?\s*$/, "");
+  return value ? [...nodes.slice(0, -1), { ...last, value }] : nodes.slice(0, -1);
+}
+
 function box(quote: HastNode): HastNode | null {
   const blocks = (quote.children ?? []).filter((node) => node.type !== "text" || textOf(node).trim());
   const [opening, ...body] = blocks;
@@ -39,7 +49,7 @@ function box(quote: HastNode): HastNode | null {
   if (!opening || bold?.tagName !== "strong") return null;
   const after = opening.children!.slice(1);
   const named = boxName(textOf(bold));
-  const whole = named ? null : titledBoxName(textOf(bold), after.map(textOf).join(""));
+  const whole = named ? null : titledBoxName(shownText(bold), after.map(textOf).join(""));
   const known = named ?? whole;
   if (!known) return null;
   const rest = whole ? trimStart(after, /^\s*[.:]?\s*/) : trimStart(after);
@@ -49,7 +59,8 @@ function box(quote: HastNode): HastNode | null {
   // A title is a line of its own above the text. A sentence that starts on the name's line is the text itself, but not
   // after a number, which only the reader writes and always from the book's own title. A name that holds its title has no other.
   const title = !words || (!whole && body.length > 0 && (/\d$/.test(known.name) || !/[.:;,]$/.test(words)));
-  const name = element("strong", ["px-box-name"], [{ type: "text", value: known.name }]);
+  // A name that holds its title keeps what is drawn in it, such as a formula, without the dot or colon that ends it.
+  const name = element("strong", ["px-box-name"], whole ? trimEnd(bold.children ?? []) : [{ type: "text", value: known.name }]);
   const head = element(
     "header",
     ["px-box-head", ...(known.look === "warning" ? ["is-warning"] : [])],

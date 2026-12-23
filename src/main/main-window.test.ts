@@ -32,16 +32,19 @@ describe("the size kept for the next start", () => {
   });
 
   it("is the size a maximised window goes back to, with the word that it was maximised", () => {
-    expect(windowToKeep(win("maximized"))).toEqual({ ...normal, maximized: true });
+    expect(windowToKeep(win("maximized"), true)).toEqual({ ...normal, maximized: true });
   });
 
   it("is the size a full-screen or minimised window goes back to", () => {
-    expect(windowToKeep(win("full"))).toEqual(normal);
-    expect(windowToKeep(win("minimized"))).toEqual(normal);
+    expect(windowToKeep(win("full"), false)).toEqual(normal);
+    expect(windowToKeep(win("minimized"), false)).toEqual(normal);
+    // One that was maximised before stays so: it does not say it while it is minimised or full-screen.
+    expect(windowToKeep(win("full"), true)).toEqual({ ...normal, maximized: true });
+    expect(windowToKeep(win("minimized"), true)).toEqual({ ...normal, maximized: true });
   });
 
   it("is the window's own otherwise, also at the side of the screen", () => {
-    expect(windowToKeep(win("plain"))).toEqual(now);
+    expect(windowToKeep(win("plain"), true)).toEqual(now);
   });
 });
 

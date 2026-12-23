@@ -54,7 +54,7 @@ function pickText(
 }
 
 /** A whole answer that only says the student does not know, written out in place of pressing "Non lo so". */
-const SAYS_NOTHING = /^\W*(?:non (?:lo )?(?:so|saprei)|non (?:me lo |mi )?ricordo|boh|i (?:don['’]?t|do not) (?:know|remember)|no idea|idk)\W*$/iu;
+const SAYS_NOTHING = /^[^\p{L}\p{N}]*(?:non (?:lo )?(?:so|saprei)|non (?:me lo |mi )?ricordo|boh|i (?:don['’]?t|do not) (?:know|remember)|no idea|idk)[^\p{L}\p{N}]*$/iu;
 
 /** A pick with nothing in it: no text, no chosen option, no blank filled and no pair made (those are saved as JSON), or only "non lo so". */
 function blankPick(pick: unknown): boolean {
@@ -345,6 +345,8 @@ export function registerGapInsightJobs(
   runner.register("gap-insight", {
     jobClass: "model-cli",
     about: (raw) => aboutPlan(db, (raw as InsightParams).planId, (raw as InsightParams).topicId),
+    // The quiz whose answers it reads, which its results page waits for.
+    ref: (raw) => (raw as InsightParams).attemptId ?? null,
     retryParams: (raw) => ({ ...(raw as InsightParams), selection: selectionFor(db, "grading") }),
     steps: [
       {

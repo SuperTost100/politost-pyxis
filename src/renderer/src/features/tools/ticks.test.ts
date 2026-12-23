@@ -15,6 +15,15 @@ describe("the graph's axis values", () => {
     expect(roundTicks(101.3, 107.9)).toEqual([102, 104, 106]);
   });
 
+  it("keep apart the values of a narrow range far from zero", () => {
+    expect(roundTicks(999_999, 999_999.000002)).toEqual([999_999, 999_999.0000005, 999_999.000001, 999_999.0000015, 999_999.000002]);
+  });
+
+  it("are none for a range whose values a number can't tell apart, instead of never ending", () => {
+    expect(roundTicks(1, 1.0000000000000002)).toEqual([]);
+    expect(roundTicks(1e20, 1e20 + 65_536)).toEqual([]);
+  });
+
   it("are none for a range of no length", () => {
     expect(roundTicks(1, 1)).toEqual([]);
     expect(roundTicks(0, Number.NaN)).toEqual([]);

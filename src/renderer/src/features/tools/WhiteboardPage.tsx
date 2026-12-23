@@ -116,7 +116,8 @@ export function WhiteboardPage() {
   }
   function point(event: PointerEvent<HTMLCanvasElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
-    return boardPoint({ x: event.clientX - rect.left, y: event.clientY - rect.top }, rect, view.current);
+    const half = Math.max(width, ...strokes.map((stroke) => stroke.width)) / 2;
+    return boardPoint({ x: event.clientX - rect.left, y: event.clientY - rect.top }, rect, view.current, half);
   }
   const latest = useRef(strokes);
   latest.current = strokes;

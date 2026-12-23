@@ -715,8 +715,12 @@ function createWindow(route?: string): void {
     },
   });
 
-  // `maximize` also shows the window.
-  if (!hiddenTest) mainWindow.once("ready-to-show", () => (maximized ? mainWindow?.maximize() : mainWindow?.show()));
+  if (!hiddenTest)
+    mainWindow.once("ready-to-show", () => {
+      if (maximized) mainWindow?.maximize();
+      // `maximize` shows the window too, but on macOS without giving it the focus.
+      mainWindow?.show();
+    });
   // Electron gives a page no right-click menu: this is the one for text (edit items, spelling, Copia on a selection), in
   // the app's language. The window's own menus prevent the page's `contextmenu`, and Chromium then sends no event here.
   const contents = mainWindow.webContents;
@@ -734,9 +738,12 @@ function createWindow(route?: string): void {
     connectRenderer();
   });
 
+  let wasMaximized = maximized;
   const saveBounds = (): void => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    writeFileSync(userFile("window.json"), JSON.stringify(windowToKeep(mainWindow)));
+    const kept = windowToKeep(mainWindow, wasMaximized);
+    wasMaximized = kept.maximized === true;
+    writeFileSync(userFile("window.json"), JSON.stringify(kept));
   };
   // Moving or resizing fires many events a second; write once the window settles, and once more on close.
   let boundsTimer: NodeJS.Timeout | undefined;

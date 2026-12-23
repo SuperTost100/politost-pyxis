@@ -60,8 +60,12 @@ function fromMatch(parts: SnippetPart[], query: string, max: number): SnippetPar
     }
     for (const word of part.text.matchAll(WORDS)) {
       if (!wanted.has(foldText(word[0]))) continue;
-      if (before + word.index + word[0].length <= max) return parts;
-      const from = word.index > BEFORE_MATCH ? part.text.indexOf(" ", word.index - BEFORE_MATCH - 1) + 1 : 0;
+      const room = max - before;
+      const shown = part.text.length <= room ? part.text : room > 0 ? cutWords(part.text, room) : "";
+      if (word.index + word[0].length <= shown.length) return parts;
+      const space = part.text.indexOf(" ", word.index - BEFORE_MATCH - 1) + 1;
+      // Nothing but the word itself when no space comes in the few words before it.
+      const from = word.index <= BEFORE_MATCH ? 0 : space > 0 && space <= word.index ? space : word.index;
       return [{ kind: "text", text: `…${part.text.slice(from).trimStart()}` }, ...parts.slice(index + 1)];
     }
     before += part.text.length;

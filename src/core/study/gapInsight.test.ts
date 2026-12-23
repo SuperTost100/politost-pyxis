@@ -339,6 +339,9 @@ describe("gap insight (PRO-02, 4.7)", () => {
     const said = ["Non lo so", "non saprei.", "Boh!", "Non mi ricordo", "I don't know", "no idea"];
     addReview(db, "said", NOW + 4000, said.map((pick, i) => ({ id: `s${i}`, stem: `Open ${i}?`, kind: "open" as const, pick })));
     expect(attemptGroups(db, "said")).toEqual([expect.objectContaining({ qualifies: false, tried: [] })]);
+    // A sign or a letter of another alphabet in a second blank is an answer.
+    addReview(db, "blanks", NOW + 4500, [{ id: "b", stem: "Fill?", kind: "open", pick: '["non lo so","π"]' }]);
+    expect(attemptGroups(db, "blanks")[0]).toMatchObject({ tried: [expect.objectContaining({ id: "b" })] });
     // An answer that goes on to say something is the student's attempt.
     addReview(db, "tried", NOW + 5000, [{ id: "t", stem: "Open?", kind: "open", pick: "Non so bene, ma direi che la velocità non ha verso" }]);
     expect(attemptGroups(db, "tried")[0]).toMatchObject({ qualifies: true, tried: [expect.objectContaining({ id: "t" })] });

@@ -104,6 +104,17 @@ describe("snippetText", () => {
     expect(snippetText(passage, "errore")).toMatch(/^Il corpo accelera/);
   });
 
+  it("keeps the searched word when it ends right where the snippet is cut", () => {
+    expect(snippetText(`${"testo ".repeat(22)}(energia). seguito`, "energia")).toContain("(energia)");
+  });
+
+  it("keeps the searched word when no space comes before it", () => {
+    const passage = `$$\n${"x + ".repeat(60)}x\n$$\n\n${"a".repeat(45)},energia dopo.`;
+    expect(snippetText(passage, "energia")).toContain("energia dopo.");
+    const late = `${"testo ".repeat(40)}${"a".repeat(45)},energia dopo.`;
+    expect(snippetText(late, "energia")).toContain("energia dopo.");
+  });
+
   it("looks for the searched word after a formula too, whatever its accents, and only as a whole word", () => {
     const passage = `${"Si parla di altro qui. ".repeat(8)}Con $x_0 = 1$ la velocità è costante.`;
     expect(snippetText(passage, "velocita")).toBe("…la velocità è costante.");

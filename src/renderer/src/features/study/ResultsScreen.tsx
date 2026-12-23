@@ -16,7 +16,7 @@ import { cutLine } from "../../lib/cutLine";
 import { invoke } from "../../lib/ipc";
 import { useJobs } from "../jobs/queries";
 import { DrillStopped } from "../plans/DrillStopped";
-import { insightRunning } from "../plans/gapList";
+import { attemptInsightRunning } from "../plans/gapList";
 import { useGapDrill } from "../plans/useGapDrill";
 import { useGradeScale, type GradeFormat } from "../../lib/useGradeScale";
 import { questionPoints, stemText, type AnswerSource, type Citation } from "./quizText";
@@ -158,7 +158,7 @@ export function ResultsScreen({
   const gap = graded && outcome.data ? drillGap(outcome.data.gaps) : undefined;
   // The model reads the mistakes after the grade is in: its sentence takes the place of this line.
   const jobs = useJobs();
-  const reading = Boolean(gap && insightRunning(jobs.data ?? [], null, gap.topicTitle));
+  const reading = Boolean(gap && attemptInsightRunning(jobs.data ?? [], attemptId, gap.topicTitle));
   const parts = tally(items);
   // The way back to the exam as a quiet second action, under the step that follows.
   const exam = graded && toExam ? (

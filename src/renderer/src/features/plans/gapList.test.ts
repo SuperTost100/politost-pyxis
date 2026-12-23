@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JobView, RequestOutput } from "../../../../shared/ipc";
-import { gapEnd, insightRunning } from "./gapList";
+import { attemptInsightRunning, gapEnd, insightRunning } from "./gapList";
 
 const job = (patch: Partial<JobView>) => ({ id: "j", kind: "gap-insight", state: "running", exam: "Analisi 2", topic: "Limiti", ...patch }) as JobView;
 const gap = (gapId: string, topicTitle = "Limiti") =>
@@ -17,6 +17,15 @@ describe("insightRunning", () => {
     expect(insightRunning([job({ kind: "gap-drill" })], "Analisi 2", "Limiti")).toBe(false);
     expect(insightRunning([job({})], "Analisi 2", "Serie")).toBe(false);
     expect(insightRunning([job({})], "Fisica", "Limiti")).toBe(false);
+  });
+});
+
+describe("attemptInsightRunning", () => {
+  it("is true only for the analysis of this quiz's own answers", () => {
+    expect(attemptInsightRunning([job({ ref: "a1" })], "a1", "Limiti")).toBe(true);
+    expect(attemptInsightRunning([job({ ref: "a2" })], "a1", "Limiti")).toBe(false);
+    expect(attemptInsightRunning([job({ ref: "a1" })], "a1", "Serie")).toBe(false);
+    expect(attemptInsightRunning([job({ ref: "a1", state: "succeeded" })], "a1", "Limiti")).toBe(false);
   });
 });
 
