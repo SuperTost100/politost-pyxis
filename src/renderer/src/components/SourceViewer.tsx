@@ -612,7 +612,7 @@ function TextView({
       {rows.isError ? <LoadError onRetry={() => void rows.refetch()}>{t(changed ? "sources.books.changed" : "sources.viewerFailed")}</LoadError> : null}
       {rows.isPending || !markdownReady ? (
         <PagePlaceholder />
-      ) : bookId ? (
+      ) : plan.reading && rows.isSuccess && list.length === 0 ? null : bookId ? ( // The note above says it is still being read.
         // Asking about a selection needs stored passages, which a book not yet added does not have.
         sheet
       ) : (

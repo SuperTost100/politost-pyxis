@@ -18,6 +18,8 @@ export type StaleFamily = { key: string; refetch: boolean };
 export function staleFamilies(job: Pick<JobView, "kind" | "state">): StaleFamily[] {
   const keys = ["jobs"];
   if (sourceKinds.has(job.kind)) keys.push("sources", "source-chapters", "source-meta", "source-details");
+  // A source opened while it is read has its text once the read ends.
+  if (sourceKinds.has(job.kind) && finished.has(job.state)) keys.push("source-panel-text", "source-panel-page");
   if (planKinds.has(job.kind)) keys.push("plan-build");
   // An open map page reads its build and its maps from these, so a build that starts, is stopped or resumed in Attività
   // shows there at once, and the finished map appears without a reload.
