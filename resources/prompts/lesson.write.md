@@ -1,5 +1,5 @@
 ---
-version: smart-4
+version: smart-5
 schema: smart-text
 feature: lesson
 ---

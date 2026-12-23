@@ -275,7 +275,8 @@ describe("SRC-04 / ASK-04 local OCR data: installed by default, job, and clear r
         if (input.mode !== "ocr-pdf") throw new Error("unexpected worker call");
         return { count: 2, pages: (input.pages ?? []).filter((page) => page <= 2).map((page) => ({ page, text: `pagina ${page}` })) };
       });
-      const handlers = sourceHandlers(db, workspace, createRunner(db, () => {}), undefined, work as never);
+      const runner = createRunner(db, () => {});
+      const handlers = sourceHandlers(db, workspace, runner, undefined, work as never);
       await handlers.ocrData({ consent: true });
       await expect
         .poll(() => (db.prepare(`SELECT status FROM sources WHERE id = 'scan'`).get() as { status: string }).status, {
@@ -284,6 +285,10 @@ describe("SRC-04 / ASK-04 local OCR data: installed by default, job, and clear r
         .toBe("ready");
       expect(work).toHaveBeenCalledTimes(1);
       expect(db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE kind = 'source-ocr'`).get()).toEqual({ n: 1 });
+      // The scan is ready before the download ends: it still checks the files it kept, and Windows does not delete an open file.
+      await expect
+        .poll(() => runner.list().filter((item) => ["queued", "running"].includes(item.state)), { timeout: 20_000 })
+        .toEqual([]);
     },
     30_000,
   );

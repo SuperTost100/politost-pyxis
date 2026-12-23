@@ -614,7 +614,7 @@ test("At 960 px a file's and a subject's menu open at the dots or the pointer af
     const hovered = () =>
       page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>(".px-cover")]
-          .filter((el) => getComputedStyle(el.querySelector(".px-cover-open")!).backgroundColor !== "rgba(0, 0, 0, 0)")
+          .filter((el) => getComputedStyle(el, "::before").backgroundColor !== "rgba(0, 0, 0, 0)")
           .map((el) => el.dataset["sourceId"]),
       );
     /** Fails when the menu is off the window or far from where it was asked, or when a cover but the owner looks hovered. */
@@ -847,7 +847,7 @@ test("A menu stays open when the page gets shorter under a student who has scrol
     const hovered = () =>
       page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>(".px-cover")]
-          .filter((el) => getComputedStyle(el.querySelector(".px-cover-open")!).backgroundColor !== "rgba(0, 0, 0, 0)")
+          .filter((el) => getComputedStyle(el, "::before").backgroundColor !== "rgba(0, 0, 0, 0)")
           .map((el) => el.dataset["sourceId"]),
       );
     const fileMenu = openMenu(page, "Dettagli della fonte");

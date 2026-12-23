@@ -6,6 +6,7 @@ import { PdfPasswordDialog } from "../../components/PdfPassword";
 import { groupJobs } from "./jobGroups";
 import { useToolLimits } from "./outOfRequests";
 import { JobsPanel } from "./JobsPanel";
+import { useLostImports } from "../lost-imports/store";
 import { useFinishedJobs, useJobs } from "./queries";
 
 /**
@@ -43,7 +44,12 @@ export function JobsButton({
   const { problems, finished, waiting } = groups;
   // A request's jobs, such as a folder's files, count as the one row the list shows for them.
   const running = groups.runningItems;
-  const empty = problems.length + running.length + waiting.length + finished.length === 0;
+  // An import's lost files the student set aside wait here too. While they are being added they count as running.
+  const lost = useLostImports("jobs");
+  const lostWaits = Boolean(lost.offer) || (lost.run?.phase === "done" && lost.run.problems.length > 0);
+  const toFix = problems.length + (lostWaits ? 1 : 0);
+  const active = running.length + (lost.run?.phase === "adding" ? 1 : 0);
+  const empty = toFix + active + waiting.length + finished.length === 0 && !lost.run;
   // The button leaves with its last job; it should not reopen the list by itself when a job comes back.
   useEffect(() => {
     if (empty && !keep) setOpen(false);
@@ -51,11 +57,11 @@ export function JobsButton({
   if (empty && !keep) return dialog;
   const label = t("jobs.buttonLabel", {
     parts: [
-      running.length > 0 && t("jobs.running", { count: running.length }),
-      problems.length > 0 && t("jobs.toFix", { count: problems.length }),
+      active > 0 && t("jobs.running", { count: active }),
+      toFix > 0 && t("jobs.toFix", { count: toFix }),
       waiting.length > 0 && t("jobs.waiting", { count: waiting.length }),
-      running.length + problems.length + waiting.length === 0 &&
-        (empty ? t("jobs.none") : t("jobs.doneToday", { count: finished.length })),
+      active + toFix + waiting.length === 0 &&
+        (finished.length === 0 ? t("jobs.none") : t("jobs.doneToday", { count: finished.length })),
     ]
       .filter(Boolean)
       .join(", "),
@@ -91,6 +97,7 @@ export function JobsButton({
           <JobsPanel
             ref={panel}
             groups={groups}
+            lost={lost}
             tools={tools}
             leave={leave}
             blocked={blocked}
@@ -113,22 +120,22 @@ export function JobsButton({
           {/* The counts are only a picture of this sentence, so a screen reader reads the sentence once. */}
           <span className="visually-hidden">{label}</span>
           <span className="px-jobs-trigger" aria-hidden>
-            {running.length > 0 ? (
+            {active > 0 ? (
               <span className="px-jobs-part">
                 <JobsClock running />
-                <span className="meta">{running.length}</span>
+                <span className="meta">{active}</span>
               </span>
             ) : null}
-            {running.length > 0 && problems.length > 0 ? (
+            {active > 0 && toFix > 0 ? (
               <span className="px-jobs-sep" />
             ) : null}
-            {problems.length > 0 ? (
+            {toFix > 0 ? (
               <span className="px-jobs-part is-problem">
                 <CircleAlert size={16} strokeWidth={1.75} />
-                <span className="meta">{problems.length}</span>
+                <span className="meta">{toFix}</span>
               </span>
             ) : null}
-            {running.length + problems.length === 0 ? <JobsClock size={18} /> : null}
+            {active + toFix === 0 ? <JobsClock size={18} /> : null}
           </span>
         </Button>
       </Popover>

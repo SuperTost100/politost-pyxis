@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { numberedBoxes } from "@shared/book-boxes";
 import { topicTitle } from "@shared/book-text";
 import { spokenText } from "@shared/spoken-math";
+import { UNREAD_FORMULA } from "@shared/unread-formula";
 import { bookErrorKey } from "../lib/bookErrors";
 import { invoke } from "../lib/ipc";
 import { useSources } from "../lib/queries";
@@ -264,7 +265,7 @@ function SourceBody({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!plan.unit || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target as HTMLElement;
-    // A formula takes the focus only when it scrolls sideways (`fitWideFormulas`), and then the arrows scroll it.
+    // A formula takes the focus only when it scrolls sideways (`reachScrollingFormulas`), and then the arrows scroll it.
     if (target.closest("input, textarea, select, [contenteditable='true'], .px-item-menu, .katex-display")) return;
     const step = pageKey(event.key);
     if (step === null) return;
@@ -609,10 +610,13 @@ function TextView({
   return (
     <>
       {own ? <p className="source-view-note">{t(own === "slides" ? "sources.viewer.ownAppSlides" : "sources.viewer.ownApp")}</p> : null}
+      {list.some((row) => row.text.includes(UNREAD_FORMULA)) ? (
+        <p className="source-view-note">{t("sources.viewer.unreadFormula", { mark: UNREAD_FORMULA })}</p>
+      ) : null}
       {rows.isError ? <LoadError onRetry={() => void rows.refetch()}>{t(changed ? "sources.books.changed" : "sources.viewerFailed")}</LoadError> : null}
       {rows.isPending || !markdownReady ? (
         <PagePlaceholder />
-      ) : bookId ? (
+      ) : plan.reading && rows.isSuccess && list.length === 0 ? null : bookId ? ( // The note above says it is still being read.
         // Asking about a selection needs stored passages, which a book not yet added does not have.
         sheet
       ) : (

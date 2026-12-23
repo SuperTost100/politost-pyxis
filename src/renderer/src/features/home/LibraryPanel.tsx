@@ -31,6 +31,7 @@ import { isOcrRefusal } from "../../components/ocrErrors";
 import { invoke } from "../../lib/ipc";
 import { reportError } from "../../lib/errorReports";
 import { searchMatcher, snippetText } from "../../lib/search";
+import { useSourceNames } from "../../lib/sourceNames";
 import { FreeBooks } from "../../components/FreeBooks";
 import { useBookUpdate, useFreeBooks } from "../../lib/freeBooks";
 import { useConfirm } from "../../components/Dialog";
@@ -45,17 +46,20 @@ import {
 import { useSources, useSubjects } from "../../lib/queries";
 import { LibraryShelf, type LibrarySource, type ShelfHandlers } from "./LibraryShelf";
 import { Button as PxButton } from "../../components/Button";
+import { ButtonReason } from "../../components/ButtonReason";
+import { Reveal } from "../../components/Controls";
 import { SkeletonRows } from "../../components/Skeleton";
 import { Logo } from "../../components/Logo";
 import { LinkedFolders } from "./LinkedFolders";
 import { PLAN_NAME } from "../../app/OpenedPlans";
 import { setImportsLeft } from "../../lib/importing";
 import { linkPreviewText } from "./linkPreview";
+import { endImport, recordImport, settleFile } from "../lost-imports/store";
 import { MathText } from "../../components/math/MathText";
 
 /** A found passage's snippet, kept between renders: the page renders at every letter typed in the search. */
-const HitSnippet = memo(function HitSnippet({ text }: { text: string }) {
-  return <MathText dollarsOnly text={snippetText(text)} />;
+const HitSnippet = memo(function HitSnippet({ text, query }: { text: string; query: string }) {
+  return <MathText dollarsOnly text={snippetText(text, query)} />;
 });
 
 const messageKeyOf = (err: unknown): string =>
@@ -290,8 +294,14 @@ export function LibraryPanel({
     };
     let firstError: unknown;
     // Files added together are one request, which Attività shows as one row.
-    const batch =
-      paths.length > 1 ? { id: crypto.randomUUID(), ...(input.folder ? { folder: input.folder } : {}) } : undefined;
+    const request = { id: crypto.randomUUID(), ...(input.folder ? { folder: input.folder } : {}) };
+    const batch = paths.length > 1 ? request : undefined;
+    // Before the list is on record, so a close while core writes it asks too.
+    setImportsLeft(run, paths.length);
+    // Core keeps the list and ticks each file off, so the ones a shutdown leaves out are offered at the next start.
+    const files = paths.length
+      ? await recordImport({ ...request, paths, ...(sortsSubjects ? { sort: true } : {}) })
+      : [];
     try {
       for (const [index, path] of paths.entries()) {
         setProgress({ done: index, total: paths.length, name: fileName(path) });
@@ -311,12 +321,14 @@ export function LibraryPanel({
               name: fileName(path),
               text: t("sources.reused"),
             });
+            await settleFile(files[index], { sourceId: preview.existingSourceId });
             outcome.ids.push(preview.existingSourceId);
           } else {
             const value = await invoke("sources.import", {
               path,
               ...(batch ? { batch } : {}),
               ...(sortsSubjects ? { sort: true } : {}),
+              ...(files[index] ? { file: files[index] } : {}),
             });
             outcome.ids.push(value.sourceId);
             // Core found the same bytes already there after the preview, or in a linked folder: no second copy.
@@ -348,6 +360,7 @@ export function LibraryPanel({
             name: fileName(path),
             key: messageKeyOf(err),
           });
+          await settleFile(files[index], { error: messageKeyOf(err) });
         }
       }
     } finally {
@@ -355,6 +368,7 @@ export function LibraryPanel({
       setImportsLeft(run, 0);
       // One sort for the files the run added, also when a refusal stopped it: those files are in.
       await sortAdded(outcome.added);
+      if (paths.length) await endImport(request.id);
       // Files already in stay out of the checklist, whether the run finished or stopped on a refusal.
       const imported = new Set(outcome.done);
       if (imported.size)
@@ -621,7 +635,7 @@ export function LibraryPanel({
     const origin =
       active instanceof HTMLElement && active !== document.body && !active.closest(".px-item-menu, .ant-dropdown")
         ? active
-        : (file?.querySelector<HTMLElement>(`button[aria-label="${CSS.escape(t("sources.actionsFor", { title: source.title }))}"]`) ??
+        : (file?.querySelector<HTMLElement>(".px-cover-menu, .px-unsorted-menu") ??
           file?.querySelector<HTMLElement>("[data-source-open]") ??
           null);
     const taken: { result?: { removed: boolean; inUse: boolean }; done: boolean; asking: boolean } = {
@@ -685,6 +699,8 @@ export function LibraryPanel({
   });
   // The type filter is by kind: a book, slides, an exam paper...
   const kindOf = new Map(sources.map((source) => [source.id, source.fileKind as string]));
+  const names = useSourceNames();
+  const titleOf = new Map(sources.map((source) => [source.id, names.name(source)]));
   const titleMatches = searchMatcher(scope === "titles" ? searchText : "");
   const matching = sources.filter(
     (source) =>
@@ -1056,10 +1072,16 @@ export function LibraryPanel({
               htmlType="submit"
               loading={linkSave.isPending}
               disabled={!linkPreviewMatches || linkPreview.isPending}
+              aria-describedby={linkUrl.trim() && !linkPreviewMatches ? "source-link-why" : undefined}
             >
               {t("sources.saveLink")}
             </Button>
           </div>
+          {linkUrl.trim() && !linkPreviewMatches ? (
+            <Reveal>
+              <ButtonReason id="source-link-why">{t("sources.linkNeedsPreview")}</ButtonReason>
+            </Reveal>
+          ) : null}
           {linkPreviewMatches && linkPreview.data ? (
             <section
               className="px-library-link-preview"
@@ -1331,9 +1353,12 @@ export function LibraryPanel({
                     className="px-library-hit"
                     onClick={() => openHit(hit)}
                   >
-                    <span className="body-strong">{hit.sectionPath}</span>
+                    <span className="px-library-hit-head">
+                      {hit.sectionPath ? <span className="body-strong">{hit.sectionPath}</span> : null}
+                      <span className={hit.sectionPath ? "small" : "body-strong"}>{titleOf.get(hit.sourceId)}</span>
+                    </span>
                     <span className="small">
-                      <HitSnippet text={hit.text} />
+                      <HitSnippet text={hit.text} query={contentQuery} />
                     </span>
                   </button>
                 </li>

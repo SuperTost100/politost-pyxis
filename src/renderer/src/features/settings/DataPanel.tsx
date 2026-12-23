@@ -48,7 +48,6 @@ export function DataPanel({
     queryFn: () => invoke("plans.usage", {}),
   });
   const size = (bytes: number) => formatBytes(bytes, i18n.language);
-  const workspaceName = place.data?.split(/[\\/]/).filter(Boolean).at(-1) ?? t("settings.workspaceThis");
 
   async function move() {
     setWhereNote(null);
@@ -171,7 +170,6 @@ export function DataPanel({
 
       <BackupsGroup
         formatSize={size}
-        workspaceName={workspaceName}
         moving={moving}
         archiving={archiving}
         setArchiving={setArchiving}

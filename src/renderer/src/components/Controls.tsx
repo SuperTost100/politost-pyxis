@@ -1,5 +1,5 @@
 import { Check, Minus, Plus, X } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { addTags } from "./tags";
 import "./Controls.css";
 
@@ -39,9 +39,27 @@ export function ControlGroup({
 }
 
 /** Content that opens under the control that caused it, growing from it: a confirmation, an explanation. */
-export function Reveal({ children, className }: { children: ReactNode; className?: string }) {
+export function Reveal({
+  children,
+  className,
+  follow = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** What opens is an answer to a click, so once it is open the page scrolls as far as it takes to show it. */
+  follow?: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = box.current;
+    if (!follow || !node) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    void Promise.allSettled(node.getAnimations().map((animation) => animation.finished)).then(() => {
+      if (node.isConnected) node.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+    });
+  }, [follow]);
   return (
-    <div className={className ? `px-ctl-reveal ${className}` : "px-ctl-reveal"}>
+    <div ref={box} className={className ? `px-ctl-reveal ${className}` : "px-ctl-reveal"}>
       <div>{children}</div>
     </div>
   );

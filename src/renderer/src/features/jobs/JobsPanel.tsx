@@ -30,6 +30,8 @@ import {
 import { JobDebug } from "./JobDebug";
 import { jobErrorEngine } from "./jobErrors";
 import type { ToolLimits } from "./outOfRequests";
+import { LostImportsRow } from "../lost-imports/LostImports";
+import type { Lost } from "../lost-imports/store";
 import "./JobsPanel.css";
 import { dateFormat } from "../../lib/dates";
 
@@ -652,6 +654,8 @@ export const JobsPanel = forwardRef<
   HTMLElement,
   {
     groups: JobGroups;
+    /** The files a shutdown left out of an import, once the student set them aside. */
+    lost: Lost;
     /** The tools that are out of requests and the ones a stopped job can go on with. */
     tools: ToolLimits;
     /** Asks for the password of a locked PDF whose import stopped. */
@@ -664,7 +668,7 @@ export const JobsPanel = forwardRef<
     /** Why the page cannot be left, when nothing leaves it: those links are off. */
     blocked?: string;
   }
->(function JobsPanel({ groups, tools, onUnlock, onClose, onEscape, leave, blocked }, ref) {
+>(function JobsPanel({ groups, lost, tools, onUnlock, onClose, onEscape, leave, blocked }, ref) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const client = useQueryClient();
@@ -712,8 +716,9 @@ export const JobsPanel = forwardRef<
           <p>{t("jobs.intro")}</p>
         </div>
       </header>
-      {problems.length > 0 ? (
+      {problems.length > 0 || lost.offer || lost.run ? (
         <GroupSection title={t("jobs.group.toFix")} needs>
+          {lost.offer || lost.run ? <LostImportsRow lost={lost} /> : null}
           {problems.map((problem) => {
             const onNavigate = (to: string, state?: object) => {
               onClose();

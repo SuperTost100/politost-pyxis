@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -7,7 +7,7 @@ import { launchPyxis } from "./app-under-test";
 import { seedPlan, seedSource, seedSubjects } from "./seed";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
-import { saveShot } from "./shots";
+import { saveShot, SHOTS } from "./shots";
 import { expectNoAxeViolations } from "./axe";
 import { clickSettled } from "./settled";
 
@@ -36,7 +36,8 @@ test("a map belongs to a subject: built without an exam, listed by subject, with
   const labels = ["Cinematica", "Velocità", "Accelerazione", "Moto rettilineo", "Moto circolare", "Vettori", "Traiettoria", "Spostamento"];
   // The reply is looked up by the first property of the map's schema.
   const mapReplies = {
-    nodes: {
+    concepts: {
+      concepts: [],
       nodes: labels.map((label, i) => ({ id: `n${i}`, label, parent: i ? "n0" : null, sources: "{{allPassages}}" })),
       edges: [],
     },
@@ -50,9 +51,11 @@ test("a map belongs to a subject: built without an exam, listed by subject, with
       ],
     },
   };
+  const picture = join(userData, "map.png");
   const app = await launchPyxis({
     userData,
     env: {
+      PYXIS_E2E_SAVE: picture,
       PYXIS_E2E_MAP_REPLIES: JSON.stringify(mapReplies),
       PYXIS_E2E_MAP_DELAY: "1500",
       PYXIS_E2E_PLAN_REPLIES: JSON.stringify(cardReplies),
@@ -157,6 +160,39 @@ test("a map belongs to a subject: built without an exam, listed by subject, with
     await panel.getByRole("button", { name: "Chiudi" }).click();
     await expect(panel).toBeHidden();
     await expect(foot.getByRole("button", { name: "Mazzoldi", exact: true })).toBeFocused();
+
+    // The narrowest window has no room for both: the source lies over the map, as wide as it, and closing it gives the
+    // focus back to its button.
+    await page.setViewportSize({ width: 640, height: 640 });
+    const mapCard = (await page.locator(".px-map-card").boundingBox())!;
+    await foot.getByRole("button", { name: "Mazzoldi", exact: true }).click();
+    await expect(panel).toBeFocused();
+    await expect.poll(async () => Math.abs((await panel.boundingBox())!.width - mapCard.width)).toBeLessThanOrEqual(1);
+    await expect.poll(async () => Math.abs((await panel.boundingBox())!.x - mapCard.x)).toBeLessThanOrEqual(1);
+    await expect(canvas).toBeHidden();
+    // The concepts under it are out of the keyboard's reach too, or Delete would remove one that can't be seen.
+    await expect(page.locator(".react-flow__node").first()).toBeHidden();
+    // The picture of the view is still the map: the source is out of the way while it is taken, then it is back.
+    await page.evaluate(() => {
+      const [canvas, panel] = [document.querySelector(".px-map-canvas")!, document.querySelector(".px-map-source")!];
+      new MutationObserver((_, observer) => {
+        Object.assign(window, { taken: [canvas, panel].map((element) => getComputedStyle(element).visibility) });
+        observer.disconnect();
+      }).observe(canvas, { attributeFilter: ["data-exporting"] });
+    });
+    await page.locator(".px-map-actions").getByRole("button", { name: "Altro", exact: true }).click();
+    await clickSettled(page, page.getByRole("menuitem", { name: "Esporta" }));
+    await clickSettled(page, page.getByRole("menuitem", { name: "Solo quello che vedi" }));
+    await expect.poll(() => existsSync(picture)).toBe(true);
+    if (SHOTS) copyFileSync(picture, join(SHOTS, "maps-subject", "narrow-export.png"));
+    expect(await page.evaluate(() => (window as unknown as { taken: string[] }).taken)).toEqual(["visible", "hidden"]);
+    await expect(canvas).toBeHidden();
+    await panel.focus();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(canvas).toBeVisible();
+    await expect(foot.getByRole("button", { name: "Mazzoldi", exact: true })).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 800 });
 
     // Flashcards from a map belong to its subject. Fisica I has no exam, so the dialog only says where they go, and an
     // exam of another subject whose topic cites the same passages is not offered.
@@ -276,7 +312,7 @@ test("a map belongs to a subject: built without an exam, listed by subject, with
       page,
       page.locator('.ant-select-dropdown:visible .ant-select-item-option[title="Moto · 1 mappa"]'),
     );
-    await clickSettled(page, dialog.getByRole("button", { name: "Crea la mappa" }));
+    await clickSettled(page, dialog.getByRole("button", { name: "Apri la mappa" }));
     await expect(page).toHaveURL(/#\/maps\/phys\/t-motion\?from=maps$/);
     await expect(page.locator(".react-flow__node")).toHaveCount(3);
 
@@ -318,7 +354,7 @@ function partReply(root: string, concepts: Concept[]) {
     for (const child of children)
       nodes.push({ id: `n${nodes.length}`, label: child, parent: id, sources: "{{allPassages}}" });
   }
-  return { nodes, edges: [] };
+  return { concepts: [], nodes, edges: [] };
 }
 // The first part has the most concepts, twelve at its first level, so it is the branch that does not fit the canvas.
 const kinematics: Concept[] = [
@@ -392,7 +428,7 @@ test("one request makes one map, even when the topic's material is read in three
   test.setTimeout(180_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-maps-parts-"));
   // Each part answers with a root that names what it covers, and "Velocità" is in two of them.
-  const mapReplies = { nodes: branches.map((branch) => partReply(branch.name, branch.concepts)) };
+  const mapReplies = { concepts: branches.map((branch) => partReply(branch.name, branch.concepts)) };
   const app = await launchPyxis({
     userData,
     env: { PYXIS_E2E_MAP_REPLIES: JSON.stringify(mapReplies), PYXIS_E2E_MAP_DELAY: "1500" },
@@ -405,7 +441,7 @@ test("one request makes one map, even when the topic's material is read in three
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
     await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
-    // Fifty passages are three parts of the model's reading: 24, 24 and 2.
+    // Fifty passages of 2,000 characters are three parts of the model's reading: 24, 24 and 2.
     const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
     seedSubjects(db, [{ id: "phys", name: "Fisica I" }]);
     seedSource(db, {
@@ -415,7 +451,7 @@ test("one request makes one map, even when the topic's material is read in three
       document: { id: "mazzoldi-doc" },
       passages: Array.from({ length: 50 }, (_, i) => ({
         id: `pa-${i + 1}`,
-        text: `Il concetto ${i + 1} descrive un moto e le sue grandezze.`,
+        text: `Il concetto ${i + 1} descrive un moto e le sue grandezze. `.repeat(50).slice(0, 2000),
         section: "Moto",
       })),
     });
@@ -461,7 +497,7 @@ test("one request makes one map, even when the topic's material is read in three
     expect(graph.nodes.filter((node) => node.label.toLowerCase() === "velocità")).toHaveLength(1);
     await expect(page.getByRole("heading", { level: 1, name: "Moto" })).toBeVisible();
 
-    // More than 25 concepts do not read at once, so it opens as the root and its main branches, folded below them, at a
+    // So many concepts do not read at once, so it opens as the root and its main branches, folded below them, at a
     // size that reads: all of them in view, and the smallest label at 11 px or more on screen.
     const canvas = page.locator(".px-map-canvas");
     const inView = async (label: string) => {
@@ -528,7 +564,7 @@ test("one request makes one map, even when the topic's material is read in three
 test("a stopped build is not a failure, and the open page follows a build that is resumed elsewhere", async () => {
   test.setTimeout(180_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-maps-stopped-"));
-  const mapReplies = { nodes: partReply("Moto", kinematics) };
+  const mapReplies = { concepts: partReply("Moto", kinematics) };
   const app = await launchPyxis({
     userData,
     env: { PYXIS_E2E_MAP_REPLIES: JSON.stringify(mapReplies), PYXIS_E2E_MAP_DELAY: "4000" },

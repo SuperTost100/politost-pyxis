@@ -1,4 +1,5 @@
 import { heldFiles } from "./chat/held-files";
+import { keepUnfinishedReplies } from "./chat/turn";
 import type { FileGrant } from "./ipc/file-grants";
 import { receiveRuntimeReply, setRuntimeSender } from "./math/runtime-client";
 import { recordedPlanRun } from "./engine/recorded-plan";
@@ -397,6 +398,8 @@ if (!parent) {
       })();
     }
     if (data?.type === "shutdown") {
+      // Before anything stops: an answer half written is kept as Stop would keep it.
+      keepUnfinishedReplies();
       // Chats' live CLI processes stop with the app, and so do the watches on linked folders.
       closeFunnel();
       closeLinkedWatches();

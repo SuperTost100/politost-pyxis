@@ -27,7 +27,7 @@ export type GapEvidence = GapMiss & {
   topicId: string;
   score: number;
   open: boolean;
-  /** The student left it blank ("Non lo so"): it shows that they did not know, not what they misunderstand. */
+  /** The student left it blank or wrote only "non lo so": it shows that they did not know, not what they misunderstand. */
   dontKnow: boolean;
 };
 
@@ -53,11 +53,14 @@ function pickText(
   return clip(pick, FULL.answer);
 }
 
-/** A pick with nothing in it: no text, no chosen option, no blank filled and no pair made (those are saved as JSON). */
+/** A whole answer that only says the student does not know, written out in place of pressing "Non lo so". */
+const SAYS_NOTHING = /^[^\p{L}\p{N}]*(?:non (?:lo )?(?:so|saprei)|non (?:me lo |mi )?ricordo|boh|i (?:don['’]?t|do not) (?:know|remember)|no idea|idk)[^\p{L}\p{N}]*$/iu;
+
+/** A pick with nothing in it: no text, no chosen option, no blank filled and no pair made (those are saved as JSON), or only "non lo so". */
 function blankPick(pick: unknown): boolean {
   if (pick == null) return true;
   const text = typeof pick === "string" ? pick : JSON.stringify(pick);
-  return !/[^\s[\]",]/.test(text);
+  return !/[^\s[\]",]/.test(text) || SAYS_NOTHING.test(text);
 }
 
 type Row = { topic_id: string | null; body_json: string; payload_json: string };
@@ -342,6 +345,8 @@ export function registerGapInsightJobs(
   runner.register("gap-insight", {
     jobClass: "model-cli",
     about: (raw) => aboutPlan(db, (raw as InsightParams).planId, (raw as InsightParams).topicId),
+    // The quiz whose answers it reads, which its results page waits for.
+    ref: (raw) => (raw as InsightParams).attemptId ?? null,
     retryParams: (raw) => ({ ...(raw as InsightParams), selection: selectionFor(db, "grading") }),
     steps: [
       {
@@ -392,9 +397,8 @@ export function registerGapInsightJobs(
           });
           ctx.signal.throwIfAborted();
           const data = result.data as z.infer<typeof analysisSchema>;
-          // The prompt asks for at most 200 characters and the model runs up to a tenth past them; the room keeps the
-          // sentence whole.
-          const text = clip(data.misconception, 300);
+          // The prompt asks for 200 characters and the schema stops at 400: a longer sentence is kept whole, never cut mid-word.
+          const text = clip(data.misconception, 400);
           // Compare with every other gap's reading on the topic. Another analysis may land while the embeddings run, so look
           // again until nothing new is left to compare; the last read and the write below share one synchronous step.
           let status: Nearest["status"] = "distinct";

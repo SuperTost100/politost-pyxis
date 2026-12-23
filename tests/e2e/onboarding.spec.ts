@@ -865,6 +865,9 @@ test("First setup: cancelling one tool's install leaves another's sign-in alone,
     await expect(steps(page, "Claude").getByRole("alert")).toHaveText("Accesso non completato.", { timeout: 15000 });
     await expect(button(steps(page, "Claude"), "Riprova")).toBeVisible();
   } finally {
+    // The sign-in of the killed core is still running and can hold what it inherited from the app, which `close` waits
+    // for: on macOS the test never ended. It stops once nothing holds it.
+    held.clear("sign-in.hold");
     await app.close();
     removeTestFolder(userData);
     rmSync(bin, { recursive: true, force: true });

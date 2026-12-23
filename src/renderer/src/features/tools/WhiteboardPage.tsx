@@ -10,11 +10,11 @@ import { invoke } from "../../lib/ipc";
 import { saveErrorKey } from "../../lib/saveError";
 import { BarTool, StudyLayout } from "../study/StudyBar";
 import { toolLine } from "./toolLine";
-import { strokeHits } from "./strokes";
+import { boardPoint, SAME_SIZE, strokeHits, viewOf, type BoardStroke as Stroke, type BoardView } from "./strokes";
 import "./WhiteboardPage.css";
 
-type Point = { x: number; y: number };
-type Stroke = { width: number; points: Point[] };
+/** The eraser's radius on screen. */
+const ERASER = 18;
 
 export function WhiteboardPage() {
   const { t } = useTranslation();
@@ -43,6 +43,9 @@ export function WhiteboardPage() {
   const board = useRef<HTMLCanvasElement>(null);
   // The screen density the canvas was last sized for, which its drawing scale follows.
   const fitted = useRef(window.devicePixelRatio || 1);
+  // How the strokes are drawn in this window (`viewOf`). They are stored where they were drawn, whatever this is.
+  const view = useRef<BoardView>(SAME_SIZE);
+  const toolbar = useRef<HTMLDivElement>(null);
   // Set when the student leaves, with or without saving: a save still running then hands nothing on and moves nowhere.
   // A board with nothing to lose leaves without a question, so unmounting sets it too; the next save starts it over.
   const left = useRef(false);
@@ -57,21 +60,18 @@ export function WhiteboardPage() {
     },
   });
 
-  // Strokes live in the board's own pixels, so a window that grows or shrinks shows them where they were drawn, at the
-  // size they were drawn. The canvas is as big as the board (times the screen's density, for sharp lines).
-  function paint(next: Stroke[]) {
-    const canvas = board.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    // The density the canvas was sized for: the screen's can change without the canvas changing size.
-    const density = fitted.current;
-    ctx.setTransform(density, 0, 0, density, 0, 0);
-    const width = canvas.width / density;
-    const height = canvas.height / density;
+  // Strokes live in the board's own pixels: a window big enough for them shows them where they were drawn, at the size
+  // they were drawn, and a smaller one draws them all smaller. The canvas is as big as the board on screen (times the
+  // screen's density, for sharp lines).
+  function draw(canvas: HTMLCanvasElement, next: Stroke[], density: number, { scale, top }: BoardView) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
     const colors = getComputedStyle(document.documentElement);
-    ctx.clearRect(0, 0, width, height);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = colors.getPropertyValue("--surface").trim();
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(density * scale, 0, 0, density * scale, 0, density * top);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.strokeStyle = colors.getPropertyValue("--ink").trim();
@@ -89,10 +89,35 @@ export function WhiteboardPage() {
       ctx.stroke();
     }
   }
-  function point(event: PointerEvent<HTMLCanvasElement>): Point {
-    const canvas = event.currentTarget;
-    const rect = canvas.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  function neededView(next: Stroke[]) {
+    const canvas = board.current;
+    if (!canvas) return SAME_SIZE;
+    const bar = toolbar.current;
+    return viewOf(next, canvas.getBoundingClientRect(), bar ? bar.offsetTop + bar.offsetHeight : 0);
+  }
+  function paint(next: Stroke[]) {
+    // Drawing and erasing keep the size everything is drawn at, so nothing moves under the pen. It changes only when a
+    // stroke would be out of sight, as after undoing Clear, and when the board is empty.
+    const needed = neededView(next);
+    if (needed.scale < view.current.scale || next.length === 0) view.current = needed;
+    // The density the canvas was sized for: the screen's can change without the canvas changing size.
+    if (board.current) draw(board.current, next, fitted.current, view.current);
+  }
+  /** The board as a picture. One drawn smaller to fit the window is drawn again at its own size. */
+  function picture() {
+    const canvas = board.current;
+    if (!canvas || view.current.scale === 1) return canvas?.toDataURL("image/png");
+    const full = document.createElement("canvas");
+    const { scale, top } = view.current;
+    full.width = Math.round(canvas.width / scale);
+    full.height = Math.round((canvas.height - top * fitted.current) / scale);
+    draw(full, strokes, fitted.current, SAME_SIZE);
+    return full.toDataURL("image/png");
+  }
+  function point(event: PointerEvent<HTMLCanvasElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const half = Math.max(width, ...strokes.map((stroke) => stroke.width)) / 2;
+    return boardPoint({ x: event.clientX - rect.left, y: event.clientY - rect.top }, rect, view.current, half);
   }
   const latest = useRef(strokes);
   latest.current = strokes;
@@ -113,6 +138,7 @@ export function WhiteboardPage() {
       canvas.width = width;
       canvas.height = height;
       fitted.current = density;
+      view.current = neededView(latest.current);
       paint(latest.current);
     };
     fit();
@@ -200,7 +226,7 @@ export function WhiteboardPage() {
   async function keep(attach: boolean) {
     if (busy || current.current || erasing.current || strokes.length === 0)
       return;
-    const url = board.current?.toDataURL("image/png");
+    const url = picture();
     if (!url) return;
     setBusy(true);
     setError(null);
@@ -213,7 +239,7 @@ export function WhiteboardPage() {
         sessionStorage.setItem("pyxis-board-file", staged.path);
       } else {
         const saved = await window.pyxis.saveArtifact({
-          filename: "whiteboard.png",
+          filename: `${t("tools.boardFile")}.png`,
           base64: url.split(",")[1]!,
         });
         if (saved === "cancelled") return;
@@ -260,6 +286,7 @@ export function WhiteboardPage() {
     >
       <div className="px-whiteboard">
         <div
+          ref={toolbar}
           className="px-whiteboard-toolbar"
           role="toolbar"
           aria-label={t("tools.boardTools")}
@@ -330,7 +357,7 @@ export function WhiteboardPage() {
             event.currentTarget.setPointerCapture(event.pointerId);
             if (tool === "erase") {
               erasing.current = strokes.filter(
-                (stroke) => !strokeHits(stroke, at),
+                (stroke) => !strokeHits(stroke, at, ERASER / view.current.scale),
               );
               paint(erasing.current);
               return;
@@ -341,7 +368,7 @@ export function WhiteboardPage() {
             if (erasing.current) {
               const at = point(event);
               const left = erasing.current.filter(
-                (stroke) => !strokeHits(stroke, at),
+                (stroke) => !strokeHits(stroke, at, ERASER / view.current.scale),
               );
               if (left.length !== erasing.current.length) {
                 erasing.current = left;

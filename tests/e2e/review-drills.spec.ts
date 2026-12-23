@@ -163,7 +163,11 @@ test("LES-13 a Review of only gap drills waits, offers retry, adopts the questio
     await goto(page, `/plans/${planId}/review`);
     // The saved review is still there: nothing but drills, so Continue cannot go anywhere yet.
     await expect(page.getByText("Hai un ripasso in corso")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Continua il ripasso" })).toBeDisabled();
+    const resume = page.getByRole("button", { name: "Continua il ripasso" });
+    await expect(resume).toBeDisabled();
+    // The line under it says what to do while the drills have stopped, without the working mark.
+    await expect(resume).toHaveAccessibleDescription(/ o salta le domande che mancano, qui sopra, per continuare\.$/);
+    await expect(page.locator(".px-intro-reason .px-logo-working")).toHaveCount(0);
     const failed = page.getByRole("button", { name: "Riprova", exact: true });
     await expect(failed).toHaveCount(2);
     await expect(page.locator(".px-review-progress .small")).toContainText("in preparazione");
@@ -179,6 +183,8 @@ test("LES-13 a Review of only gap drills waits, offers retry, adopts the questio
     // Submitting while a drill can still deliver is refused.
     await failed.first().click();
     await expect(page.getByRole("button", { name: "Annulla", exact: true })).toBeVisible();
+    await expect(resume).toHaveAccessibleDescription("Sto preparando le domande: potrai continuare quando sono pronte.");
+    await expect(page.locator(".px-intro-reason .px-logo-working")).toBeVisible();
     await expect(invoke(page, "study.quizSubmit", { attemptId: before.attemptId, picks: {} })).rejects.toThrow(/review-drills-pending/);
     // Cancel the second while the first is building: cancelling ends the wait for that one only.
     await page.getByRole("button", { name: "Riprova", exact: true }).click();

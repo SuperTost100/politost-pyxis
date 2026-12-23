@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { quitPyxis } from "./app-exit";
 import { launchPyxis, setUp } from "./app-under-test";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
@@ -492,6 +493,34 @@ test("a page the student opened before the first question is stored wins over th
     await expect(page).toHaveURL(/#\/maps$/);
   } finally {
     await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("quitting while a reply is written keeps what had arrived, with Continue at the next start", async () => {
+  test.setTimeout(120000);
+  const words = Array.from({ length: 40 }, (_, i) => `parola${i + 1}`).join(" ");
+  const { app, page, userData } = await launch({ PYXIS_E2E_REPLY: words, PYXIS_E2E_REPLY_DELAY: "12000" });
+  let again: Awaited<ReturnType<typeof launchPyxis>> | undefined;
+  try {
+    await go(page, "/ask");
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.fill("Una domanda lunga");
+    await box.press("Enter");
+    await expect(page.getByText(/parola1 .*parola10\b/)).toBeVisible({ timeout: 20000 });
+    const chatId = await page.evaluate(() => location.hash.split("/").at(-1)!);
+    await quitPyxis(app);
+
+    again = await launchPyxis({ userData, env: { HOME: userData } });
+    const next = await again.firstWindow();
+    await go(next, `/ask/${chatId}`);
+    await expect(next.locator(".px-msg-bubble", { hasText: "Una domanda lunga" })).toHaveCount(1);
+    await expect(next.getByText(/^parola1 .*parola10\b/)).toBeVisible();
+    await expect(next.getByText("parola40")).toHaveCount(0);
+    await expect(next.getByRole("button", { name: "Continua" })).toBeVisible();
+  } finally {
+    await app.close().catch(() => undefined);
+    await again?.close();
     removeTestFolder(userData);
   }
 });

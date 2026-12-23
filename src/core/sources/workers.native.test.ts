@@ -299,13 +299,29 @@ describe.skipIf(!have || !embeddingReady(model))("built embed worker", () => {
     // #58: terminating the thread mid-inference, or replacing it, could abort the whole process. Cancels at every point
     // of a batch now stop inside the thread, and the next call runs on it.
     const texts = Array.from({ length: 16 }, (_, i) => `passage: ${"la derivata di una funzione ".repeat(20)}${i}`);
-    for (let round = 0; round < 20; round += 1) {
+    // The points are parts of the time a whole batch takes here, so a fast machine is stopped midway too. A batch that
+    // ends before its cancel gives its result, was faster than thought, and that point is tried again.
+    let started = performance.now();
+    await embedTexts(model, texts);
+    let whole = performance.now() - started;
+    for (let stopped = 0; stopped < 20; ) {
       const controller = new AbortController();
-      const cancelled = embedTexts(model, texts, controller.signal);
-      const expectation = expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
-      await new Promise((resolve) => setTimeout(resolve, (round * 13) % 150));
+      let took = 0;
+      started = performance.now();
+      const result = embedTexts(model, texts, controller.signal)
+        .finally(() => {
+          took = performance.now() - started;
+        })
+        .then(
+          () => "finished",
+          (error: Error) => error.name,
+        );
+      await new Promise((resolve) => setTimeout(resolve, (whole * stopped) / 20));
+      const finished = took > 0;
       controller.abort();
-      await expectation;
+      expect(await result, `cancel ${stopped}`).toBe(finished ? "finished" : "AbortError");
+      if (finished) whole = Math.min(whole, took) * 0.9;
+      else stopped += 1;
     }
     expect(await embedTexts(model, ["passage: dopo"])).toHaveLength(1);
     // Releasing the model, as after a minute idle, keeps the thread, and the next call loads the model again.

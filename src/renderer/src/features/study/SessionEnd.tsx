@@ -2,7 +2,7 @@ import { Button } from "antd";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { clozeAnswer, isCloze } from "../../../../core/study/cloze";
+import { clozeAnswer, clozeQuestion, isCloze } from "../../../../core/study/cloze";
 import { daysBetween } from "../../../../shared/local-day";
 import { MarkdownView } from "../../components/MarkdownView";
 import "./SessionEnd.css";
@@ -33,8 +33,12 @@ export type Upcoming =
 /** A card of this session waiting for its next learning step, and when it is due. */
 export type WaitingCard = { cardId: string; dueAt: number };
 
-/** The card as a line of text: a cloze card shows its answer filled in, as the card browser does. */
-const frontText = (front: string) => (isCloze(front) ? clozeAnswer(front) : front);
+/**
+ * The card as a line of text. A cloze card shows its answer filled in, as the card browser does, unless it is about to be
+ * asked again (`asked`): then its words stay hidden, as the other cards of the list keep their backs.
+ */
+const frontText = (front: string, asked: boolean) =>
+  !isCloze(front) ? front : asked ? clozeQuestion(front) : clozeAnswer(front);
 
 /**
  * The end of a flashcard session, in two columns like the results of a quiz. On the left, what the session is doing
@@ -241,7 +245,7 @@ export function SessionEnd({
               .sort((a, b) => a.dueAt - b.dueAt)
               .map((card) => {
                 const item = seen.findLast((entry) => entry.cardId === card.cardId);
-                return item ? <Row key={card.cardId} item={item} aside={countdownText(card.dueAt - now)} /> : null;
+                return item ? <Row key={card.cardId} item={item} asked aside={countdownText(card.dueAt - now)} /> : null;
               })}
           </Group>
         ) : null}
@@ -311,11 +315,11 @@ function Group({
   );
 }
 
-function Row({ item, aside }: { item: SeenCard; aside?: string }) {
+function Row({ item, aside, asked = false }: { item: SeenCard; aside?: string; asked?: boolean }) {
   return (
     <li className="px-end-row">
       <span className="px-end-front">
-        <MarkdownView variant="body">{frontText(item.front)}</MarkdownView>
+        <MarkdownView variant="body">{frontText(item.front, asked)}</MarkdownView>
       </span>
       {item.subject ? <span className="px-end-subject">{item.subject}</span> : null}
       {aside ? <span className="px-end-aside">{aside}</span> : null}

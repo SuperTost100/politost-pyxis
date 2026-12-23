@@ -7,6 +7,7 @@ import { Dialog } from "../../components/Dialog";
 import { ScanNotice, scanPending } from "../../components/ScanNotice";
 import type { RequestOutput } from "@shared/ipc";
 import { searchMatcher } from "../../lib/search";
+import { useSourceNames } from "../../lib/sourceNames";
 import { LibraryPanel } from "../home/LibraryPanel";
 
 /** The free book offered for the exam: ticked unless the student left it out. */
@@ -37,12 +38,16 @@ const byKindThenTitle = (language: string) => (a: WizardSource, b: WizardSource)
   Number(b.kind === "smartbook") - Number(a.kind === "smartbook") ||
   a.title.localeCompare(b.title, language);
 
-function SourceMeta({ source }: { source: WizardSource }) {
+/** `beyondType` is what tells the file from another with the same title and type (`useSourceNames`). */
+function SourceMeta({ source, beyondType }: { source: WizardSource; beyondType: string[] }) {
   const { t } = useTranslation();
   return (
     <span className="meta">
-      {t(`sources.kind.${source.kind}`, { defaultValue: source.kind })} ·{" "}
-      {t(`sources.status.${source.status}`, { defaultValue: source.status })}
+      {[
+        t(`sources.kind.${source.kind}`, { defaultValue: source.kind }),
+        ...beyondType,
+        t(`sources.status.${source.status}`, { defaultValue: source.status }),
+      ].join(" · ")}
     </span>
   );
 }
@@ -71,6 +76,7 @@ export function WizardSources({
   blocked: boolean;
 }) {
   const { t } = useTranslation();
+  const names = useSourceNames();
   const [adding, setAdding] = useState(false);
   const [picking, setPicking] = useState(false);
   // Files dropped on the zone go to the import panel, which opens on them and reads them at once.
@@ -94,12 +100,12 @@ export function WizardSources({
             <li key={source.id} className="px-wizard-source-row">
               <span className="px-wizard-source-text">
                 <span className="body-strong">{source.title}</span>
-                <SourceMeta source={source} />
+                <SourceMeta source={source} beyondType={names.beyondType(source.id)} />
               </span>
               <Button
                 type="text"
                 shape="circle"
-                aria-label={t("wizard.removeSource", { title: source.title })}
+                aria-label={t("wizard.removeSource", { title: names.name(source) })}
                 icon={<X size={16} />}
                 onClick={() => onRemove(source.id)}
               />
@@ -205,6 +211,7 @@ function LibraryPicker({
   onAdd: (sourceIds: string[]) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const names = useSourceNames();
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
   const free = library.filter((source) => !picked.includes(source.id));
@@ -264,7 +271,7 @@ function LibraryPicker({
                 />
                 <span className="px-wizard-source-text">
                   <span className="body-strong">{source.title}</span>
-                  <SourceMeta source={source} />
+                  <SourceMeta source={source} beyondType={names.beyondType(source.id)} />
                 </span>
               </label>
             </li>

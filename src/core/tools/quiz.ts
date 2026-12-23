@@ -9,7 +9,8 @@ import { activityOf } from "../jobs/activity";
 import { countedKinds, countsTotal, quizCounts, quizKinds } from "../study/configuredQuiz";
 import { enqueueQuiz } from "../study/quizJobs";
 import { goOnWithJob, insertRows, jobRow, jobState, readRows, showJob, stopJob, toolRunner } from "./jobs";
-import { askForSubject, filedSubject, guessedNote } from "./flashcards";
+import { buildingExams, buildingText } from "./buildingExams";
+import { askForSubject, filedSubject, guessedNote, looseNames } from "./flashcards";
 import type { FilePlace, Tool } from "./server";
 
 /** Characters of the topic the model names. */
@@ -125,6 +126,10 @@ type Exam = { planId: string; title: string };
  * counts on the exam's path), so a chat on a subject uses the subject's exam when it has exactly one.
  */
 function quizExam(db: Database.Database, place: FilePlace): Exam | { refused: string } {
+  const waiting = () => {
+    const text = buildingText(buildingExams(db, place));
+    return text && `${text} A quiz is written from a finished exam, so no quiz was created. Tell the student in one sentence, and offer to ask them a few questions here meanwhile.`;
+  };
   const live = `archived_at IS NULL AND status != 'building' AND EXISTS (SELECT 1 FROM topics t WHERE t.plan_id = plans.id AND t.archived_at IS NULL)`;
   // A chat of an exam makes its quiz there or nowhere: never in another exam of its subject.
   if (place.planId) {
@@ -134,7 +139,7 @@ function quizExam(db: Database.Database, place: FilePlace): Exam | { refused: st
     if (plan?.live) return { planId: plan.planId, title: plan.title };
     if (plan)
       return {
-        refused: `This chat's exam, ${plan.title}, is archived, still being built or has no topics, so no quiz was created. Tell the student in one sentence, and offer to ask them a few questions here instead.`,
+        refused: waiting() || `This chat's exam, ${plan.title}, is archived or has no topics, so no quiz was created. Tell the student in one sentence, and offer to ask them a few questions here instead.`,
       };
   }
   const exams = place.subject
@@ -146,6 +151,8 @@ function quizExam(db: Database.Database, place: FilePlace): Exam | { refused: st
         .all(place.subject.trim()) as Exam[])
     : [];
   if (exams.length === 1) return exams[0]!;
+  const soon = exams.length === 0 && place.subject ? waiting() : "";
+  if (soon) return { refused: soon };
   const whose =
     place.guessed === "asked"
       ? `${place.subject}, the subject the student named,`
@@ -217,6 +224,12 @@ export function quizTool(db: Database.Database): Tool {
           text: "This answer already created a quiz, and one answer may create one. Nothing more was created: tell the student they can ask for another quiz in their next message.",
         };
       const filed: FilePlace = turn.fileIn?.([args.topic]) ?? turn.place();
+      // Naming a subject would not help: the questions come from an exam's material, and this file is in no exam.
+      if (!filed.planId && !filed.subject && filed.loose?.length)
+        return {
+          declined: true,
+          text: `The material is in ${looseNames(filed.loose)} and in no exam. In Pyxis a quiz is written from an exam's material, so no quiz was created. Tell the student that they can create an exam with that file in Esami and then ask again, and offer to ask them a few questions here instead.`,
+        };
       if (!filed.planId && !filed.subject && filed.candidates?.length)
         return { declined: true, text: askForSubject(db, "the quiz", filed.candidates) };
       const exam = quizExam(db, filed);
@@ -259,7 +272,7 @@ export function quizTool(db: Database.Database): Tool {
       const kinds = args.kinds && !counts ? ` ${args.kinds.map((kind) => KIND_NAMES[kind]).join(", ")}` : "";
       const each = counts ? ` (${countedKinds(counts).map((kind) => `${counts[kind]} ${KIND_NAMES[kind]}`).join(", ")})` : "";
       return {
-        text: `Pyxis started writing a quiz of ${count}${kinds} question${count === 1 ? "" : "s"}${each} on "${title}" in the exam ${exam.title}. The student sees it as a card at work and then ready to open. The card appears in your answer where you made the call, so never say where it is on the page: words such as below or above are often wrong. Write one short sentence that is true whatever the writing comes to: ready, still at work or failed, such as that its card follows the quiz and opens it once it is ready. Do not say that the quiz is ready or made, or that they can open it now: the writing can still fail, and only its card shows how it ended. Mention nothing else about it: never that you are preparing it, and never how long it takes. Do not write the questions.${guessedNote(filed, "the quiz")}`,
+        text: `Pyxis started writing a quiz of ${count}${kinds} question${count === 1 ? "" : "s"}${each} on "${title}" in the exam ${exam.title}. The student sees it as a card at work and then ready to open. The card appears in your answer where you made the call, so never say where it is on the page: words such as below or above are often wrong. Write one short sentence that is true whatever the writing comes to: ready, still at work or failed, such as that its card follows the quiz and opens it once it is ready. Do not say that the quiz is ready or made, that it is or was put in ${exam.title}, or that they can open it now: the writing can still fail, and only its card shows how it ended. To name the exam, say that the quiz will be in ${exam.title} once it is ready. Mention nothing else about it: never that you are preparing it, and never how long it takes. Do not write the questions.${guessedNote(filed, "the quiz", true)}`,
         shown: { resultId },
       };
     },

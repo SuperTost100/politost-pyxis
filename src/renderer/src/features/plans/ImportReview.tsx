@@ -3,6 +3,7 @@ import { Button, Select } from "antd";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PlanFile, PlanFilePart, PlanFileReason } from "@shared/plan-file";
+import { ButtonReason } from "../../components/ButtonReason";
 import { Dialog } from "../../components/Dialog";
 import { FileIcon } from "../../components/FileIcon";
 import { Icon, type IconName } from "../../components/Icon";
@@ -27,6 +28,7 @@ import "./PlanPath.css";
 import "./ImportReview.css";
 import { formatBytes } from "@shared/format-bytes";
 import { useSources } from "../../lib/queries";
+import { twinMarks } from "../../lib/twinMarks";
 
 type Translate = (key: string, params?: Record<string, unknown>) => string;
 
@@ -119,6 +121,16 @@ function useImportReview({
     () => previewPlan(file, library.data ?? []),
     [file, library.data],
   );
+  // Two files with the same title get what tells them apart after it, as in the Library: the type, the size, a number.
+  const marks = useMemo(() => {
+    const bytes = new Map(preview.sources.map((source) => [String(source.index), source.bytes]));
+    return twinMarks(
+      preview.sources.map(({ index, title, kind }) => ({ id: String(index), title, kind: kind ?? "", addedAt: index })),
+      ({ kind }) => (kind === "smartbook" ? t("books.bookName") : t(`sources.kind.${kind}`, { defaultValue: "" })),
+      [({ id }) => (bytes.get(id) ? formatBytes(bytes.get(id)!, i18n.language) : null)],
+      (number) => t("sources.twinNumber", { number }),
+    );
+  }, [preview, t, i18n.language]);
   const [picked, setPicked] = useState<Record<number, SourceChoice>>({});
   const [located, setLocated] = useState<Record<number, string>>({});
   const [wrong, setWrong] = useState<number | null>(null);
@@ -217,9 +229,10 @@ function useImportReview({
         {preview.sources.map((source) => {
           const selectId = `${ids}-source-${source.index}`;
           const titleId = `${selectId}-title`;
+          const name = [source.title, ...(marks.get(String(source.index)) ?? [])].join(" · ");
           return (
             <div key={source.index} className="px-import-source" role="group" aria-labelledby={titleId}>
-              <b id={titleId}>{source.title}</b>
+              <b id={titleId}>{name}</b>
               <small>
                 {source.embedded
                   ? t("shared.review.inFile", { size: formatBytes(source.bytes, i18n.language) })
@@ -235,7 +248,7 @@ function useImportReview({
               {source.embedded ? null : (
                 <>
                   <label className="visually-hidden" htmlFor={selectId}>
-                    {t("shared.review.choiceFor", { title: source.title })}
+                    {t("shared.review.choiceFor", { title: name })}
                   </label>
                   <Select
                     id={selectId}
@@ -411,6 +424,8 @@ export function ImportReview({
       <div className="px-import-foot" role="region" aria-label={t("shared.review.footer")} aria-busy={review.busy}>
         {review.busy ? (
           <Working className="px-import-working" line={t("shared.review.adding")} />
+        ) : review.unresolved ? (
+          <ButtonReason id={`${titleId}-why`}>{t("shared.review.unresolved")}</ButtonReason>
         ) : (
           <p className="px-import-note">{t("shared.review.note")}</p>
         )}
@@ -418,7 +433,7 @@ export function ImportReview({
           <Button type="text" shape="round" disabled={review.busy} onClick={onCancel}>
             {t("shared.review.cancel")}
           </Button>
-          <Button type="primary" shape="round" size="large" loading={review.busy} disabled={review.unresolved} onClick={review.submit}>
+          <Button type="primary" shape="round" size="large" loading={review.busy} disabled={review.unresolved} aria-describedby={review.unresolved ? `${titleId}-why` : undefined} onClick={review.submit}>
             {review.confirm}
           </Button>
         </div>
@@ -458,6 +473,7 @@ export function ImportReviewDialog({
       actions={[
         { label: review.confirm, disabled: review.unresolved, working: review.busy, onClick: review.submit },
       ]}
+      reason={review.unresolved ? t("shared.review.unresolved") : undefined}
     >
       <section className="px-import-review" aria-labelledby="import-review-title">
         <h3 id="import-review-title" className="title-3">

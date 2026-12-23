@@ -454,6 +454,7 @@ test("ASK-05 an empty board cannot be saved, one eraser drag removes what it cro
 });
 
 const SIZES = [
+  { width: 640, height: 640 },
   { width: 960, height: 640 },
   { width: 1280, height: 720 },
   { width: 1280, height: 1000 },
@@ -526,6 +527,93 @@ test("the board fills its window at every size, and a drawing is neither cut nor
       expect(await stored()).toBe(drawn);
     }
     await expect.poll(inkAtStart).toBe(true);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("a drawing made in a wide window is whole in the narrowest one, where it can be erased and drawn on, and its stored strokes never change", async () => {
+  test.setTimeout(120000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-whiteboard-narrow-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // A board as an earlier version left it: one stroke at the left, one at the far right near the bottom.
+    const left = { width: 4, points: [{ x: 100, y: 200 }, { x: 260, y: 300 }] };
+    const right = { width: 4, points: [{ x: 1100, y: 600 }, { x: 1200, y: 640 }] };
+    await page.evaluate((strokes) => {
+      sessionStorage.setItem("pyxis-board", JSON.stringify(strokes));
+      location.hash = "/tools/whiteboard";
+    }, [left, right]);
+    await page.reload();
+    const canvas = page.locator(".px-whiteboard canvas");
+    await expect(canvas).toBeVisible();
+    const stored = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("pyxis-board")!) as Array<{ width: number; points: Array<{ x: number; y: number }> }>);
+    /** The box of everything drawn, in the canvas's CSS pixels. */
+    const ink = () =>
+      canvas.evaluate((element) => {
+        const canvas = element as HTMLCanvasElement;
+        const ratio = canvas.width / canvas.getBoundingClientRect().width;
+        const { data, width, height } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+        const box = { left: Infinity, top: Infinity, right: -1, bottom: -1 };
+        for (let y = 0; y < height; y += 1)
+          for (let x = 0; x < width; x += 1) {
+            const at = (y * width + x) * 4;
+            if (Math.abs(data[at]! - data[0]!) + Math.abs(data[at + 1]! - data[1]!) + Math.abs(data[at + 2]! - data[2]!) < 120) continue;
+            box.left = Math.min(box.left, x / ratio);
+            box.right = Math.max(box.right, x / ratio);
+            box.top = Math.min(box.top, y / ratio);
+            box.bottom = Math.max(box.bottom, y / ratio);
+          }
+        return box;
+      });
+    const wide = await ink();
+    expect(Math.abs(wide.right - 1200)).toBeLessThan(6);
+
+    // In the narrowest window both strokes are on the canvas, smaller and in the same proportions, and nothing is saved.
+    await page.setViewportSize({ width: 640, height: 640 });
+    const board = async () => (await canvas.boundingBox())!;
+    await expect.poll(async () => (await board()).width).toBeLessThan(640);
+    const { width } = await board();
+    await expect.poll(async () => (await ink()).right).toBeGreaterThan(width - 6);
+    const scale = width / 1200;
+    const narrow = await ink();
+    expect(Math.abs(narrow.left - 100 * scale)).toBeLessThan(4);
+    expect(Math.abs((narrow.bottom - narrow.top) - 440 * scale)).toBeLessThan(6);
+    expect(await stored()).toEqual([left, right]);
+    await saveShot(page, "whiteboard/narrow-wide-drawing.png");
+
+    // A new stroke is drawn under the pointer, and the eraser reaches the stroke that would have been out of the window.
+    const { x, y } = await board();
+    await page.mouse.move(x + 200, y + 400);
+    await page.mouse.down();
+    await page.mouse.move(x + 300, y + 460, { steps: 6 });
+    await page.mouse.up();
+    const under = await canvas.evaluate((element) => {
+      const canvas = element as HTMLCanvasElement;
+      const ratio = canvas.width / canvas.getBoundingClientRect().width;
+      const at = (px: number, py: number) => Array.from(canvas.getContext("2d")!.getImageData(Math.round(px * ratio), Math.round(py * ratio), 1, 1).data);
+      return { stroke: at(250, 430), blank: at(20, 500) };
+    });
+    expect(under.stroke).not.toEqual(under.blank);
+    expect((await stored()).slice(0, 2)).toEqual([left, right]);
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("e");
+    const middle = { x: 1150 * scale, y: narrow.bottom - 20 * scale };
+    await page.mouse.click(x + middle.x, y + middle.y);
+    await expect.poll(stored).toEqual([left]);
+    await page.keyboard.press("Control+z");
+    expect(await stored()).toEqual([left, right]);
+
+    // Back in the wide window the drawing is where it was, at the size it was.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect.poll(ink).toEqual(wide);
+    expect(await stored()).toEqual([left, right]);
   } finally {
     await app.close();
     removeTestFolder(userData);
