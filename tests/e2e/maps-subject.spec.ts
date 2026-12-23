@@ -164,11 +164,12 @@ test("a map belongs to a subject: built without an exam, listed by subject, with
     // The narrowest window has no room for both: the source lies over the map, as wide as it, and closing it gives the
     // focus back to its button.
     await page.setViewportSize({ width: 640, height: 640 });
-    const mapCard = (await page.locator(".px-map-card").boundingBox())!;
+    const mapCard = page.locator(".px-map-card");
     await foot.getByRole("button", { name: "Mazzoldi", exact: true }).click();
     await expect(panel).toBeFocused();
-    await expect.poll(async () => Math.abs((await panel.boundingBox())!.width - mapCard.width)).toBeLessThanOrEqual(1);
-    await expect.poll(async () => Math.abs((await panel.boundingBox())!.x - mapCard.x)).toBeLessThanOrEqual(1);
+    // The card is measured each time too: right after the resize the sidebar has not made way yet.
+    await expect.poll(async () => Math.abs((await panel.boundingBox())!.width - (await mapCard.boundingBox())!.width)).toBeLessThanOrEqual(1);
+    await expect.poll(async () => Math.abs((await panel.boundingBox())!.x - (await mapCard.boundingBox())!.x)).toBeLessThanOrEqual(1);
     await expect(canvas).toBeHidden();
     // The concepts under it are out of the keyboard's reach too, or Delete would remove one that can't be seen.
     await expect(page.locator(".react-flow__node").first()).toBeHidden();
