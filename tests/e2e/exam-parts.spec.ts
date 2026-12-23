@@ -402,10 +402,10 @@ test("a recap read before the parts leaves the lesson unread on the exam page un
   }
 });
 
-/** About 24,000 characters in eight passages, which Pyxis plans in 3 to 5 parts; Taylor is small enough for one part. */
+/** About 29,000 characters in eight passages, which Pyxis plans in 3 or 4 parts; Taylor is small enough for one part. */
 const walkPassages = Array.from({ length: 8 }, (_, i) => ({
   id: `pw-${i + 1}`,
-  text: `Passaggio ${i + 1} del capitolo sulle funzioni di più variabili. `.repeat(46),
+  text: `Passaggio ${i + 1} del capitolo sulle funzioni di più variabili. `.repeat(62),
   locator: { chapter: 2, paragraph: `p${i + 1}` },
   section: `2.${Math.floor(i / 2) + 1}`,
 }));
