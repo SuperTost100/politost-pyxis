@@ -13,7 +13,10 @@ import type { TextFlaw } from "./partChecks";
 export const PART_REVIEW = true;
 /** The review gives up after this long, and the part is kept as written. */
 export const REVIEW_MS = 240_000;
-/** Entries applied: the reviewer is asked for at most three defects, the worst first, and two skills to add. */
+/**
+ * Entries applied, besides one for each flaw code found: the reviewer is asked for at most three defects, the worst
+ * first, and two skills to add.
+ */
 export const REVIEW_DEFECTS = 5;
 /** The shortest quote that can be told apart in the part. */
 const QUOTE_MIN = 6;
@@ -48,7 +51,7 @@ export type Defect = ReviewReply["defects"][number];
 
 /**
  * What became of a defect: `applied` to the saved part; `refused` because the patched part failed `partShape`;
- * `not-found` because its quote is not in the part exactly once.
+ * `not-found` because its quote is not in the part exactly once, or stands inside a block when it adds a skill.
  */
 export type PatchStatus = "applied" | "refused" | "not-found";
 
@@ -56,7 +59,7 @@ export type PatchStatus = "applied" | "refused" | "not-found";
 export type PartReview = {
   /** False when the pass did not run: the first part, the pass turned off, or a rewrite the student waits for. */
   ran: boolean;
-  /** Every defect read from the reply, at most `REVIEW_DEFECTS`, with what became of it. */
+  /** Every defect read from the reply, up to the most that are applied, with what became of it. */
   listed: Array<Defect & { status: PatchStatus }>;
   reviewMs: number | null;
   reviewError: string | null;
@@ -72,13 +75,6 @@ export function reviewSystem(language: string): string {
 /** A part with its takeaway as a closing block, as the reviewer reads it and as the patches apply to it. */
 export function withTakeaway(markdown: string, takeaway: string | null): string {
   return takeaway ? `${markdown}\n\n\`\`\`pyxis-takeaway\n${JSON.stringify({ text: takeaway })}\n\`\`\`` : markdown;
-}
-
-/** Where `quote` is in `text`, when it is there exactly once. */
-function onlyAt(text: string, quote: string): number | null {
-  if (quote.length < QUOTE_MIN) return null;
-  const at = text.indexOf(quote);
-  return at >= 0 && text.indexOf(quote, at + 1) < 0 ? at : null;
 }
 
 /** Whether a place in the part is inside a fenced block. */
@@ -100,27 +96,46 @@ const WRITINGS: ReadonlyArray<(text: string) => string> = [
 ];
 
 /**
- * Applies the reviewer's defects to `text`, in order, at most `REVIEW_DEFECTS`. A quote is looked for as given and,
- * when that fails, as it reads inside a block's JSON (a reviewer often unescapes what it copies from a block, and the
- * reply's own LaTeX repair does too), with its replacement written the same way. Each replacement is kept only when `accept` still takes the patched text, so one
- * bad patch does not cost the others. A skill to add goes in after its quote, which stays.
+ * The one place of `text` where the quote stands, in any of its writings, and that writing; null when there is none or
+ * more than one. `\frac` is also found inside `\\frac`, one character in: the same place, read in the longer writing.
+ */
+function placeOf(text: string, quote: string): { at: number; write: (text: string) => string } | null {
+  if (quote.length < QUOTE_MIN) return null;
+  let place: { at: number; end: number; write: (text: string) => string } | null = null;
+  for (const write of WRITINGS) {
+    const written = write(quote);
+    for (let at = text.indexOf(written); at >= 0; at = text.indexOf(written, at + 1)) {
+      const end = at + written.length;
+      const same = place && ((at <= place.at && end >= place.end) || (at >= place.at && end <= place.end));
+      if (place && !same) return null;
+      if (!place || end - at > place.end - place.at) place = { at, end, write };
+    }
+  }
+  return place;
+}
+
+/**
+ * Applies the reviewer's defects to `text`, in order, at most `REVIEW_DEFECTS` and one more for each of the `flaws` it
+ * was told about. A quote is looked for as given and as it reads inside a block's JSON (a reviewer often unescapes what
+ * it copies from a block, and the reply's own LaTeX repair does too), with its replacement written the same way. Each
+ * replacement is kept only when `accept` still takes the patched text, so one bad patch does not cost the others. A skill to add goes in after its quote, which stays.
  */
 export function applyDefects(
   text: string,
   reply: ReviewReply,
   accept: (patched: string) => boolean,
+  flaws = 0,
 ): { text: string; listed: Array<Defect & { status: PatchStatus }> } {
   let current = text;
-  const listed = reply.defects.slice(0, REVIEW_DEFECTS).map((defect) => {
+  const listed = reply.defects.slice(0, REVIEW_DEFECTS + flaws).map((defect) => {
     const adds = defect.kind === "untaught-skill";
-    const written = WRITINGS.find((write) => onlyAt(current, write(defect.quote)) !== null);
-    if (!written) return { ...defect, status: "not-found" as const };
-    const quote = written(defect.quote);
-    const at = onlyAt(current, quote)!;
+    const place = placeOf(current, defect.quote);
+    if (!place) return { ...defect, status: "not-found" as const };
+    const { at, write } = place;
     // A skill to add belongs in the text, never inside a block's JSON.
     if (adds && insideBlock(current, at)) return { ...defect, status: "not-found" as const };
-    const replacement = written(adds ? after(defect.quote, defect.replacement) : defect.replacement);
-    const patched = `${current.slice(0, at)}${replacement}${current.slice(at + quote.length)}`;
+    const replacement = write(adds ? after(defect.quote, defect.replacement) : defect.replacement);
+    const patched = `${current.slice(0, at)}${replacement}${current.slice(at + write(defect.quote).length)}`;
     if (!accept(patched)) return { ...defect, status: "refused" as const };
     current = patched;
     return { ...defect, status: "applied" as const };

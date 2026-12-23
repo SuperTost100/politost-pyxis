@@ -97,8 +97,13 @@ function blockTexts(block: SmartBlock): string[] {
   return texts;
 }
 
+/** Capitals count in formulas and units, where they can tell two answers apart: $x$ and $X$, mW and MW. */
 const foldOption = (text: string) =>
-  text.normalize("NFC").replace(/\s+/g, " ").trim().toLocaleLowerCase();
+  text
+    .normalize("NFC")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\$[^$]*\$|(?<!\p{L})\p{L}\p{Ll}{2,}(?!\p{L})/gu, (found) => (found.startsWith("$") ? found : found.toLocaleLowerCase()));
 
 /**
  * The flaws of a part's text and its takeaway, at most one of each kind per block or paragraph so the list stays short.

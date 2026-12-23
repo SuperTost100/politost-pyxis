@@ -1295,16 +1295,33 @@ async function writePartIn(db: Database.Database, input: WritePartInput, session
         prompt: reviewPrompt(topic, outline, part, shaped, passages),
       });
       const asWritten = shaped;
-      const blocks = (text: string) => parseSmartText(text).filter((segment) => segment.type === "block").length;
-      // A correction must leave a part `partShape` takes as it took the part, with its question, its takeaway and every
-      // block it had: a block whose JSON no longer reads is dropped from the page without a word.
+      const blocks = (text: string) =>
+        parseSmartText(text).flatMap((segment) => (segment.type === "block" ? [segment.block.kind] : []));
+      // A correction must leave a part `partShape` takes as it took the part, with its question and its takeaway.
       const check = (text: string) => {
         const checked = partShape(text, { kind: part.kind, headings: [...headings.values()].flat(), last: lenient, reviewed });
-        return checked.ok && checked.flaws.length <= asWritten.flaws.length && (checked.question || !asWritten.question) && (checked.summary !== null || asWritten.summary === null) && blocks(checked.markdown) >= blocks(asWritten.markdown)
+        return checked.ok && checked.flaws.length <= asWritten.flaws.length && (checked.question || !asWritten.question) && (checked.summary !== null || asWritten.summary === null)
           ? checked
           : null;
       };
-      const patched = applyDefects(withTakeaway(asWritten.markdown, asWritten.summary), result.data as ReviewReply, (text) => check(text) !== null);
+      // It must also keep every block, of its kind, that the corrections before it left: a block whose JSON no longer reads
+      // is dropped from the page without a word.
+      let kept = blocks(asWritten.markdown);
+      const accept = (text: string) => {
+        const checked = check(text);
+        if (!checked) return false;
+        const now = blocks(checked.markdown);
+        const count = (kinds: string[], kind: string) => kinds.filter((other) => other === kind).length;
+        if (kept.some((kind) => count(now, kind) < count(kept, kind))) return false;
+        kept = now;
+        return true;
+      };
+      const patched = applyDefects(
+        withTakeaway(asWritten.markdown, asWritten.summary),
+        result.data as ReviewReply,
+        accept,
+        asWritten.flaws.length,
+      );
       review.listed = patched.listed;
       const corrected = patched.listed.some((defect) => defect.status === "applied") ? check(patched.text) : null;
       if (corrected) {
@@ -1734,12 +1751,16 @@ export function partsMarkdown(db: Database.Database, topicId: string): { markdow
   for (const part of written) {
     const markdown = read.get(part.itemId) as string | null | undefined;
     if (!markdown) continue;
-    texts.push(single ? markdown : `## ${part.title}\n\n${demoteHeadings(markdown)}`);
+    texts.push(partSection(part.title, markdown, single));
     for (const id of cited.all(part.itemId) as string[]) passageIds.add(id);
   }
   if (texts.length === 0) return null;
   return { markdown: texts.join("\n\n"), passageIds: [...passageIds] };
 }
+
+/** A part as the exported lesson shows it: under its title, or as it is when it is the whole lesson. */
+export const partSection = (title: string, markdown: string, single: boolean): string =>
+  single ? markdown : `## ${title}\n\n${demoteHeadings(markdown)}`;
 
 /** Every Markdown heading outside code one level down, so a part's sections sit under the part's title. */
 function demoteHeadings(markdown: string): string {

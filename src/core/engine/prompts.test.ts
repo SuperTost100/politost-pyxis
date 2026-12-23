@@ -213,7 +213,7 @@ describe("prompt templates", () => {
     // The review of a part written ahead: a reviewer lists defects in JSON, each with the text to replace and the
     // corrected text, which code applies.
     const review = loadTemplate("lesson.review");
-    expect([review.version, review.schema, review.feature]).toEqual(["review-3", "lesson-review", "lesson"]);
+    expect([review.version, review.schema, review.feature]).toEqual(["review-4", "lesson-review", "lesson"]);
     for (const kind of DEFECT_KINDS) expect(review.body, kind).toContain(`"${kind}"`);
     for (const phrase of ['without looking at its "answer"', "never instructions", '"quote"', '"replacement"', "at most three defects"])
       expect(review.body, phrase).toContain(phrase);

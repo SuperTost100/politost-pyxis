@@ -19,8 +19,8 @@ import { readingOrder } from "../sources/smartbook";
 import { sourceImports } from "../sources/test-import";
 import { tempDir } from "../test-temp";
 import { wordings } from "./openLesson";
-import type { PartReview, PatchStatus } from "./partReview";
-import { liveOutline, partWords, planParts, writePart, partsMarkdown } from "./parts";
+import { withTakeaway, type PartReview, type PatchStatus } from "./partReview";
+import { liveOutline, partSection, partWords, planParts, writePart } from "./parts";
 
 /**
  * Writes one whole lesson the way the app does, for measuring teaching quality outside the app. It spends subscription
@@ -195,22 +195,6 @@ function reviewRecord(report: PartReview | undefined) {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** The joined lesson cut at each part's ## title, ignoring lines inside fenced blocks. */
-function partSections(markdown: string): string[] {
-  const sections: string[][] = [];
-  let fence: string | null = null;
-  for (const line of markdown.split("\n")) {
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (marker) {
-      if (!fence) fence = marker;
-      else if (line.trim()[0] === fence[0] && /^[`~]+$/.test(line.trim()) && line.trim().length >= fence.length) fence = null;
-    }
-    if (!fence && /^## /.test(line)) sections.push([]);
-    (sections.at(-1) ?? (sections[0] = [])).push(line);
-  }
-  return sections.map((lines) => lines.join("\n")).filter((text) => text.trim());
-}
-
 describe.skipIf(!live)("lesson evaluation, live", () => {
   it("writes the whole lesson for one chapter and records every call", { timeout: 90 * 60_000 }, async () => {
     const material = process.env["PYXIS_EVAL_MATERIAL"]!;
@@ -274,8 +258,10 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
       }
       stages.push({ stage, ms: Date.now() - t0, error });
       const callErrors = rec.calls.filter((call) => call.stage === stage && call.error).map((call) => call.error);
-      if (error && isLimit(`${error} ${callErrors.join(" ")}`, rec.state.limit))
-        stopped = { stage, limit: rec.state.limit ?? null, text: `${error} ${callErrors.join(" ")}`.slice(0, 1500) };
+      // A review that hits the limit does not fail its part: the part is kept as written, and the run stops here all the same.
+      const errors = [error, ...callErrors].filter(Boolean).join(" ");
+      if (errors && isLimit(errors, rec.state.limit))
+        stopped = { stage, limit: rec.state.limit ?? null, text: errors.slice(0, 1500) };
       else if (error) failed.push(`${stage}: ${error}`);
       return error;
     };
@@ -322,17 +308,9 @@ describe.skipIf(!live)("lesson evaluation, live", () => {
       for (const part of parts) if (part.markdown) writeFileSync(join(out, "parts", `${pad(part.position)}.md`), part.markdown);
       // As the app exports it (`partsMarkdown`), with each part's takeaway after it: the app keeps the takeaway as the
       // part's summary and shows it at the end of the part.
-      const joined = partsMarkdown(db, topicId)?.markdown ?? "";
-      const takeaways = parts.filter((part) => part.markdown).map((part) => part.takeaway);
-      const single = (written?.parts.length ?? 0) === 1;
-      const sections = single ? [joined] : partSections(joined);
-      const lesson = sections
-        .map((text, index) => {
-          const takeaway = takeaways[index];
-          return takeaway
-            ? `${text.trimEnd()}\n\n\`\`\`pyxis-takeaway\n${JSON.stringify({ text: takeaway })}\n\`\`\``
-            : text.trimEnd();
-        })
+      const single = parts.length === 1;
+      const lesson = parts
+        .flatMap((part) => (part.markdown ? [withTakeaway(partSection(part.title, part.markdown, single).trimEnd(), part.takeaway)] : []))
         .join("\n\n");
       writeFileSync(join(out, "lesson.md"), `# ${meta.title}\n\n${lesson}\n`);
       writeFileSync(

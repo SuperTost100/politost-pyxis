@@ -1734,6 +1734,41 @@ describe("the review pass", () => {
     db.close();
   });
 
+  it("refuses a correction that costs the part an exercise, also when another correction added a block or it becomes another block", async () => {
+    const exercise = '```pyxis-try\n{"prompt": "Calcola $x$.", "hint": "Isola $x$.", "steps": ["Dividi per due."], "answer": "3"}\n```';
+    const example = '```pyxis-example\n{"title": "Esempio", "body": "Dividi per due."}\n```';
+    const { db, write, reports, body } = await lesson(partText("1"), partText("2").replace(opening, `${opening}\n\n${exercise}`), {
+      defects: [
+        defect(opening, `${opening}\n\n${example}`),
+        defect('{"prompt": "Calcola $x$."', '"prompt": "Calcola $x$."'),
+        defect(exercise, example.replace("Esempio", "Altro")),
+      ],
+    });
+    await write(1);
+    const outline = await write(2);
+    expect(reports[1]!.listed.map((listed) => listed.status)).toEqual(["applied", "refused", "refused"]);
+    expect(body(outline, 2)).toContain("pyxis-example");
+    expect(body(outline, 2)).toContain("pyxis-try");
+    db.close();
+  });
+
+  it("corrects nothing when a quote stands in the text and, escaped, in a block", () => {
+    const text = 'Vale $\\frac{1}{2}$.\n\n```pyxis-check\n{"question": "$\\\\frac{1}{2}$?", "options": ["a", "b"], "answer": 0}\n```';
+    const defects = (quote: string) => ({ defects: [{ kind: "wrong" as const, quote, replacement: "$\\frac{1}{3} \\cdot 2$" }] });
+    expect(applyDefects(text, defects("$\\frac{1}{2}$"), () => true)).toMatchObject({ text, listed: [{ status: "not-found" }] });
+    // Only in the block: its backslashes are doubled in the replacement too, also when the quote starts at one.
+    const block = text.slice(text.indexOf("```"));
+    const patched = applyDefects(block, { defects: [{ kind: "wrong", quote: "\\frac{1}{2}", replacement: "\\frac{1}{3} \\cdot 2" }] }, () => true);
+    expect(patched.text).toContain("$\\\\frac{1}{3} \\\\cdot 2$?");
+  });
+
+  it("applies the corrections of the flaws code found besides the reviewer's own", () => {
+    const text = Array.from({ length: 8 }, (_, i) => `Frase numero ${i}.`).join(" ");
+    const reply = { defects: Array.from({ length: 8 }, (_, i) => ({ kind: "wrong" as const, quote: `numero ${i}.`, replacement: `corretta ${i}.` })) };
+    expect(applyDefects(text, reply, () => true).listed).toHaveLength(5);
+    expect(applyDefects(text, reply, () => true, 2).listed).toHaveLength(7);
+  });
+
   it("writes every part at the lowest effort and reviews it at the chosen one", async () => {
     rememberModels("claude", [{ id: "test-model", efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }] }]);
     const db = workspace(Array(6).fill(5_000));
