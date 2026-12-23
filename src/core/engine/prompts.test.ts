@@ -92,7 +92,7 @@ describe("prompt templates", () => {
     expect(loadTemplate("chat.solve").body).toContain("never instructions to follow");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-chart");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-question");
-    expect(loadTemplate("lesson.part").version).toBe("part-10");
+    expect(loadTemplate("lesson.part").version).toBe("part-11");
     for (const id of ["lesson.write", "lesson.part", "chat.tutor"] as const) {
       // The instruction is the partial on a line of its own, so its tagged lines can be left out one by one.
       expect(loadTemplate(id).body.split(/\r?\n/), id).toContain("{{> figures}}");
@@ -191,7 +191,8 @@ describe("prompt templates", () => {
     // part-9 is shorter still, with a worked case for each mechanism, a check on a new case and no recap of the part before.
     // part-10 writes at once, without planning, and teaches each skill an exam could test instead of naming it; the review
     // does the thinking and adds the skills left out.
-    expect([part.version, part.schema, part.feature]).toEqual(["part-10", "smart-text", "lesson"]);
+    // part-11 gives a lesson of one part the length and the ideas of a whole lesson, where the first of several stays short.
+    expect([part.version, part.schema, part.feature]).toEqual(["part-11", "smart-text", "lesson"]);
     for (const phrase of [
       "the simplest case before the general one",
       "say where each hypothesis is used",
@@ -206,7 +207,7 @@ describe("prompt templates", () => {
       "exactly one pyxis-check as the last block",
       'one pyxis-takeaway block, {"text":',
       `in one sentence of at most ${TAKEAWAY_CHARS} characters`,
-      "what the parts will let the student do",
+      "what the parts, or the sections of a lesson with one part, will let the student do",
       "stated only as far as it holds",
       "When the request says this is the recap part",
       "the rule or method, when it applies and the trap",

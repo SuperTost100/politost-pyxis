@@ -16,9 +16,9 @@ import { snappingPassageIds } from "./passageIds";
 const TEMPLATE = "cards.subject";
 /** Fronts the subject has already, sent so the model writes new ones; the newest first, at most this many. */
 const AVOID_MAX = 80;
-/** Passages a request reads: as many as a whole-subject map, each cut as short. */
+/** Passages a request reads, and their characters in all: as many as a whole-subject map. */
 const PASSAGES = SUBJECT_MAP.passages;
-const PASSAGE_CHARS = SUBJECT_MAP.chars;
+const CHARS = SUBJECT_MAP.passages * SUBJECT_MAP.chars;
 
 export type NewCardPlaces = {
   /** Every subject, in the student's order, with its exams and the topics a Pyxis request can aim at. */
@@ -90,6 +90,28 @@ export type SubjectCardsInput = {
 type Passage = { id: string; text: string; section: string };
 
 /**
+ * `rows` within `CHARS` in all. A passage has up to 1,400 characters and a formula often stands in its second half, so
+ * each is sent whole while there is room. Past that, `ranked` rows (best first) stop at the first that does not fit, and
+ * the others are all cut at the same length, the longest that fits.
+ */
+export function fitPassages(rows: Passage[], ranked: boolean): Passage[] {
+  if (ranked) {
+    let used = 0;
+    return rows
+      .map((row, index) => (index === 0 ? { ...row, text: row.text.slice(0, CHARS) } : row))
+      .filter((row) => (used += row.text.length) <= CHARS);
+  }
+  const lengths = rows.map((row) => row.text.length).sort((a, b) => a - b);
+  let left = CHARS;
+  for (const [index, length] of lengths.entries()) {
+    const share = Math.floor(left / (lengths.length - index));
+    if (length > share) return rows.map((row) => ({ ...row, text: row.text.slice(0, share) }));
+    left -= length;
+  }
+  return rows;
+}
+
+/**
  * The passages a request is written from. A topic reads its own passages, a subject the sources a whole-subject map
  * reads. With a focus, the retrieval that grounds a chat answer ranks them by it, and a focus that matches nothing in the
  * material is refused rather than answered from general knowledge. Without one, they are taken evenly across the material.
@@ -99,7 +121,6 @@ async function passagesFor(
   input: SubjectCardsInput,
   signal?: AbortSignal,
 ): Promise<Passage[]> {
-  const cut = (row: { id: string; text: string; section: string }) => ({ ...row, text: row.text.slice(0, PASSAGE_CHARS) });
   if (input.topicId) {
     const rows = db
       .prepare(
@@ -109,7 +130,7 @@ async function passagesFor(
       )
       .all(input.topicId) as Array<{ id: string; text: string; source_id: string; section: string }>;
     if (!rows.length) throw new IpcError("cards-no-material", "flashcards.new.errors.noTopicMaterial");
-    if (!input.focus) return spread(rows, PASSAGES).map(cut);
+    if (!input.focus) return fitPassages(spread(rows, PASSAGES), false);
     const byId = new Map(rows.map((row) => [row.id, row]));
     const found = await retrieveWithModel(db, input.focus, {
       sourceIds: [...new Set(rows.map((row) => row.source_id))],
@@ -118,11 +139,18 @@ async function passagesFor(
     });
     const hits = found.hits.flatMap((hit) => (byId.has(hit.id) ? [byId.get(hit.id)!] : [])).slice(0, PASSAGES);
     if (!hits.length) throw new IpcError("cards-nothing-matched", "flashcards.new.errors.nothingMatched");
-    return hits.map(cut);
+    return fitPassages(hits, true);
   }
   const sourceIds = subjectSourceIds(db, input.subjectId);
   if (!sourceIds.length) throw new IpcError("cards-no-material", "flashcards.new.errors.noMaterial");
-  if (!input.focus) return subjectPassages(db, input.subjectId);
+  if (!input.focus) {
+    // Chosen as for a map, which reads the opening of each; the cards read them whole.
+    const whole = db.prepare("SELECT text FROM passages WHERE id = ?").pluck();
+    return fitPassages(
+      subjectPassages(db, input.subjectId).map((row) => ({ ...row, text: whole.get(row.id) as string })),
+      false,
+    );
+  }
   const found = await retrieveWithModel(db, input.focus, { sourceIds, limit: PASSAGES, signal });
   if (!found.hits.length) throw new IpcError("cards-nothing-matched", "flashcards.new.errors.nothingMatched");
   const titles = new Map(
@@ -132,12 +160,13 @@ async function passagesFor(
         .all(JSON.stringify(sourceIds)) as Array<{ id: string; title: string }>
     ).map((row) => [row.id, row.title]),
   );
-  return found.hits.map((hit) =>
-    cut({
+  return fitPassages(
+    found.hits.map((hit) => ({
       id: hit.id,
       text: hit.text,
       section: [titles.get(hit.sourceId), hit.sectionPath].filter(Boolean).join(" › "),
-    }),
+    })),
+    true,
   );
 }
 

@@ -1005,7 +1005,7 @@ describe("writePart", () => {
     expect([item.kind, item.prompt_template, item.prompt_version, item.engine_provider]).toEqual([
       "lesson",
       "lesson.part",
-      "part-10",
+      "part-11",
       "claude",
     ]);
     const body = JSON.parse(item.body_json) as { cacheKey: string; markdown: string };
@@ -1032,6 +1032,22 @@ describe("writePart", () => {
     const recap = write(db, 5, recapText());
     await recap.done;
     expect(recap.engine.calls[0]!.prompt).toContain("The case the lesson returns to:");
+  });
+
+  it("asks a lesson of one part for the whole topic, with the ideas its description lists", async () => {
+    const db = workspace([3_000]);
+    db.prepare("UPDATE topics SET tree_json = ?").run(JSON.stringify({ subtopics: ["Profilo T(x)", "Resistenza totale"] }));
+    await planParts(db, { planId: "p", topicId: "t", run: recorded(new Error("no call")).run });
+    const { engine, done } = write(db, 1, partText("1"));
+    await done;
+    expect(engine.calls[0]!.prompt).toContain(
+      "Part 1 of 1: the lesson has one part, and it teaches the whole topic. The ideas it must teach: Profilo T(x); Resistenza totale.",
+    );
+    // The first of several parts stays short, so it is not told to teach everything.
+    const several = write(await planned(), 1, partText("1"));
+    await several.done;
+    expect(several.engine.calls[0]!.prompt).toContain("Part 1 of 4.");
+    expect(several.engine.calls[0]!.prompt).not.toContain("The ideas it must teach");
   });
 
   it("asks once more with the problems, and keeps the second reply", async () => {
