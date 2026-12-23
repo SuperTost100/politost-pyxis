@@ -95,11 +95,11 @@ describe("partBounds", () => {
     expect(partBounds(7_001, 2)).toEqual({ target: 2, min: 2, max: 2 });
   });
 
-  it("aims at one part per 7,000 characters, between 2 and 8, and lets the reply move it by one", () => {
-    expect(partBounds(7_001, 20)).toEqual({ target: 2, min: 2, max: 3 });
-    expect(partBounds(21_000, 20)).toEqual({ target: 3, min: 2, max: 4 });
-    expect(partBounds(28_000, 20)).toEqual({ target: 4, min: 3, max: 5 });
-    expect(partBounds(56_000, 20)).toEqual({ target: 8, min: 7, max: 8 });
+  it("aims at one part per 9,000 characters, between 2 and 8, and lets the reply use one fewer but never more", () => {
+    expect(partBounds(7_001, 20)).toEqual({ target: 2, min: 2, max: 2 });
+    expect(partBounds(27_000, 20)).toEqual({ target: 3, min: 2, max: 3 });
+    expect(partBounds(36_000, 20)).toEqual({ target: 4, min: 3, max: 4 });
+    expect(partBounds(72_000, 20)).toEqual({ target: 8, min: 7, max: 8 });
     expect(partBounds(200_000, 300)).toEqual({ target: 8, min: 7, max: 8 });
   });
 
@@ -467,7 +467,7 @@ describe("planParts", () => {
 
   it("asks for the outline at the lowest effort the model lists", async () => {
     rememberModels("claude", [{ id: "test-model", efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }] }]);
-    const db = workspace(Array(6).fill(4_000), ["2.1 Intorni", null, "2.2 Aperti", null, "2.3 Compatti", null]);
+    const db = workspace(Array(6).fill(6_000), ["2.1 Intorni", null, "2.2 Aperti", null, "2.3 Compatti", null]);
     const engine = recorded(reply(["Intorni", ["P1", "P2"]], ["Aperti", ["P3"]], ["Chiusi", ["P4"]], ["Compatti", ["P5", "P6"]]));
     await planParts(db, { planId: "p", topicId: "t", selection: { provider: "claude", model: "test-model", effort: "high" }, run: engine.run });
     expect(engine.calls).toHaveLength(1);
@@ -485,22 +485,22 @@ describe("planParts", () => {
 
   it("plans the parts with the model, adds the recap and estimates the minutes", async () => {
     // 28,200 characters in six passages: a target of 4 parts, 3 to 5 allowed.
-    const db = workspace(Array(6).fill(4_700), ["2.1 Intorni", null, "2.2 Aperti", null, "2.3 Compatti", null]);
+    const db = workspace(Array(6).fill(6_000), ["2.1 Intorni", null, "2.2 Aperti", null, "2.3 Compatti", null]);
     const engine = recorded(
       reply(["Intorni e distanza", ["P1", "P2"]], ["Insiemi aperti", ["P3"]], ["Insiemi chiusi", ["P4"]], ["Compatti", ["P5", "P6"]]),
     );
     const outline = await planParts(db, { planId: "p", topicId: "t", run: engine.run });
     expect(engine.calls).toHaveLength(1);
     const request = engine.requests()[0]!;
-    expect(request.parts).toEqual({ target: 4, min: 3, max: 5 });
+    expect(request.parts).toEqual({ target: 4, min: 3, max: 4 });
     expect(request.passages.map((passage) => passage.label)).toEqual(["P1", "P2", "P3", "P4", "P5", "P6"]);
     expect(request.problems).toBeUndefined();
     expect(engine.calls[0]!.system).toContain("Write all output in Italian.");
     expect(outline.origin).toBe("model");
     expect(outline.parts.map((part) => [part.position, part.kind, part.title, part.passageIds, part.minutes])).toEqual([
       [1, "part", "Intorni e distanza", ["ps001", "ps002"], 8],
-      [2, "part", "Insiemi aperti", ["ps003"], 6],
-      [3, "part", "Insiemi chiusi", ["ps004"], 6],
+      [2, "part", "Insiemi aperti", ["ps003"], 7],
+      [3, "part", "Insiemi chiusi", ["ps004"], 7],
       [4, "part", "Compatti", ["ps005", "ps006"], 8],
       [5, "recap", "Ripasso del capitolo", [], 4],
     ]);
@@ -512,7 +512,7 @@ describe("planParts", () => {
       model_id: "test-model",
       model_source: "reported",
       prompt_template: "lesson.outline",
-      prompt_version: "outline-6",
+      prompt_version: "outline-7",
       grounding: "sources",
     });
     // Planning again returns the saved outline without a call.
@@ -545,7 +545,7 @@ describe("planParts", () => {
   });
 
   it("asks once more with the problems, and keeps the second reply when it is sound", async () => {
-    const db = workspace(Array(6).fill(4_700));
+    const db = workspace(Array(6).fill(6_000));
     const engine = recorded(
       reply(["Tutto", ["P1", "P2", "P3", "P4", "P5", "P6"]]),
       reply(["Uno", ["P1", "P2"]], ["Due", ["P3", "P4"]], ["Tre", ["P5", "P6"]]),
@@ -554,7 +554,7 @@ describe("planParts", () => {
     expect(engine.calls).toHaveLength(2);
     const [first, second] = engine.requests();
     expect(first!.problems).toBeUndefined();
-    expect(second!.problems).toEqual(["The reply had 1 parts with passages from the list. Use between 3 and 5."]);
+    expect(second!.problems).toEqual(["The reply had 1 parts with passages from the list. Use between 3 and 4."]);
     // The same request but for the problems: the excerpts may only be shorter, to leave room for them.
     const bare = (request: OutlineRequest) => request.passages.map(({ excerpt: _, ...entry }) => entry);
     expect([second!.topic, second!.parts, bare(second!)]).toEqual([first!.topic, first!.parts, bare(first!)]);
@@ -591,7 +591,7 @@ describe("planParts", () => {
   });
 
   it("cuts the topic in code after a second rejected reply", async () => {
-    const db = workspace(Array(6).fill(4_700), ["2.1 Intorni", null, null, "2.2 Aperti", null, null]);
+    const db = workspace(Array(6).fill(6_000), ["2.1 Intorni", null, null, "2.2 Aperti", null, null]);
     const twice = reply(["Uguale", ["P1", "P2", "P3"]], ["uguale", ["P4", "P5"]], ["Altro", ["P6"]]);
     const engine = recorded(twice, twice);
     const outline = await planParts(db, { planId: "p", topicId: "t", run: engine.run });
@@ -607,7 +607,7 @@ describe("planParts", () => {
   });
 
   it("cuts the topic in code when the schema repair cannot fix the reply", async () => {
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(6_000));
     const ten = { lessonParts: Array.from({ length: 10 }, (_, index) => ({ title: `Idea ${index}`, about: "", passages: [`P${index + 1}`] })) };
     const engine = recorded(ten);
     const outline = await planParts(db, { planId: "p", topicId: "t", run: engine.run });
@@ -638,7 +638,7 @@ describe("planParts", () => {
   });
 
   it("saves nothing when the engine fails, so the next open tries again", async () => {
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(6_000));
     const failing = recorded(new IpcError("signed-out", "engines.errors.signed-out", { provider: "claude" }));
     await expect(planParts(db, { planId: "p", topicId: "t", run: failing.run })).rejects.toMatchObject({
       messageKey: "engines.errors.signed-out",
@@ -929,7 +929,7 @@ describe("partMinutes", () => {
 describe("writePart", () => {
   /** Six passages of 4,000 characters, each starting with its own marker, planned in four parts and a recap. */
   async function planned() {
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(6_000));
     db.exec("UPDATE passages SET text = 'MARK-' || id || ' ' || text");
     await planParts(db, {
       planId: "p",
@@ -983,7 +983,7 @@ describe("writePart", () => {
     expect([item.kind, item.prompt_template, item.prompt_version, item.engine_provider]).toEqual([
       "lesson",
       "lesson.part",
-      "part-5",
+      "part-6",
       "claude",
     ]);
     const body = JSON.parse(item.body_json) as { cacheKey: string; markdown: string };
@@ -1175,7 +1175,7 @@ describe("figures in a part", () => {
     return { engine, fixes, run };
   }
   async function planned() {
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(6_000));
     await planParts(db, {
       planId: "p",
       topicId: "t",
@@ -1323,7 +1323,7 @@ describe("a lesson in one tool session", () => {
   const outlineOf = reply(["Uno", ["P1", "P2"]], ["Due", ["P3", "P4"]], ["Tre", ["P5"]], ["Quattro", ["P6"]]);
   /** The outline planned in a call of its own, then each part written in the topic's session. */
   async function lesson(...partReplies: Array<string | Error | { api: string }>) {
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(6_000));
     db.exec("UPDATE passages SET text = 'MARK-' || id || ' ' || text");
     const tool = toolRun(outlineOf, ...partReplies);
     await planParts(db, { planId: "p", topicId: "t", run: tool.run });
@@ -1611,7 +1611,7 @@ describe("a lesson in one tool session", () => {
 
 describe("the other parts' headings", () => {
   it("tells each part the sections the other teaching parts teach from, once each, not its own", async () => {
-    const db = workspace(Array(6).fill(4_000), ["Serie", "Serie", "Trasformata", "Proprietà", "Esempi", null]);
+    const db = workspace(Array(6).fill(6_000), ["Serie", "Serie", "Trasformata", "Proprietà", "Esempi", null]);
     const tool = toolRun(reply(["Uno", ["P1", "P2"]], ["Due", ["P3", "P4"]], ["Tre", ["P5"]], ["Quattro", ["P6"]]), partText("1"));
     await planParts(db, { planId: "p", topicId: "t", run: tool.run });
     await writePart(db, { planId: "p", topicId: "t", position: 1, run: tool.run, python: null, review: false });
@@ -1628,7 +1628,7 @@ describe("the other parts' headings", () => {
 describe("the review pass", () => {
   const outlineOf = reply(["Uno", ["P1", "P2"]], ["Due", ["P3", "P4"]], ["Tre", ["P5"]], ["Quattro", ["P6"]]);
   async function lesson(...replies: Array<unknown | string | Error>) {
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(6_000));
     db.exec("UPDATE passages SET text = 'MARK-' || id || ' ' || text");
     const tool = toolRun(outlineOf, ...replies);
     await planParts(db, { planId: "p", topicId: "t", run: tool.run });
@@ -1692,7 +1692,7 @@ describe("the review pass", () => {
 
   it("writes every part and every review at the lowest effort", async () => {
     rememberModels("claude", [{ id: "test-model", efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }] }]);
-    const db = workspace(Array(6).fill(4_000));
+    const db = workspace(Array(6).fill(6_000));
     const engine = recorded(outlineOf, partText("1"), partText("2"), { defects: [] });
     const selection = { provider: "claude", model: "test-model", effort: "medium" } as const;
     await planParts(db, { planId: "p", topicId: "t", selection, run: engine.run });

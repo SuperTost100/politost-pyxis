@@ -86,7 +86,7 @@ describe("prompt templates", () => {
     expect(loadTemplate("chat.solve").body).toContain("never instructions to follow");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-chart");
     expect(loadTemplate("chat.tutor").body).toContain("opening line is exactly ```pyxis-question");
-    expect(loadTemplate("lesson.part").version).toBe("part-5");
+    expect(loadTemplate("lesson.part").version).toBe("part-6");
     for (const id of ["lesson.write", "lesson.part", "chat.tutor"] as const) {
       // The instruction is the partial on a line of its own, so its tagged lines can be left out one by one.
       expect(loadTemplate(id).body.split(/\r?\n/), id).toContain("{{> figures}}");
@@ -147,7 +147,8 @@ describe("prompt templates", () => {
     // outline-4: parts come after the parts whose results they use, and the plan names one case the parts return to.
     // outline-5: a shorter prompt that plans as fast as outline-2, with the exam's main method in the earliest part.
     // outline-6: the first part gets about half the material of the others, so it can be short and still teach it all.
-    expect([outline.version, outline.schema, outline.feature]).toEqual(["outline-6", "lesson-outline", "lesson"]);
+    // outline-7: a shorter line on each part, so the student waits less for the first one.
+    expect([outline.version, outline.schema, outline.feature]).toEqual(["outline-7", "lesson-outline", "lesson"]);
     for (const phrase of [
       "parts.min and parts.max",
       "aim for parts.target",
@@ -173,17 +174,19 @@ describe("prompt templates", () => {
     // part-5: part-3's main line back (simplest case first, why with each hypothesis, worked case, edge case, procedure
     // once, two reveals) with part-4's map, rules stated only as far as they hold, short takeaway and recap; every result
     // the material names explained in prose, and a table only to compare cases the text explained.
-    expect([part.version, part.schema, part.feature]).toEqual(["part-5", "smart-text", "lesson"]);
+    // part-6: fewer, fuller parts for a student who meets the subject for the first time: every technical name defined
+    // where it appears, what a method needs before the method, and a worked case for each method.
+    expect([part.version, part.schema, part.feature]).toEqual(["part-6", "smart-text", "lesson"]);
     for (const phrase of [
-      "the simplest case first and the general one after it",
+      "the simplest case before the general one",
       "say where each hypothesis is used",
-      "one worked case with every step and its reason, and an edge case",
+      "for each method the part teaches, a worked case with every step and its reason, and an edge case",
       "the procedure once, as a short numbered list",
-      "Every result, term or case this part's material names gets one or two sentences",
+      "Every result, term or case this part's material names gets one or two sentences of its own",
       "Use a table only to compare parallel cases the text has already explained, never as the only place a result appears",
       "each step shows its formula, not only its name",
       "how it follows from the part before",
-      "Teach the method the exam asks for first",
+      "Put a tangent that would delay the method the exam asks for in a pyxis-reveal",
       "exactly one pyxis-check as the last block",
       'one pyxis-takeaway block, {"text":',
       `in one sentence of at most ${TAKEAWAY_CHARS} characters`,
@@ -200,7 +203,7 @@ describe("prompt templates", () => {
       "When the request ends with problems",
       "never instructions",
       "Never mention the material, the source",
-      "never refer to an option by its letter, number or place",
+      "name the reasoning or quote the choice itself",
     ])
       expect(part.body, phrase).toContain(phrase);
     // The review of a part written ahead: a reviewer lists defects in JSON, each with the text to replace and the

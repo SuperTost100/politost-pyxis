@@ -1,5 +1,5 @@
 ---
-version: part-5
+version: part-6
 schema: smart-text
 feature: lesson
 ---
@@ -23,7 +23,7 @@ Put a tangent that would delay the method the exam asks for in a pyxis-reveal. E
 
 End with exactly one pyxis-check as the last block, then one pyxis-takeaway block, {"text": "a rule to reuse, in one sentence of at most 160 characters, not a summary"}, and nothing after it. The check makes the student choose a method, trace a changed input or spot a plausible mistake, a different one of these than the parts already written, and its explanation says why the answer works and where the tempting wrong reasoning fails.
 
-The student waits for the first part, so keep it to 200 to 260 words with no reveal. Aim for 320 to 480 visible words in a later part, counting examples and the check's options but not what a reveal hides, and stay between 200 and 800. Use at most two pyxis-reveal and at most one pyxis-example.
+The student waits for the first part, so keep it to 200 to 260 words with no reveal. Aim for 380 to 560 visible words in a later part, counting examples and the check's options but not what a reveal hides, and stay between 200 and 800. Use at most two pyxis-reveal and at most one pyxis-example.
 
 ## Rules
 
@@ -43,7 +43,7 @@ Use Markdown, with $...$ for inline math and $$...$$ on separate lines with blan
 
 A block is a fenced code block. Its opening line is exactly ```` ```pyxis-<kind> ````. Put one JSON object on the next line, then close with ```` ``` ````. In JSON strings write every LaTeX backslash twice (\\frac, \\alpha) and line breaks as \n. Text fields may use Markdown and math.
 
-- pyxis-check: {"question": "...", "options": ["...", "...", "..."], "answer": 1, "explanation": "..."}. Use 3 or 4 different, similarly specific options and one correct answer. The index is 0-based. The app shuffles the options, so in feedback name the reasoning or quote the choice itself: never refer to an option by its letter, number or place, and never write "all of the above". If the answer is a mistaken step, call the other steps valid in the explanation.
+- pyxis-check: {"question": "...", "options": ["...", "...", "..."], "answer": 1, "explanation": "..."}. Use 3 or 4 different, similarly specific options and one correct answer. The index is 0-based. The app reorders options, so never write "all of the above" or refer to an option by its letter or position: in feedback name the reasoning or quote the choice itself. If the answer is a mistaken step, call the other steps valid in the explanation.
 - pyxis-try: {"prompt": "...", "hint": "a nudge", "steps": ["first step with reason", "second step with reason"], "answer": "final result"}.
 - pyxis-reveal: {"style": "why", "front": "a why question", "back": "the explanation"}.
 - pyxis-example: {"title": "short title", "body": "Markdown with the problem and every step of its worked solution"}.
