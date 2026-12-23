@@ -2092,8 +2092,13 @@ async function answer(
   const guessedIn = guessedSubjects(db, chatId, made);
   // What the tools filed outside the search's subject (the subject the student named, say) counts before the search.
   const filedIn = guessedIn.length > 0 ? (guessedIn.length === 1 ? guessedIn[0]! : null) : settledNow();
+  // The search's pick is dropped when the reply cites only other subjects' files: a word the question shares with this
+  // subject's files brought them, and the answer did not use them.
+  const citedNow = lastCitedSubjects(db, chatId, "");
+  const pick = pickedNow();
+  const pickedAndUsed = pick && (citedNow.length === 0 || citedNow.includes(pick)) ? pick : null;
   // The subject the question named in full comes before the search's pick: it is the student's word.
-  const pyxisSubject = guessedIn.length > 0 ? filedIn : (namedNow() ?? pickedNow() ?? (filedIn && made.length > 0 ? filedIn : null));
+  const pyxisSubject = guessedIn.length > 0 ? filedIn : (namedNow() ?? pickedAndUsed ?? (filedIn && made.length > 0 ? filedIn : null));
   if (pyxisSubject) {
     const scopeNow = readScope(db, chatId);
     // A subject Pyxis chose moves with what the student asked to make in another one.
