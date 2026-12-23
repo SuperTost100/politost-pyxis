@@ -801,7 +801,7 @@
     "textCount_one": "{{count}} carattere",
     "textCount_other": "{{count}} caratteri",
     "kind": {
-      "smartbook": "Smartbook",
+      "smartbook": "Libro PoliTost",
       "pdf": "PDF",
       "docx": "Word",
       "pptx": "Slide",
@@ -1490,6 +1490,8 @@
     "instructionPlaceholder": "Per esempio «solo i teoremi, con le dimostrazioni»",
     "asked": "«{{text}}»",
     "create": "Crea la mappa",
+    "openExisting": "Apri la mappa",
+    "openExistingHint": "C'è già una mappa. Per averne un'altra, scrivi come la vuoi.",
     "actionsFor": "Altro su {{title}}"
   },
   "lesson": {
@@ -1841,6 +1843,7 @@
     "actionFailed": "L’azione non è riuscita. Riprova.",
     "start": "Inizia",
     "empty": "Questa sessione non contiene domande.",
+    "emptyDiagnostic": "Questo esame non ha ancora domande per il test. Parti dalla prima lezione.",
     "true": "Vero",
     "false": "Falso",
     "types": "Tipi di domanda",
@@ -2245,7 +2248,7 @@
     "noDateSummary": "Nessuna data per ora. Puoi aggiungerla dopo nelle impostazioni dell'esame.",
     "examSummaryMany_one": "{{count}} prove, la prima il {{date}}",
     "examSummaryMany_other": "{{count}} prove, la prima il {{date}}",
-    "examRequired": "Scegli la data, oppure Non ho ancora la data, per continuare.",
+    "examRequired": "Scegli la data o premi «Non ho ancora la data» per continuare.",
     "dropHint": "Trascina qui i file, oppure scegli da dove aggiungerli.",
     "sourcesInPlan_one": "{{count}} fonte nell'esame",
     "sourcesInPlan_other": "{{count}} fonti nell'esame",
@@ -2441,9 +2444,10 @@
     "data": "Dati",
     "backup": "Salva una copia in un file…",
     "restore": "Ripristina da un file…",
-    "restoreConfirm": "Sostituire {{workspace}} con questa copia? I suoi esami, le sue fonti e le sue chat vengono cancellati. Poi Pyxis si ricarica.",
-    "restoreReplace": "Sostituisci {{workspace}}",
-    "workspaceThis": "questo spazio di lavoro",
+    "restoreConfirm": "Sostituire i dati di adesso con questa copia? Gli esami, le fonti e le chat che hai ora vengono cancellati. Poi Pyxis si ricarica.",
+    "restoreReplace": "Sostituisci i dati",
+    "restoring": "Rimetto i dati di questa copia. Quando ho finito, Pyxis si ricarica.",
+    "restoringFile": "Rimetto i dati del file che scegli. Quando ho finito, Pyxis si ricarica.",
     "planSize": "{{title}}: {{size}} di file",
     "freeSpace": "Libera spazio",
     "freeSpaceHint": "Elimina i file salvati che nessun esame, fonte o chat usa più.",
@@ -3536,7 +3540,7 @@
     "effortAuto": "Automatico · {{level}}",
     "effortNone": "Non regolabile",
     "effortFellBack": "Questo modello non offre il livello «{{level}}», quindi Pyxis usa quello automatico.",
-    "effortAdvice": "Pyxis imposta il livello di ragionamento in base alla funzione: basso per chat e mappe, medio per lezioni, quiz, foto e correzione, alto per la creazione degli esami e per gli esercizi difficili. Scegli un livello per cambiarlo per una sola funzione. I modelli senza impostazioni di ragionamento restano come sono.",
+    "effortAdvice": "Pyxis imposta il livello di ragionamento in base alla funzione: di solito basso per mappe e flashcard, medio per chat, lezioni, quiz, foto e correzione, alto per la creazione degli esami e per gli esercizi difficili. Scegli un livello per cambiarlo per una sola funzione. I modelli senza impostazioni di ragionamento restano come sono.",
     "effortLevel": {
       "none": "Nessuno",
       "minimal": "Minimo",
@@ -3843,6 +3847,7 @@
     "noModelsPinned": "I modelli che avevi fissato restano salvati."
   },
   "graph": {
+    "file": "grafico",
     "title": "Grafico",
     "plot": "Disegna",
     "invalid": "Non riesco a leggere questa formula.",
@@ -3924,6 +3929,7 @@
     "whiteboardTitle": "Lavagna",
     "penWidth": "Spessore della penna {{size}}",
     "boardTools": "Strumenti di disegno",
+    "boardFile": "lavagna",
     "boardFailed": "Il disegno non è stato salvato o allegato. Riprova.",
     "leaveBody": "Il disegno dopo l'ultimo salvataggio andrà perso."
   },
@@ -4346,7 +4352,7 @@
     "title": "Configura {{name}}",
     "plan": {
       "claude": "Serve un piano Claude Pro o Max.",
-      "codex": "Serve ChatGPT Plus o un piano superiore.",
+      "codex": "Serve un account ChatGPT. Con il piano gratuito hai poche richieste al giorno, con Plus molte di più.",
       "antigravity": "Funziona con qualsiasi account Google. Gli account gratuiti hanno un limite settimanale."
     },
     "stepDone": "fatto",

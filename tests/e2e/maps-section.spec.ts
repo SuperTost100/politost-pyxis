@@ -13,6 +13,7 @@ import { seedPlan, seedSubjects } from "./seed";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
 import { clickSettled } from "./settled";
+import { saveShot } from "./shots";
 
 function graph(labels: string[]) {
   return {
@@ -212,6 +213,15 @@ test("the Maps section lists maps by subject, searches, opens one in the shell a
       );
     };
     await choose("Materia", "Fisica");
+    // A topic that has a map opens it, and the form says so. Asked for a different one, it builds.
+    await choose("Argomento", "Moto · 1 mappa");
+    await expect(dialog.getByRole("button", { name: "Apri la mappa" })).toBeEnabled();
+    await expect(dialog.getByText("C'è già una mappa. Per averne un'altra, scrivi come la vuoi.")).toBeVisible();
+    await saveShot(page, "maps/new-map-existing.png", { animations: "disabled" });
+    await dialog.getByLabel("Come la vuoi?").fill("solo le definizioni");
+    await expect(dialog.getByRole("button", { name: "Crea la mappa" })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Apri la mappa" })).toHaveCount(0);
+    await dialog.getByLabel("Come la vuoi?").fill("");
     await choose("Argomento", "Forze");
     await dialog.getByRole("button", { name: "Crea la mappa" }).click();
     await expect(page).toHaveURL(/#\/maps\/phys\/t-forces\?from=maps$/);

@@ -20,6 +20,14 @@
 .px-markdown :where(p, ul, ol, blockquote) {
   margin: 0 0 var(--space-3);
 }
+/* A quote that is not a book's box (BookBox.css) has a line at its side, as in the reader, so a chat shows whose words they are. */
+.px-markdown blockquote:not(.px-box) {
+  padding-left: var(--space-4);
+  border-left: 2px solid var(--border);
+}
+.px-markdown blockquote:not(.px-box) > :last-child {
+  margin-bottom: 0;
+}
 
 /* Headings a model writes stay on the type scale (title-2, title-3) instead of the browser's 32px h1. */
 .px-markdown :where(h1, h2, h3, h4) {

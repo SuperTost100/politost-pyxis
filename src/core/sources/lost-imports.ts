@@ -42,6 +42,8 @@ export function beginImport(
 /**
  * Ticks a file off: it is in the Library as `sourceId`, or it failed for a reason of its own (`error`, a message key),
  * which is not an interruption. The batch goes with its last waiting file. An id no longer on record changes nothing.
+ * A file that got in is ticked off in every import that still waits for it, so one the student added again by hand is not
+ * offered as missing.
  */
 export function settleImport(
   db: Database.Database,
@@ -49,22 +51,24 @@ export function settleImport(
   result: { sourceId: string } | { error: string },
 ): void {
   db.transaction(() => {
-    const batchId = db
+    const added = "sourceId" in result;
+    const batchIds = db
       .prepare(
-        `UPDATE import_files SET state = ?, source_id = ?, error = ? WHERE id = ? AND state = 'waiting' RETURNING batch_id`,
+        `UPDATE import_files SET state = ?, source_id = ?, error = ? WHERE state = 'waiting' AND (id = ?
+           ${added ? "OR real_path = (SELECT real_path FROM import_files WHERE id = ?)" : ""}) RETURNING batch_id`,
       )
       .pluck()
-      .get(
-        "sourceId" in result ? "added" : "failed",
-        "sourceId" in result ? result.sourceId : null,
-        "error" in result ? result.error : null,
-        fileId,
-      ) as string | undefined;
-    if (batchId === undefined) return;
-    db.prepare(
+      .all(
+        added ? "added" : "failed",
+        added ? result.sourceId : null,
+        added ? null : result.error,
+        ...(added ? [fileId, fileId] : [fileId]),
+      ) as string[];
+    const forget = db.prepare(
       `DELETE FROM import_batches WHERE id = ? AND NOT EXISTS (
          SELECT 1 FROM import_files WHERE batch_id = import_batches.id AND state = 'waiting')`,
-    ).run(batchId);
+    );
+    for (const batchId of new Set(batchIds)) forget.run(batchId);
   })();
 }
 

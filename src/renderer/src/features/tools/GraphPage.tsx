@@ -20,6 +20,7 @@ import {
   type GraphPoint,
   type GraphRange,
 } from "../../../../core/math/graph-analysis";
+import { roundTicks } from "./ticks";
 import "./GraphPage.css";
 
 /** Up to four curves. Each has a name, a color and a dash pattern, so curves are told apart without color too. */
@@ -180,7 +181,7 @@ export function GraphPage() {
         back?.go();
       } else {
         const saved = await window.pyxis.saveArtifact({
-          filename: "graph.png",
+          filename: `${t("graph.file")}.png`,
           base64: dataUrl.split(",")[1]!,
         });
         if (saved === "saved") setNotice(t("graph.saved"));
@@ -573,6 +574,12 @@ function GraphCurve({
   help: string;
   height: number;
 }) {
+  const { i18n } = useTranslation();
+  // With the language's own decimal mark, and a power of ten where the zeros would run on.
+  const axisLabel = (value: number) =>
+    value !== 0 && (Math.abs(value) >= 1e6 || Math.abs(value) < 1e-4)
+      ? value.toLocaleString(i18n.language, { notation: "scientific", maximumFractionDigits: 3 })
+      : value.toLocaleString(i18n.language, { useGrouping: false, maximumFractionDigits: 10 });
   const ref = useRef<SVGSVGElement>(null);
   const clipId = useId().replaceAll(":", "");
   const [plotWidth, setPlotWidth] = useState(560);
@@ -624,9 +631,9 @@ function GraphCurve({
     pad = 36;
   // The left margin holds the widest y label as drawn, in the font the page really uses, plus the gap to the axis and a
   // little air: a fixed margin cut the first characters of a long label ("-0.337" read "0.337").
-  const yLabels = Array.from({ length: 5 }, (_, i) => String(Number((yMin + ((yMax - yMin) * i) / 4).toPrecision(3))));
+  const yTicks = roundTicks(yMin, yMax);
   const [labelWidth, setLabelWidth] = useState(0);
-  const labelKey = yLabels.join("|");
+  const labelKey = yTicks.map(axisLabel).join("|");
   useLayoutEffect(() => {
     const svg = ref.current;
     if (!svg) return;
@@ -695,34 +702,22 @@ function GraphCurve({
           <rect x={padLeft} y={pad} width={w - padLeft - pad} height={h - pad * 2} />
         </clipPath>
       </defs>
-      {Array.from({ length: 5 }, (_, i) => {
-        const x = range[0] + ((range[1] - range[0]) * i) / 4,
-          y = yMin + ((yMax - yMin) * i) / 4;
-        return (
-          <g key={i}>
-            <line
-              x1={X(x)}
-              y1={pad}
-              x2={X(x)}
-              y2={h - pad}
-              className="px-graph-grid"
-            />
-            <line
-              x1={padLeft}
-              y1={Y(y)}
-              x2={w - pad}
-              y2={Y(y)}
-              className="px-graph-grid"
-            />
-            <text x={X(x)} y={h - 12} textAnchor="middle">
-              {Number(x.toPrecision(3))}
-            </text>
-            <text x={padLeft - 5} y={Y(y) + 4} textAnchor="end" data-y-label>
-              {yLabels[i]}
-            </text>
-          </g>
-        );
-      })}
+      {roundTicks(range[0], range[1]).map((x) => (
+        <g key={`x${x}`}>
+          <line x1={X(x)} y1={pad} x2={X(x)} y2={h - pad} className="px-graph-grid" />
+          <text x={X(x)} y={h - 12} textAnchor="middle">
+            {axisLabel(x)}
+          </text>
+        </g>
+      ))}
+      {yTicks.map((y) => (
+        <g key={`y${y}`}>
+          <line x1={padLeft} y1={Y(y)} x2={w - pad} y2={Y(y)} className="px-graph-grid" />
+          <text x={padLeft - 5} y={Y(y) + 4} textAnchor="end" data-y-label>
+            {axisLabel(y)}
+          </text>
+        </g>
+      ))}
       <g clipPath={`url(#${clipId})`}>
         <line
           x1={padLeft}

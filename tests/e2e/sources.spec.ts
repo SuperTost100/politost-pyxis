@@ -123,6 +123,11 @@ test("M4 chapter panel, highlight and responsive 600-page import", async () => {
       .toBe("ready");
     await page.getByRole("textbox", { name: "Cerca nei brani" }).fill("Energy");
     await page.keyboard.press("Enter");
+    // Each passage names the file it is in.
+    const energyFile = (await page.evaluate(() => window.pyxis.invoke("sources.list", {}))).find(
+      (source) => source.id === imported.sourceId,
+    )!.title;
+    await expect(page.locator(".px-library-hit-head").first()).toContainText(energyFile);
     await page
       .locator(".px-library-hit").filter({ hasText: "Energy" })
       .first()

@@ -72,7 +72,7 @@ test("PLAN-10 to PLAN-12 guided flow builds an editable draft plan whose general
     // The exam step: nothing is chosen for the student, who has no date yet.
     await expect(page.getByRole("button", { name: "Continua", exact: true })).toBeDisabled();
     await expect(
-      page.getByText("Scegli la data, oppure Non ho ancora la data, per continuare."),
+      page.getByText("Scegli la data o premi «Non ho ancora la data» per continuare."),
     ).toBeVisible();
     await page.getByRole("button", { name: "Non ho ancora la data", exact: true }).click();
     await expect(

@@ -206,10 +206,20 @@ test("automatic backups: not while empty, then once a day with retention of this
     await expect(
       page.getByRole("alert").filter({ hasText: "Sostituire" }),
     ).toBeVisible();
-    await Promise.all([
-      page.waitForEvent("load"),
-      page.getByRole("button", { name: /^Sostituisci / }).click(),
-    ]);
+    // The question opens under the row, below the window here, and the page moves to show it with its buttons.
+    const replace = page.getByRole("button", { name: "Sostituisci i dati", exact: true });
+    await expect(replace).toBeInViewport({ ratio: 1 });
+    // The page reloads when the restore ends, so what it says meanwhile is noted as it appears.
+    await page.evaluate(() => {
+      new MutationObserver(() => {
+        const line = document.querySelector("#settings-backups .px-working-line")?.textContent;
+        if (line) localStorage.setItem("restore-line", line);
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await Promise.all([page.waitForEvent("load"), replace.click()]);
+    expect(await page.evaluate(() => localStorage.getItem("restore-line"))).toBe(
+      "Rimetto i dati di questa copia. Quando ho finito, Pyxis si ricarica.",
+    );
     await expect
       .poll(async () =>
         (await page.evaluate(() => window.pyxis.invoke("plans.list", {}))).map(

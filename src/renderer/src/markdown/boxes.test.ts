@@ -79,10 +79,20 @@ describe("a book's boxes, drawn", () => {
       expect(draw(quote)).toMatch(/Esempio<\/strong><\/header><div class="px-box-body"><p>[Ll]a molla si allunga/);
   });
 
+  it("are drawn when the bold words are the box's own title, as a chat quotes it", () => {
+    for (const quote of ["> **Teorema dell'impulso.** La variazione è uguale all'impulso.", "> **Teorema dell'impulso**: La variazione è uguale all'impulso.", "> **Teorema dell'impulso**\n>\n> La variazione è uguale all'impulso."]) {
+      const html = draw(quote);
+      expect(html).toContain('<blockquote class="px-box is-statement" role="group"');
+      expect(html).toMatch(/px-box-name">Teorema dell(?:'|&#x27;|’)impulso<\/strong><\/header>\s*<div class="px-box-body"><p>La variazione/);
+    }
+    expect(draw("> **Definizione 2.1.** Un insieme è aperto se…")).toContain(`${frame("panel", "Definizione 2.1")}`);
+  });
+
   it("are never made from any other quote, nor from HTML in the text", () => {
     for (const text of [
       "> Una citazione.",
       "> **Teorema** è una parola greca.",
+      "> **Teorema di Rolle** e teorema di Lagrange sono parenti.",
       "> **Nota:** attenzione.",
       "> Il **Teorema:** del confronto",
       "**Teorema:** del confronto",
@@ -92,5 +102,14 @@ describe("a book's boxes, drawn", () => {
     const html = book(':::theorem{id="1.1" title="<img src=x onerror=alert(1)> <b class=px-box>x</b>"}\n<script>alert(1)</script>\n\nTesto.\n:::');
     expect(html).toContain("px-box is-statement");
     expect(html).not.toMatch(/<img|<script|<b |onerror/);
+  });
+
+  it("keep the formula of a title in bold drawn, and name the box without its source", () => {
+    const html = draw("> **Teorema su $x^2$.** Vale sempre.");
+    expect(html).toMatch(/<strong class="px-box-name">Teorema su <span class="px-formula-run"><span class="katex">/);
+    const label = /role="group" aria-label="([^"]*)"/.exec(html)?.[1];
+    expect(label).toBe("Teorema su x2");
+    expect(html).toContain("<p>Vale sempre.</p>");
+    expect(draw("> **Teorema dell'impulso**. Vale.")).toContain('<strong class="px-box-name">Teorema dell');
   });
 });

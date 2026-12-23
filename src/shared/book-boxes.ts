@@ -40,6 +40,19 @@ export function boxName(bold: string): { name: string; titled: boolean; look: Bo
   return look ? { name: `${kind}${number}`, titled: colon === ":", look } : null;
 }
 
+const TITLED_NAME = new RegExp(`^(${NAMES}) +(\\S.*?)[.:]?$`);
+
+/**
+ * The bold words that open a quote when they hold the box's own title, as a chat writes it: "Teorema dell'impulso.", or
+ * the same with the dot or colon in `after`, the text that follows. Without either the words belong to a sentence.
+ */
+export function titledBoxName(bold: string, after: string): { name: string; look: BoxLook } | null {
+  const [, kind = "", title = ""] = TITLED_NAME.exec(bold.trim()) ?? [];
+  const look = LOOKS[kind];
+  const ends = /[.:]$/.test(bold.trim()) || /^\s*(?:[.:]|$)/.test(after);
+  return look && ends ? { name: `${kind} ${title}`, look } : null;
+}
+
 const OPENING = /^:::([a-z]+)(?:\{(.*)\})?[ \t]*$/;
 const CLOSING = /^:::[ \t]*$/;
 const FENCE = /^\s*(`{3,}|~{3,})/;

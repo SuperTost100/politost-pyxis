@@ -368,7 +368,7 @@ describe("prompt templates", () => {
 
   it("asks for flashcards about the subject, never about the book", () => {
     // A chapter's opening passage lists its objectives and prerequisites; a card about those tests the book, not the subject.
-    expect(loadTemplate("cards.generate").version).toBe("cards-4");
+    expect(loadTemplate("cards.generate").version).toBe("cards-5");
     const body = loadTemplate("cards.generate").body;
     expect(body).toContain("Test the subject, not the book");
     for (const word of ["objectives", "prerequisites", "structure"]) expect(body).toContain(word);
@@ -378,6 +378,11 @@ describe("prompt templates", () => {
     expect(body).toContain("For every passage that states a fact about the subject");
     expect(body).not.toMatch(/For every passage, choose/);
     expect(body).toContain("write no card for it and list its id in skipped");
+  });
+
+  it("asks for a flashcard's formulas in LaTeX wherever flashcards are written", () => {
+    for (const id of ["cards.generate", "cards.subject", "cards.text"] as const)
+      expect(loadTemplate(id).body, id).toContain("in LaTeX between single dollar signs, on both faces and inside a cloze");
   });
 
   it("keeps security wording and literal completion blanks", () => {
