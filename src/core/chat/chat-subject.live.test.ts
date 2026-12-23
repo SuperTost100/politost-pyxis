@@ -154,6 +154,7 @@ describe.skipIf(!live)("chats about a book without a subject, live", () => {
     const names = process.env["PYXIS_LIVE_SCENARIOS"]?.split(",") ?? Object.keys(scenarios);
     const wanted = names.flatMap((name) => Array.from({ length: Number(process.env["PYXIS_LIVE_RUNS"] ?? 1) }, () => name));
     const report: unknown[] = [];
+    const failed: string[] = [];
     for (const name of wanted) {
       const { books, questions, building } = scenarios[name]!;
       const { db, calls } = await open(books);
@@ -172,6 +173,7 @@ describe.skipIf(!live)("chats about a book without a subject, live", () => {
           chatId = result.chatId;
           body = result.message?.body ?? "";
         } catch (err) {
+          failed.push(`${name}: ${text}`);
           body = `(failed) ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`;
         }
         turns.push({ text, body, subject: chatId ? chatSubject(db, chatId) : null, tools: calls.slice(before) });
@@ -191,6 +193,8 @@ describe.skipIf(!live)("chats about a book without a subject, live", () => {
       await stopToolServer();
       db.close();
     }
+    // What the answers say is read in the report. A call that failed measured nothing.
+    expect(failed).toEqual([]);
     expect(report.length).toBe(wanted.length);
   });
 });

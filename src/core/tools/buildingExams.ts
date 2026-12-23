@@ -47,7 +47,7 @@ export function buildingContext(db: Database.Database, planId: string | null): s
   return [
     working && `Exam still being built: ${working}.`,
     stopped && `Exam whose building stopped before it was ready: ${stopped}. The student can start it again from Esami.`,
-    exams.length > 0 && "It exists, so never say that there is no such exam; it has no topics, quizzes or results yet.",
+    exams.length > 0 && "It exists, so never say that there is no such exam; it cannot be studied until it is ready.",
   ]
     .filter(Boolean)
     .join(" ");

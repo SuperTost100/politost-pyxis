@@ -76,7 +76,7 @@ export function examProgress(db: Database.Database, planId: string, scale: Grade
   return {
     exam: plan.title,
     ...(building
-      ? { state: building.stopped ? "its building stopped before it was ready: the student can start it again from Esami" : "still being built: no topics or quizzes until it is ready" }
+      ? { state: building.stopped ? "its building stopped before it was ready: the student can start it again from Esami" : "still being built: it cannot be studied until it is ready" }
       : {}),
     goal: gradeValue(target, scale),
     quizzesDone: attempts.length,

@@ -804,6 +804,26 @@ describe("a chat about a book without a subject, with another subject in the Lib
     db.close();
   });
 
+  it("stays on the file a message brought, when that message named no topic and neither does the next", async () => {
+    const db = books();
+    const { chatId } = await ask(db, statement);
+    // "Riassumi questo", with a file, answered from it.
+    const at = Date.now() + 1_000;
+    db.prepare("INSERT INTO sources (id, kind, title, library, status, created_at, updated_at) VALUES ('att', 'md', 'Allegato', 0, 'ready', 1, 1)").run();
+    db.prepare("INSERT INTO source_documents (id, source_id, version, tree_json, created_at) VALUES ('att-doc', 'att', 1, '{}', 1)").run();
+    db.prepare("INSERT INTO passages (id, source_id, document_id, text, created_at) VALUES ('att-1', 'att', 'att-doc', 'La derivata del logaritmo è il reciproco.', 1)").run();
+    db.prepare("UPDATE chats SET scope_json = '[\"att\"]' WHERE id = ?").run(chatId);
+    db.prepare("INSERT INTO messages (id, chat_id, role, body, created_at) VALUES ('q-att', ?, 'user', 'Riassumi questo', ?)").run(chatId, at);
+    db.prepare(
+      "INSERT INTO attachments (id, message_id, blob_sha, mime, created_at, name, kind, size, source_id) VALUES ('a-att', 'q-att', 'sha', 'text/markdown', 1, 'Allegato.md', 'document', 1, 'att')",
+    ).run();
+    db.prepare("INSERT INTO messages (id, chat_id, role, body, created_at) VALUES ('r-att', ?, 'assistant', 'La derivata del logaritmo [P1].', ?)").run(chatId, at + 1);
+    db.prepare("INSERT INTO message_passages (message_id, passage_id, label) VALUES ('r-att', 'att-1', 'P1')").run();
+    const next = await ask(db, "Riassumi in una sola riga", chatId);
+    expect(next.reply.citations.map((cite) => cite.sourceTitle)).toEqual(["Allegato"]);
+    db.close();
+  });
+
   it("is not moved to a subject by the first weak match, and follows a real change of topic there and on", async () => {
     const db = books();
     const { chatId } = await ask(db, statement);

@@ -830,15 +830,21 @@ type SearchScope = { sourceIds: string[]; withLibrary: boolean };
 
 /**
  * The latest earlier question of the chat that names a topic, for a message that names none: "riassumi in una sola riga"
- * after "fammi un esempio" after "l'enunciato del teorema dell'energia cinetica" is about the last of these.
+ * after "fammi un esempio" after "l'enunciato del teorema dell'energia cinetica" is about the last of these. None past a
+ * message that brought files without naming a topic ("riassumi questo"): from there on the chat is about those files.
  */
-function topicBefore(db: Database.Database, chatId: string, text: string): string | undefined {
+function topicBefore(db: Database.Database, chatId: string, text: string): { question?: string; files?: boolean } {
   const earlier = db
-    .prepare(`SELECT body FROM messages WHERE chat_id = ? AND role = 'user' AND body != ? ORDER BY created_at DESC, rowid DESC`)
-    .pluck()
-    .iterate(chatId, text) as IterableIterator<string>;
-  for (const body of earlier) if (!refersBack(body)) return body;
-  return undefined;
+    .prepare(
+      `SELECT body, EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id) AS files FROM messages m
+       WHERE chat_id = ? AND role = 'user' AND body != ? ORDER BY created_at DESC, rowid DESC`,
+    )
+    .iterate(chatId, text) as IterableIterator<{ body: string; files: number }>;
+  for (const { body, files } of earlier) {
+    if (!refersBack(body)) return { question: body };
+    if (files) return { files: true };
+  }
+  return {};
 }
 
 /**
@@ -858,12 +864,14 @@ async function gather(
   if (!scope.withLibrary && scope.sourceIds.length === 0)
     return { hits: [], covered: false, usedVectors: false, relevant: [] };
   const options = { ...scope, limit: CHAT_PASSAGES };
-  const earlier = refersBack(text) ? topicBefore(db, chatId, text) : undefined;
-  if (earlier === undefined) return retrieveWithModel(db, text, { ...options, embed: question });
-  const found = await retrieveWithModel(db, earlier, { ...options, embed });
-  if (found.covered) return found;
+  const earlier = refersBack(text) ? topicBefore(db, chatId, text) : {};
+  const own = () => retrieveWithModel(db, text, { ...options, embed: question });
+  if (!earlier.question && !earlier.files) return own();
+  const found = earlier.question ? await retrieveWithModel(db, earlier.question, { ...options, embed }) : null;
+  if (found?.covered) return found;
   const prior = priorPassages(db, chatId, scope.withLibrary ? [] : scope.sourceIds);
-  return prior.length > 0 ? { hits: prior, covered: true, usedVectors: false, relevant: [] } : found;
+  if (prior.length > 0) return { hits: prior, covered: true, usedVectors: false, relevant: [] };
+  return found ?? own();
 }
 
 function requireTutorAvailable(db: Database.Database) {
