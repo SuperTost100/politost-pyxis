@@ -308,9 +308,12 @@ describe("the calls that run at the lowest effort, as data", () => {
     const tools = ["claude", "codex", "antigravity", "anthropic-api", "openai-api", "ollama"];
     const running = (call: string) => tools.filter((tool) => lowEffortOn(tool, call));
     for (const call of ["outline", "part"]) expect(running(call), call).toEqual(tools);
-    expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "part", "quiz"]);
-    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "part", "quiz", "quiz-check", "exercises", "cards"]);
-    expect(running("quiz")).toEqual(["claude", "antigravity"]);
+    expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "part", "quiz", "quiz-worked"]);
+    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "part", "quiz-worked", "quiz-check", "exercises", "cards"]);
+    expect(running("quiz-worked")).toEqual(["claude", "antigravity"]);
+    // Builds up to 0.5.0-dev.17 call their quiz `quiz` and read this file too. On Claude their prompt was measured at the
+    // task's level only, so the name stays off Claude's list.
+    expect(running("quiz")).toEqual(["antigravity"]);
     // Measured on Claude only, so no other tool has its quizzes checked.
     expect(running("quiz-check")).toEqual(["claude"]);
     // The exercises and the flashcards too: the other tools keep those calls at the task's level.

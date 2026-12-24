@@ -584,8 +584,9 @@ export async function generateQuiz(
     const result = await generate({
       selection,
       // Questions grounded in the passages given and checked against the schema above: where the model file says a tool
-      // is slow to think, they are asked at its lowest effort.
-      lowEffort: "quiz",
+      // is slow to think, they are asked at its lowest effort. The name is not `quiz`, which builds up to 0.5.0-dev.17
+      // use for a prompt that was not measured at that effort on Claude: they download the same file.
+      lowEffort: "quiz-worked",
       run,
       signal,
       schema,

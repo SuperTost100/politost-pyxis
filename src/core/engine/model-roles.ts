@@ -61,7 +61,7 @@ const tool = z.object({
    */
   featureRoles: z.record(z.string().min(1).max(40), z.enum(["fast", "mid", "strong"])).optional(),
   /**
-   * The calls that run at the lowest effort the model lists on this tool, whatever the task's level (`outline`, `quiz`).
+   * The calls that run at the lowest effort the model lists on this tool, whatever the task's level (`outline`, `quiz-worked`).
    * They give code something to check, so reasoning only costs time where it is long. Without it the tool runs the
    * outline that way and the rest at their level.
    */

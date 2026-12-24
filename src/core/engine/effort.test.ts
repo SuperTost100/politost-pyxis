@@ -538,8 +538,8 @@ describe("atLowEffort", () => {
       expect(atLowEffort({ provider, model: "m", effort: "medium" }, "outline").effort).toBe("low");
       expect(atLowEffort({ provider, model: "m", effort: "medium" }, "simulation").effort).toBe("medium");
     }
-    expect(atLowEffort({ provider: "claude", model: "m", effort: "medium" }, "quiz").effort).toBe("low");
-    expect(atLowEffort({ provider: "codex", model: "m", effort: "medium" }, "quiz").effort).toBe("medium");
+    expect(atLowEffort({ provider: "claude", model: "m", effort: "medium" }, "quiz-worked").effort).toBe("low");
+    expect(atLowEffort({ provider: "codex", model: "m", effort: "medium" }, "quiz-worked").effort).toBe("medium");
   });
 
   it("takes the outline at low on a tool the file does not know, and nothing else", () => {
