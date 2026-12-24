@@ -541,20 +541,24 @@ export function readingOrder(alias?: string): string {
   return `COALESCE(${at("page")}, ${at("slide")}, ${at("chapter")}), ${column("rowid")}`;
 }
 
-export function sourcePassages(db: Database.Database, sourceId: string) {
-  return viewerPassages(db, sourceId);
+export function sourcePassages(db: Database.Database, sourceId: string, cited?: string) {
+  return viewerPassages(db, sourceId, undefined, cited);
 }
 
 export function chapterPassages(
   db: Database.Database,
   sourceId: string,
   chapter: number,
+  cited?: string,
 ) {
-  return viewerPassages(db, sourceId, chapter);
+  return viewerPassages(db, sourceId, chapter, cited);
 }
 
-/** The latest document's passages for the viewer: all of them in reading order, or one chapter's in stored order. */
-function viewerPassages(db: Database.Database, sourceId: string, chapter?: number) {
+/**
+ * The latest document's passages for the viewer: all of them in reading order, or one chapter's in stored order. The
+ * paragraph that holds the `cited` passage is current, whichever of its pieces was cited.
+ */
+function viewerPassages(db: Database.Database, sourceId: string, chapter?: number, cited?: string) {
   const rows = db
     .prepare(
       `SELECT id, text, section_path, locator_json, char_start, char_end FROM passages
@@ -571,7 +575,7 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
     char_end: number;
   }>;
   return mergeViewerParagraphs(
-    mapPassages(rows),
+    mapPassages(rows).map((row) => ({ ...row, current: row.id === cited })),
     rows.map((row) => row.char_start),
   );
 }

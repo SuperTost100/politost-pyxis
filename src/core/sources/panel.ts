@@ -57,6 +57,9 @@ type Located = {
   sameFile: boolean;
 };
 
+/** What a locator can say of a passage's place. */
+const PLACE = ["chapter", "paragraph", "page", "slide", "picture", "heading"];
+
 /**
  * The source a request names, with the document the citation was read from (the latest one without a passage). A file
  * read again opens at the same passage of its latest reading: the one a shared exam brings can hold only what it cites.
@@ -64,17 +67,16 @@ type Located = {
 function locate(db: Database.Database, input: { sourceId?: string; passageId?: string }): Located | null {
   const at = locateCited(db, input);
   if (!at?.passageId || at.current || !at.sameFile) return at;
-  const same = db
+  const alike = db
     .prepare(
-      `SELECT now.id FROM passages cited JOIN passages now ON now.document_id = ${latestDocument("cited.source_id")}
-         AND now.text = cited.text
-         AND json_extract(now.locator_json, '$.page') IS json_extract(cited.locator_json, '$.page')
-         AND json_extract(now.locator_json, '$.slide') IS json_extract(cited.locator_json, '$.slide')
-         AND json_extract(now.locator_json, '$.chapter') IS json_extract(cited.locator_json, '$.chapter')
-       WHERE cited.id = ? ORDER BY now.char_start IS NOT cited.char_start, now.rowid LIMIT 1`,
+      `SELECT now.id, now.char_start IS cited.char_start AS there
+       FROM passages cited JOIN passages now ON now.document_id = ${latestDocument("cited.source_id")} AND now.text = cited.text
+         ${PLACE.map((part) => `AND json_extract(now.locator_json, '$.${part}') IS json_extract(cited.locator_json, '$.${part}')`).join("\n         ")}
+       WHERE cited.id = ? ORDER BY there DESC LIMIT 2`,
     )
-    .pluck()
-    .get(at.passageId) as string | undefined;
+    .all(at.passageId) as Array<{ id: string; there: 0 | 1 }>;
+  // The same words twice in one place, and neither where the citation was: it stays in the text it came from.
+  const same = alike[0]?.there || alike.length === 1 ? alike[0]!.id : null;
   return same ? locateCited(db, { passageId: same }) : at;
 }
 

@@ -505,8 +505,8 @@ function ImageView({ source, where }: { source: PanelSource; where: { sourceId?:
     };
   }, [where.sourceId, where.passageId, source.mime]);
   const text = useQuery({
-    queryKey: ["source-panel-text", source.sourceId],
-    queryFn: () => invoke("sources.chapter", { sourceId: source.sourceId, chapter: 0 }),
+    queryKey: ["source-panel-text", source.sourceId, source.passage?.id],
+    queryFn: () => invoke("sources.chapter", { sourceId: source.sourceId, chapter: 0, passageId: source.passage?.id }),
   });
   return (
     <>
@@ -521,7 +521,7 @@ function ImageView({ source, where }: { source: PanelSource; where: { sourceId?:
         <summary>{t("sources.viewer.readTextPhoto")}</summary>
         {text.data?.length ? (
           text.data.map((row) => (
-            <p key={row.id} className={row.id === source.passage?.id ? "source-read-line is-current" : "source-read-line"}>
+            <p key={row.id} className={row.current ? "source-read-line is-current" : "source-read-line"}>
               {row.text}
             </p>
           ))
@@ -578,8 +578,9 @@ function TextView({
         sourceId: source.sourceId,
         chapter: plan.unit === "chapter" ? page : (location.chapter ?? 0),
         paragraph: location.paragraph,
+        passageId,
       });
-      return all.map((row) => ({ id: row.id, text: row.text, boxes: row.boxes, current: row.current || row.id === passageId }));
+      return all.map((row) => ({ id: row.id, text: row.text, boxes: row.boxes, current: row.current }));
     },
   });
   // The book was updated while it was open and its old version can no longer be read: the chapters are listed again from the
