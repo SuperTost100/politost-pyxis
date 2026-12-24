@@ -953,7 +953,7 @@ test("a citation from a long Word file marks only its own paragraphs, and opens 
     const numbers = (text: string) => [...text.matchAll(/Paragrafo (\d+):/g)].map((match) => Number(match[1]));
     for (const [name, width, theme] of [["wide", 1280, "light"], ["narrow", 640, "dark"]] as const) {
       await page.evaluate((source) => window.pyxis.setAppearance(source), theme);
-      await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]!.setContentSize(w, 800), width);
+      await page.setViewportSize({ width, height: 800 });
       for (const [place, cited] of [["middle", passages[Math.floor(passages.length / 2)]!], ["last", passages.at(-1)!]] as const) {
         await page.evaluate((passageId) => window.dispatchEvent(new CustomEvent("pyxis:source-viewer", { detail: { passageId } })), cited.id);
         const [first] = numbers(cited.text);
@@ -964,7 +964,8 @@ test("a citation from a long Word file marks only its own paragraphs, and opens 
         await expect(panel).toContainText("Paragrafo 1:");
         await expect(panel).toContainText("Paragrafo 70:");
         await expect(marked.getByText(`Paragrafo ${first}:`)).toBeInViewport({ ratio: 0.9 });
-        await shoot(page, `cited-word-${place}-${name}`);
+        await animationsSettled(page);
+        await saveShot(page, `cited-word-${place}-${name}.png`);
       }
     }
   } finally {
