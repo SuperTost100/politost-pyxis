@@ -555,7 +555,8 @@ function TextView({
   useEffect(() => {
     if (!markdownReady) void loadMarkdown().then(() => setMarkdownReady(true));
   }, [markdownReady]);
-  const passageId = location.passageId;
+  // Core names the same passage in the latest reading of the file, when there is one.
+  const passageId = source.passage?.id ?? location.passageId;
   const bookId = location.bookId;
   const client = useQueryClient();
   const rows = useQuery({
