@@ -607,20 +607,37 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
   return merged;
 }
 
+/** How far beyond the cited words a mark may reach to take in a whole paragraph: about one more stored piece. */
+const MARK_SLACK = 1400;
+
 /**
- * The start and end of the whole paragraphs of `text` that hold what is between `from` and `to`, never cutting code or
- * math. `known` are more places where a paragraph starts or ends.
+ * Where the mark for what is between `from` and `to` starts and ends in `text`: at whole paragraphs, or at whole lines
+ * when a paragraph is very long, or at the cited words themselves when its lines are too. Code, math and tables are never
+ * cut. `known` are more places where a paragraph starts or ends.
  */
 function paragraphsHolding(text: string, from: number, to: number, known: { starts: number[]; ends: number[] }): [number, number] {
-  const spans = wholeSpans(text);
+  const spans = [
+    ...wholeSpans(text),
+    ...[...text.matchAll(/(?:^[ \t]*\|.*(?:\n|$))+/gm)].map((table) => ({ start: table.index, end: table.index + table[0].trimEnd().length })),
+  ];
   const free = (n: number) => !spans.some((span) => n > span.start && n < span.end);
-  // An indented line after a blank one still belongs to the list item above it.
-  const breaks = [...text.matchAll(/\n{2,}(?=\S)/g)];
-  const starts = [...breaks.map((gap) => gap.index + gap[0].length), ...known.starts];
-  const ends = [...breaks.map((gap) => gap.index), ...known.ends];
+  const around = (n: number) => spans.filter((span) => n > span.start && n < span.end);
+  // An indented line still belongs to the list item above it.
+  const paragraphs = [...text.matchAll(/\n{2,}(?=\S)/g)];
+  const lines = [...text.matchAll(/\n+(?=\S)/g)];
+  const after = (gaps: RegExpExecArray[]) => gaps.map((gap) => gap.index + gap[0].length);
+  const before = (gaps: RegExpExecArray[]) => gaps.map((gap) => gap.index);
+  const nearest = (n: number, side: -1 | 1, places: number[][], edge: number) => {
+    for (const [index, found] of places.entries()) {
+      const usable = found.filter((place) => (place - n) * side >= 0 && free(place));
+      const near = usable.length > 0 ? usable.reduce((a, b) => ((b - a) * side < 0 ? b : a)) : edge;
+      if (index === places.length - 1 || Math.abs(near - n) <= MARK_SLACK) return near;
+    }
+    return edge;
+  };
   return [
-    starts.filter((n) => n <= from && free(n)).reduce((a, b) => Math.max(a, b), 0),
-    ends.filter((n) => n >= to && free(n)).reduce((a, b) => Math.min(a, b), text.length),
+    nearest(from, -1, [[0, ...after(paragraphs), ...known.starts], after(lines), [from, ...around(from).map((span) => span.start)]], 0),
+    nearest(to, 1, [[...before(paragraphs), ...known.ends, text.length], before(lines), [to, ...around(to).map((span) => span.end)]], text.length),
   ];
 }
 
