@@ -206,6 +206,8 @@
 }
 .source-viewer-paragraph.is-current {
   color: var(--ink);
+  /* A long citation opens at its first words, with the end of the text before it still in view. */
+  scroll-margin-top: 48px;
 }
 
 /* The cited passage: a line in the page's margin beside it. No colour goes behind the text: citations are numbered

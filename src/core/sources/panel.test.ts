@@ -6,6 +6,7 @@ import { IpcError } from "../../shared/ipc";
 import { putBlob } from "../blobs";
 import { openDatabase } from "../db/connection";
 import { createRunner } from "../jobs/runner";
+import { chunkText } from "./chunk";
 import { sourceHandlers } from "./handlers";
 import { fileToOpen, ORIGINAL_CHUNK_MAX, panelPage, panelSource, readOriginal } from "./panel";
 
@@ -231,6 +232,64 @@ it("marks a citation in the whole text when its paragraph was stored in several 
   const rows = handlers.chapter({ sourceId: "notes", chapter: 0, passageId: "rest" });
   expect(rows).toMatchObject([{ id: "first", current: true }]);
   expect(handlers.chapter({ sourceId: "notes", chapter: 0 })).toMatchObject([{ id: "first", current: false }]);
+});
+
+it("marks only the cited paragraphs of a section stored in several pieces", () => {
+  const t = setup();
+  const paragraphs = Array.from({ length: 40 }, (_, n) => `Paragrafo ${n + 1}: il lavoro di una forza costante vale F per s, con F lungo lo spostamento.`);
+  const chapterOf = (id: string, text: string) => {
+    t.source(id, { kind: "docx" });
+    t.document(`${id}-d1`, id, 1);
+    const chunks = chunkText(text);
+    expect(chunks.length).toBeGreaterThan(2);
+    chunks.forEach((chunk, n) => {
+      t.passage(`${id}-${n}`, id, `${id}-d1`, chunk.text, {});
+      t.db.prepare(`UPDATE passages SET char_start = ?, char_end = ? WHERE id = ?`).run(chunk.start, chunk.end, `${id}-${n}`);
+    });
+    return chunks;
+  };
+  const handlers = sourceHandlers(t.db, t.workspace, createRunner(t.db, () => {}));
+  const text = paragraphs.join("\n\n");
+  const chunks = chapterOf("word", text);
+  chunks.forEach((chunk, n) => {
+    const rows = handlers.chapter({ sourceId: "word", chapter: 0, passageId: `word-${n}` });
+    const marked = rows.filter((row) => row.current);
+    expect(marked).toMatchObject([{ id: `word-${n}`, text: chunk.text }]);
+    // Nothing of the file is lost or said twice, and every row has a passage of its own to ask about.
+    expect(rows.map((row) => row.text).join("\n\n").split(/\n+/).filter(Boolean)).toEqual(paragraphs);
+    expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
+  });
+  // Without a citation the section stays one block.
+  expect(handlers.chapter({ sourceId: "word", chapter: 0 })).toHaveLength(1);
+
+  // A piece that starts or ends inside a paragraph marks the whole paragraph, and one inside a formula the whole formula.
+  const long = `Prima.\n\n${"Una frase del paragrafo lungo che continua. ".repeat(80).trim()}\n\nDopo.`;
+  chapterOf("long", long);
+  const [before, whole, after] = handlers.chapter({ sourceId: "long", chapter: 0, passageId: "long-1" });
+  expect([before!.text, whole!.current, after!.text]).toEqual(["Prima.", true, "Dopo."]);
+  const steps = Array.from({ length: 40 }, (_, n) => `x_{${n}} &= y_{${n}} + z_{${n}} + w_{${n}} + u_{${n}} \\\\\n\n`).join("");
+  chapterOf("formula", `Prima.\n\n${"Testo. ".repeat(190)}\n\n$$\n${steps}$$\n\n${"Altro. ".repeat(230)}\n\nDopo.`);
+  for (const n of [0, 1, 2])
+    for (const row of handlers.chapter({ sourceId: "formula", chapter: 0, passageId: `formula-${n}` }))
+      expect(row.text.split("$$").length % 2).toBe(1);
+
+  // Text without blank lines, such as a transcript or a list, is one paragraph: it is marked by its lines or its sentences.
+  const sentences = Array.from({ length: 300 }, (_, n) => `Frase ${n + 1} di una lezione trascritta senza mai andare a capo.`);
+  const items = Array.from({ length: 200 }, (_, n) => `- Voce ${n + 1}: una forza costante. Il suo lavoro vale F per s.`);
+  for (const [id, body] of [["transcript", sentences.join(" ")], ["list", items.join("\n")]] as const)
+    chapterOf(id, body).forEach((chunk, n) => {
+      const rows = handlers.chapter({ sourceId: id, chapter: 0, passageId: `${id}-${n}` });
+      const [marked] = rows.filter((row) => row.current);
+      expect(marked!.text).toContain(chunk.text);
+      // Up to about one more piece, when the text starts or ends that near.
+      expect(marked!.text.length).toBeLessThanOrEqual(chunk.text.length + 1400);
+      expect(rows.map((row) => row.text).join(" ").replace(/\s+/g, " ")).toBe(body.replace(/\s+/g, " "));
+      if (id === "list") for (const row of rows) expect(row.text).toMatch(/^- Voce/);
+    });
+  // Half a table would lose its header.
+  const table = ["| Forza | Lavoro |", "| --- | --- |", ...Array.from({ length: 200 }, (_, n) => `| F${n + 1} costante. | Vale F per s. |`)].join("\n");
+  chapterOf("table", `Prima.\n\n${table}\n\nDopo.`);
+  expect(handlers.chapter({ sourceId: "table", chapter: 0, passageId: "table-2" }).map((row) => row.text)).toEqual(["Prima.", table, "Dopo."]);
 });
 
 it("reads a citation to an older version with that version's own kind and type", () => {

@@ -10,7 +10,9 @@ import { SHOTS, saveShot } from "./shots";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
 import { putBlob } from "../../src/core/blobs";
+import { docxOf } from "../../src/core/sources/test-office";
 import { partText, recapText } from "./part-texts";
+import { importPickedSource } from "./picked-source";
 import { seedPlan, seedSource, seedSubjects } from "./seed";
 
 
@@ -925,6 +927,47 @@ test("a shared exam without its files takes the text from the Library, and says 
     await expect(panel).toContainText("Questo file non è arrivato con l'esame");
     await expect(panel).not.toContainText("Non ho letto testo qui.");
     await shoot(page, "not-shared");
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("a citation from a long Word file marks only its own paragraphs, and opens at their first words", async () => {
+  test.setTimeout(120000);
+  const { app, page, userData } = await start([]);
+  try {
+    await skipSetup(page);
+    const file = join(userData, "Lavoro.docx");
+    const sentence = "il lavoro di una forza costante vale F per s, se la forza agisce lungo lo spostamento e non cambia mentre il corpo si muove.";
+    writeFileSync(file, docxOf(Array.from({ length: 70 }, (_, n) => `Paragrafo ${n + 1}: ${sentence}`)));
+    const { sourceId } = await importPickedSource(page, app, file);
+    const status = () => page.evaluate(async (id) => (await window.pyxis.invoke("sources.panel", { sourceId: id }))?.status, sourceId);
+    await expect.poll(status, { timeout: 30000 }).toBe("ready");
+    const database = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { readOnly: true });
+    const passages = database.prepare("SELECT id, text FROM passages WHERE source_id = ? ORDER BY rowid").all(sourceId) as Array<{ id: string; text: string }>;
+    database.close();
+    expect(passages.length).toBeGreaterThan(4);
+    const panel = page.locator("aside.source-panel");
+    const marked = panel.locator(".is-current");
+    const numbers = (text: string) => [...text.matchAll(/Paragrafo (\d+):/g)].map((match) => Number(match[1]));
+    for (const [name, width, theme] of [["wide", 1280, "light"], ["narrow", 640, "dark"]] as const) {
+      await page.evaluate((source) => window.pyxis.setAppearance(source), theme);
+      await page.setViewportSize({ width, height: 800 });
+      for (const [place, cited] of [["middle", passages[Math.floor(passages.length / 2)]!], ["last", passages.at(-1)!]] as const) {
+        await page.evaluate((passageId) => window.dispatchEvent(new CustomEvent("pyxis:source-viewer", { detail: { passageId } })), cited.id);
+        const [first] = numbers(cited.text);
+        await expect(marked).toContainText(`Paragrafo ${first}:`);
+        await expect(marked).toHaveCount(1);
+        expect(numbers(await marked.innerText())).toEqual(numbers(cited.text));
+        // The rest of the file is still there, around the mark.
+        await expect(panel).toContainText("Paragrafo 1:");
+        await expect(panel).toContainText("Paragrafo 70:");
+        await expect(marked.getByText(`Paragrafo ${first}:`)).toBeInViewport({ ratio: 0.9 });
+        await animationsSettled(page);
+        await saveShot(page, `cited-word-${place}-${name}.png`);
+      }
+    }
   } finally {
     await app.close();
     removeTestFolder(userData);
