@@ -11,9 +11,9 @@ import {
   registerQuizJobs,
   saveQuizDraft,
 } from "./quizJobs";
-import { generateQuiz, prepareQuiz, saveQuizSnapshot, startConfiguredQuiz } from "./configuredQuiz";
-import { gradeConfiguredAttempt, gradeQuizQuestion, readQuizGrading, registerQuizGradingJobs, submitQuiz } from "./quizGrading";
-import { submitAttempt } from "./attempt";
+import { batchPassages, checkerFor, generateQuiz, withoutPassageMarks, prepareQuiz, saveQuizSnapshot, startConfiguredQuiz } from "./configuredQuiz";
+import { checkedAnswer, gradeConfiguredAttempt, gradeQuizQuestion, readQuizGrading, registerQuizGradingJobs, submitQuiz } from "./quizGrading";
+import { startAttempt, submitAttempt } from "./attempt";
 import { flagTarget } from "./flags";
 import type { GenerateInput } from "../engine/generate";
 import { partialText, systemPrompt, templateVersion } from "../engine/prompts";
@@ -52,7 +52,10 @@ function reply(structured: unknown) {
     inputTokens: 1,
   };
 }
+/** The second reading of a quiz (`quiz.check`), told from a request for questions by its instructions. */
+const isCheck = (input: { system?: string }) => Boolean(input.system?.startsWith("You check quiz questions"));
 const tfRun: GenerateInput["run"] = async (input) => {
+  if (isCheck(input)) return reply({ faults: [] });
   const content = JSON.parse(input.prompt) as {
     count: number;
     previousQuestions: string[];
@@ -356,6 +359,7 @@ describe("configured quizzes", () => {
     const asked: string[][] = [];
     let fail = true;
     const kindsRun: GenerateInput["run"] = async (input) => {
+      if (isCheck(input)) return reply({ faults: [] });
       const content = JSON.parse(input.prompt) as { questionKinds: string[]; previousQuestions: string[] };
       if (fail && asked.length === 1) throw new Error("offline");
       asked.push(content.questionKinds);
@@ -390,14 +394,14 @@ describe("configured quizzes", () => {
     const seen: number[] = [];
     let attemptId = "";
     registerQuizJobs(db, runner, async (input) => {
-      seen.push(readQuiz(db, attemptId).questions.length);
+      if (!isCheck(input)) seen.push(readQuiz(db, attemptId).questions.length);
       return tfRun!(input);
     });
     attemptId = enqueueQuiz(db, runner, { planId: "plan", topicId: "topic", count: 10, types: ["tf"] }).attemptId;
     await until(db, attemptId, "succeeded");
-    // Ten questions with nothing ready: a short first call of two so the student can start, then four and four. Each
-    // call finds the ones before it already saved.
-    expect(seen).toEqual([0, 2, 6]);
+    // Ten questions with nothing ready: a short first call of two so the student can start, then the other eight, which
+    // are checked together. The second call finds the first two already saved.
+    expect(seen).toEqual([0, 2]);
     expect(readQuiz(db, attemptId).questions).toHaveLength(10);
     db.close();
   });
@@ -469,9 +473,9 @@ describe("configured quizzes", () => {
     const seen: string[][] = [];
     const run: GenerateInput["run"] = async (input) => {
       const content = JSON.parse(input.prompt) as {
-        passages: Array<{ id: string }>;
+        passages: Array<{ id: string; text: string }>;
       };
-      seen.push(content.passages.map((row) => row.id));
+      seen.push(content.passages.map((row) => row.text));
       return reply({
         questions: Array.from({ length: 10 }, (_, i) => ({
           kind: "tf",
@@ -489,13 +493,15 @@ describe("configured quizzes", () => {
       { ...base, scope: "page", sourceId: "src", page: 3 },
       run,
     );
-    expect(seen[0]).toEqual(["p", "p3"]);
-    expect(seen[1]).toEqual(["p3"]);
+    expect(seen[0]).toEqual(["Velocity is displacement per time.", "Page three text."]);
+    expect(seen[1]).toEqual(["Page three text."]);
     // Plan and page quizzes belong to no single topic and keep their scope.
     const rows = db
       .prepare("SELECT topic_id, body_json FROM items ORDER BY created_at")
       .all() as Array<{ topic_id: string | null; body_json: string }>;
     expect(rows.map((row) => row.topic_id)).toEqual([null, null]);
+    // The model cites passages by the label it saw (P1), and the quiz keeps the passage's own id.
+    expect(rows.map((row) => JSON.parse(row.body_json).questions[0].sourceIds)).toEqual([["p"], ["p3"]]);
     expect(
       rows.map((row) => JSON.parse(row.body_json).config.scope).sort(),
     ).toEqual(["page", "plan"]);
@@ -614,6 +620,387 @@ describe("configured quizzes", () => {
   });
 });
 
+it("takes the passage marks out of a reply's text and leaves its formulas and passage lists alone", () => {
+  expect(
+    withoutPassageMarks({
+      stem: "Is $A[P1]$ symmetric?",
+      explanation: "The period sets the factor [P4][P5]. A wrong factor fits only $2\\pi$ (see [P2]).",
+      options: ["One [P1]", "Two"],
+      passageIds: ["P1"],
+      correct: 1,
+    }),
+  ).toEqual({
+    stem: "Is $A[P1]$ symmetric?",
+    explanation: "The period sets the factor. A wrong factor fits only $2\\pi$.",
+    options: ["One", "Two"],
+    passageIds: ["P1"],
+    correct: 1,
+  });
+});
+
+it("gives each batch its share of the passages, in order, and a quiz on one subject matter all of them", () => {
+  const passages = Array.from({ length: 40 }, (_, i) => i);
+  // Ten questions in batches of two, four and four: the batches read 8, 16 and 16 passages and together all 40.
+  const shares = [
+    batchPassages(passages, 0, 2, 10, false),
+    batchPassages(passages, 2, 4, 10, false),
+    batchPassages(passages, 6, 4, 10, false),
+  ];
+  expect(shares.map((share) => [share[0], share.length])).toEqual([
+    [0, 8],
+    [8, 16],
+    [24, 16],
+  ]);
+  expect(shares.flat()).toEqual(passages);
+  // A share shorter than six passages grows to six, and a short list or a focused quiz is read whole.
+  expect(batchPassages(passages.slice(0, 12), 9, 1, 10, false)).toEqual([6, 7, 8, 9, 10, 11]);
+  expect(batchPassages(passages.slice(0, 5), 0, 2, 10, false)).toHaveLength(5);
+  expect(batchPassages(passages, 0, 2, 10, true)).toHaveLength(40);
+  expect(batchPassages(passages, 0, 10, 10, false)).toHaveLength(40);
+});
+
+it("asks again when an option or the feedback points at another option by place", async () => {
+  const mcq = (options: string[], explanation: string) => ({
+    kind: "mcq",
+    stem: "Which quantity is a vector?",
+    options,
+    correct: 0,
+    explanation,
+    passageIds: ["p"],
+  });
+  for (const question of [
+    mcq(["Velocity", "Speed", "Mass", "All of the above"], "Velocity has a direction."),
+    mcq(["Velocità", "Rapidità", "Massa", "Nessuna delle precedenti"], "La velocità ha una direzione."),
+    mcq(["Velocity", "Speed", "Mass", "Time"], "Option B is tempting because speed sounds similar."),
+    mcq(["Velocità", "Rapidità", "Massa", "Tempo"], "La risposta C confonde massa e peso."),
+  ]) {
+    const db = fixture();
+    const replies = [question, mcq(["Velocity", "Speed", "Mass", "Time"], "Speed has no direction, which is the usual mix-up.")];
+    let calls = 0;
+    const started = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["mcq"] }, async () =>
+      reply({ questions: [replies[Math.min(calls++, 1)]] }),
+    ).catch(() => undefined);
+    // The first reply fails the check, so the engine is asked again.
+    expect(calls, question.explanation).toBeGreaterThan(1);
+    expect(started?.questions[0]?.stem).toBe("Which quantity is a vector?");
+    db.close();
+  }
+  // The answer to a question in the feedback is not an option, and a formula in the stem is not a given-away answer.
+  const db = fixture();
+  let calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["mcq"] }, async () => {
+    calls++;
+    return reply({ questions: [mcq(["Velocity", "Speed", "Mass", "Time"], "The answer is about direction: a vector has one.")] });
+  });
+  expect(calls).toBe(1);
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["completion"] }, async () => {
+    calls++;
+    return reply({
+      questions: [
+        {
+          kind: "completion",
+          stem: "For a $2\\pi$-periodic $f$ with $\\int f^2=20\\pi$ and $a_0=4$, the least squared error is {{1}}.",
+          accepted: ["$2\\pi$", "2 pi"],
+          explanation: "Subtract the energy of the first terms.",
+          passageIds: ["p"],
+        },
+      ],
+    });
+  });
+  expect(calls).toBe(2);
+  db.close();
+});
+
+describe("the check of a quiz", () => {
+  type Fault = { q: number; error: string; verdict: string; explanation: string };
+  /** Builds a quiz of ten true-or-false questions as the job does, with `faults` as the check's reply. */
+  async function build(faults: Fault[] | Error, change: Partial<ReturnType<typeof prepareQuiz>> = {}, writer = "claude") {
+    const db = fixture();
+    const snapshot = { ...prepareQuiz(db, { planId: "plan", topicId: "topic", count: 10, types: ["tf"] }), ...change };
+    const asked: string[] = [];
+    let written = 0;
+    await generateQuiz(
+      snapshot,
+      async (input) => {
+        if (isCheck(input)) {
+          asked.push(`check ${(JSON.parse(input.prompt) as { questions: unknown[] }).questions.length} on ${input.selection.model} at ${input.selection.effort}`);
+          if (faults instanceof Error) throw faults;
+          return reply({ faults });
+        }
+        const { count, rejectedQuestions } = JSON.parse(input.prompt) as { count: number; rejectedQuestions?: string[] };
+        asked.push(`write ${count}${rejectedQuestions ? `, not ${rejectedQuestions.join()}` : ""}`);
+        return {
+          ...reply({
+            questions: Array.from({ length: count }, () => ({
+              kind: "tf",
+              stem: `Claim ${++written}`,
+              explanation: "As written.",
+              correct: true,
+              passageIds: ["p"],
+            })),
+          }),
+          provider: writer,
+        };
+      },
+      undefined,
+      undefined,
+      8,
+      2,
+    );
+    db.close();
+    return { asked, questions: snapshot.questions };
+  }
+  const checker = { provider: "claude" as const, model: "strong-model", effort: "high" };
+
+  it("replaces a struck question and corrects an explanation, on screen or not", async () => {
+    const { asked, questions } = await build(
+      [
+        { q: 1, error: "The step is wrong.", verdict: "explanation", explanation: "Put right." },
+        { q: 2, error: "The key is wrong.", verdict: "strike", explanation: "" },
+        { q: 4, error: "The claim is true.", verdict: "strike", explanation: "" },
+        { q: 5, error: "Fine after all.", verdict: "fine", explanation: "Ignored." },
+        { q: 40, error: "No such question.", verdict: "strike", explanation: "" },
+      ],
+      { checker },
+    );
+    // The strongest engine reads all ten at the lowest effort, and the question that replaces the struck one is not read.
+    expect(asked).toEqual(["write 2", "write 8", "check 10 on strong-model at low", "write 1, not Claim 4"]);
+    // The first two were already on screen: the second stays, though the check would strike it.
+    expect(questions.map((question) => question.stem)).toEqual([1, 2, 3, 5, 6, 7, 8, 9, 10, 11].map((n) => `Claim ${n}`));
+    expect(questions[0]!.explanation).toBe("Put right.");
+    expect(questions[3]!.explanation).toBe("As written.");
+  });
+  it("keeps no struck question, however many there are", async () => {
+    const strike = (q: number) => ({ q, error: "The key is wrong.", verdict: "strike", explanation: "" });
+    const { asked, questions } = await build([3, 4, 5, 6, 7].map(strike), { checker });
+    expect(asked.slice(0, 3)).toEqual(["write 2", "write 8", "check 10 on strong-model at low"]);
+    expect(questions.map((question) => question.stem)).toEqual([1, 2, 8, 9, 10, 11, 12, 13, 14, 15].map((n) => `Claim ${n}`));
+  });
+  it("corrects the explanation saved with an answer given before the check, and nothing else of it", async () => {
+    const db = fixture();
+    const input = { planId: "plan", topicId: "topic", count: 2, types: ["tf" as const] };
+    const snapshot = prepareQuiz(db, input);
+    await generateQuiz(snapshot, async () =>
+      reply({ questions: ["A", "B"].map((stem) => ({ kind: "tf", stem, explanation: "As written.", correct: true, passageIds: ["p"] })) }),
+    );
+    const item = saveQuizSnapshot(db, input, snapshot);
+    const started = startAttempt(db, "plan", item);
+    const id = started.questions[0]!.id;
+    const before = await gradeQuizQuestion(db, started.attemptId, id, "true");
+    snapshot.questions.find((question) => question.id === id)!.explanation = "Put right.";
+    saveQuizSnapshot(db, input, snapshot, item);
+    expect(before.explanation).toBe("As written.");
+    expect(checkedAnswer(db, started.attemptId, id)).toEqual({ ...before, explanation: "Put right." });
+    db.close();
+  });
+  it("keeps the quiz as written when the check fails", async () => {
+    const { asked, questions } = await build(new Error("offline"), { checker });
+    expect(asked.filter((call) => call.startsWith("write"))).toEqual(["write 2", "write 8"]);
+    expect(questions).toHaveLength(10);
+  });
+  it("runs only where the model file asks for it", async () => {
+    expect((await build([], { checker: undefined })).asked).toEqual(["write 2", "write 8"]);
+    // Claude ran out and another tool wrote the quiz.
+    expect((await build([], { checker }, "codex")).asked).toEqual(["write 2", "write 8"]);
+    const db = fixture();
+    const writer = { provider: "claude" as const, model: "m" };
+    expect(checkerFor(db, writer)?.provider).toBe("claude");
+    expect(checkerFor(db, { ...writer, provider: "codex" })).toBeUndefined();
+    // With a tool only for lessons there is no strongest one to ask, and the quiz is still written.
+    db.prepare("DELETE FROM feature_engines").run();
+    expect(checkerFor(db, writer)).toBeUndefined();
+    db.close();
+  });
+});
+
+it("puts a blank at the end of a completion written as a question", async () => {
+  const db = fixture();
+  let calls = 0;
+  const quiz = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["completion"] }, async () => {
+    calls++;
+    return reply({
+      questions: [{ kind: "completion", stem: "What is $3^2$?", explanation: "Three threes.", accepted: ["9"], passageIds: ["p"] }],
+    });
+  });
+  expect(calls).toBe(1);
+  expect(quiz.questions[0]?.stem).toBe("What is $3^2$? {{1}}");
+  db.close();
+});
+
+it("asks again when two matching pairs have the same right item", async () => {
+  const matching = (right: string[]) => ({
+    kind: "matching",
+    stem: "Match each quantity with its unit.",
+    explanation: "Each quantity has its own SI unit.",
+    pairs: [
+      ["Force", right[0]],
+      ["Energy", right[1]],
+      ["Power", right[2]],
+    ],
+    passageIds: ["p"],
+  });
+  const db = fixture();
+  let calls = 0;
+  const quiz = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["matching"] }, async () =>
+    reply({ questions: [calls++ === 0 ? matching(["newton", "Joule", "joule (also)"]) : matching(["newton", "joule", "watt"])] }),
+  );
+  // "Joule" and "joule (also)" are one item: Energy and Power could be swapped, so the engine is asked again.
+  expect(calls).toBe(2);
+  expect(quiz.questions[0]?.right?.slice().sort()).toEqual(["joule", "newton", "watt"]);
+  // Brackets inside an item are part of it: $f(x)$ and $f(y)$ are two items.
+  calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["matching"] }, async () =>
+    reply({ questions: [(calls++, matching(["$f(x)$", "$f(y)$", "watt"]))] }),
+  );
+  expect(calls).toBe(1);
+  // So are brackets after a space, when they stand in a formula.
+  calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["matching"] }, async () =>
+    reply({ questions: [(calls++, matching(["$2$", "$2 (x+1)$", "watt"]))] }),
+  );
+  expect(calls).toBe(1);
+  // Two remarks that tell two items apart are part of them.
+  calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["matching"] }, async () =>
+    reply({ questions: [(calls++, matching(["present (indicative)", "present (subjunctive)", "watt"]))] }),
+  );
+  expect(calls).toBe(1);
+  // Power and pressure: a capital in a formula makes another symbol.
+  calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["matching"] }, async () =>
+    reply({ questions: [(calls++, matching(["$P$", "$p$", "$E$"]))] }),
+  );
+  expect(calls).toBe(1);
+  // Four such questions in one reply are more than a quiz may leave out, so the reply is asked for again.
+  calls = 0;
+  const four = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 4, types: ["matching"] }, async () => {
+    const right = calls++ === 0 ? ["newton", "joule", "joule"] : ["newton", "joule", "watt"];
+    return reply({ questions: [1, 2, 3, 4].map((n) => ({ ...matching(right), stem: `Match ${n}` })) });
+  });
+  expect(calls).toBe(2);
+  expect(four.questions.map((question) => new Set(question.right).size)).toEqual([3, 3, 3, 3]);
+  db.close();
+});
+
+it("asks again when a field holds only a passage mark, which would leave it empty", async () => {
+  const db = fixture();
+  let calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["completion"] }, async () => {
+    calls++;
+    const accepted = calls === 1 ? ["[P1]"] : ["displacement"];
+    const stem = calls === 2 ? "[P1]" : "Velocity is {{1}} per time.";
+    return reply({ questions: [{ kind: "completion", stem, accepted, explanation: "By definition.", passageIds: ["p"] }] });
+  });
+  expect(calls).toBe(3);
+  db.close();
+});
+
+it("accepts a citation only of a passage the batch was sent, and sends a replacement the whole topic", async () => {
+  const db = fixture();
+  const snapshot = () => ({
+    ...prepareQuiz(db, { planId: "plan", topicId: "topic", count: 10, types: ["tf"] }),
+    passages: Array.from({ length: 40 }, (_, i) => ({ id: `id-${i + 1}`, text: `Passage ${i + 1}` })),
+  });
+  const sent: string[][] = [];
+  let calls = 0;
+  const run: Parameters<typeof generateQuiz>[1] = async (input) => {
+    const data = JSON.parse(input.prompt.split("\n")[0]!) as { count: number; passages: Array<{ id: string }> };
+    sent.push(data.passages.map((row) => row.id));
+    // The first reply cites a passage of the topic that this batch was not sent.
+    const cited = calls++ === 0 ? "P40" : data.passages[0]!.id;
+    return reply({
+      questions: Array.from({ length: data.count }, (_, i) => ({
+        kind: "tf",
+        stem: `Claim ${calls}-${i}`,
+        explanation: "Because.",
+        correct: true,
+        passageIds: [cited],
+      })),
+    });
+  };
+  const quiz = snapshot();
+  await generateQuiz(quiz, run, undefined, undefined, 5);
+  expect(sent[0]).not.toContain("P40");
+  expect(quiz.questions).toHaveLength(10);
+  expect(calls).toBe(3);
+  expect(quiz.questions[0]!.sourceIds).toEqual(["id-1"]);
+  // Saved exercises in the quiz say nothing of the passages covered: the questions to write still span them all.
+  sent.length = 0;
+  const saved = Array.from({ length: 5 }, (_, i) => ({
+    id: `saved-${i}`,
+    sourceId: `exercise-${i}`,
+    stem: `Exercise ${i}`,
+    explanation: "Worked.",
+    grade: { kind: "open" as const, answer: "", reference: "Worked." },
+  }));
+  await generateQuiz({ ...snapshot(), questions: saved }, run, undefined, undefined, 3);
+  expect([sent[0]![0], sent.at(-1)!.at(-1)]).toEqual(["P1", "P40"]);
+  // A diagnostic's replacement stands after questions on other topics: they say nothing of what this topic has covered.
+  sent.length = 0;
+  const replacement = { ...snapshot(), questions: quiz.questions.slice(0, 9), wholeTopic: true };
+  await generateQuiz(replacement, run);
+  expect(sent[0]).toHaveLength(40);
+  db.close();
+});
+
+it("asks again when two options are the same once their passage marks are gone", async () => {
+  const mcq = (options: string[]) => ({
+    kind: "mcq",
+    stem: "Which quantity is a vector?",
+    explanation: "Velocity has a direction.",
+    options,
+    correct: 0,
+    passageIds: ["p"],
+  });
+  const db = fixture();
+  let calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["mcq"] }, async () =>
+    reply({ questions: [calls++ === 0 ? mcq(["Velocity [P1]", "Velocity [P2]", "Mass", "Time"]) : mcq(["Velocity", "Speed", "Mass", "Time"])] }),
+  );
+  expect(calls).toBe(2);
+  // A capital in a formula makes another symbol, so these are four options.
+  calls = 0;
+  await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["mcq"] }, async () =>
+    reply({ questions: [(calls++, mcq(["$P$", "$p$", "$E$", "$e$"]))] }),
+  );
+  expect(calls).toBe(1);
+  db.close();
+});
+
+it("leaves out a blank whose answer is in its stem and asks for another, but keeps one after three", async () => {
+  const blank = (stem: string) => ({
+    kind: "completion",
+    stem,
+    accepted: ["velocity"],
+    explanation: "Velocity has a direction.",
+    passageIds: ["p"],
+  });
+  // The answer stands inside another word before it stands alone.
+  const given = blank("Hypervelocity is a high velocity, and displacement per time is {{1}}.");
+  const db = fixture();
+  const asked: number[] = [];
+  const quiz = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 2, types: ["completion"] }, async (input) => {
+    const count = (JSON.parse(input.prompt) as { count: number }).count;
+    asked.push(count);
+    return reply({ questions: asked.length === 1 ? [given, blank("Displacement per time is {{1}}.")] : [blank("A vector rate of change of position is {{1}}.")] });
+  });
+  // The first call's giveaway is left out, and the second asks for that one question again, not for a rewritten batch.
+  expect(asked).toEqual([2, 1]);
+  expect(quiz.questions.map((question) => question.stem)).toEqual([
+    "Displacement per time is {{1}}.",
+    "A vector rate of change of position is {{1}}.",
+  ]);
+  // A model that gives every answer away still ends: after three drops the blanks are kept.
+  let calls = 0;
+  const stubborn = await startConfiguredQuiz(db, { planId: "plan", topicId: "topic", count: 1, types: ["completion"] }, async () => {
+    calls++;
+    return reply({ questions: [blank(`Velocity ${calls}, the displacement per time, is called {{1}}.`)] });
+  });
+  expect(calls).toBe(4);
+  expect(stubborn.questions).toHaveLength(1);
+  db.close();
+});
+
 it("marks a quiz written without the plan's sources as general knowledge", async () => {
   const db = fixture();
   const ask = { planId: "plan", topicId: "topic", count: 10, types: ["tf" as const] };
@@ -637,8 +1024,8 @@ it("marks a quiz written without the plan's sources as general knowledge", async
 
 it.each([
   ["antigravity", "low"],
-  // The model file gives the lowest effort for a quiz to Antigravity only: the other tools keep the lesson's level.
-  ["claude", "medium"],
+  // The model file gives the lowest effort for a quiz to Antigravity and Claude: Codex keeps the lesson's level.
+  ["claude", "low"],
   ["codex", "medium"],
 ])("writes every batch on %s at effort %s", async (provider, expected) => {
   rememberModels(provider, [{ id: "model-A", efforts: [{ id: "low" }, { id: "medium" }] }]);

@@ -28,6 +28,13 @@ describe("gradeAnswer", () => {
     ).toBe(1);
   });
 
+  it("tells a capital in a formula from its small letter when matching", () => {
+    const correct: [string, string][] = [["Power", "$P$"], ["Pressure", "$p$"], ["Energy", "$E$"]];
+    expect(gradeAnswer({ kind: "matching", pairs: correct, correct })).toBe(1);
+    const swapped: [string, string][] = [["Power", "$p$"], ["Pressure", "$P$"], ["Energy", "$E$"]];
+    expect(gradeAnswer({ kind: "matching", pairs: swapped, correct })).toBeCloseTo(1 / 3);
+  });
+
   it("accepts accents and numbers within one percent", () => {
     expect(
       gradeAnswer({

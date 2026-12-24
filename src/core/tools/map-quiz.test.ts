@@ -86,8 +86,9 @@ const mapRun: GenerateInput["run"] = async (input) => {
   return reply({ result: { kind: "map", concepts: [], nodes, edges: [] } });
 };
 
-/** Quiz batches: multiple-choice questions, then open ones, on the passages given. */
+/** Quiz batches: multiple-choice questions, then open ones, on the passages given. The check of a quiz finds no fault. */
 const quizRun: GenerateInput["run"] = async (input) => {
+  if (input.system?.startsWith("You check quiz questions")) return reply({ faults: [] });
   const prompt = JSON.parse(input.prompt) as { count: number; questionKinds: string[]; previousQuestions: string[]; passages: Array<{ id: string }> };
   const passageIds = prompt.passages.slice(0, 1).map((passage) => passage.id);
   return reply({
@@ -96,7 +97,7 @@ const quizRun: GenerateInput["run"] = async (input) => {
       const common = { stem, explanation: "Perché l'attrito si oppone al moto.", passageIds };
       if (kind === "mcq") return { ...common, kind, options: ["A", "B", "C", "D"], correct: 0 };
       if (kind === "tf") return { ...common, kind, correct: true };
-      if (kind === "completion") return { ...common, stem: `${stem}: {{1}}`, kind, accepted: ["attrito"] };
+      if (kind === "completion") return { ...common, stem: `${stem}: {{1}}`, kind, accepted: ["moto"] };
       if (kind === "matching") return { ...common, kind, pairs: [["a", "1"], ["b", "2"], ["c", "3"]] };
       return { ...common, kind, reference: "Si oppone al moto.", rubric: ["Nomina il verso", "Nomina le superfici"] };
     }),

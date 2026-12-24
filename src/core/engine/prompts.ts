@@ -25,6 +25,7 @@ import planIntro from "../../../resources/prompts/plan.intro.md?raw";
 import planSynopsis from "../../../resources/prompts/plan.synopsis.md?raw";
 import planTopics from "../../../resources/prompts/plan.topics.md?raw";
 import quizBatch from "../../../resources/prompts/quiz.batch.md?raw";
+import quizCheck from "../../../resources/prompts/quiz.check.md?raw";
 import quizOpenGrade from "../../../resources/prompts/quiz.open-grade.md?raw";
 import simulationGrade from "../../../resources/prompts/simulation.grade.md?raw";
 import simulationQuestions from "../../../resources/prompts/simulation.questions.md?raw";
@@ -71,6 +72,7 @@ export const TEMPLATE_SOURCES = {
   "plan.tree": planTree,
   "plan.topics": planTopics,
   "quiz.batch": quizBatch,
+  "quiz.check": quizCheck,
   "quiz.open-grade": quizOpenGrade,
   "simulation.grade": simulationGrade,
   "simulation.questions": simulationQuestions,

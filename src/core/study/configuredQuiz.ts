@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { uuidv7 } from "../../shared/ids";
+import { IpcError } from "../../shared/ipc";
 import { generate, type GenerateInput } from "../engine/generate";
 import {
   languageName,
@@ -10,10 +11,12 @@ import {
   systemPrompt,
   templateVersion,
 } from "../engine/prompts";
-import { selectionFor } from "../engine/selection";
+import { lowEffortOn } from "../engine/model-roles";
+import { selectionFor, strongestSelection } from "../engine/selection";
 import { spread } from "../maps/subject-sources";
 import { requireTopic } from "./openLesson";
-import { foldText } from "../../shared/fold-text";
+import { foldText, outsideMath } from "../../shared/fold-text";
+import { stripPassageRefsOutsideCode } from "../../shared/smart-text";
 import { flaggedIds } from "./flags";
 import { topicExercises } from "./exercises";
 import {
@@ -30,6 +33,12 @@ import {
  * nothing new on screen.
  */
 export const QUIZ_BATCH = 4;
+
+/**
+ * The same for a quiz with a `checker`: the check reads every question after the first two in one call, which costs half
+ * of two. Measured on Claude, the eight take about 20 seconds, checked, while the student answers the first two.
+ */
+export const QUIZ_CHECKED_BATCH = 8;
 
 /**
  * With this many ready, the first call of a quiz built in batches asks for `QUIZ_FIRST_BATCH` questions only: a short
@@ -92,36 +101,49 @@ export const quizConfig = z.object({
   timerMinutes: z.number().int().min(1).max(180).optional(),
 });
 const text = z.string().trim().min(1).max(5000);
-const common = {
-  stem: text,
-  explanation: text,
-  passageIds: z.array(z.string()).max(8),
-};
+// The fields in the order the model writes them: the explanation works out the answer before the answer fields state it.
+const lead = { stem: text, explanation: text };
+const sources = { passageIds: z.array(z.string()).max(8) };
 const questionSchema = z.discriminatedUnion("kind", [
   z.object({
-    ...common,
     kind: z.literal("mcq"),
+    ...lead,
     options: z.array(text).length(4),
     correct: z.number().int().min(0).max(3),
+    ...sources,
   }),
-  z.object({ ...common, kind: z.literal("tf"), correct: z.boolean() }),
+  z.object({ kind: z.literal("tf"), ...lead, correct: z.boolean(), ...sources }),
   z.object({
-    ...common,
     kind: z.literal("completion"),
+    ...lead,
     accepted: z.array(text).min(1).max(8),
+    ...sources,
   }),
   z.object({
-    ...common,
     kind: z.literal("matching"),
+    ...lead,
     pairs: z.array(z.array(text).length(2)).min(3).max(6),
+    ...sources,
   }),
   z.object({
-    ...common,
     kind: z.literal("open"),
+    ...lead,
     reference: text,
     rubric: z.array(text).min(2).max(4),
+    ...sources,
   }),
 ]);
+
+const checkSchema = z.object({
+  faults: z.array(
+    z.object({
+      q: z.number().int(),
+      error: z.string(),
+      verdict: z.enum(["strike", "explanation", "fine"]),
+      explanation: z.string().max(5000),
+    }),
+  ),
+});
 
 export type QuizInput = {
   planId: string;
@@ -157,6 +179,8 @@ export type QuizSnapshot = {
   passageTopics?: Record<string, string>;
   language: string;
   selection: ReturnType<typeof selectionFor>;
+  /** The engine that reads a batch again before the student sees it (`checkQuestions`), on a tool measured to gain by it. */
+  checker?: ReturnType<typeof selectionFor>;
   grounding: "sources" | "general";
   /** A gap drill's short explanation of the misunderstanding, shown above its questions. */
   explanation?: string;
@@ -166,6 +190,8 @@ export type QuizSnapshot = {
   rejected?: string[];
   /** What every question is about, in the student's words (`QuizInput.focus`). */
   focus?: string;
+  /** Every call reads all the passages: the questions already there are on other topics, so they tell no share. */
+  wholeTopic?: boolean;
   provenance?: { provider: string; model: string };
 };
 
@@ -275,6 +301,7 @@ export function prepareQuiz(
     passageTopics[membership.passage_id] ??= membership.id;
   const plan = { language: planLanguage(db, input.planId) };
   const selection = selectionFor(db, "lesson");
+  const checker = checkerFor(db, selection);
   return {
     config,
     questions,
@@ -285,6 +312,7 @@ export function prepareQuiz(
     })),
     language: plan.language,
     selection,
+    ...(checker ? { checker } : {}),
     grounding: allPassages.length ? "sources" : "general",
     interests: interestsLine(db) || undefined,
     rejected: rejectedStems(
@@ -324,6 +352,22 @@ function withoutNames(focus: string, names: readonly string[]): { words: string;
   const left = said.filter((word) => !whole.some((name) => name.includes(word)));
   const and = (word?: string) => word === "e" || word === "ed" || word === "and";
   return { words: left.join(" "), andWhole: left.length < said.length && (and(left[0]) || and(left.at(-1))) };
+}
+
+/**
+ * The engine that checks a quiz written by `writer`: the strongest one, when the model file says both tools run the check
+ * at their lowest effort (`quiz-check`). A tool it does not name was not measured, and its quizzes go unchecked, as do
+ * those of a student whose only tool is the one pinned to lessons.
+ */
+export function checkerFor(db: Database.Database, writer: QuizSnapshot["selection"]): QuizSnapshot["checker"] {
+  if (!lowEffortOn(writer.provider, "quiz-check")) return undefined;
+  try {
+    const checker = strongestSelection(db);
+    return lowEffortOn(checker.provider, "quiz-check") ? checker : undefined;
+  } catch (err) {
+    if (err instanceof IpcError && err.code === "engine-missing") return undefined;
+    throw err;
+  }
 }
 
 /**
@@ -388,17 +432,24 @@ export async function generateQuiz(
 ) {
   const { config, questions, passages, selection } = snapshot;
   const plan = { language: snapshot.language };
-  const known = new Set(passages.map((row) => row.id));
+  // The model sees each passage under a short label (P1, P2...) and cites it so: a 36-character id repeated in every
+  // question was about a fourteenth of a quiz's output tokens. A reply that cites a real id is accepted too.
+  const labels = passageLabels(passages);
   let firstCall = true;
+  // A blank whose answer stands in its stem, a matching with two equal right items and a question the check strikes are
+  // left out and asked for again in the next call: a repair would rewrite the whole batch for one question. After
+  // QUESTION_DROPS the quiz keeps what comes, so a stubborn model still ends. The check strikes only once, so what it
+  // strikes is always left out.
+  let dropped = 0;
+  let checked = false;
   while (questions.length < config.count) {
     // Batches split the rest evenly: ten in batches of four are four, three and three. The first call of a split build
     // is short when the student has hardly any question to start on.
     const remaining = config.count - questions.length;
     const size = Math.max(1, Math.min(10, batch));
-    const batchCount =
-      firstBatch > 0 && firstCall && remaining > size && questions.length < FIRST_READY
-        ? Math.min(firstBatch, size)
-        : Math.ceil(remaining / Math.ceil(remaining / size));
+    const short =
+      firstBatch > 0 && firstCall && remaining > Math.min(size, QUIZ_BATCH) && questions.length < FIRST_READY;
+    const batchCount = short ? Math.min(firstBatch, size) : Math.ceil(remaining / Math.ceil(remaining / size));
     firstCall = false;
     const kindCounts = new Map(
       config.types.map((kind) => [
@@ -413,6 +464,18 @@ export async function generateQuiz(
       kindCounts.set(kind, kindCounts.get(kind)! + 1);
       return kind;
     });
+    // A saved exercise is in the quiz from the start and says nothing of the passages covered, so only the questions to
+    // write share them out.
+    const saved = questions.filter((question) => question.sourceId).length;
+    const sent = batchPassages(
+      passages.map((row, i) => ({ id: `P${i + 1}`, text: row.text.slice(0, 1000) })),
+      questions.length - saved,
+      batchCount,
+      config.count - saved,
+      Boolean(snapshot.focus || snapshot.wholeTopic),
+    );
+    // Only what this call was sent can be cited, by its label or its real id.
+    const known = new Set(sent.flatMap((row) => [row.id, labels.get(row.id)!]));
     const schema = z
       .object({ questions: z.array(questionSchema).length(batchCount) })
       .superRefine((batch, ctx) => {
@@ -421,7 +484,16 @@ export async function generateQuiz(
             (stem) => stem.trim().toLowerCase(),
           ),
         );
-        batch.questions.forEach((question, i) => {
+        // The drops this batch may still use, spent in the order the loop below spends them.
+        let drops = QUESTION_DROPS - dropped;
+        // Checked as the student will see them, with no passage marks.
+        batch.questions.map(readReply).forEach((question, i) => {
+          if (!questionSchema.safeParse(question).success)
+            ctx.addIssue({
+              code: "custom",
+              message: "A field holds only a passage mark",
+              path: ["questions", i],
+            });
           if (!config.types.includes(question.kind))
             ctx.addIssue({
               code: "custom",
@@ -449,13 +521,27 @@ export async function generateQuiz(
           if (
             question.kind === "mcq" &&
             new Set(
-              question.options.map((option) => option.trim().toLowerCase()),
+              question.options.map((option) => outsideMath(option, (prose) => prose.toLowerCase()).trim()),
             ).size !== 4
           )
             ctx.addIssue({
               code: "custom",
               message: "Options must be distinct",
               path: ["questions", i],
+            });
+          // Options are shuffled before the student sees them, so an option or explanation that points at another by
+          // place would point at the wrong one.
+          if (question.kind === "mcq" && question.options.some((option) => OPTION_BY_PLACE.test(option)))
+            ctx.addIssue({
+              code: "custom",
+              message: "Options are shuffled: no option may refer to the others (all or none of the above, both)",
+              path: ["questions", i, "options"],
+            });
+          if (question.kind === "mcq" && EXPLANATION_BY_PLACE.test(question.explanation))
+            ctx.addIssue({
+              code: "custom",
+              message: "Options are shuffled: name options by their content in the explanation, never by letter or position",
+              path: ["questions", i, "explanation"],
             });
           if (
             question.kind === "matching" &&
@@ -466,6 +552,14 @@ export async function generateQuiz(
               code: "custom",
               message: "Matching labels must be distinct",
               path: ["questions", i],
+            });
+          // Two left items with the same right item can be swapped, so a student who swaps them is marked wrong. The
+          // question is left out below while there are drops left.
+          if (unfair(question) && drops-- <= 0 && question.kind === "matching")
+            ctx.addIssue({
+              code: "custom",
+              message: "Each right item must fit exactly one left item: two pairs have the same right item",
+              path: ["questions", i, "pairs"],
             });
           if (
             question.kind === "completion" &&
@@ -507,10 +601,7 @@ export async function generateQuiz(
         count: batchCount,
         types: config.types,
         questionKinds,
-        passages: passages.map((row) => ({
-          id: row.id,
-          text: row.text.slice(0, 1000),
-        })),
+        passages: sent,
         previousQuestions: questions.map((question) => question.stem),
         ...(snapshot.rejected?.length
           ? { rejectedQuestions: snapshot.rejected }
@@ -519,68 +610,200 @@ export async function generateQuiz(
       }),
     });
     snapshot.provenance = { provider: result.provider, model: result.model };
-    for (const row of (result.data as z.infer<typeof schema>).questions) {
-      const base = {
+    const written: QuizQuestion[] = [];
+    for (const reply of (result.data as z.infer<typeof schema>).questions.map(readReply)) {
+      if (dropped < QUESTION_DROPS && unfair(reply)) {
+        dropped++;
+        continue;
+      }
+      const sourceIds = reply.passageIds.map((id) => labels.get(id) ?? id);
+      written.push({
         id: uuidv7(),
         generatedBy: { provider: result.provider, model: result.model },
-        stem: row.stem,
-        explanation: row.explanation,
-        sourceIds: row.passageIds,
-        topicId: row.passageIds
-          .map((id) => snapshot.passageTopics?.[id])
-          .find(Boolean),
-      };
-      if (row.kind === "mcq") {
-        const indexed = shuffled(
-          row.options.map((option, i) => ({
-            option,
-            correct: i === row.correct,
-          })),
-        );
-        questions.push({
-          ...base,
-          options: indexed.map((entry) => entry.option),
-          grade: {
-            kind: "mcq",
-            picked: -1,
-            correct: indexed.findIndex((entry) => entry.correct),
-          },
-        });
-      } else if (row.kind === "tf")
-        questions.push({
-          ...base,
-          grade: { kind: "tf", picked: false, correct: row.correct },
-        });
-      else if (row.kind === "completion")
-        questions.push({
-          ...base,
-          grade: { kind: "completion", answers: [], accepted: [row.accepted] },
-        });
-      else if (row.kind === "open")
-        questions.push({
-          ...base,
-          grade: {
-            kind: "open",
-            answer: "",
-            reference: row.reference,
-            rubric: row.rubric,
-          },
-        });
-      else
-        questions.push({
-          ...base,
-          left: row.pairs.map((pair) => pair[0]!),
-          right: shuffled(row.pairs.map((pair) => pair[1]!)),
-          grade: {
-            kind: "matching",
-            pairs: [],
-            correct: row.pairs.map((pair) => [pair[0]!, pair[1]!]),
-          },
-        });
+        stem: reply.stem,
+        explanation: reply.explanation,
+        sourceIds,
+        topicId: sourceIds.map((id) => snapshot.passageTopics?.[id]).find(Boolean),
+        ...answerOf(reply),
+      });
     }
+    // Only a quiz built in batches is checked, once. The first questions are what the student is waiting for, so they are
+    // shown before the check, which can still put their explanations right. A tool the writer fell back to is not checked.
+    let struck = new Set<string>();
+    if (snapshot.checker && lowEffortOn(result.provider, "quiz-check") && firstBatch > 0 && questions.length && !short && !checked) {
+      checked = true;
+      struck = await checkQuestions([...questions, ...written], snapshot.checker, plan.language, run, signal);
+    }
+    for (const question of written)
+      if (struck.has(question.id)) {
+        // The question that replaces it is not checked, so it must not be the same one.
+        (snapshot.rejected ??= []).push(question.stem);
+      } else questions.push(question);
     if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
     onBatch?.();
   }
+}
+
+/** An option that only makes sense in its place among the others: "all of the above", "both A and B", in either language. */
+const OPTION_BY_PLACE =
+  /\b(?:all|none|both|neither) of (?:the )?(?:above|previous)\b|\b(?:tutte|nessuna|entrambe|ambedue) (?:le |delle )?(?:precedenti|altre|risposte precedenti|opzioni precedenti)\b/i;
+
+/** An explanation that names an option by its capital letter ("option B", "la risposta C") or place ("the first option"). */
+const EXPLANATION_BY_PLACE =
+  /\b(?:[Oo]ption|[Aa]nswer|[Cc]hoice|[Oo]pzione|[Rr]isposta|[Aa]lternativa|[Ss]celta)\s*\(?[A-D]\)?(?![\w$])|\b(?:[Ff]irst|[Ss]econd|[Tt]hird|[Ff]ourth|[Pp]rima|[Ss]econda|[Tt]erza|[Qq]uarta) (?:option|choice|opzione|alternativa)\b/;
+
+const QUESTION_DROPS = 3;
+
+type Reply = z.infer<typeof questionSchema>;
+
+/**
+ * The reply as the student will see it: no passage marks, and a completion written as a plain question ("Find $c$.")
+ * gets its blank at the end.
+ */
+function readReply(reply: Reply): Reply {
+  const { passageIds, ...text } = reply;
+  const question = { ...withoutPassageMarks(text), passageIds } as Reply;
+  return question.kind === "completion" && question.stem.trim() && !/\{\{\d+\}\}/.test(question.stem)
+    ? { ...question, stem: `${question.stem} {{1}}` }
+    : question;
+}
+
+/** A question whose stem gives the answer away, or whose pairs a student could swap and be right. */
+const unfair = (reply: Reply): boolean =>
+  (reply.kind === "completion" && reply.accepted.some((answer) => givesAway(reply.stem, answer))) ||
+  (reply.kind === "matching" && sameItem(reply.pairs.map((pair) => pair[1]!)));
+
+/** The answer fields of a quiz question, with the options and the right-hand items in a random order. */
+function answerOf(reply: Reply): Pick<QuizQuestion, "options" | "left" | "right" | "grade"> {
+  if (reply.kind === "mcq") {
+    const options = shuffled(reply.options.map((option, i) => ({ option, correct: i === reply.correct })));
+    return {
+      options: options.map((entry) => entry.option),
+      grade: { kind: "mcq", picked: -1, correct: options.findIndex((entry) => entry.correct) },
+    };
+  }
+  if (reply.kind === "tf") return { grade: { kind: "tf", picked: false, correct: reply.correct } };
+  if (reply.kind === "completion") return { grade: { kind: "completion", answers: [], accepted: [reply.accepted] } };
+  if (reply.kind === "open")
+    return { grade: { kind: "open", answer: "", reference: reply.reference, rubric: reply.rubric } };
+  return {
+    left: reply.pairs.map((pair) => pair[0]!),
+    right: shuffled(reply.pairs.map((pair) => pair[1]!)),
+    grade: { kind: "matching", pairs: [], correct: reply.pairs.map((pair) => [pair[0]!, pair[1]!]) },
+  };
+}
+
+/** A question with its key, as the check reads it; none for an open one, whose reference a grader reads. */
+function withKey({ stem, explanation, options, grade }: QuizQuestion) {
+  const text = { kind: grade.kind, stem, explanation };
+  if (grade.kind === "mcq") return { ...text, options, correct: options?.[grade.correct] };
+  if (grade.kind === "tf") return { ...text, correct: grade.correct };
+  if (grade.kind === "completion") return { ...text, accepted: grade.accepted[0] };
+  if (grade.kind === "matching") return { ...text, pairs: grade.correct };
+  return undefined;
+}
+
+/**
+ * A second reading of the quiz by the strongest engine, which did not write it. Returns the ids of the questions to leave
+ * out (a wrong key, a second right answer, missing data) and puts right the explanations that alone were wrong. A check
+ * that fails changes nothing: a quiz the model could write is worth more than one lost to its check.
+ */
+async function checkQuestions(
+  questions: QuizQuestion[],
+  checker: NonNullable<QuizSnapshot["checker"]>,
+  language: string,
+  run?: GenerateInput["run"],
+  signal?: AbortSignal,
+): Promise<Set<string>> {
+  const struck = new Set<string>();
+  const closed = questions.filter((question) => withKey(question));
+  if (!closed.length) return struck;
+  try {
+    const result = await generate({
+      selection: checker,
+      lowEffort: "quiz-check",
+      run,
+      signal,
+      schema: checkSchema,
+      system: systemPrompt("quiz.check", { contentLanguage: languageName(language) }),
+      prompt: JSON.stringify({ questions: closed.map((question, i) => ({ q: i + 1, ...withKey(question) })) }),
+    });
+    for (const fault of (result.data as z.infer<typeof checkSchema>).faults) {
+      const question = closed[fault.q - 1];
+      if (!question) continue;
+      const explanation = fault.explanation.trim();
+      if (fault.verdict === "strike") struck.add(question.id);
+      else if (fault.verdict === "explanation" && explanation && !EXPLANATION_BY_PLACE.test(explanation))
+        question.explanation = explanation;
+    }
+  } catch (err) {
+    if (signal?.aborted) throw err;
+  }
+  return struck;
+}
+
+/**
+ * Whether an accepted completion answer that is a term of four letters or more stands in the stem as a whole word. A
+ * formula or a value can be in the stem for other reasons ("$2\\pi$-periodica" beside the answer $2\\pi$), so only words
+ * count.
+ */
+function givesAway(stem: string, answer: string): boolean {
+  const word = foldText(answer).trim();
+  if (word.length < 4 || !/^[\p{L}' -]+$/u.test(word)) return false;
+  const text = foldText(stem.replace(/\{\{\d+\}\}/g, " "));
+  const edge = (char: string | undefined) => !char || !/[\p{L}\p{N}]/u.test(char);
+  // The word can stand inside another one first: "anticodon" before "codon".
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1))
+    if (edge(text[at - 1]) && edge(text[at + word.length])) return true;
+  return false;
+}
+
+/**
+ * The passages one batch is written from: its share of the list in reading order, by where its questions fall in the
+ * quiz, so the batches together cover the whole list and each one reads a third or less of it. Measured on a 38-passage
+ * chapter, every batch reading all passages made the input tokens three times what the questions needed. A quiz on one
+ * subject matter, or with few passages, reads them all.
+ */
+export function batchPassages<T>(passages: T[], asked: number, size: number, count: number, focused: boolean): T[] {
+  const least = 6;
+  if (focused || passages.length <= least || count <= size) return passages;
+  const at = (n: number) => Math.round((Math.min(n, count) * passages.length) / count);
+  let start = at(asked);
+  let end = Math.max(at(asked + size), start + 1);
+  // A short share grows around itself to `least` passages, so one question never stands on a fragment.
+  while (end - start < least) {
+    if (start > 0) start -= 1;
+    if (end - start < least && end < passages.length) end += 1;
+  }
+  return passages.slice(start, end);
+}
+
+/**
+ * Whether two of the items are one: written alike, or one is the other with a remark in brackets ("0" and "0 (also
+ * annihilated)"). Two items that differ only in their brackets, "present (indicative)" and "present (subjunctive)", are two,
+ * and so are two formulas that differ in a capital: $P$ is a power and $p$ a pressure.
+ */
+function sameItem(items: string[]): boolean {
+  const folded = items.map((item) => outsideMath(item, foldText).trim());
+  const bare = folded.map((item) => outsideMath(item, (prose) => prose.replace(/\s+\([^()]*\)/g, "")).trim());
+  return folded.some((item, i) => folded.some((other, j) => i !== j && (item === other || item === bare[j])));
+}
+
+/** The short labels a model sees passages under, P1 for the first, mapped to the passages' ids. */
+export function passageLabels(passages: Array<{ id: string }>): Map<string, string> {
+  return new Map(passages.map((row, i) => [`P${i + 1}`, row.id]));
+}
+
+/**
+ * The reply with every [P3] mark taken out of its text. The citation rule asks for marks in prose, but questions and
+ * exercises show none: a view would read [P3] as the third source of the item, not the third passage of the request.
+ */
+export function withoutPassageMarks<T>(value: T): T {
+  if (typeof value === "string") return stripPassageRefsOutsideCode(value) as T;
+  if (Array.isArray(value)) return value.map((item) => withoutPassageMarks(item)) as T;
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutPassageMarks(item)])) as T;
+  return value;
 }
 
 /** A copy in random order, so an option's position says nothing about the answer. */
@@ -630,6 +853,17 @@ export function saveQuizSnapshot(
         input.planId,
       );
     if (!updated.changes) throw new Error("quiz-missing");
+    // An answer given before the check has the explanation as first written. One graded by a model has its own.
+    const corrected = db.prepare(
+      `UPDATE attempt_answers SET payload_json = json_set(payload_json, '$.check.explanation', @explanation)
+       WHERE attempt_id IN (SELECT id FROM attempts WHERE item_id = @item)
+         AND json_extract(payload_json, '$.check.id') = @question
+         AND json_extract(payload_json, '$.check.provider') IS NULL
+         AND json_extract(payload_json, '$.check.explanation') <> @explanation`,
+    );
+    if (existingId)
+      for (const question of snapshot.questions)
+        corrected.run({ item: id, question: question.id, explanation: question.explanation ?? "" });
     for (const passage of snapshot.passages)
       db.prepare(
         "INSERT OR IGNORE INTO item_passages (item_id, passage_id) VALUES (?, ?)",

@@ -531,13 +531,15 @@ describe("atLowEffort", () => {
       });
   });
 
-  it("leaves a call the tool does not run so at its level: only the outline on Claude and Codex", () => {
+  it("leaves a call the tool does not run so at its level: the quiz on Codex, exam questions on Claude and Codex", () => {
     rememberModels("claude", [{ id: "m", efforts: levels("low", "medium", "high") }]);
     rememberModels("codex", [{ id: "m", efforts: levels("low", "medium", "high") }]);
     for (const provider of ["claude", "codex"]) {
       expect(atLowEffort({ provider, model: "m", effort: "medium" }, "outline").effort).toBe("low");
-      expect(atLowEffort({ provider, model: "m", effort: "medium" }, "quiz").effort).toBe("medium");
+      expect(atLowEffort({ provider, model: "m", effort: "medium" }, "simulation").effort).toBe("medium");
     }
+    expect(atLowEffort({ provider: "claude", model: "m", effort: "medium" }, "quiz").effort).toBe("low");
+    expect(atLowEffort({ provider: "codex", model: "m", effort: "medium" }, "quiz").effort).toBe("medium");
   });
 
   it("takes the outline at low on a tool the file does not know, and nothing else", () => {

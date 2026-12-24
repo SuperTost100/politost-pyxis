@@ -824,7 +824,7 @@ describe("SymPy in quiz grading", () => {
     expect(done.result!.results[0]!.score).toBe(0.3);
     expect(checkedAnswer(db, attemptId, "a")!.prompt).toEqual({
       template: "quiz.open-grade",
-      version: "5",
+      version: "6",
     });
     db.close();
   });
@@ -880,6 +880,16 @@ describe("SymPy in quiz grading", () => {
     );
     const checked = await gradeQuizQuestion(db, attemptId, "cfg", "x ≥ 2");
     expect(checked).toMatchObject({ score: 1, pick: "x ≥ 2" });
+    db.close();
+  });
+
+  it("saves the explanation as it is when the grade is ready, not as it was when the answer was given", async () => {
+    sandbox({ "1/2": { final: { state: "verified" }, steps: 1 } });
+    const { db, attemptId } = fixture([completion("half", "0.5")], "quiz");
+    const grading = gradeQuizQuestion(db, attemptId, "half", "1/2");
+    // The check of the quiz puts the explanation right while the mathematics is compared.
+    db.prepare("UPDATE items SET body_json = json_set(body_json, '$.questions[0].explanation', 'Put right.')").run();
+    expect(await grading).toMatchObject({ score: 1, explanation: "Put right." });
     db.close();
   });
 });
@@ -1138,7 +1148,7 @@ describe("the open answers of one hand-in", () => {
       expect(call.followUp).toBe(call.prompt);
       expect(JSON.parse(call.prompt)).toMatchObject({ reference: "ten", rubric: expect.any(Array) });
       // Each says that what the session holds of the other answers does not count.
-      expect(JSON.parse(call.prompt).note).toContain("Any earlier answers and grades in this conversation do not count");
+      expect(JSON.parse(call.prompt).note).toContain("earlier answers and grades in this conversation do not count");
     }
     db.close();
   });

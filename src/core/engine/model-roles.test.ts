@@ -304,26 +304,28 @@ describe("a tool only runs its maker's models", () => {
 });
 
 describe("the calls that run at the lowest effort, as data", () => {
-  it("gives the outline and a lesson's parts to every tool, the quiz to Antigravity and the flashcards to Claude, as the shipped file says", () => {
-    for (const tool of ["claude", "codex", "antigravity", "anthropic-api", "openai-api", "ollama"])
-      for (const call of ["outline", "part"]) expect(lowEffortOn(tool, call), `${tool} ${call}`).toBe(true);
+  it("gives the outline and a lesson's parts to every tool, the quiz to Antigravity and Claude, and its check, the exercises and the flashcards to Claude, as the shipped file says", () => {
+    const tools = ["claude", "codex", "antigravity", "anthropic-api", "openai-api", "ollama"];
+    const running = (call: string) => tools.filter((tool) => lowEffortOn(tool, call));
+    for (const call of ["outline", "part"]) expect(running(call), call).toEqual(tools);
     expect(modelFile().tools.antigravity!.lowEffort).toEqual(["outline", "part", "quiz"]);
-    expect(lowEffortOn("antigravity", "quiz")).toBe(true);
-    for (const tool of ["claude", "codex", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "quiz")).toBe(false);
+    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "part", "quiz", "quiz-check", "exercises", "cards"]);
+    expect(running("quiz")).toEqual(["claude", "antigravity"]);
+    // Measured on Claude only, so no other tool has its quizzes checked.
+    expect(running("quiz-check")).toEqual(["claude"]);
+    // The exercises and the flashcards too: the other tools keep those calls at the task's level.
+    for (const call of ["exercises", "cards"]) expect(running(call), call).toEqual(["claude"]);
     expect(lowEffortOn("antigravity", "chat")).toBe(false);
-    // Measured on Claude Sonnet 5.5 only: the other tools keep their flashcard calls at the task's level.
-    expect(modelFile().tools.claude!.lowEffort).toEqual(["outline", "part", "cards"]);
-    for (const tool of ["codex", "antigravity", "anthropic-api", "openai-api", "ollama"]) expect(lowEffortOn(tool, "cards"), tool).toBe(false);
   });
 
   it("follows a newer copy of the file, with no change to the code", () => {
     const file = copy();
     file.updatedAt = "2099-01-01T00:00:00Z";
     file.tools.antigravity!.lowEffort = ["outline"];
-    file.tools.claude!.lowEffort = ["outline", "quiz", "a-call-this-build-does-not-know"];
+    file.tools.claude!.lowEffort = ["outline", "a-call-this-build-does-not-know"];
     expect(adoptModelFile(file)).toBe(true);
     expect(lowEffortOn("antigravity", "quiz")).toBe(false);
-    expect(lowEffortOn("claude", "quiz")).toBe(true);
+    expect(lowEffortOn("claude", "quiz")).toBe(false);
   });
 
   it("falls back to the outline and the parts for a copy that does not say", () => {

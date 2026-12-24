@@ -61,6 +61,7 @@ describe("generated exercises job", () => {
       ).run(JSON.stringify({ provider: "claude", model: "first" }));
       const models: string[] = [];
       let sources = ["missing"];
+      const answers: string[] = [];
       const runner = createRunner(db, () => {});
       registerExerciseJobs(db, runner, async (input) => {
         models.push(input.selection.model ?? "");
@@ -75,8 +76,9 @@ describe("generated exercises job", () => {
                   check: { kind: "derivative", expr: "x**2", claimed: "2*x" },
                 },
                 { text: "Simplify." },
+                { text: "Name the entry of the matrix [P1].", latex: "A[P1]" },
               ],
-              finalAnswer: "2x",
+              finalAnswer: answers.pop() ?? "2x",
               hints: ["Lower the power by one."],
               sources,
             },
@@ -99,7 +101,10 @@ describe("generated exercises job", () => {
       await settled(db, "failed");
       expect(topicExercises(db, "topic")).toEqual([]);
 
-      sources = ["passage"];
+      // The model sees the passages as P1, P2... and cites them so; the exercise keeps the real passage.
+      sources = ["P1"];
+      // An answer that is only a mark would be saved empty, so it is asked for again.
+      answers.push("[P1]");
       db.prepare("UPDATE feature_engines SET selection_json = ?").run(
         JSON.stringify({ provider: "claude", model: "second" }),
       );
@@ -123,6 +128,8 @@ describe("generated exercises job", () => {
         step: "Apply the power rule.",
       });
       expect(view.steps[0]!.text).toContain(view.steps[0]!.check!.step);
+      // The passage's mark goes from the prose, not from the formula.
+      expect(view.steps[2]!.text).toBe("Name the entry of the matrix.\n\n$$\nA[P1]\n$$");
       expect(view.hints).toEqual(["Lower the power by one."]);
       expect(
         db

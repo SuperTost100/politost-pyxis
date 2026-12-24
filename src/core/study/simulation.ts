@@ -465,6 +465,52 @@ const gradingSchema = z.object({
   feedback: z.string().trim().min(1).max(4000),
   missed: z.array(z.string().trim().min(1).max(500)).max(20),
 });
+/** Grades one answer of an exam against its reference. A blank answer scores 0 without a model call. */
+export async function gradeSimulationAnswer(
+  question: Stored["questions"][number],
+  pick: string,
+  language: string,
+  selection: StoredSelection,
+  run?: GenerateInput["run"],
+  signal?: AbortSignal,
+): Promise<SimulationGrade> {
+  const expected = question.answer.accepted[0]?.[0] ?? "";
+  const answer = pick.trim();
+  // SymPy's verdict on the final answer and the first wrong step, when it could read them; the model still grades.
+  const mathCheck = answer ? await checkMath(answer, expected, signal) : undefined;
+  signal?.throwIfAborted();
+  const result = answer
+    ? await generate({
+        run,
+        signal,
+        selection,
+        schema: gradingSchema,
+        system: systemPrompt("simulation.grade", {
+          contentLanguage: languageName(language),
+        }),
+        prompt: JSON.stringify({
+          question: question.stem,
+          reference: expected,
+          answer: pick,
+          ...(mathCheck ? { mathCheck } : {}),
+        }),
+      })
+    : undefined;
+  const data = result?.data as z.infer<typeof gradingSchema> | undefined;
+  return {
+    id: question.id,
+    score: fullCredit(data?.score ?? 0),
+    expected,
+    feedback:
+      data?.feedback ??
+      (languageName(language) === "Italian" ? "Nessuna risposta." : "No answer."),
+    missed: data?.missed ?? [],
+    provider: result?.provider ?? "",
+    model: result?.model ?? "",
+    prompt: result ? promptProvenance("simulation.grade") : undefined,
+  };
+}
+
 function simulationRow(db: Database.Database, attemptId: string) {
   const row = db
     .prepare(
@@ -602,47 +648,15 @@ export function registerSimulationJobs(
           while (params.next < params.questions.length) {
             ctx.signal.throwIfAborted();
             const question = params.questions[params.next]!;
-            const expected = question.answer.accepted[0]?.[0] ?? "";
-            const answer = (params.picks[question.id] ?? "").trim();
-            // SymPy's verdict on the final answer and the first wrong step, when it could read them; the model still grades.
-            const mathCheck = answer
-              ? await checkMath(answer, expected, ctx.signal)
-              : undefined;
+            const grade = await gradeSimulationAnswer(
+              question,
+              params.picks[question.id] ?? "",
+              params.language,
+              params.selection,
+              run,
+              ctx.signal,
+            );
             ctx.signal.throwIfAborted();
-            const result = answer
-              ? await generate({
-                  run,
-                  signal: ctx.signal,
-                  selection: params.selection,
-                  schema: gradingSchema,
-                  system: systemPrompt("simulation.grade", {
-                    contentLanguage: languageName(params.language),
-                  }),
-                  prompt: JSON.stringify({
-                    question: question.stem,
-                    reference: expected,
-                    answer: params.picks[question.id] ?? "",
-                    ...(mathCheck ? { mathCheck } : {}),
-                  }),
-                })
-              : undefined;
-            ctx.signal.throwIfAborted();
-            const data = result?.data as
-              z.infer<typeof gradingSchema> | undefined;
-            const grade: SimulationGrade = {
-              id: question.id,
-              score: fullCredit(data?.score ?? 0),
-              expected,
-              feedback:
-                data?.feedback ??
-                (languageName(params.language) === "Italian"
-                  ? "Nessuna risposta."
-                  : "No answer."),
-              missed: data?.missed ?? [],
-              provider: result?.provider ?? "",
-              model: result?.model ?? "",
-              prompt: result ? promptProvenance("simulation.grade") : undefined,
-            };
             db.transaction(() => {
               simulationRow(db, params.attemptId);
               params.results.push(grade);

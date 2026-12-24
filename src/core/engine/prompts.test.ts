@@ -51,7 +51,14 @@ describe("prompt templates", () => {
       expect(loadTemplate(id).body, id).toContain(
         "The student reads the explanation after a wrong pick too, so never call any option but the answer correct",
       );
-    expect(loadTemplate("quiz.batch").version).toBe("quiz-7");
+    // quiz-9 asks for questions that apply the material, options that each come from one student mistake, and feedback
+    // that names the tempting wrong answer. The explanation is written before the answer and works it out, so at a low
+    // effort the key follows the working instead of a guess. quiz-10 is shorter, has each question write out the data it
+    // uses, and leaves the last errors to quiz.check, a second reading by another model.
+    expect(loadTemplate("quiz.batch").version).toBe("quiz-10");
+    expect(loadTemplate("quiz.check").body).toContain('"strike" when the question itself is wrong');
+    expect(loadTemplate("quiz.batch").body).toContain("The explanation comes before the answer");
+    expect(loadTemplate("quiz.batch").body).toContain("never write \"all of the above\"");
     // The chat has one template, chat.tutor, the same for the whole chat: it explains, solves, guides and checks as the
     // message asks, with the maths checks and the figure instruction in every answer. The language and the kinds that can
     // be drawn come in the context block of each message. The lesson templates take the figure instruction from the
@@ -131,8 +138,8 @@ describe("prompt templates", () => {
     expect(mapPrompt).toMatch(/must not pad it/);
     expect(mapPrompt).toContain('{"kind": "nothing"}');
     expect(loadTemplate("map.generate").body).not.toContain("title that distinguishes");
-    // Version 3 reads the SymPy mathCheck.
-    expect(loadTemplate("simulation.grade").version).toBe("4");
+    // Version 3 reads the SymPy mathCheck. Version 5 grades point by point on a fixed scale, as quiz.open-grade 6 does.
+    expect(loadTemplate("simulation.grade").version).toBe("5");
     // Version 4 says what makes one topic and puts it after the topics it relies on.
     expect(loadTemplate("plan.topics").version).toBe("4");
     expect(loadTemplate("plan.topics").body).toContain("after every topic whose concepts it uses");
@@ -141,8 +148,11 @@ describe("prompt templates", () => {
     expect(loadTemplate("plan.diagnostic").version).toBe("6");
     // Version 2 reads the SymPy mathCheck; solve checks now require every real root. Version 4 names the `score` and
     // `explanation` keys: asked for "feedback", a model on Antigravity answered with that key and its reply was shown raw.
-    // Version 5 reads the steps a student wrote under the answer, and says where they first go wrong.
-    expect(loadTemplate("quiz.open-grade").version).toBe("5");
+    // Version 5 reads the steps a student wrote under the answer, and says where they first go wrong. Version 6 grades
+    // each essential point on a fixed scale and gives fluent answers without content no credit.
+    expect(loadTemplate("quiz.open-grade").version).toBe("6");
+    for (const id of ["quiz.open-grade", "simulation.grade"] as const)
+      expect(loadTemplate(id).body, id).toContain("0.5 when the core is right but an essential point is missing");
     expect(loadTemplate("quiz.open-grade").body).toContain("say in your feedback which step first goes wrong");
     // Questions, options and feedback write math as LaTeX in `$`, with backslashes doubled inside JSON (diagnostic 6,
     // quiz-5, simulation questions 3, open-answer and simulation grading 3 and 4), so no formula reaches the student as plain text.
@@ -152,7 +162,9 @@ describe("prompt templates", () => {
       expect(loadTemplate(id).body, id).toContain("write every LaTeX backslash twice");
     }
     expect(loadTemplate("chat.checks").version).toBe("2");
-    expect(loadTemplate("exercise.generate").version).toBe("exercise-2");
+    // exercise-3 asks for two exercises whose steps give their reason and are worked out before the final answer.
+    expect(loadTemplate("exercise.generate").version).toBe("exercise-3");
+    expect(loadTemplate("exercise.generate").body).toContain("Work the exercise out in the steps before writing the final answer");
     // A topic's parts are planned from a JSON request whose part counts come from code; a rejected reply is asked again
     // with its problems in that request.
     const outline = loadTemplate("lesson.outline");

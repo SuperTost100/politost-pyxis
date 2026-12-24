@@ -199,7 +199,7 @@ async function gradeOpen(
   const message = JSON.stringify({
     // The session holds the answers graded before this one, which must not move its grade (measured on Claude Code,
     // Codex and Antigravity: a good answer after a weak one, and a weak after a good one, scored the same as alone).
-    note: "Grade only this answer, on its own. Any earlier answers and grades in this conversation do not count.",
+    note: "Grade this answer alone: earlier answers and grades in this conversation do not count.",
     question: question.stem,
     reference: question.answer.reference,
     rubric: question.answer.rubric ?? [
@@ -355,7 +355,9 @@ export async function gradeQuizQuestion(
       ...provenance,
     };
     saved = db.transaction(() => {
-      quizAttempt(db, attemptId);
+      // The check of the quiz may have put the explanation right while this answer was graded.
+      const current = quizAttempt(db, attemptId).body.questions.find((row) => row.id === questionId);
+      if (!modelGrade) checked.explanation = current?.explanation ?? "";
       const concurrent = checkedAnswer(db, attemptId, questionId);
       if (concurrent?.pick === pick) return concurrent;
       if (concurrent) throw new Error("answer-locked");

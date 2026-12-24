@@ -1,3 +1,5 @@
+import { outsideMath } from "../../shared/fold-text";
+
 export type Grade =
   | { kind: "mcq"; picked: number; correct: number }
   | { kind: "tf"; picked: boolean; correct: boolean }
@@ -16,6 +18,9 @@ function fold(value: string): string {
     .normalize("NFD")
     .replace(/\p{M}/gu, "");
 }
+
+/** One side of a matching pair. It is picked from a list, not typed, so $P$ and $p$ are two items. */
+const foldItem = (value: string): string => outsideMath(value, fold);
 
 function numbersClose(left: string, right: string): boolean {
   if (left.trim() === "" || right.trim() === "") return false;
@@ -41,7 +46,7 @@ export function gradeAnswer(input: Grade): number {
     if (input.correct.length === 0) return 0;
     const wanted = new Map<string, number>();
     for (const [left, right] of input.correct) {
-      const key = JSON.stringify([fold(left), fold(right)]);
+      const key = JSON.stringify([foldItem(left), foldItem(right)]);
       wanted.set(key, (wanted.get(key) ?? 0) + 1);
     }
     const used = new Map<string, number>();
@@ -53,7 +58,7 @@ export function gradeAnswer(input: Grade): number {
         typeof pair[1] !== "string"
       )
         continue;
-      const key = JSON.stringify([fold(pair[0]), fold(pair[1])]);
+      const key = JSON.stringify([foldItem(pair[0]), foldItem(pair[1])]);
       const need = wanted.get(key) ?? 0;
       const have = used.get(key) ?? 0;
       if (have >= need) continue;

@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T15:00:00Z",
+  "updatedAt": "2026-12-23T18:00:00Z",
   "tools": {
     "claude": {
       "own": "^claude-",
       "never": "fable",
-      "lowEffort": ["outline", "part", "cards"],
+      "lowEffort": ["outline", "part", "quiz", "quiz-check", "exercises", "cards"],
       "featureRoles": { "chat": "mid" },
       "roles": {
         "fast": {

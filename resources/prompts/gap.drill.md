@@ -1,5 +1,5 @@
 ---
-version: drill-3
+version: drill-4
 schema: configured-quiz-batch
 feature: lesson
 ---

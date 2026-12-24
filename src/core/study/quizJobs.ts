@@ -7,7 +7,9 @@ import { activityOf } from "../jobs/activity";
 import { aboutPlan } from "./jobAbout";
 import {
   generateQuiz,
+  checkerFor,
   QUIZ_BATCH,
+  QUIZ_CHECKED_BATCH,
   QUIZ_FIRST_BATCH,
   prepareQuiz,
   saveQuizSnapshot,
@@ -32,9 +34,10 @@ export function registerQuizJobs(
     about: (raw) => aboutPlan(db, (raw as Params).input.planId, (raw as Params).input.topicId),
     retryParams: (raw) => {
       const params = raw as Params;
+      const selection = selectionFor(db, "lesson");
       return {
         ...params,
-        snapshot: { ...params.snapshot, selection: selectionFor(db, "lesson") },
+        snapshot: { ...params.snapshot, selection, checker: checkerFor(db, selection) },
       };
     },
     jobClass: "model-cli",
@@ -68,7 +71,7 @@ export function registerQuizJobs(
               })();
               ctx.background();
             },
-            QUIZ_BATCH,
+            params.snapshot.checker ? QUIZ_CHECKED_BATCH : QUIZ_BATCH,
             QUIZ_FIRST_BATCH,
           );
           if (ctx.signal.aborted)

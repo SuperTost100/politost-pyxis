@@ -140,7 +140,9 @@ export async function buildGapDrill(
         checkpoint();
       });
   const drillSystem = systemPrompt(TEMPLATE, { contentLanguage });
-  // The quiz builder owns the batch loop; the drill only adds its focus to the system text.
+  // The quiz builder owns the batch loop; the drill only adds its focus to the system text. Every call, also one that
+  // replaces a question, reads all the passages: they were chosen for this gap.
+  snapshot.wholeTopic = true;
   const asking = generateQuiz(
     snapshot,
     snappingPassageIds(
