@@ -6,7 +6,7 @@ import {
   parseChapterMarkdown,
   parseExercises,
 } from "@politost/smartbook-parser";
-import { chunkText } from "./chunk";
+import { chunkText, wholeSpans } from "./chunk";
 import { latestDocument } from "./documents";
 import { sectionCount } from "./details";
 import { uuidv7 } from "../../shared/ids";
