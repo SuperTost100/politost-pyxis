@@ -737,6 +737,8 @@ export function readSharedFiles(db: Database.Database, runner: Runner, sourceIds
     const ext = book ? ".ptsb" : extForMime(source.mime);
     if (!source.sha || !ext) continue;
     const vision = visionSelection(db, ext);
+    // With no text to show yet, it is a file being read from now on, not only once its turn comes.
+    if (!source.version) db.prepare(`UPDATE sources SET status = 'queued' WHERE id = ?`).run(sourceId);
     runner.start(vision ? "source-import-vision" : "source-import", {
       sourceId,
       sha: source.sha,

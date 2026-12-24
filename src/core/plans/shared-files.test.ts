@@ -136,6 +136,12 @@ describe("a shared exam's file that comes without its text", () => {
     expect(panelSource(mine.db, mine.workspace, { sourceId: source })!.state).toBe("ready");
   });
 
+  it("shows a file as being read while it waits for its turn, as a new source does", () => {
+    const mine = computer(() => new Promise(() => {}));
+    const { planId } = mine.plans.import(located(sharedWithoutFiles(false)));
+    expect(panelSource(mine.db, mine.workspace, { sourceId: importedSource(mine, planId) })!.state).toBe("reading");
+  });
+
   it("passes a file on without the whole-text mark until it has been read here", async () => {
     let finish!: () => void;
     const mine = computer(() => new Promise((resolve) => (finish = () => resolve(read(TEXT)))));
