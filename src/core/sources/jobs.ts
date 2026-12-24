@@ -735,22 +735,26 @@ export function readSharedFiles(db: Database.Database, runner: Runner, sourceIds
       .get(sourceId) as { title: string; kind: string; status: string; sha: string | null; mime: string | null; version: number };
     const book = source.kind === "smartbook";
     const ext = book ? ".ptsb" : extForMime(source.mime);
-    if (!source.sha || !ext) continue;
+    const { sha } = source;
+    if (!sha || !ext) continue;
     const vision = visionSelection(db, ext);
     // With no text to show yet, it is a file being read from now on, not only once its turn comes.
-    if (!source.version) db.prepare(`UPDATE sources SET status = 'queued' WHERE id = ?`).run(sourceId);
-    runner.start(vision ? "source-import-vision" : "source-import", {
-      sourceId,
-      sha: source.sha,
-      ext,
-      title: source.title,
-      version: source.version + 1,
-      shared: true,
-      batch,
-      // The import already stored the book's row, so its text goes in as an update does.
-      ...(book ? { replace: true, previousStatus: source.status } : source.version ? { reextract: true } : {}),
-      ...(vision ? { vision } : {}),
-    } satisfies ImportParams);
+    // Written with its job, or a stop between the two would leave a file nothing reads.
+    db.transaction(() => {
+      if (!source.version) db.prepare(`UPDATE sources SET status = 'queued' WHERE id = ?`).run(sourceId);
+      runner.start(vision ? "source-import-vision" : "source-import", {
+        sourceId,
+        sha,
+        ext,
+        title: source.title,
+        version: source.version + 1,
+        shared: true,
+        batch,
+        // The import already stored the book's row, so its text goes in as an update does.
+        ...(book ? { replace: true, previousStatus: source.status } : source.version ? { reextract: true } : {}),
+        ...(vision ? { vision } : {}),
+      } satisfies ImportParams);
+    })();
   }
 }
 

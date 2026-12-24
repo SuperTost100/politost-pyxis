@@ -142,6 +142,13 @@ describe("a shared exam's file that comes without its text", () => {
     expect(panelSource(mine.db, mine.workspace, { sourceId: importedSource(mine, planId) })!.state).toBe("reading");
   });
 
+  it("does not leave a file waiting for a job that could not be stored", () => {
+    const mine = computer(() => new Promise(() => {}));
+    mine.db.exec(`CREATE TRIGGER no_jobs BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+    expect(() => mine.plans.import(located(sharedWithoutFiles(false)))).toThrow("disk full");
+    expect(mine.db.prepare(`SELECT COUNT(*) FROM sources WHERE status = 'queued'`).pluck().get()).toBe(0);
+  });
+
   it("passes a file on without the whole-text mark until it has been read here", async () => {
     let finish!: () => void;
     const mine = computer(() => new Promise((resolve) => (finish = () => resolve(read(TEXT)))));
