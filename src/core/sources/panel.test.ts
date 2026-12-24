@@ -169,6 +169,70 @@ it("keeps a citation on the version it came from after the file was replaced", a
   expect((await readOriginal(t.db, t.workspace, { passageId: "old-p", start: 0, length: 500 })).size).toBe(100);
 });
 
+it("opens a citation in the whole text once the same file has been read again", () => {
+  const t = setup();
+  const sha = putBlob(t.workspace, bytes(80), "text/plain", "txt");
+  t.source("notes", { kind: "text", sha, mime: "text/plain" });
+  // What a shared exam brings of a file it leaves out: the passage it cites. Then the student picks the file.
+  t.document("notes-d1", "notes", 1, { sourceSha: sha });
+  t.passage("cited", "notes", "notes-d1", "La forza è una derivata.", { slide: 2 });
+  t.passage("reworded", "notes", "notes-d1", "Un testo letto in un altro modo.", { slide: 2 });
+  t.document("notes-d2", "notes", 2, { blobSha: sha });
+  t.passage("elsewhere", "notes", "notes-d2", "La forza è una derivata.", { slide: 1 });
+  t.passage("before", "notes", "notes-d2", "Prima.", { slide: 2 });
+  t.passage("whole", "notes", "notes-d2", "La forza è una derivata.", { slide: 2 });
+  t.passage("last", "notes", "notes-d2", "Fine.", { slide: 3 });
+
+  expect(panelSource(t.db, t.workspace, { passageId: "cited" })).toMatchObject({ changed: false, older: false, slides: 3, passage: { id: "whole", slide: 2 } });
+  expect(panelPage(t.db, { passageId: "cited", unit: "slide", n: 2 })).toMatchObject([
+    { id: "before", current: false },
+    { id: "whole", current: true },
+  ]);
+  // A passage the new reading words differently stays in the text it was cited from.
+  expect(panelSource(t.db, t.workspace, { passageId: "reworded" })).toMatchObject({ older: true, slides: 2, passage: { id: "reworded" } });
+  // So does one from a file that was replaced, even where the new one says the same.
+  t.db.prepare(`UPDATE sources SET blob_sha = 'another' WHERE id = 'notes'`).run();
+  expect(panelSource(t.db, t.workspace, { passageId: "cited" })).toMatchObject({ changed: true, older: true, passage: { id: "cited" } });
+});
+
+it("tells the same words in two places apart, and guesses at neither", () => {
+  const t = setup();
+  const sha = putBlob(t.workspace, bytes(80), "application/zip", "ptsb");
+  t.source("book", { kind: "smartbook", sha });
+  t.document("book-d1", "book", 1, { sourceSha: sha });
+  const text = "Vale per ogni corpo.";
+  t.passage("second", "book", "book-d1", text, { chapter: 1, paragraph: "1.2" });
+  t.passage("alike", "book", "book-d1", text, { chapter: 1, paragraph: "1.3" });
+  t.document("book-d2", "book", 2);
+  t.passage("now-1", "book", "book-d2", text, { chapter: 1, paragraph: "1.1" });
+  t.passage("now-2", "book", "book-d2", text, { chapter: 1, paragraph: "1.2" });
+  t.passage("now-3a", "book", "book-d2", text, { chapter: 1, paragraph: "1.3" });
+  t.passage("now-3b", "book", "book-d2", text, { chapter: 1, paragraph: "1.3" });
+  const start = t.db.prepare(`UPDATE passages SET char_start = ? WHERE id = ?`);
+  start.run(5, "alike");
+  start.run(90, "now-3a");
+  start.run(180, "now-3b");
+  const opened = () => ["second", "alike"].map((passageId) => panelSource(t.db, t.workspace, { passageId })!.passage!.id);
+  expect(opened()).toEqual(["now-2", "alike"]);
+  // At the very place it was cited from, there is no doubt.
+  start.run(5, "now-3b");
+  expect(opened()).toEqual(["now-2", "now-3b"]);
+});
+
+it("marks a citation in the whole text when its paragraph was stored in several pieces", () => {
+  const t = setup();
+  t.source("notes", { kind: "text" });
+  t.document("notes-d1", "notes", 1);
+  t.passage("first", "notes", "notes-d1", "Un paragrafo lungo,", {});
+  t.passage("rest", "notes", "notes-d1", "letto in due pezzi.", {});
+  t.db.prepare(`UPDATE passages SET char_start = 0 WHERE id = 'first'`).run();
+  t.db.prepare(`UPDATE passages SET char_start = 20 WHERE id = 'rest'`).run();
+  const handlers = sourceHandlers(t.db, t.workspace, createRunner(t.db, () => {}));
+  const rows = handlers.chapter({ sourceId: "notes", chapter: 0, passageId: "rest" });
+  expect(rows).toMatchObject([{ id: "first", current: true }]);
+  expect(handlers.chapter({ sourceId: "notes", chapter: 0 })).toMatchObject([{ id: "first", current: false }]);
+});
+
 it("reads a citation to an older version with that version's own kind and type", () => {
   const t = setup();
   const old = putBlob(t.workspace, bytes(100), "application/pdf", "pdf");

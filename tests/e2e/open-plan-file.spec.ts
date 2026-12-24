@@ -1,4 +1,5 @@
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -924,6 +925,84 @@ test("a shared exam without its files takes the text from the Library, and says 
     await expect(panel).toContainText("Questo file non è arrivato con l'esame");
     await expect(panel).not.toContainText("Non ho letto testo qui.");
     await shoot(page, "not-shared");
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("a citation of a file the student picked opens in the file's whole text, with the cited passage marked", async () => {
+  test.setTimeout(120000);
+  const { app, page, userData } = await start([]);
+  try {
+    await skipSetup(page);
+    const text = Array.from({ length: 60 }, (_, n) => `Paragrafo ${n + 1}: il lavoro di una forza costante vale F per s.`).join("\n\n");
+    const mine = await page.evaluate(
+      async (text) => (await window.pyxis.invoke("sources.paste", { title: "La mia dispensa", text })).sourceId,
+      text,
+    );
+    const status = (id: string) =>
+      page.evaluate(async (id) => (await window.pyxis.invoke("sources.panel", { sourceId: id }))?.status, id);
+    await expect.poll(() => status(mine), { timeout: 30000 }).toBe("ready");
+    const database = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { readOnly: true });
+    const read = <T,>(sql: string, ...values: string[]) => database.prepare(sql).all(...values) as T[];
+    const [stored] = read<{ sha: string }>("SELECT blob_sha AS sha FROM sources WHERE id = ?", mine);
+    const passages = read<{ text: string; locator: string; section: string; start: number; end: number }>(
+      "SELECT text, locator_json AS locator, section_path AS section, char_start AS start, char_end AS end FROM passages WHERE source_id = ? ORDER BY rowid",
+      mine,
+    );
+    expect(passages.length).toBeGreaterThan(1);
+    const cited = passages.at(-1)!;
+    const { size } = (await page.evaluate((id) => window.pyxis.invoke("sources.panel", { sourceId: id }), mine))!;
+    // The export of an exam without its files: the passage the exam cites, and nothing else of the file.
+    const exam = plan("Fisica prestata", {
+      sources: [{ id: "a", kind: "text", title: "Dispensa", sha: stored!.sha, bytes: size, mime: "text/plain" }],
+      documents: [{ id: "d", sourceId: "a", version: 1, tree: {} }],
+      passages: [
+        {
+          id: "p",
+          sourceId: "a",
+          documentId: "d",
+          version: 1,
+          text: cited.text,
+          locator: JSON.parse(cited.locator) as unknown,
+          section: cited.section,
+          charStart: cited.start,
+          charEnd: cited.end,
+          textSha: createHash("sha256").update(cited.text).digest("hex"),
+          sourceSha: stored!.sha,
+        },
+      ],
+    });
+    await page.goto(page.url().replace(/#.*$/, "#/exams/get"));
+    await expect(page.getByRole("heading", { level: 1, name: "Apri un esame condiviso" })).toBeVisible();
+    await page.locator('input[type="file"]').first().setInputFiles({ name: "fisica.pyxis", mimeType: "application/json", buffer: Buffer.from(exam) });
+    await page.getByRole("combobox").click();
+    await clickSettled(page, page.locator(".ant-select-item-option", { hasText: "Cerca il file su questo computer" }));
+    const chooser = page.waitForEvent("filechooser");
+    await page.locator(".px-import-locate").getByRole("button").click();
+    await (await chooser).setFiles({ name: "Dispensa.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+    await expect(page.locator(".px-import-locate").getByRole("status")).toBeVisible();
+    await page.getByRole("button", { name: "Aggiungi ai miei esami", exact: true }).click();
+    await expect(page).toHaveURL(/#\/plans\//);
+    const [imported] = read<{ id: string }>("SELECT id FROM sources WHERE library = 0");
+    const versions = () => read<{ version: number }>("SELECT version FROM source_documents WHERE source_id = ?", imported!.id).length;
+    await expect.poll(versions, { timeout: 30000 }).toBe(2);
+    await expect.poll(() => status(imported!.id), { timeout: 30000 }).toBe("ready");
+    const [citation] = read<{ id: string }>(
+      "SELECT p.id FROM passages p JOIN source_documents d ON d.id = p.document_id WHERE p.source_id = ? AND d.version = 1",
+      imported!.id,
+    );
+    database.close();
+    await page.evaluate(
+      (passageId) => window.dispatchEvent(new CustomEvent("pyxis:source-viewer", { detail: { passageId } })),
+      citation!.id,
+    );
+    const panel = page.locator("aside.source-panel");
+    await expect(panel).toContainText("Paragrafo 1:");
+    await expect(panel.locator(".is-current")).toHaveCount(1);
+    await expect(panel.locator(".is-current")).toContainText("Paragrafo 60:");
+    await shoot(page, "cited-whole-text");
   } finally {
     await app.close();
     removeTestFolder(userData);

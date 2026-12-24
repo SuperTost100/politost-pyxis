@@ -4132,6 +4132,8 @@ export const requests = {
       sourceId: z.string(),
       chapter: z.number(),
       paragraph: z.string().optional(),
+      /** The cited passage: the paragraph that holds it comes back as `current`. */
+      passageId: z.string().optional(),
     }),
     output: z.array(
       z.object({
