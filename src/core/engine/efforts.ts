@@ -142,7 +142,7 @@ export function resolveEffort(
 }
 
 /**
- * The selection for `call` (`outline`, `quiz`) at the lowest effort its model lists when the model file says that tool
+ * The selection for `call` (`outline`, `quiz-worked`) at the lowest effort its model lists when the model file says that tool
  * runs that call so (`lowEffortOn()`), else as it is. These are calls that reshape what they are given and whose reply
  * code checks. Measured on Gemini 3.8 Flash at medium, the thinking took 37 of the 45 seconds of an outline, and 4,900
  * of its 5,100 output tokens; at low the same call took 8 seconds. A model that lists no level runs with none.
