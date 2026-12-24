@@ -556,7 +556,8 @@ export function chapterPassages(
 
 /**
  * The latest document's passages for the viewer: all of them in reading order, or one chapter's in stored order. The
- * paragraph that holds the `cited` passage is current, whichever of its pieces was cited.
+ * paragraph that holds the `cited` passage is current, whichever of its pieces was cited. A file that isn't a book can
+ * have a whole section, or all of its text, in one row: there only the paragraphs with the cited words are current.
  */
 function viewerPassages(db: Database.Database, sourceId: string, chapter?: number, cited?: string) {
   const rows = db
@@ -574,10 +575,53 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
     char_start: number;
     char_end: number;
   }>;
-  return mergeViewerParagraphs(
+  const places: Array<{ row: number; from: number }> = [];
+  const merged = mergeViewerParagraphs(
     mapPassages(rows).map((row) => ({ ...row, current: row.id === cited })),
     rows.map((row) => row.char_start),
+    places,
   );
+  const at = rows.findIndex((row) => row.id === cited);
+  const place = places[at];
+  const whole = place && merged[place.row];
+  // The boxes of a book are numbered by row, so its rows stay as they are.
+  if (!whole || whole.locator.chapter != null) return merged;
+  const together = (index: number) => places[index]?.row === place.row;
+  // The blank line between two pieces isn't in the joined text, but the places they were read from tell it was there.
+  const blankLine = (index: number) => rows[index]!.char_start - (rows[index - 1]!.char_start + rows[index - 1]!.text.length) > 1;
+  const next = together(at + 1) ? rows[at + 1]! : null;
+  const to = place.from + rows[at]!.text.length;
+  const [start, end] = paragraphsHolding(whole.text, place.from, to, {
+    starts: together(at - 1) && blankLine(at) ? [place.from] : [],
+    ends: next && blankLine(at + 1) ? [to] : [],
+  });
+  const before = whole.text.slice(0, start).trimEnd();
+  const after = next ? whole.text.slice(end).trimStart() : "";
+  merged.splice(
+    place.row,
+    1,
+    ...(before ? [{ ...whole, text: before, current: false }] : []),
+    { ...whole, id: before ? rows[at]!.id : whole.id, text: whole.text.slice(start, next ? end : undefined).trim() },
+    ...(next && after ? [{ ...whole, id: next.id, text: after, current: false }] : []),
+  );
+  return merged;
+}
+
+/**
+ * The start and end of the whole paragraphs of `text` that hold what is between `from` and `to`, never cutting code or
+ * math. `known` are more places where a paragraph starts or ends.
+ */
+function paragraphsHolding(text: string, from: number, to: number, known: { starts: number[]; ends: number[] }): [number, number] {
+  const spans = wholeSpans(text);
+  const free = (n: number) => !spans.some((span) => n > span.start && n < span.end);
+  // An indented line after a blank one still belongs to the list item above it.
+  const breaks = [...text.matchAll(/\n{2,}(?=\S)/g)];
+  const starts = [...breaks.map((gap) => gap.index + gap[0].length), ...known.starts];
+  const ends = [...breaks.map((gap) => gap.index), ...known.ends];
+  return [
+    starts.filter((n) => n <= from && free(n)).reduce((a, b) => Math.max(a, b), 0),
+    ends.filter((n) => n >= to && free(n)).reduce((a, b) => Math.min(a, b), text.length),
+  ];
 }
 
 /**
@@ -717,6 +761,10 @@ export function parsedChapter(parsed: ParsedSmartbook, chapter: number): Array<{
   ).map(({ id, text, boxes }) => ({ id, text, boxes }));
 }
 
+/**
+ * The rows as the viewer shows them, the pieces of one paragraph joined again. `places`, when given, is filled with where
+ * each piece went: the row it is in now and where it starts there.
+ */
 function mergeViewerParagraphs<
   T extends {
     text: string;
@@ -724,7 +772,7 @@ function mergeViewerParagraphs<
     sectionPath?: string | null;
     current?: boolean;
   },
->(rows: T[], starts: number[]): Array<T & { boxes?: string[] }> {
+>(rows: T[], starts: number[], places: Array<{ row: number; from: number }> = []): Array<T & { boxes?: string[] }> {
   const result: Array<T & { boxes?: string[] }> = [];
   let end = 0;
   for (let i = 0; i < rows.length; i++) {
@@ -742,11 +790,13 @@ function mergeViewerParagraphs<
       // plain line break, Markdown would read what follows as more of the box.
       const quoted = row.text.startsWith(">") || previous.text.slice(previous.text.lastIndexOf("\n") + 1).startsWith(">");
       const gap = start - end > 1 && quoted ? "\n\n" : start > end ? "\n" : "";
+      places.push({ row: result.length - 1, from: previous.text.length + gap.length - overlap });
       previous.text += gap + row.text.slice(overlap);
       if (row.current) previous.current = true;
       end = Math.max(end, start + row.text.length);
     } else {
       result.push({ ...row, ...(row.locator.boxes ? { boxes: row.locator.boxes } : {}) });
+      places.push({ row: result.length - 1, from: 0 });
       end = start + row.text.length;
     }
   }

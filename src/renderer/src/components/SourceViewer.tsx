@@ -593,7 +593,9 @@ function TextView({
   const list = rows.data ?? [];
   useEffect(() => (holder.current ? fitWideFormulas(holder.current) : undefined), [rows.data, markdownReady]);
   useEffect(() => {
-    holder.current?.querySelector(".is-current")?.scrollIntoView({ block: "center" });
+    const cited = holder.current?.querySelector(".is-current");
+    // Centred, a long citation would open past its first words.
+    cited?.scrollIntoView({ block: cited.getBoundingClientRect().height > window.innerHeight * 0.6 ? "start" : "center" });
   }, [rows.data, markdownReady]);
   const own = plan.body.show === "text" ? plan.body.ownApp : null;
   const sheet = (
