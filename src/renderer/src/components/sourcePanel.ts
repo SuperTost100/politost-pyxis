@@ -33,7 +33,7 @@ export type PanelPlan = {
   address: string | null;
   /** The file is being read now, though it can already be shown. */
   reading: boolean;
-  /** The citation is from an earlier version of the file. */
+  /** The citation is from another version of the file than the one the source has now. */
   changed: boolean;
 };
 

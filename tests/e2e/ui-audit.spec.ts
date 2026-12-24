@@ -2024,7 +2024,7 @@ function prepareEngines(name: string) {
     if (CONNECTED_TOOLS.includes(name))
       for (const provider of ["claude", "antigravity"])
         // The current notice's version (`DISCLOSURE_VERSION`): an older one would bring the notice back over the state.
-        db.prepare("INSERT INTO settings(key,value_json,updated_at) VALUES(?,'2',?)").run(
+        db.prepare("INSERT INTO settings(key,value_json,updated_at) VALUES(?,'3',?)").run(
           `engine-disclosure:${provider}`,
           Date.now(),
         );
@@ -6736,7 +6736,8 @@ async function walk(slice: typeof auditRoutes) {
   expect(failures.slice(first), failures.slice(first).join("\n")).toEqual([]);
 }
 
-// A part gets the share of the old 25 minutes for the whole walk that its states are of the list, at least two minutes.
+// A part gets its states' share of 40 minutes for the whole walk, at least two minutes. The Mac with an Intel chip needs
+// about 17 and is uneven: at 25 minutes, one part ran out of time with every state passing.
 const STATES_PER_PART = 80;
 const combos = process.env.PYXIS_UI_COMBO ? 1 : 12;
 const parts = Math.max(1, Math.ceil(auditRoutes.length / STATES_PER_PART));
@@ -6747,7 +6748,7 @@ for (let part = 0; part < parts; part += 1) {
   );
   const range = slice.length ? `, ${slice[0]![0]} to ${slice.at(-1)![0]}` : "";
   test(`M14 every application route in both languages, themes and supported widths, part ${part + 1} of ${parts}${range}`, async () => {
-    test.setTimeout(Math.max(120_000, Math.round((1_500_000 * slice.length) / routes.length)) * combos);
+    test.setTimeout(Math.max(120_000, Math.round((2_400_000 * slice.length) / routes.length)) * combos);
     await walk(slice);
   });
 }

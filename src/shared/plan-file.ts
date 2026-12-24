@@ -195,6 +195,9 @@ export const MAX_ARTIFACT_BASE64 = 96 * 1024 * 1024;
  */
 export const MAX_PLAN_FILE_BYTES = (MAX_ARTIFACT_BASE64 / 4) * 3;
 
+/** The most passages a plan file can carry. */
+export const MAX_PLAN_PASSAGES = 100_000;
+
 /**
  * A lesson's citation order as the app stores it: the body's order without repeats or passages the item does not cite,
  * then the item's other passages in their listed order.
@@ -283,7 +286,7 @@ export const planFileSchema = z.object({
           .nullable(),
       }),
     )
-    .max(100000)
+    .max(MAX_PLAN_PASSAGES)
     .optional(),
   documents: z
     .array(z.object({ id, sourceId: id, version: index, tree: json }))
@@ -448,6 +451,8 @@ export const planFileSchema = z.object({
           .string()
           .max(Math.ceil(MAX_SOURCE_BYTES / 3) * 4)
           .optional(),
+        /** `passages` holds all the text read from this file. An import reads any other embedded file itself. */
+        wholeText: z.literal(true).optional(),
       }),
     )
     .max(10000)

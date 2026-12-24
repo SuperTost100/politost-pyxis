@@ -6,12 +6,14 @@ export type PythonRun = {
   timedOut: boolean;
   truncated: boolean;
 };
+/** Runs `code` for at most `timeoutMs` once its turn comes. `waitMs` is how long the caller waits in all, its turn included. */
 export async function runPython(
   code: string,
   timeoutMs = 10000,
+  waitMs?: number,
 ): Promise<PythonRun> {
   try {
-    return (await runtimeRequest("python", { code, timeoutMs })) as PythonRun;
+    return (await runtimeRequest("python", { code, timeoutMs }, waitMs)) as PythonRun;
   } catch (error) {
     return {
       stdout: "",

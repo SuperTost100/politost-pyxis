@@ -42,11 +42,18 @@ export type FigureRunner = (
   figure?: { kind: FigureKind; code: string },
 ) => Promise<PythonRun>;
 
+/**
+ * How long a figure waits for its picture. A lesson's figures are asked for together and drawn one at a time, each
+ * starting Python again, which took 40 s on a slow Mac with an Intel chip. With less, the last figure was dropped there
+ * before its turn.
+ */
+const FIGURE_WAIT_MS = 5 * 60_000;
+
 /** The real runner: Python's sandbox for what is Python, the drawing window for the rest. */
 export const runFigure: FigureRunner = (code, timeoutMs, figure) =>
   figure && FIGURE_KINDS[figure.kind].renderer === "window"
     ? drawInWindow(figure.kind, figure.code, timeoutMs)
-    : runPython(code, timeoutMs);
+    : runPython(code, timeoutMs, FIGURE_WAIT_MS);
 
 /** The runner when there is no sandbox: every new figure fails and is left out. */
 export const noSandbox: FigureRunner = async () => ({

@@ -2630,6 +2630,8 @@ export const requests = {
       quizzes: z.number().int().nonnegative(),
       simulations: z.number().int().nonnegative(),
       cards: z.number().int().nonnegative(),
+      /** Files that are in this exam and nowhere else in Pyxis. */
+      files: z.number().int().nonnegative(),
     }),
   },
   "plans.export": {
@@ -4130,6 +4132,8 @@ export const requests = {
       sourceId: z.string(),
       chapter: z.number(),
       paragraph: z.string().optional(),
+      /** The cited passage: the paragraph that holds it comes back as `current`. */
+      passageId: z.string().optional(),
     }),
     output: z.array(
       z.object({
@@ -4165,6 +4169,7 @@ export const requests = {
         linked: z.boolean(),
         missing: z.boolean(),
         changed: z.boolean(),
+        older: z.boolean(),
         originUrl: z.string().nullable(),
         pages: z.number().nullable(),
         slides: z.number().nullable(),

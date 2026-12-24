@@ -1104,17 +1104,15 @@ export function sourceHandlers(
           : null,
       };
     },
-    chapter(input: { sourceId: string; chapter: number; paragraph?: string }) {
+    chapter(input: { sourceId: string; chapter: number; paragraph?: string; passageId?: string }) {
       const rows =
         smartbookChapters(db, input.sourceId).length === 0
-          ? sourcePassages(db, input.sourceId)
-          : chapterPassages(db, input.sourceId, input.chapter);
+          ? sourcePassages(db, input.sourceId, input.passageId)
+          : chapterPassages(db, input.sourceId, input.chapter, input.passageId);
       return rows.map((row) => ({
         ...row,
         sourceId: input.sourceId,
-        current: input.paragraph
-          ? row.locator.paragraph === input.paragraph
-          : false,
+        current: row.current || (Boolean(input.paragraph) && row.locator.paragraph === input.paragraph),
       }));
     },
     panel(input: { sourceId?: string; passageId?: string }) {

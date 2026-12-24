@@ -45,16 +45,42 @@ type Row = {
 
 type Located = {
   row: Row;
+  /** The cited passage, or the same one in the latest reading of its file. Null without a passage. */
+  passageId: string | null;
   /** The cited version's type of file: a replacement can change it, and each version's tree records its own. */
   kind: string;
   /** The stored original of the cited version, or of the current one. */
   sha: string | null;
   /** The passage's document is the source's latest. A source opened without a passage always is. */
   current: boolean;
+  /** That document was read from the file the source has now, whichever reading of it this is. */
+  sameFile: boolean;
 };
 
-/** The source a request names, with the document the citation was read from (the latest one without a passage). */
+/** What a locator can say of a passage's place. */
+const PLACE = ["chapter", "paragraph", "page", "slide", "picture", "heading"];
+
+/**
+ * The source a request names, with the document the citation was read from (the latest one without a passage). A file
+ * read again opens at the same passage of its latest reading: the one a shared exam brings can hold only what it cites.
+ */
 function locate(db: Database.Database, input: { sourceId?: string; passageId?: string }): Located | null {
+  const at = locateCited(db, input);
+  if (!at?.passageId || at.current || !at.sameFile) return at;
+  const alike = db
+    .prepare(
+      `SELECT now.id, now.char_start IS cited.char_start AS there
+       FROM passages cited JOIN passages now ON now.document_id = ${latestDocument("cited.source_id")} AND now.text = cited.text
+         ${PLACE.map((part) => `AND json_extract(now.locator_json, '$.${part}') IS json_extract(cited.locator_json, '$.${part}')`).join("\n         ")}
+       WHERE cited.id = ? ORDER BY there DESC LIMIT 2`,
+    )
+    .all(at.passageId) as Array<{ id: string; there: 0 | 1 }>;
+  // The same words twice in one place, and neither where the citation was: it stays in the text it came from.
+  const same = alike[0]?.there || alike.length === 1 ? alike[0]!.id : null;
+  return same ? locateCited(db, { passageId: same }) : at;
+}
+
+function locateCited(db: Database.Database, input: { sourceId?: string; passageId?: string }): Located | null {
   const row = db
     .prepare(
       `SELECT s.id, s.title, s.kind, s.status, s.blob_sha, s.mime, s.origin_url, d.id AS document_id, d.tree_json,
@@ -65,12 +91,14 @@ function locate(db: Database.Database, input: { sourceId?: string; passageId?: s
     )
     .get(input.passageId ?? null, input.passageId ?? null, input.sourceId ?? null) as Row | undefined;
   if (!row) return null;
-  const tree = row.tree_json ? (JSON.parse(row.tree_json) as { blobSha?: unknown; kind?: unknown }) : {};
+  const tree = row.tree_json ? (JSON.parse(row.tree_json) as { blobSha?: unknown; sourceSha?: unknown; kind?: unknown }) : {};
   const current = row.version == null || row.version === row.latest;
   // An older version keeps its own original and kind in its tree; the source's columns hold the current one's.
-  const sha = typeof tree.blobSha === "string" ? tree.blobSha : current ? row.blob_sha : null;
+  // `sourceSha` is what an import records: the hash of the file, checked against its bytes when it came along.
+  const sameFile = current || (row.blob_sha !== null && (tree.blobSha ?? tree.sourceSha) === row.blob_sha);
+  const sha = typeof tree.blobSha === "string" ? tree.blobSha : sameFile ? row.blob_sha : null;
   const kind = typeof tree.kind === "string" ? tree.kind : row.kind;
-  return { row, kind, sha, current };
+  return { row, passageId: input.passageId ?? null, kind, sha, current, sameFile };
 }
 
 /** Where the bytes of the original are now: the stored copy, the linked file read in place, or nowhere. */
@@ -78,7 +106,7 @@ function originalPath(db: Database.Database, workspace: string, at: Located): { 
   if (at.sha && blobSize(workspace, at.sha) !== null) {
     const blob = readBlob(workspace, at.sha);
     // The source's column describes its current file. An older version's copy has its type in the blob's own record.
-    return { path: blob.file, mime: (at.current ? at.row.mime : null) ?? blob.mime };
+    return { path: blob.file, mime: (at.sameFile ? at.row.mime : null) ?? blob.mime };
   }
   if (!linkedFile(db, at.row.id)) return null;
   try {
@@ -121,8 +149,8 @@ export function panelSource(db: Database.Database, workspace: string, input: { s
           : row.status === "failed" || row.status === "cancelled" || row.status === "interrupted"
             ? ("failed" as const)
             : ("ready" as const);
-  const passage = input.passageId
-    ? (db.prepare(`SELECT id, text, section_path, locator_json FROM passages WHERE id = ?`).get(input.passageId) as
+  const passage = at.passageId
+    ? (db.prepare(`SELECT id, text, section_path, locator_json FROM passages WHERE id = ?`).get(at.passageId) as
         | { id: string; text: string; section_path: string | null; locator_json: string | null }
         | undefined)
     : undefined;
@@ -153,7 +181,9 @@ export function panelSource(db: Database.Database, workspace: string, input: { s
     /** The original can't be read: a linked file moved, renamed or deleted, or a stored copy that is gone. */
     missing: linked?.missing === true || (!original && (Boolean(at.sha) || linked !== null)),
     /** The citation comes from an older version than the file now holds, so its page may have moved or gone. */
-    changed: !at.current,
+    changed: !at.sameFile,
+    /** The citation comes from an earlier reading, of this file or of the one before it, and the latest has no such passage. */
+    older: !at.current,
     originUrl: row.origin_url,
     pages: counts.pages,
     slides: counts.slides,
@@ -194,7 +224,7 @@ export function panelPage(
        ORDER BY ${readingOrder()}`,
     )
     .all(at.row.document_id, input.n) as Array<{ id: string; text: string; section_path: string | null }>;
-  return rows.map((row) => ({ id: row.id, text: row.text, sectionPath: row.section_path, current: row.id === input.passageId }));
+  return rows.map((row) => ({ id: row.id, text: row.text, sectionPath: row.section_path, current: row.id === at.passageId }));
 }
 
 /**

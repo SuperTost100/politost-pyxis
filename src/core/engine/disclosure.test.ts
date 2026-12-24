@@ -65,6 +65,12 @@ it("keeps a confirmation of the notice before it named results, and asks for the
     expect(disclosure.isAcknowledged("claude")).toBe(true);
     expect(() => disclosure.ensure("claude")).not.toThrow();
     expect(disclosure.isCurrent("claude")).toBe(false);
+    expect(disclosure.coversResults("claude")).toBe(false);
+    // Version 2 named the results but not the flashcards: the notice comes back, and results go on being sent.
+    db.prepare("UPDATE settings SET value_json = '2' WHERE key = 'engine-disclosure:claude'").run();
+    expect(() => disclosure.ensure("claude")).not.toThrow();
+    expect(disclosure.isCurrent("claude")).toBe(false);
+    expect(disclosure.coversResults("claude")).toBe(true);
     disclosure.acknowledge(["claude"]);
     expect(disclosure.isCurrent("claude")).toBe(true);
     expect(db.prepare("SELECT value_json FROM settings WHERE key = 'engine-disclosure:claude'").pluck().get()).toBe(String(DISCLOSURE_VERSION));

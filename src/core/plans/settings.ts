@@ -53,6 +53,8 @@ export function setPlanArchived(
  * plan, topics a rebuild set aside with their lessons and cards, and cards the student removed but could still restore.
  * A lesson in parts counts once, as soon as one of its parts is written, however many parts it has, and every text of
  * a part (one per level it was written at) is part of it (`partTextSql`).
+ *
+ * `files` are the ones the student has nowhere else in Pyxis: an imported exam keeps its files out of the Library.
  */
 export function planFootprint(db: Database.Database, planId: string) {
   const row = db
@@ -67,11 +69,15 @@ export function planFootprint(db: Database.Database, planId: string) {
           WHERE a.plan_id = @plan AND a.submitted_at IS NOT NULL AND i.kind IN ('quiz', 'diagnostic', 'review')) AS quizzes,
         (SELECT count(*) FROM attempts a JOIN items i ON i.id = a.item_id
           WHERE a.plan_id = @plan AND a.submitted_at IS NOT NULL AND i.kind = 'simulation') AS simulations,
-        (SELECT count(*) FROM cards WHERE plan_id = @plan) AS cards
+        (SELECT count(*) FROM cards WHERE plan_id = @plan) AS cards,
+        (SELECT count(DISTINCT s.blob_sha) FROM plan_sources ps JOIN sources s ON s.id = ps.source_id
+          WHERE ps.plan_id = @plan AND s.library = 0 AND s.status != 'removed'
+            AND NOT EXISTS (SELECT 1 FROM sources o WHERE o.blob_sha = s.blob_sha AND o.status != 'removed'
+              AND (o.library = 1 OR EXISTS (SELECT 1 FROM plan_sources op WHERE op.source_id = o.id AND op.plan_id != @plan)))) AS files
       FROM plans WHERE id = @plan`,
     )
     .get({ plan: planId }) as
-    | { topics: number; lessons: number; quizzes: number; simulations: number; cards: number }
+    | { topics: number; lessons: number; quizzes: number; simulations: number; cards: number; files: number }
     | undefined;
   if (!row) throw new Error("plan-missing");
   return row;

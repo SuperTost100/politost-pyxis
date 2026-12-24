@@ -36,6 +36,7 @@ import {
 import { proposeModules, proposeTree } from "./guided";
 import { withLibraryOriginals } from "./libraryOriginals";
 import { exportPlan, importableWithout, importPlan, PlanFileError } from "./file";
+import { readSharedFiles } from "../sources/jobs";
 import { queueSyllabusChecks } from "../sources/syllabus";
 import { readProfile } from "../profile/profile";
 import { planMastery, planMasteryBreakdown, planSeries } from "./progress";
@@ -291,7 +292,10 @@ export function planHandlers(
       const file = withLibraryOriginals(db, workspace, request);
       let planId: string;
       try {
-        planId = importPlan(db, file, Date.now(), workspace, { without });
+        planId = importPlan(db, file, Date.now(), workspace, {
+          without,
+          onUnread: (sourceIds) => runner && readSharedFiles(db, runner, sourceIds),
+        });
       } catch (error) {
         // When only the exercises or the maps are at fault, say which parts the plan can go without.
         const left = importableWithout(db, file, workspace, error);

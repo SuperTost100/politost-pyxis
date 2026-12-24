@@ -10,6 +10,7 @@ import {
   type FigureFix,
   type FigureRunner,
 } from "./figures";
+import { receiveRuntimeReply, setRuntimeSender } from "./runtime-client";
 
 const PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -51,6 +52,32 @@ it("runs each figure once with the time limit, up to the cap, and keeps the text
   expect(drawn.markdown.match(/```pyxis-figure/g)).toHaveLength(FIGURE_MAX + 1);
   expect(drawn.markdown).not.toContain(codes.at(-1));
   expect(drawn.markdown.endsWith("Fine.")).toBe(true);
+});
+
+it("draws every figure on a computer where each takes long, however late its turn comes", async () => {
+  vi.useFakeTimers();
+  try {
+    // The sandbox runs one drawing at a time and drops one whose caller has given up by its turn, as main does.
+    let turn = Promise.resolve();
+    setRuntimeSender((message) => {
+      const { id, deadline } = message as { id: string; deadline: number };
+      turn = turn.then(async () => {
+        if (Date.now() >= deadline) return receiveRuntimeReply({ id, error: "runtime-expired" });
+        await new Promise((done) => setTimeout(done, 45_000));
+        receiveRuntimeReply({ id, result: { stdout: "", stderr: "", images: [PNG], timedOut: false, truncated: false } });
+      });
+    });
+    const codes = Array.from({ length: FIGURE_MAX }, (_, i) => `plt.plot([${i}])`);
+    const drawing = drawFigures(codes.map((code) => block(code)).join("\n\n"));
+    await vi.advanceTimersByTimeAsync(FIGURE_MAX * 45_000);
+    expect(Object.keys((await drawing).figures)).toEqual(codes.map((code) => figureKey(code)));
+  } finally {
+    vi.useRealTimers();
+    // As before this test: nothing to ask, so a request fails at once.
+    setRuntimeSender(() => {
+      throw new Error("runtime-unavailable");
+    });
+  }
 });
 
 it("leaves out a figure whose run threw, printed no image, or gave something that is not a PNG", async () => {

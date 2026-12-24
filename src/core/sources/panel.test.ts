@@ -6,6 +6,7 @@ import { IpcError } from "../../shared/ipc";
 import { putBlob } from "../blobs";
 import { openDatabase } from "../db/connection";
 import { createRunner } from "../jobs/runner";
+import { chunkText } from "./chunk";
 import { sourceHandlers } from "./handlers";
 import { fileToOpen, ORIGINAL_CHUNK_MAX, panelPage, panelSource, readOriginal } from "./panel";
 
@@ -65,6 +66,7 @@ it("opens a stored PDF at the cited page and reads only the bytes asked for", as
     size: 5000,
     missing: false,
     changed: false,
+    older: false,
     pages: 412,
     passage: { id: "p35", page: 35, sectionPath: "2.2 Moto rettilineo" },
   });
@@ -166,6 +168,128 @@ it("keeps a citation on the version it came from after the file was replaced", a
   expect(panelSource(t.db, t.workspace, { passageId: "old-p" })).toMatchObject({ changed: true, pages: 40, original: "stored", size: 100 });
   expect(panelSource(t.db, t.workspace, { sourceId: "book" })).toMatchObject({ changed: false, pages: 12, size: 200 });
   expect((await readOriginal(t.db, t.workspace, { passageId: "old-p", start: 0, length: 500 })).size).toBe(100);
+});
+
+it("opens a citation in the whole text once the same file has been read again", () => {
+  const t = setup();
+  const sha = putBlob(t.workspace, bytes(80), "text/plain", "txt");
+  t.source("notes", { kind: "text", sha, mime: "text/plain" });
+  // What a shared exam brings of a file it leaves out: the passage it cites. Then the student picks the file.
+  t.document("notes-d1", "notes", 1, { sourceSha: sha });
+  t.passage("cited", "notes", "notes-d1", "La forza è una derivata.", { slide: 2 });
+  t.passage("reworded", "notes", "notes-d1", "Un testo letto in un altro modo.", { slide: 2 });
+  t.document("notes-d2", "notes", 2, { blobSha: sha });
+  t.passage("elsewhere", "notes", "notes-d2", "La forza è una derivata.", { slide: 1 });
+  t.passage("before", "notes", "notes-d2", "Prima.", { slide: 2 });
+  t.passage("whole", "notes", "notes-d2", "La forza è una derivata.", { slide: 2 });
+  t.passage("last", "notes", "notes-d2", "Fine.", { slide: 3 });
+
+  expect(panelSource(t.db, t.workspace, { passageId: "cited" })).toMatchObject({ changed: false, older: false, slides: 3, passage: { id: "whole", slide: 2 } });
+  expect(panelPage(t.db, { passageId: "cited", unit: "slide", n: 2 })).toMatchObject([
+    { id: "before", current: false },
+    { id: "whole", current: true },
+  ]);
+  // A passage the new reading words differently stays in the text it was cited from.
+  expect(panelSource(t.db, t.workspace, { passageId: "reworded" })).toMatchObject({ older: true, slides: 2, passage: { id: "reworded" } });
+  // So does one from a file that was replaced, even where the new one says the same.
+  t.db.prepare(`UPDATE sources SET blob_sha = 'another' WHERE id = 'notes'`).run();
+  expect(panelSource(t.db, t.workspace, { passageId: "cited" })).toMatchObject({ changed: true, older: true, passage: { id: "cited" } });
+});
+
+it("tells the same words in two places apart, and guesses at neither", () => {
+  const t = setup();
+  const sha = putBlob(t.workspace, bytes(80), "application/zip", "ptsb");
+  t.source("book", { kind: "smartbook", sha });
+  t.document("book-d1", "book", 1, { sourceSha: sha });
+  const text = "Vale per ogni corpo.";
+  t.passage("second", "book", "book-d1", text, { chapter: 1, paragraph: "1.2" });
+  t.passage("alike", "book", "book-d1", text, { chapter: 1, paragraph: "1.3" });
+  t.document("book-d2", "book", 2);
+  t.passage("now-1", "book", "book-d2", text, { chapter: 1, paragraph: "1.1" });
+  t.passage("now-2", "book", "book-d2", text, { chapter: 1, paragraph: "1.2" });
+  t.passage("now-3a", "book", "book-d2", text, { chapter: 1, paragraph: "1.3" });
+  t.passage("now-3b", "book", "book-d2", text, { chapter: 1, paragraph: "1.3" });
+  const start = t.db.prepare(`UPDATE passages SET char_start = ? WHERE id = ?`);
+  start.run(5, "alike");
+  start.run(90, "now-3a");
+  start.run(180, "now-3b");
+  const opened = () => ["second", "alike"].map((passageId) => panelSource(t.db, t.workspace, { passageId })!.passage!.id);
+  expect(opened()).toEqual(["now-2", "alike"]);
+  // At the very place it was cited from, there is no doubt.
+  start.run(5, "now-3b");
+  expect(opened()).toEqual(["now-2", "now-3b"]);
+});
+
+it("marks a citation in the whole text when its paragraph was stored in several pieces", () => {
+  const t = setup();
+  t.source("notes", { kind: "text" });
+  t.document("notes-d1", "notes", 1);
+  t.passage("first", "notes", "notes-d1", "Un paragrafo lungo,", {});
+  t.passage("rest", "notes", "notes-d1", "letto in due pezzi.", {});
+  t.db.prepare(`UPDATE passages SET char_start = 0 WHERE id = 'first'`).run();
+  t.db.prepare(`UPDATE passages SET char_start = 20 WHERE id = 'rest'`).run();
+  const handlers = sourceHandlers(t.db, t.workspace, createRunner(t.db, () => {}));
+  const rows = handlers.chapter({ sourceId: "notes", chapter: 0, passageId: "rest" });
+  expect(rows).toMatchObject([{ id: "first", current: true }]);
+  expect(handlers.chapter({ sourceId: "notes", chapter: 0 })).toMatchObject([{ id: "first", current: false }]);
+});
+
+it("marks only the cited paragraphs of a section stored in several pieces", () => {
+  const t = setup();
+  const paragraphs = Array.from({ length: 40 }, (_, n) => `Paragrafo ${n + 1}: il lavoro di una forza costante vale F per s, con F lungo lo spostamento.`);
+  const chapterOf = (id: string, text: string) => {
+    t.source(id, { kind: "docx" });
+    t.document(`${id}-d1`, id, 1);
+    const chunks = chunkText(text);
+    expect(chunks.length).toBeGreaterThan(2);
+    chunks.forEach((chunk, n) => {
+      t.passage(`${id}-${n}`, id, `${id}-d1`, chunk.text, {});
+      t.db.prepare(`UPDATE passages SET char_start = ?, char_end = ? WHERE id = ?`).run(chunk.start, chunk.end, `${id}-${n}`);
+    });
+    return chunks;
+  };
+  const handlers = sourceHandlers(t.db, t.workspace, createRunner(t.db, () => {}));
+  const text = paragraphs.join("\n\n");
+  const chunks = chapterOf("word", text);
+  chunks.forEach((chunk, n) => {
+    const rows = handlers.chapter({ sourceId: "word", chapter: 0, passageId: `word-${n}` });
+    const marked = rows.filter((row) => row.current);
+    expect(marked).toMatchObject([{ id: `word-${n}`, text: chunk.text }]);
+    // Nothing of the file is lost or said twice, and every row has a passage of its own to ask about.
+    expect(rows.map((row) => row.text).join("\n\n").split(/\n+/).filter(Boolean)).toEqual(paragraphs);
+    expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
+  });
+  // Without a citation the section stays one block.
+  expect(handlers.chapter({ sourceId: "word", chapter: 0 })).toHaveLength(1);
+
+  // A piece that starts or ends inside a paragraph marks the whole paragraph, and one inside a formula the whole formula.
+  const long = `Prima.\n\n${"Una frase del paragrafo lungo che continua. ".repeat(80).trim()}\n\nDopo.`;
+  chapterOf("long", long);
+  const [before, whole, after] = handlers.chapter({ sourceId: "long", chapter: 0, passageId: "long-1" });
+  expect([before!.text, whole!.current, after!.text]).toEqual(["Prima.", true, "Dopo."]);
+  const steps = Array.from({ length: 40 }, (_, n) => `x_{${n}} &= y_{${n}} + z_{${n}} + w_{${n}} + u_{${n}} \\\\\n\n`).join("");
+  chapterOf("formula", `Prima.\n\n${"Testo. ".repeat(190)}\n\n$$\n${steps}$$\n\n${"Altro. ".repeat(230)}\n\nDopo.`);
+  for (const n of [0, 1, 2])
+    for (const row of handlers.chapter({ sourceId: "formula", chapter: 0, passageId: `formula-${n}` }))
+      expect(row.text.split("$$").length % 2).toBe(1);
+
+  // Text without blank lines, such as a transcript or a list, is one paragraph: it is marked by its lines or its sentences.
+  const sentences = Array.from({ length: 300 }, (_, n) => `Frase ${n + 1} di una lezione trascritta senza mai andare a capo.`);
+  const items = Array.from({ length: 200 }, (_, n) => `- Voce ${n + 1}: una forza costante. Il suo lavoro vale F per s.`);
+  for (const [id, body] of [["transcript", sentences.join(" ")], ["list", items.join("\n")]] as const)
+    chapterOf(id, body).forEach((chunk, n) => {
+      const rows = handlers.chapter({ sourceId: id, chapter: 0, passageId: `${id}-${n}` });
+      const [marked] = rows.filter((row) => row.current);
+      expect(marked!.text).toContain(chunk.text);
+      // Up to about one more piece, when the text starts or ends that near.
+      expect(marked!.text.length).toBeLessThanOrEqual(chunk.text.length + 1400);
+      expect(rows.map((row) => row.text).join(" ").replace(/\s+/g, " ")).toBe(body.replace(/\s+/g, " "));
+      if (id === "list") for (const row of rows) expect(row.text).toMatch(/^- Voce/);
+    });
+  // Half a table would lose its header.
+  const table = ["| Forza | Lavoro |", "| --- | --- |", ...Array.from({ length: 200 }, (_, n) => `| F${n + 1} costante. | Vale F per s. |`)].join("\n");
+  chapterOf("table", `Prima.\n\n${table}\n\nDopo.`);
+  expect(handlers.chapter({ sourceId: "table", chapter: 0, passageId: "table-2" }).map((row) => row.text)).toEqual(["Prima.", table, "Dopo."]);
 });
 
 it("reads a citation to an older version with that version's own kind and type", () => {

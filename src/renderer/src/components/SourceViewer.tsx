@@ -181,6 +181,7 @@ function bookPanel(id: string, title: string): PanelSource {
     linked: false,
     missing: false,
     changed: false,
+    older: false,
     originUrl: null,
     pages: null,
     slides: null,
@@ -504,8 +505,8 @@ function ImageView({ source, where }: { source: PanelSource; where: { sourceId?:
     };
   }, [where.sourceId, where.passageId, source.mime]);
   const text = useQuery({
-    queryKey: ["source-panel-text", source.sourceId],
-    queryFn: () => invoke("sources.chapter", { sourceId: source.sourceId, chapter: 0 }),
+    queryKey: ["source-panel-text", source.sourceId, source.passage?.id],
+    queryFn: () => invoke("sources.chapter", { sourceId: source.sourceId, chapter: 0, passageId: source.passage?.id }),
   });
   return (
     <>
@@ -520,7 +521,7 @@ function ImageView({ source, where }: { source: PanelSource; where: { sourceId?:
         <summary>{t("sources.viewer.readTextPhoto")}</summary>
         {text.data?.length ? (
           text.data.map((row) => (
-            <p key={row.id} className={row.id === source.passage?.id ? "source-read-line is-current" : "source-read-line"}>
+            <p key={row.id} className={row.current ? "source-read-line is-current" : "source-read-line"}>
               {row.text}
             </p>
           ))
@@ -554,7 +555,8 @@ function TextView({
   useEffect(() => {
     if (!markdownReady) void loadMarkdown().then(() => setMarkdownReady(true));
   }, [markdownReady]);
-  const passageId = location.passageId;
+  // Core names the same passage in the latest reading of the file, when there is one.
+  const passageId = source.passage?.id ?? location.passageId;
   const bookId = location.bookId;
   const client = useQueryClient();
   const rows = useQuery({
@@ -570,14 +572,15 @@ function TextView({
         return lines.map((line) => ({ id: line.id, text: line.text, boxes: undefined, current: line.current }));
       }
       // The cited chapter of a free book, or the version the citation came from, as before; the whole text otherwise.
-      if (passageId && (source.changed || (plan.unit === "chapter" && page === plan.start)))
+      if (passageId && (source.older || (plan.unit === "chapter" && page === plan.start)))
         return (await invoke("sources.passage", { passageId })).map((row) => ({ id: row.id, text: row.text, boxes: row.boxes, current: row.current }));
       const all = await invoke("sources.chapter", {
         sourceId: source.sourceId,
         chapter: plan.unit === "chapter" ? page : (location.chapter ?? 0),
         paragraph: location.paragraph,
+        passageId,
       });
-      return all.map((row) => ({ id: row.id, text: row.text, boxes: row.boxes, current: row.current || row.id === passageId }));
+      return all.map((row) => ({ id: row.id, text: row.text, boxes: row.boxes, current: row.current }));
     },
   });
   // The book was updated while it was open and its old version can no longer be read: the chapters are listed again from the
@@ -590,7 +593,9 @@ function TextView({
   const list = rows.data ?? [];
   useEffect(() => (holder.current ? fitWideFormulas(holder.current) : undefined), [rows.data, markdownReady]);
   useEffect(() => {
-    holder.current?.querySelector(".is-current")?.scrollIntoView({ block: "center" });
+    const cited = holder.current?.querySelector(".is-current");
+    // Centred, a long citation would open past its first words.
+    cited?.scrollIntoView({ block: cited.getBoundingClientRect().height > window.innerHeight * 0.6 ? "start" : "center" });
   }, [rows.data, markdownReady]);
   const own = plan.body.show === "text" ? plan.body.ownApp : null;
   const sheet = (
@@ -607,8 +612,11 @@ function TextView({
       ))}
     </div>
   );
+  // An exam shared without its files: there is only what the exam cites, or nothing.
+  const notShared = source.kind === "excerpt" && source.original === null;
   return (
     <>
+      {notShared ? <p className="source-view-note">{t("sources.viewer.notShared")}</p> : null}
       {own ? <p className="source-view-note">{t(own === "slides" ? "sources.viewer.ownAppSlides" : "sources.viewer.ownApp")}</p> : null}
       {list.some((row) => row.text.includes(UNREAD_FORMULA)) ? (
         <p className="source-view-note">{t("sources.viewer.unreadFormula", { mark: UNREAD_FORMULA })}</p>
@@ -616,7 +624,7 @@ function TextView({
       {rows.isError ? <LoadError onRetry={() => void rows.refetch()}>{t(changed ? "sources.books.changed" : "sources.viewerFailed")}</LoadError> : null}
       {rows.isPending || !markdownReady ? (
         <PagePlaceholder />
-      ) : plan.reading && rows.isSuccess && list.length === 0 ? null : bookId ? ( // The note above says it is still being read.
+      ) : (plan.reading || notShared) && rows.isSuccess && list.length === 0 ? null : bookId ? ( // The note above says why there is no text.
         // Asking about a selection needs stored passages, which a book not yet added does not have.
         sheet
       ) : (

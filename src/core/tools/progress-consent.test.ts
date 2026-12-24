@@ -61,7 +61,7 @@ describe("read_progress and the notice", () => {
     const after = await turnSees(db, "claude");
     expect(after.listed).toEqual(["create_flashcards", "read_flashcards", "read_progress", "propose_path_change", "propose_card_edit"]);
     expect(JSON.parse(after.answer)).toMatchObject({ subject: "Meccanica", scale: 30 });
-    expect(db.prepare("SELECT value_json FROM settings WHERE key = 'engine-disclosure:claude'").pluck().get()).toBe("2");
+    expect(db.prepare("SELECT value_json FROM settings WHERE key = 'engine-disclosure:claude'").pluck().get()).toBe("3");
   });
 
   it("is offered to the model on this computer without a confirmation", async () => {

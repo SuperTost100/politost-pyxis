@@ -1,5 +1,5 @@
 import { activeSimulation } from "../study/simulation";
-import { isProviderCurrent, keepsFirstSystemPrompt, toolsAttach } from "../engine/funnel";
+import { keepsFirstSystemPrompt, mayReceiveResults, toolsAttach } from "../engine/funnel";
 import { checkSelection, needsSolverChecks, splitChecks, solverChecks } from "./checks";
 import { carryAnswers, chatAnswers } from "./questions";
 import { stripCheckFences, type AnchoredCheck } from "../../shared/math-check";
@@ -457,7 +457,7 @@ export const RESULTS_LEFT_OUT =
 /**
  * The conversation as text for a tool, newest messages first within `budget`. A reply whose turn read the student's
  * results (`messages.results`) is one neutral line unless `results` says the tool may receive them: the model on this
- * computer, or a tool whose notice naming results the student confirmed (`isProviderCurrent`).
+ * computer, or a tool whose notice naming results the student confirmed (`mayReceiveResults`).
  */
 function historyText(
   db: Database.Database,
@@ -1637,7 +1637,7 @@ async function answer(
   const resumeBlockFor = (provider: string) =>
     !resume
       ? ""
-      : input.resumeFrom?.results && !isProviderCurrent(provider)
+      : input.resumeFrom?.results && !mayReceiveResults(provider)
         ? `\n\nYour earlier answer to this question was cut off. It used the student's own results, which are not shared with you, so it is not shown. Answer the question without them, and say you cannot see the results from here.`
         : `\n\nYour earlier answer to this question was cut off. It ends here:\n${resume}\n\nContinue from exactly where it stops. Do not repeat any of it.`;
   // What the student chose on the model's proposals since its last reply (`tools/proposals.ts`), as the lines a
@@ -1689,7 +1689,7 @@ async function answer(
     // would repeat them.
     const replaying = outOfStep && session!.provider === provider;
     const replay = replaying
-      ? historyText(db, chatId, exclude, handoverChars(provider), isProviderCurrent(provider), session!.syncedTo)
+      ? historyText(db, chatId, exclude, handoverChars(provider), mayReceiveResults(provider), session!.syncedTo)
       : "";
     const withdrawn = replaying ? withdrawnNote(db, session!.id) : "";
     const replayBlock =
@@ -1701,7 +1701,7 @@ async function answer(
   // The conversation handed to a new session is sized to the window of the engine that answers, which an automatic choice
   // can change inside `generate()`. It is built only when a prompt is sent: a fresh start or a retry after a lost session.
   const promptFor = (provider: string) => {
-    const earlier = historyText(db, chatId, exclude, handoverChars(provider), isProviderCurrent(provider));
+    const earlier = historyText(db, chatId, exclude, handoverChars(provider), mayReceiveResults(provider));
     return `${header}\n\n${earlier ? `Earlier turns:\n${earlier}\n\n` : ""}${questionFor(provider)}`;
   };
   const beforeQuestion = messageBefore(db, chatId, userMessageId);
@@ -1799,7 +1799,7 @@ async function answer(
     },
     engine: () => ({ provider: answering.provider, model: answering.model }),
     // The student's results go only to a tool on this computer, or one whose notice naming them the student confirmed.
-    results: () => isProviderCurrent(answering.provider),
+    results: () => mayReceiveResults(answering.provider),
     // A tool's own model call (the stronger model) stops with the turn, runs on the turn's runner and counts with its reply.
     call: () => ({
       signal: input.signal,
