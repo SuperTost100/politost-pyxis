@@ -356,4 +356,9 @@ it("adds no line break to a text file where a long line was stored in pieces, an
   const shown = (sourceId: string) => handlers.chapter({ sourceId, chapter: 0 }).map((row) => row.text).join("\n\n");
   expect(shown("line")).toBe(line);
   expect(shown("notes").split("\n").filter((text) => /^\d+\. .* lezione$/.test(text)).length).toBeGreaterThanOrEqual(58);
+  // The file of an exam someone shared can hold any number here.
+  for (const breaks of [-1, 1e12, 1.5, null, "2"]) {
+    t.db.prepare(`UPDATE passages SET locator_json = json_set(locator_json, '$.breaks', json(?)) WHERE source_id = 'line'`).run(JSON.stringify(breaks));
+    expect(shown("line").replace(/\s+/g, " ")).toBe(line);
+  }
 });

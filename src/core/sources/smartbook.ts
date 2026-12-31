@@ -792,7 +792,8 @@ export function parsedChapter(parsed: ParsedSmartbook, chapter: number): Array<{
  * was there comes back: with a plain line break, Markdown would read what follows as more of the box or as another row.
  */
 function gapBetween(before: string, after: string, breaks: number | undefined, wide: boolean, plain: boolean): string {
-  if (breaks !== undefined) return breaks ? "\n".repeat(breaks) : " ";
+  // The count comes with the passages of an exam someone shared, so it can be anything.
+  if (breaks !== undefined) return breaks > 1 ? "\n\n" : breaks === 1 ? "\n" : " ";
   const last = before.slice(before.lastIndexOf("\n") + 1).trimStart();
   if (last.startsWith("|") && after.startsWith("|")) return /^.*\n[ \t]*\|[ \t]*:?-+/.test(after) ? "\n\n" : "\n";
   if (wide) return [">", "|"].some((mark) => last.startsWith(mark) || after.startsWith(mark)) ? "\n\n" : "\n";
