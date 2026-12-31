@@ -236,14 +236,41 @@ test("adding the file from the reader brings its whole text around the paragraph
     const top = () => marked.evaluate((node) => node.getBoundingClientRect().top);
     const before = await top();
     await pick(app, at("disp"));
+    // Where the cited paragraph is each time the window has painted, and how much of the text is drawn when it arrives.
+    await marked.evaluate((node) => {
+      const seen = { moved: 0, frames: 0, arrived: 0, stop: false };
+      (window as unknown as { seen: typeof seen }).seen = seen;
+      const start = node.getBoundingClientRect().top;
+      const cited = document.querySelector(".source-view-page")!;
+      const painted = () => {
+        const now = cited.querySelector(".is-current");
+        seen.moved = Math.max(seen.moved, now ? Math.abs(now.getBoundingClientRect().top - start) : Infinity);
+        seen.frames += 1;
+        if (!seen.arrived && !cited.querySelector(".source-gap")) seen.arrived = cited.querySelector(".source-viewer-chapter")!.textContent!.length;
+        if (!seen.stop) requestAnimationFrame(() => setTimeout(painted));
+      };
+      requestAnimationFrame(() => setTimeout(painted));
+    });
     await reader(page).getByRole("button", { name: "Aggiungi il file", exact: true }).click();
     await expect(reader(page).locator(".source-fixed-note-line")).toHaveCount(0, { timeout: 30_000 });
+    await expect(reader(page)).toContainText("Paragrafo 1.");
     await expect(reader(page)).toContainText("Paragrafo 60.");
+    await expect(reader(page).locator(".source-viewer-chapter:not([aria-busy])")).toHaveCount(1);
     await expect(reader(page).locator(".source-gap")).toHaveCount(0);
     await expect(marked).toHaveCount(1);
     expect((await marked.innerText()).slice(0, 60)).toBe(words);
     await animationsSettled(page);
     expect(Math.abs((await top()) - before)).toBeLessThan(3);
+    const { seen, whole } = await page.evaluate(() => {
+      const { seen } = window as unknown as { seen: { moved: number; frames: number; arrived: number; stop: boolean } };
+      seen.stop = true;
+      return { seen, whole: document.querySelector(".source-viewer-chapter")!.textContent!.length };
+    });
+    // It never moved on the way, and the text came a little at a time, from what was being read.
+    expect(seen.frames).toBeGreaterThan(5);
+    expect(seen.moved).toBeLessThan(3);
+    expect(seen.arrived).toBeGreaterThan(0);
+    expect(seen.arrived).toBeLessThan(whole * 0.8);
     await expect(reader(page).locator(".source-view-page")).toBeFocused();
     await shoot(page, "reader-whole");
     await expect(rowOf(page, "Dispensa di meccanica")).toContainText("Pronta");

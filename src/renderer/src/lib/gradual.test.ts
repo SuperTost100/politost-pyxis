@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { after, before, type Lengths, type Stretch } from "./gradual";
+import { after, before, lettersOf, placeOf, type Lengths, type Stretch } from "./gradual";
 
 /** Three rows: 10 + 20 + 30 characters, 5, and 40 + 50. */
 const rows = [[10, 20, 30], [5], [40, 50]];
@@ -35,5 +35,26 @@ describe("a stretch of a text in rows", () => {
       }
       expect(drawn).toEqual({ from: { row: 0, piece: 0 }, to: { row: 3, piece: 0 } });
     }
+  });
+});
+
+describe("the place of what is being read in another text", () => {
+  const texts = ["Uno. Il lavoro.", "Due. Il **lavoro** di\nuna forza $F$ è uno scalare.\n\nTre. La potenza.", "Due. Il lavoro di una forza è uno scalare."];
+  const rows = texts.map((text, index) => ({ text, current: index === 2 }));
+  const pieces = (row: number) => texts[row]!.split("\n\n");
+  const reading = (cited: boolean, ...parts: string[]) => ({ parts: parts.map(lettersOf), cited });
+
+  it("finds the row and the piece whatever the marks and the line breaks between the words", () => {
+    expect(placeOf(reading(false, "Due. Il ", "lavoro", " di una forza ", " è uno scalare."), rows, pieces)).toEqual({ row: 1, piece: 0 });
+    expect(placeOf(reading(false, "La potenza"), rows, pieces)).toEqual({ row: 1, piece: 1 });
+  });
+
+  it("looks in the cited row first for the cited words, and elsewhere when they are not there", () => {
+    expect(placeOf(reading(true, "Due. Il lavoro"), rows, pieces)).toEqual({ row: 2, piece: 0 });
+    expect(placeOf(reading(true, "La potenza"), rows, pieces)).toEqual({ row: 1, piece: 1 });
+  });
+
+  it("says when the words are gone", () => {
+    expect(placeOf(reading(false, "Il calore"), rows, pieces)).toBeNull();
   });
 });

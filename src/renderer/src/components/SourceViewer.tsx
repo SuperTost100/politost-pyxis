@@ -595,6 +595,7 @@ function TextView({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const holder = useRef<HTMLDivElement>(null);
   const [markdownReady, setMarkdownReady] = useState(markdown != null);
   useEffect(() => {
     if (!markdownReady) void loadMarkdown().then(() => setMarkdownReady(true));

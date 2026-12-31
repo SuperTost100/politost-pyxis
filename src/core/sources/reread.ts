@@ -14,11 +14,13 @@ type Old = {
   kind: string;
   mime: string | null;
   sha: string | null;
-  updatedAt: number;
   documentId: string;
   /** The hash of a linked file when it was last read. */
   contentHash: string | null;
 };
+
+/** How a reading fails when its worker went away instead of answering. */
+const READER_STOPPED = ["source-worker-exited", "source-worker-stop-failed"];
 
 /**
  * Word and PowerPoint files read by an earlier version of Pyxis, which left out what this one reads (equations, tables),
@@ -43,7 +45,7 @@ export async function rereadOldFiles(deps: {
   const { db, workspace } = deps;
   const old = db
     .prepare(
-      `SELECT s.id, s.kind, s.mime, s.blob_sha AS sha, s.updated_at AS updatedAt, d.id AS documentId,
+      `SELECT s.id, s.kind, s.mime, s.blob_sha AS sha, d.id AS documentId,
          (SELECT content_hash FROM linked_files WHERE source_id = s.id AND missing_at IS NULL) AS contentHash
        FROM sources s JOIN source_documents d ON d.id = ${latestDocument("s.id")}
        WHERE s.status = 'ready' AND s.kind IN ('docx', 'pptx') AND COALESCE(json_extract(d.tree_json, '$.reader'), 1) < ?
@@ -59,7 +61,9 @@ export async function rereadOldFiles(deps: {
     let document: ExtractedDocument | undefined;
     try {
       document = (await deps.read(file)).document;
-    } catch {
+    } catch (error) {
+      // The reader stopped, which says nothing about the file: the next start tries again.
+      if (error instanceof Error && READER_STOPPED.includes(error.message)) continue;
       // A damaged file fails every time, so the reading there is counts as the one this version makes.
     }
     // A linked file saved while it was being read gave the text of another file: its folder's own check reads that one.
@@ -137,12 +141,14 @@ function markRead(db: Database.Database, documentId: string, again: boolean): vo
 
 function publish(db: Database.Database, source: Old, document: ExtractedDocument): void {
   db.transaction(() => {
+    // Read here, since the student may have renamed the source while its file was being read.
+    const updatedAt = db.prepare(`SELECT updated_at FROM sources WHERE id = ?`).pluck().get(source.id);
     if (source.sha) addExtractionVersion(db, source.id, document);
     else addLinkedVersion(db, source.id, document);
     const latest = db.prepare(`SELECT ${latestDocument("sources.id")} FROM sources WHERE id = ?`).pluck().get(source.id) as string;
     markRead(db, latest, true);
-    // The student did nothing to the source, so it keeps its place among the recent ones.
-    db.prepare(`UPDATE sources SET updated_at = ? WHERE id = ?`).run(source.updatedAt, source.id);
+    // The student didn't ask for this reading, so the source keeps its place among the recent ones.
+    db.prepare(`UPDATE sources SET updated_at = ? WHERE id = ?`).run(updatedAt, source.id);
   })();
 }
 

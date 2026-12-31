@@ -165,7 +165,13 @@ function oneShot<T>(name: string, input: unknown, signal?: AbortSignal): Promise
     // stopped, whether it finished, failed, was cancelled or timed out, so a terminated run leaves nothing behind.
     const tess = (input as { tess?: unknown } | null)?.tess;
     const scratch = name === "extract-worker" && typeof tess === "string" && tess ? join(ocrScratchRoot(tess), randomUUID()) : undefined;
-    const worker = spawn(name, scratch ? { ...(input as object), scratch } : input);
+    let worker: Worker;
+    try {
+      worker = spawn(name, scratch ? { ...(input as object), scratch } : input);
+    } catch (cause) {
+      // Node has no thread to give, for example when memory is short.
+      throw new Error("source-worker-exited", { cause });
+    }
     let settled = false;
     let limit: ReturnType<typeof setTimeout> | undefined;
     // The first outcome (answer, failure, cancel, time limit or exit) is the result, but it is only handed back once the thread has
@@ -201,7 +207,8 @@ function oneShot<T>(name: string, input: unknown, signal?: AbortSignal): Promise
       finish(message.error ? new Error(message.error) : null, message.value);
     });
     worker.on("error", (error) =>
-      finish((error as { code?: string }).code === "ERR_WORKER_OUT_OF_MEMORY" ? new Error("source-worker-memory") : error),
+      // The worker answers with whatever goes wrong while it reads, so any other error is of the worker itself.
+      finish(new Error((error as { code?: string }).code === "ERR_WORKER_OUT_OF_MEMORY" ? "source-worker-memory" : "source-worker-exited", { cause: error })),
     );
     worker.on("exit", () => {
       if (!settled) finish(new Error("source-worker-exited"));

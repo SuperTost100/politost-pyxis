@@ -6,6 +6,8 @@ import { expect, it, vi } from "vitest";
 // A stand-in worker whose stop the test controls: `terminate()` stays pending until `stop()` or `failStop()`.
 const fake = vi.hoisted(() => ({
   workers: [] as Array<{ data: { scratch?: string }; emit(event: string, payload?: unknown): boolean; stop(): void; failStop(error: Error): void; terminated: number }>,
+  /** Why the next thread can't be made. */
+  refuse: undefined as Error | undefined,
 }));
 vi.mock("node:worker_threads", async () => {
   const { EventEmitter } = await import("node:events");
@@ -16,6 +18,7 @@ vi.mock("node:worker_threads", async () => {
     private readonly ended = new Promise<void>((resolve, reject) => (this.end = { resolve, reject }));
     constructor(_file: string, options: { workerData: { scratch?: string } }) {
       super();
+      if (fake.refuse) throw fake.refuse;
       this.data = options.workerData;
       fake.workers.push(this);
     }
@@ -195,6 +198,19 @@ it("refuses even a good answer when the stop cannot be confirmed, and fails a cr
   at(2).emit("message", { value: "ok" });
   at(2).stop();
   expect(await next).toBe("ok");
+  fake.workers.length = 0;
+});
+
+it("says the worker went away when it fails outside its own answer, with what happened as the cause", async () => {
+  const failed = runSourceWorker("extract-worker", { path: "x", ext: ".docx" });
+  await vi.waitFor(() => expect(fake.workers).toHaveLength(1));
+  const cause = new Error("Cannot find module");
+  at(0).emit("error", cause);
+  at(0).stop();
+  await expect(failed).rejects.toMatchObject({ message: "source-worker-exited", cause });
+  fake.refuse = new Error("ERR_WORKER_INIT_FAILED");
+  await expect(runSourceWorker("extract-worker", { path: "x", ext: ".docx" })).rejects.toMatchObject({ message: "source-worker-exited", cause: fake.refuse });
+  fake.refuse = undefined;
   fake.workers.length = 0;
 });
 

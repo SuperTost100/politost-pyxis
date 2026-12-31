@@ -83,6 +83,31 @@ describe("files read by an earlier version", () => {
     expect(t.read).toHaveBeenCalledTimes(4);
   });
 
+  it("are tried again at the next start when the reader stopped, which says nothing about the file", async () => {
+    const t = setup();
+    const id = t.old();
+    for (const code of ["source-worker-exited", "source-worker-stop-failed"]) {
+      t.read.mockRejectedValueOnce(new Error(code));
+      await t.run();
+      expect(t.versions(id)).toEqual([null]);
+    }
+    await t.run();
+    expect(t.texts(id)).toEqual([NOW]);
+  });
+
+  it("keep the place among the recent ones that a rename gave them meanwhile", async () => {
+    const t = setup();
+    const id = t.old();
+    t.db.prepare(`UPDATE sources SET updated_at = 5 WHERE id = ?`).run(id);
+    t.read.mockImplementationOnce(async () => {
+      t.db.prepare(`UPDATE sources SET title = 'Termodinamica', updated_at = 9 WHERE id = ?`).run(id);
+      return { document: await extractDocx(FILE) };
+    });
+    await t.run();
+    expect(t.texts(id)).toEqual([NOW]);
+    expect(t.db.prepare(`SELECT title, updated_at FROM sources WHERE id = ?`).get(id)).toEqual({ title: "Termodinamica", updated_at: 9 });
+  });
+
   it("wait for the next start while a job works on them or a plan is being made from them", async () => {
     const t = setup();
     const id = t.old();

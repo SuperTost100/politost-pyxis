@@ -9,6 +9,7 @@ import { createRunner } from "../jobs/runner";
 import { chunkText } from "./chunk";
 import { sourceHandlers } from "./handlers";
 import { fileToOpen, ORIGINAL_CHUNK_MAX, panelPage, panelSource, readOriginal } from "./panel";
+import { passagesAround } from "./smartbook";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -350,10 +351,17 @@ it("adds no line break to a text file where a long line was stored in pieces, an
   const t = setup();
   const line = Array.from({ length: 500 }, (_, n) => `parola${n}`).join(" ");
   const notes = Array.from({ length: 60 }, (_, n) => `${n + 1}. Una voce degli appunti presi a lezione`).join("\n");
-  storePieces(t, "line", line, "text/plain");
+  const cited = storePieces(t, "line", line, "text/plain")[1]!;
   storePieces(t, "notes", notes, "text/plain");
   const handlers = sourceHandlers(t.db, t.workspace, createRunner(t.db, () => {}));
   const shown = (sourceId: string) => handlers.chapter({ sourceId, chapter: 0 }).map((row) => row.text).join("\n\n");
   expect(shown("line")).toBe(line);
   expect(shown("notes").split("\n").filter((text) => /^\d+\. .* lezione$/.test(text)).length).toBeGreaterThanOrEqual(58);
+  // The file of an exam someone shared can hold any number here.
+  for (const breaks of [-1, 1e12, 1.5, null, "2", { toString: 0, valueOf: 0 }]) {
+    t.db.prepare(`UPDATE passages SET locator_json = json_set(locator_json, '$.page', 1, '$.breaks', json(?)) WHERE source_id = 'line'`).run(JSON.stringify(breaks));
+    expect(shown("line").replace(/\s+/g, " ")).toBe(line);
+    expect(handlers.chapter({ sourceId: "line", chapter: 0, passageId: cited }).map((row) => row.text).join(" ").replace(/\s+/g, " ")).toBe(line);
+    expect(passagesAround(t.db, cited).map((row) => row.text).join(" ").replace(/\s+/g, " ")).toBe(line);
+  }
 });

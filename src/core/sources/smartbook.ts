@@ -511,6 +511,12 @@ function kindsOf(json: string | null): MaterialKind[] {
   }
 }
 
+/** The place stored with a passage. One from a file someone shared can hold anything, so a count is taken only as a number. */
+function locatorOf(json: string | null): { breaks?: unknown } {
+  const locator = json ? JSON.parse(json) : {};
+  return typeof locator?.breaks === "number" || locator?.breaks === undefined ? locator : { ...locator, breaks: undefined };
+}
+
 function mapPassages(
   rows: Array<{
     id: string;
@@ -525,7 +531,7 @@ function mapPassages(
     text: row.text,
     sectionPath: row.section_path,
     // An excerpt or an imported plan can store a passage without its place.
-    locator: (row.locator_json ? JSON.parse(row.locator_json) : {}) as {
+    locator: locatorOf(row.locator_json) as {
       chapter?: number;
       paragraph?: string;
       boxes?: string[];
@@ -781,9 +787,7 @@ export function passagesAround(db: Database.Database, passageId: string) {
       sourceId: row.source_id ?? "",
       text: item.text,
       sectionPath: item.section_path,
-      locator: item.locator_json
-        ? (JSON.parse(item.locator_json) as PassageHit["locator"])
-        : {},
+      locator: locatorOf(item.locator_json) as PassageHit["locator"],
       current: item.id === passageId,
     })),
     rows.map((item) => item.char_start ?? 0),
@@ -824,7 +828,7 @@ export function parsedChapter(parsed: ParsedSmartbook, chapter: number): Array<{
  * was there comes back: with a plain line break, Markdown would read what follows as more of the box or as another row.
  */
 function gapBetween(before: string, after: string, breaks: number | undefined, wide: boolean, plain: boolean): string {
-  if (breaks !== undefined) return breaks ? "\n".repeat(breaks) : " ";
+  if (breaks !== undefined) return breaks > 1 ? "\n\n" : breaks === 1 ? "\n" : " ";
   const last = before.slice(before.lastIndexOf("\n") + 1).trimStart();
   if (last.startsWith("|") && after.startsWith("|")) return /^.*\n[ \t]*\|[ \t]*:?-+/.test(after) ? "\n\n" : "\n";
   if (wide) return [">", "|"].some((mark) => last.startsWith(mark) || after.startsWith(mark)) ? "\n\n" : "\n";
