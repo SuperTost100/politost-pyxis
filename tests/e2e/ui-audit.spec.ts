@@ -6714,11 +6714,11 @@ async function walk(slice: typeof auditRoutes) {
                 );
             } catch (error) {
               // The limits are the app's. A state that ran out of time is walked again, twice at most, when the machine
-              // stood still for half of a click's 7 seconds while the step that failed was waiting. One whose page was busy,
-              // waited or reported an error fails as it is.
+              // stood still for half of a click's 7 seconds while the step that failed was waiting. One whose page was busy or
+              // waited fails as it is.
               const limit = timeLimitOf(error);
               const lost = limit ? await stalls.lost(limit) : 0;
-              if (lost >= 3_500 && again < 2 && pageErrors.length === before) stalled = lost;
+              if (lost >= 3_500 && again < 2) stalled = lost;
               else {
                 failures.push(`${key}: ${String(error).slice(0, 900)}`);
                 records.push({
@@ -6740,6 +6740,14 @@ async function walk(slice: typeof auditRoutes) {
                 records.push({ name, route, language, theme, width, failed: `the held turn did not stop: ${String(error)}` });
                 record.write();
               });
+            // A page that reported an error fails too, however late the error came: the next walk would start after it.
+            if (stalled && pageErrors.length > before) {
+              const failed = pageErrors.slice(before).join("; ");
+              failures.push(`${key}: ${failed.slice(0, 900)}`);
+              records.push({ name, route, language, theme, width, failed });
+              record.write();
+              stalled = 0;
+            }
             if (stalled) {
               console.log(`M14 ${key}: walked again, the machine stood still for ${stalled} ms`);
               again += 1;
