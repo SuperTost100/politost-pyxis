@@ -17,6 +17,8 @@ const funnelCodes = new Set([
   "aborted",
   // The connection closed before the answer finished (CLI Funnel 0.5.0 reports it instead of a short answer).
   "stream-truncated",
+  // The conversation or request is longer than the model's window (CLI Funnel 1.2.0).
+  "context-full",
 ]);
 
 /** True when CLI Funnel attached a rate or quota `limit` to the failure. */

@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/connection";
-import { collapseEffortVariants, offeredModels } from "./effort-variants";
+import { collapseEffortVariants, liveModels, offeredModels } from "./effort-variants";
 import { forgetModels, rememberModels } from "./efforts";
 import { getFunnel, runTurn } from "./funnel";
 import { generate } from "./generate";
@@ -67,6 +67,21 @@ describe("effort variants listed as models in a mixed listing", () => {
       ]).map((entry) => entry.id),
     ).toEqual(["y", "y-high"]);
     expect(collapseEffortVariants([{ id: "claude-sonnet-5", efforts: [] }]).map((entry) => entry.id)).toEqual(["claude-sonnet-5"]);
+  });
+});
+
+describe("the models a tool's account lists", () => {
+  const listed = (provider: string) => [
+    { provider, id: "named-by-the-tool", source: "cli" },
+    { provider, id: "only-in-the-file", source: "manifest" },
+  ];
+
+  it("drops the file's extra models for Antigravity, which refuses them", () => {
+    expect(liveModels(listed("antigravity")).map((m) => m.id)).toEqual(["named-by-the-tool"]);
+  });
+
+  it("keeps them for Claude Code, which runs the models its own list leaves out", () => {
+    expect(liveModels(listed("claude")).map((m) => m.id)).toEqual(["named-by-the-tool", "only-in-the-file"]);
   });
 });
 

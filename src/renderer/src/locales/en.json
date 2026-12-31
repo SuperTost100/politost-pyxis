@@ -3645,6 +3645,7 @@
       "engine-missing-since": "No AI tool was connected when Pyxis tried this. One is connected now, so you can try again.",
       "disclosure-required": "Confirm what this AI tool receives first, in Settings, AI tools.",
       "stream-truncated": "The AI tool stopped before the answer was finished.",
+      "context-full": "This is too long for the chosen model. Start a new chat, or pick another model.",
       "network": "The AI tool couldn't be reached. Check your connection and try again, or pick another AI tool in Settings, AI tools.",
       "networkNamed": "{{name}} couldn't be reached. Check your connection and try again, or pick another AI tool in Settings, AI tools.",
       "signedOutNamed": "{{name}} refused the sign-in, which has probably expired. Pyxis won't use it until you sign in again.",

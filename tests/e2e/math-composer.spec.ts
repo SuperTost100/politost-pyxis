@@ -68,7 +68,7 @@ test("Ask composer: a formula sits inline in the text, leaves as $...$ and rende
     const chip = box.locator(".px-mathchip");
     await expect(chip).toHaveCount(1);
     await expect(chip).toHaveAttribute("role", "img");
-    await expect(chip).toHaveAttribute("aria-label", /^Formula/);
+    await expect(chip).toHaveAttribute("aria-label", "Formula: x²+1");
     await expect(chip.locator(".katex")).toBeVisible();
     // No LaTeX anywhere in the field.
     expect(await box.innerText()).not.toMatch(/[$^\\]/);
