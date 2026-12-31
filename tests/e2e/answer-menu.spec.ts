@@ -75,6 +75,8 @@ test("a right-click on an answer opens its menu, except on selected text, a link
     const systemMenus = await countSystemMenus(app);
 
     // On its words, with nothing selected, the answer's own menu opens at the pointer.
+    // Measured once it holds still: until the first frame is drawn, every message counts as 240 px tall.
+    await words.hover({ trial: true });
     const box = (await words.boundingBox())!;
     await page.mouse.click(box.x + 30, box.y + 8, { button: "right" });
     expect(await answerItems(page)).toEqual([STRONGER]);
