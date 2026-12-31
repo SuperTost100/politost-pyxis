@@ -1,5 +1,5 @@
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchPyxis } from "./app-under-test";
@@ -112,6 +112,29 @@ test("a drawing sent to a chat keeps the board's name and stays on the board, an
     await toBoard(page);
     await page.waitForTimeout(500);
     expect(await ink(page)).toBe(0);
+  } finally {
+    await app.close().catch(() => undefined);
+    removeTestFolder(userData);
+  }
+});
+
+test("a change that can't be kept is said also on a board whose old drawing could not be read", async () => {
+  test.setTimeout(120000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-board-broken-"));
+  const { app, page } = await start(userData, true);
+  try {
+    const staging = join(userData, "workspace", "scratch", "whiteboard");
+    const stored = join(staging, "board.json");
+    mkdirSync(staging, { recursive: true });
+    writeFileSync(stored, "[{");
+    await toBoard(page);
+    await expect(page.getByText("Pyxis non riesce ad aprire il disegno che aveva conservato.")).toBeVisible();
+    await draw(page);
+    // A folder in the drawing's place can't be removed as a file, so clearing the board can't be kept.
+    rmSync(stored);
+    mkdirSync(stored);
+    await page.getByRole("button", { name: "Cancella tutto", exact: true }).click();
+    await expect(page.getByText(/^Pyxis non riesce a conservare il disegno/)).toBeVisible();
   } finally {
     await app.close().catch(() => undefined);
     removeTestFolder(userData);
