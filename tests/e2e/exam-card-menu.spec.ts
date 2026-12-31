@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -119,13 +119,25 @@ test("Each exam's card has a menu on its dots, a right-click and the keyboard, a
 
     // Condividi opens the exam page's own dialog here, and closing it gives the focus back.
     await pick(page, dots(page, "Fisica 1"), "Condividi l'esame");
-    const share = page.getByRole("dialog");
+    const share = page.getByRole("dialog", { name: "Condividi l'esame" });
     await expect(share).toBeVisible();
-    await animationsSettled(page);
-    await saveShot(page, "exams/card-share-light.png");
+    for (const theme of ["dark", "light"] as const) {
+      await page.evaluate((value) => window.pyxis.setAppearance(value), theme);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await animationsSettled(page);
+      await saveShot(page, `exams/card-share-${theme}.png`);
+    }
     await page.keyboard.press("Escape");
     await expect(share).toHaveCount(0);
     await expect(dots(page, "Fisica 1")).toBeFocused();
+
+    // The exam's own page opens it under the same name.
+    await card(page, "Fisica 1").click({ position: { x: 300, y: 40 } });
+    await pick(page, page.getByRole("button", { name: "Altro sull'esame" }), "Condividi l'esame");
+    await expect(share).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(share).toHaveCount(0);
+    await page.goBack();
 
     // Archivia moves it out of the list; the focus goes to the card that took its place.
     await pick(page, dots(page, "Fisica 1"), "Archivia");
@@ -178,6 +190,61 @@ test("Each exam's card has a menu on its dots, a right-click and the keyboard, a
     await expect(building.getByRole("button", { name: "Elimina l'esame", exact: true })).toBeVisible();
     await expect(building.getByRole("button", { name: "Archivia invece" })).toHaveCount(0);
     await expect(building).not.toContainText(/archivi/i);
+  } finally {
+    if (db?.isOpen) db.close();
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("The question before deleting an exam opens only while the page that asked for it is still open", async () => {
+  test.setTimeout(120_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-exam-delete-left-"));
+  // The counts the question shows are held back until this file exists, so the test leaves before they are in.
+  const release = join(userData, "release");
+  let db: DatabaseSync | undefined;
+  const app = await launchPyxis({ userData, env: { PYXIS_E2E_READ_DELAY: `plans.footprint=until:${release}` } });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
+    db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10_000 });
+    seed(db);
+    await page.reload();
+
+    const go = (hash: string) =>
+      page.evaluate((value) => {
+        location.hash = value;
+      }, hash);
+    const answered = async () => {
+      writeFileSync(release, "");
+      // Answered after the held request, so by now that one is back too.
+      await page.evaluate(() => window.pyxis.invoke("plans.footprint", { planId: "near" }));
+      await page.waitForTimeout(500);
+      rmSync(release);
+    };
+
+    // From a card in Esami.
+    await pick(page, dots(page, "Fisica 1"), "Elimina l'esame…");
+    await go("/plans/far");
+    await expect(page.getByRole("heading", { level: 1, name: "Chimica generale" })).toBeVisible();
+    await answered();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // From the exam's settings.
+    await go("/plans/near/settings");
+    await clickSettled(page, page.getByRole("button", { name: "Elimina l'esame…", exact: true }));
+    await go("/exams");
+    await expect(list(page).getByRole("link")).toHaveCount(3);
+    await answered();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // Staying, the same button asks.
+    await go("/plans/near/settings");
+    await clickSettled(page, page.getByRole("button", { name: "Elimina l'esame…", exact: true }));
+    writeFileSync(release, "");
+    await expect(page.getByRole("dialog", { name: /^Eliminare .*Fisica 1/ })).toBeVisible();
   } finally {
     if (db?.isOpen) db.close();
     await app.close();

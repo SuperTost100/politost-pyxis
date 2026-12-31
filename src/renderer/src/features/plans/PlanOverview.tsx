@@ -402,6 +402,7 @@ function ExamPage({ planId }: { planId: string }) {
       <ExportButton
         planId={planId}
         kind="plan"
+        title={t("examPage.share")}
         open={exportOpen}
         onOpenChange={setExportOpen}
       />

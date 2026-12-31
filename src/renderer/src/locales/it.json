@@ -1501,6 +1501,7 @@
   "lesson": {
     "title": "Lezione",
     "sourceFallback": "Non è stato possibile scrivere la lezione. Stai leggendo il testo delle fonti.",
+    "notWritten": "Non è stato possibile scrivere la lezione.",
     "failed": "Non sono riuscito ad aprire la lezione. Controlla lo strumento selezionato o riprova.",
     "retry": "Riprova la lezione",
     "writing": "Sto scrivendo la lezione…",
