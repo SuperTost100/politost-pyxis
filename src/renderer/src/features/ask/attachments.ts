@@ -179,6 +179,8 @@ export function refusedFile(id: string, path: string, error: AttachmentError): A
 export function attachmentLine(view: AttachmentView): { key: string; values?: Record<string, unknown> } | null {
   if (view.state === "failed") {
     const error = view.error ?? "unreadable";
+    // The same words as in the Library, which say how to go on.
+    if (error === "read-timeout") return { key: "sources.readTimeout" };
     return {
       key: error === "too-large" ? `ask.attach.error.tooLarge${view.kind === "photo" ? "Photo" : "Document"}` : `ask.attach.error.${error === "too-many" ? "tooMany" : error}`,
       values: { max: MAX_ATTACHED_FILES },

@@ -41,6 +41,8 @@ type Row = {
   tree_json: string | null;
   version: number | null;
   latest: number | null;
+  /** Every later version is only another reading of this one's file (`rereadOldFiles`). */
+  same_file: 0 | 1;
 };
 
 type Located = {
@@ -84,7 +86,9 @@ function locateCited(db: Database.Database, input: { sourceId?: string; passageI
   const row = db
     .prepare(
       `SELECT s.id, s.title, s.kind, s.status, s.blob_sha, s.mime, s.origin_url, d.id AS document_id, d.tree_json,
-         d.version, (SELECT MAX(version) FROM source_documents WHERE source_id = s.id) AS latest
+         d.version, (SELECT MAX(version) FROM source_documents WHERE source_id = s.id) AS latest,
+         NOT EXISTS (SELECT 1 FROM source_documents later WHERE later.source_id = s.id AND later.version > d.version
+           AND json_extract(later.tree_json, '$.reread') IS NOT 1) AS same_file
        FROM sources s LEFT JOIN source_documents d ON d.id = COALESCE(
          (SELECT document_id FROM passages WHERE id = ?), ${latestDocument("s.id")})
        WHERE s.id = COALESCE((SELECT source_id FROM passages WHERE id = ?), ?)`,
@@ -95,7 +99,7 @@ function locateCited(db: Database.Database, input: { sourceId?: string; passageI
   const current = row.version == null || row.version === row.latest;
   // An older version keeps its own original and kind in its tree; the source's columns hold the current one's.
   // `sourceSha` is what an import records: the hash of the file, checked against its bytes when it came along.
-  const sameFile = current || (row.blob_sha !== null && (tree.blobSha ?? tree.sourceSha) === row.blob_sha);
+  const sameFile = current || row.same_file === 1 || (row.blob_sha !== null && (tree.blobSha ?? tree.sourceSha) === row.blob_sha);
   const sha = typeof tree.blobSha === "string" ? tree.blobSha : sameFile ? row.blob_sha : null;
   const kind = typeof tree.kind === "string" ? tree.kind : row.kind;
   return { row, passageId: input.passageId ?? null, kind, sha, current, sameFile };

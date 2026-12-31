@@ -63,19 +63,29 @@ function withReading(
   const documentId = uuidv7();
   const version = Math.max(0, ...documents.filter((d) => d.sourceId === sourceId).map((d) => d.version)) + 1;
   // By the text itself and not its hash, so a passage whose text was altered stays for the import to refuse.
-  const key = (p: Passages[number]) => JSON.stringify([p.text, p.locator]);
-  const cited = new Map<string, Passages>();
-  // From the end, so that `pop` gives the first of several alike.
-  for (const p of passages.toReversed()) {
-    if (p.sourceId !== sourceId) continue;
-    const alike = cited.get(key(p));
-    if (alike) alike.push(p);
-    else cited.set(key(p), [p]);
-  }
+  const exact = (p: Passages[number]) => JSON.stringify([p.text, p.locator]);
+  // Its place in the file, without the line breaks a newer reading records before it, which an older one doesn't have.
+  const place = (p: Passages[number]) => JSON.stringify([p.text, { ...(p.locator as object | null), breaks: undefined }]);
   const placed = new Set<Passages[number]>();
+  const citedAt = new Map<Passages[number], Passages[number]>();
+  for (const key of [exact, place]) {
+    const cited = new Map<string, Passages>();
+    // From the end, so that `pop` gives the first of several alike.
+    for (const p of passages.toReversed()) {
+      if (p.sourceId !== sourceId || placed.has(p)) continue;
+      const alike = cited.get(key(p));
+      if (alike) alike.push(p);
+      else cited.set(key(p), [p]);
+    }
+    for (const p of reading.passages) {
+      const same = citedAt.has(p) ? undefined : cited.get(key(p))?.pop();
+      if (!same) continue;
+      citedAt.set(p, same);
+      placed.add(same);
+    }
+  }
   const read = reading.passages.map((p) => {
-    const same = cited.get(key(p))?.pop();
-    if (same) placed.add(same);
+    const same = citedAt.get(p);
     return { ...p, id: same?.id ?? uuidv7(), textSha: same?.textSha ?? p.textSha, sourceId, documentId, version, sourceSha };
   });
   return {

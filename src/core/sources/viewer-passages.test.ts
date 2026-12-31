@@ -1,6 +1,8 @@
 import { strToU8, zipSync } from "fflate";
 import { expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
+import { tempDir } from "../test-temp";
+import { extractPlain, mimeFor, storeExtracted } from "./documents";
 import { chapterPassages, importSmartbook, sourcePassages } from "./smartbook";
 
 it("reads a whole book, or one chapter of it, for the viewer", () => {
@@ -28,4 +30,38 @@ it("reads a whole book, or one chapter of it, for the viewer", () => {
   expect(sourcePassages(db, book.sourceId).map(chapterOf)).toEqual([1, 2]);
   expect(chapterPassages(db, book.sourceId, 2).map(chapterOf)).toEqual([2]);
   expect(chapterPassages(db, book.sourceId, 3)).toEqual([]);
+});
+
+/** A text file as it is stored, and its text as the viewer joins it again from the passages. */
+function textFile(text: string) {
+  const db = openDatabase(":memory:");
+  const { sourceId } = storeExtracted(db, tempDir("pyxis-lines-"), {
+    title: "Note",
+    kind: "text",
+    mime: mimeFor(".txt"),
+    ext: ".txt",
+    bytes: new TextEncoder().encode(text),
+    extracted: extractPlain(text, false),
+  });
+  return {
+    stored: db.prepare(`SELECT COUNT(*) FROM passages`).pluck().get() as number,
+    shown: sourcePassages(db, sourceId).map((row) => row.text),
+  };
+}
+
+it("joins the passages of a text file with what stood between them", () => {
+  const notes = Array.from({ length: 300 }, (_, i) => `Fourier${i}: conduzione`).join("\n");
+  const sentences = [0, 1, 2, 3].map((n) => `${"parola ".repeat(114)}fine${n}.`).join(" ");
+  const spaced = [0, 1, 2].map((n) => `${"parola ".repeat(150)}fine${n}.`).join("  ");
+  const windows = [0, 1, 2].map((n) => `${"parola ".repeat(150)}fine${n}.`).join("\r\n\r\n");
+  for (const [text, expected] of [
+    [notes, notes],
+    [sentences, sentences],
+    [spaced, spaced.replaceAll("  ", " ")],
+    [windows, windows.replaceAll("\r\n", "\n")],
+  ] as const) {
+    const file = textFile(text);
+    expect(file.stored).toBeGreaterThan(1);
+    expect(file.shown).toEqual([expected]);
+  }
 });

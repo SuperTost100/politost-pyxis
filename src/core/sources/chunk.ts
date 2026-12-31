@@ -1,16 +1,18 @@
-/** How many chunks long a math or code block may be and still stay whole. */
+/** How many chunks long a table or a math or code block may be and still stay whole. */
 const PROTECTED_CHUNKS = 4;
 
-/** The code and math of a text, which no cut goes through: each one's start and end. */
+/** The code, math and tables of a text, which no cut goes through: each one's start and end. */
 export function wholeSpans(text: string): Array<{ start: number; end: number }> {
-  return [...text.matchAll(/```[\s\S]*?```|~~~[\s\S]*?~~~|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|(?<!\\)\$(?!\$)(?:[^$\n]|\n(?!\n)){1,400}?(?<!\\)\$/g)]
+  const tables = [...text.matchAll(/(?:^[ \t]*\|.*(?:\n|$))+/gm)].map((table) => ({ start: table.index, end: table.index + table[0].trimEnd().length }));
+  const blocks = [...text.matchAll(/```[\s\S]*?```|~~~[\s\S]*?~~~|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|(?<!\\)\$(?!\$)(?:[^$\n]|\n(?!\n)){1,400}?(?<!\\)\$/g)]
     .map((match) => ({ start: match.index, end: match.index + match[0].length }));
+  return [...blocks, ...tables];
 }
 
 /**
- * SRC-20: section-local chunks with one-sentence overlap and intact math/code. Inline $…$ math stays within one
+ * SRC-20: section-local chunks with one-sentence overlap and intact math, code and tables. Inline $…$ math stays within one
  * paragraph and 400 characters, so dollar amounts far apart ("costs $5" … "$7") do not join into one unsplittable span.
- * A block longer than PROTECTED_CHUNKS chunks (a long code listing) would become one passage that the embedder reads
+ * A block longer than PROTECTED_CHUNKS chunks (a long code listing or table) would become one passage that the embedder reads
  * only in part and that can fill a prompt, so it is split like text, but only at line breaks.
  */
 export function chunkText(text: string, maxChars = 1400): Array<{ text: string; start: number; end: number }> {

@@ -756,6 +756,7 @@
     "archiveTooLarge": "This file unpacks to more than I can safely open. Save a smaller copy or split it, then add it again.",
     "archiveUnreadable": "I can't open this file. It is damaged or saved in a format I don't support. Save it again, then add it.",
     "workerMemory": "Reading this file needs more memory than I can use. Split it into smaller files, then add them.",
+    "readTimeout": "Reading this file didn't finish, so I stopped it. It may be damaged: open it in Word or PowerPoint, save a copy, then add the copy.",
     "sentResized": "The AI tool saw a smaller copy: {{fromWidth}} × {{fromHeight}} px, {{fromSize}}, became {{width}} × {{height}} px, {{size}}. Your original photo is kept unchanged.",
     "sentUpright": "The copy was also turned upright from the camera orientation stored in the photo.",
     "sentAsIs": "The AI tool saw the photo as stored: {{width}} × {{height}} px, {{size}}.",

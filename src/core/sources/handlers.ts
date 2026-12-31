@@ -29,6 +29,7 @@ import {
   assertLocalOcrReady,
   markInterruptedImports,
   registerSourceJobs,
+  type Extraction,
   sourceTitle,
   importGroup,
   unlockPdfImport,
@@ -38,6 +39,7 @@ import { PASTE_MIN } from "./paste";
 import { listImportable, MAX_FOLDER_FILES } from "./folder";
 import { checkLinkPath, linkedFolders } from "./linked";
 import { linkedFile } from "./linked-file";
+import { readOldSharedFiles, rereadOldFiles } from "./reread";
 import { panelPage, panelSource, readOriginal } from "./panel";
 import { markForSorting, moveSource, registerLibrarySort, sortEnded, sortingNow, sortView, startLibrarySort } from "./library-subjects";
 import { watchFolder } from "./linked-watch";
@@ -150,6 +152,8 @@ export function sourceHandlers(
     watch?: typeof watchFolder | null;
     /** Tells the window the Library changed without a job, as when a linked file went missing. */
     onChange?: () => void;
+    /** How long after the start what earlier versions left unread is read, in ms. */
+    rereadDelay?: number;
   } = {},
 ) {
   const modelDir = join(workspace, "models", "e5");
@@ -207,7 +211,7 @@ export function sourceHandlers(
   });
   runner.register("source-index", {
     jobClass: "local",
-    unlisted: isHeldReading,
+    unlisted: (params) => isHeldReading(params) || (params as { unasked?: unknown } | null)?.unasked === true,
     title: (params) => sourceTitle(db, params),
     group: (params) => importGroup(db, params),
     steps: [
@@ -287,6 +291,25 @@ export function sourceHandlers(
   setImmediate(() => {
     if (db.open) void linked.start();
   });
+  // What earlier versions left unread is read once the start is over, so it doesn't slow it down.
+  const readWhatWasLeft = async () => {
+    if (!db.open) return;
+    readOldSharedFiles(db, workspace, runner);
+    await rereadOldFiles({
+      db,
+      workspace,
+      read: ({ path, ext }) => work<Extraction>("extract-worker", { path, ext, tess }),
+      hash: hashInWorker,
+      onRead: (sourceId) => {
+        if (embeddingConsent(db) && embeddingReady(modelDir)) runner.start("source-index", { sourceId, unasked: true });
+        linkOptions.onChange?.();
+      },
+    });
+  };
+  setTimeout(() => {
+    // The next start tries again, so a full disk now costs the student nothing.
+    readWhatWasLeft().catch((error: unknown) => console.error("pyxis: files from an earlier version were not read again", error));
+  }, linkOptions.rereadDelay ?? 20_000).unref();
   // A download cancelled because consent was withdrawn can still say running while its cancel unwinds. Agreeing again
   // in that moment must start a new download instead of joining the one that is stopping.
   const withdrawn = new Set<string>();

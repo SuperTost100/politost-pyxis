@@ -20,15 +20,17 @@ const MAX_INLINE = 400;
 /**
  * `xml` with every equation replaced by what `replace` returns for it. `display` says it is a paragraph of its own
  * (`m:oMathPara`). `xml` is null for an equation of the old editors (Equation 3.0, MathType), which is a picture and a
- * binary object with nothing to read.
+ * binary object with nothing to read: an `OLEObject` in Word, an `oleObj` in PowerPoint. PowerPoint writes each of its
+ * objects twice, for new readers and, in an `mc:Fallback`, for old ones, so the second is left out.
  */
 export function replaceEquations(xml: string, replace: (equation: { xml: string | null; display: boolean }) => string): string {
-  const tags = /<!--|<!\[CDATA\[|<(\/?)(?:[\w.-]+:)?(?:(oMath(?:Para)?)(?=[\s/>])|OLEObject\s(?=[^<>]*\bProgID="(?:Equation|MathType)))[^<>]*>/g;
+  const tags = /<!--|<!\[CDATA\[|<(\/?)(?:[\w.-]+:)?(?:(oMath(?:Para)?|Fallback)(?=[\s/>])|OLEObject\s(?=[^<>]*\bProgID="(?:Equation|MathType))|(oleObj)\s(?=[^<>]*\bprogId="(?:Equation|MathType)))[^<>]*>/g;
   let out = "";
   let done = 0;
   let open = 0;
   let from = 0;
   let display = false;
+  let fallback = false;
   for (let tag = tags.exec(xml); tag; tag = tags.exec(xml)) {
     if (tag[0].startsWith("<!")) {
       const end = xml.indexOf(tag[0] === "<!--" ? "-->" : "]]>", tags.lastIndex);
@@ -37,9 +39,13 @@ export function replaceEquations(xml: string, replace: (equation: { xml: string 
       continue;
     }
     const empty = tag[0].endsWith("/>");
+    if (tag[2] === "Fallback") {
+      fallback = !tag[1] && !empty;
+      continue;
+    }
     if (!tag[2]) {
       // An object inside an equation stays there, for the equation to be given up.
-      if (open || tag[1]) continue;
+      if (open || tag[1] || (fallback && tag[3])) continue;
       out += xml.slice(done, tag.index) + replace({ xml: null, display: false }) + (empty ? "" : tag[0]);
       done = tags.lastIndex;
       continue;
@@ -64,17 +70,37 @@ export function replaceEquations(xml: string, replace: (equation: { xml: string 
 
 /** An equation as the text of a passage: its formulas in `$…$`, or in `$$…$$` in paragraphs of their own, or `UNREAD_FORMULA`. An empty one is "". */
 export function equationText(xml: string | null, display: boolean): string {
-  let formulas: string[];
+  return (
+    readable(xml)
+      ?.map((latex) => (display || latex.length > MAX_INLINE ? `$$${latex}$$` : `$${latex}$`))
+      .join(display ? "\n\n" : " ") ?? UNREAD_FORMULA
+  );
+}
+
+/** An equation in a cell of a Markdown table, which is one line and ends at any `|`: its formulas in `$…$`, however long, or `UNREAD_FORMULA`. */
+export function equationInCell(xml: string | null): string {
+  return (
+    readable(xml)
+      ?.map((latex) => `$${withoutPipes(latex.replace(/\s+/g, " "))}$`)
+      .join(" ") ?? UNREAD_FORMULA
+  );
+}
+
+/** The formulas of an equation, or null when it can't be read. */
+function readable(xml: string | null): string[] | null {
   try {
-    if (xml === null) return UNREAD_FORMULA;
-    formulas = ommlToLatex(xml);
+    return xml === null ? null : ommlToLatex(xml);
   } catch {
     // Whatever stopped it (a limit, a picture inside, a private character), the reader is told a formula is missing.
-    return UNREAD_FORMULA;
+    return null;
   }
-  return formulas
-    .map((latex) => (display || latex.length > MAX_INLINE ? `$$${latex}$$` : `$${latex}$`))
-    .join(display ? "\n\n" : " ");
+}
+
+/** The same LaTeX with its bars written as commands. `\vert` is for math only, so a bar in words is a character code. */
+function withoutPipes(latex: string): string {
+  return latex.replace(/\\text(?:bf|it)?\{(?:\\.|[^{}\\]|\{[^{}]*\})*\}|\\[^|]|(\\)?\|/g, (found, doubled?: string) =>
+    found.startsWith("\\text") ? found.replaceAll("|", "\\char124{}") : !found.endsWith("|") ? found : doubled ? "\\Vert " : "\\vert ",
+  );
 }
 
 type Style = { sty: string; scr: string; nor: boolean; bold: boolean; italic: boolean };

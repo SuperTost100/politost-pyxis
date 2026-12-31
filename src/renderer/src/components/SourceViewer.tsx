@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MenuProps } from "antd";
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { keepLines } from "@shared/text-lines";
 import { UNREAD_FORMULA } from "@shared/unread-formula";
 import { bookErrorKey } from "../lib/bookErrors";
 import { invoke } from "../lib/ipc";
@@ -586,6 +587,13 @@ function TextView({
     void client.invalidateQueries({ queryKey: ["book-preview", bookId] }).then(() => rows.refetch());
   }, [changed]);
   const list = rows.data ?? [];
+  // A text file's own line breaks are part of what it says: Markdown alone would join the lines.
+  const texts = useMemo(() => {
+    const read = rows.data ?? [];
+    if (source.mime !== "text/plain") return read;
+    const kept = keepLines(read.map((row) => row.text));
+    return read.map((row, index) => ({ ...row, text: kept[index]! }));
+  }, [rows.data, source.mime]);
   const own = plan.body.show === "text" ? plan.body.ownApp : null;
   const sheet =
     list.length === 0 || !markdown ? (
@@ -593,7 +601,7 @@ function TextView({
         {rows.isSuccess && list.length === 0 ? <p className="source-read-line">{t("sources.viewer.noReadText")}</p> : null}
       </div>
     ) : (
-      <markdown.GradualText key={`${page}:${bookPackage ?? ""}`} rows={list} book={plan.unit === "chapter"} />
+      <markdown.GradualText key={`${page}:${bookPackage ?? ""}`} rows={texts} book={plan.unit === "chapter"} />
     );
   // An exam shared without its files: there is only what the exam cites, or nothing.
   const notShared = source.kind === "excerpt" && source.original === null;
