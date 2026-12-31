@@ -8,7 +8,7 @@ import { expectNoAxeViolations } from "./axe";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
 import { seedPlan } from "./seed";
-import { animationsSettled, clickSettled } from "./settled";
+import { animationsSettled, boardCanvas, clickSettled } from "./settled";
 
 /** Picks an item of the application menu the way a click on it would: its handler runs in the main process. */
 async function pick(app: ElectronApplication, id: string) {
@@ -332,8 +332,7 @@ test("DIALOG-02 exam settings, the whiteboard and Nuova flashcard ask once befor
     await expect(page).toHaveURL(/#\/ask$/);
     await page.locator(".px-composer").getByRole("button", { name: "Lavagna", exact: true }).click();
     await expect(page).toHaveURL(/#\/tools\/whiteboard$/);
-    const canvas = page.locator(".px-whiteboard canvas");
-    await expect(canvas).toBeVisible();
+    const canvas = await boardCanvas(page);
     const rect = (await canvas.boundingBox())!;
     await page.mouse.move(rect.x + 100, rect.y + 200);
     await page.mouse.down();

@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import { namedBlobs, removeBlob } from "../blobs";
 import { GIVEN_UP } from "../jobs/runner";
+import { expectedFileKey } from "../sources/shared";
 
 /**
  * What deleting a chat or a plan takes with it besides its own rows: the hidden documents it brought and their files.
@@ -167,7 +168,7 @@ function dropSource(db: Database.Database, sourceId: string, books: boolean): st
     vector.run(BigInt(row.n));
   // The passages_ad trigger removes the search rows. The document versions go with the source.
   db.prepare(`DELETE FROM passages WHERE source_id = ?`).run(sourceId);
-  db.prepare(`DELETE FROM settings WHERE key = ?`).run(`syllabus.${sourceId}`);
+  db.prepare(`DELETE FROM settings WHERE key IN (?, ?)`).run(`syllabus.${sourceId}`, expectedFileKey(sourceId));
   db.prepare(`DELETE FROM sources WHERE id = ?`).run(sourceId);
   return hashes;
 }

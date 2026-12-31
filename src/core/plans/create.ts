@@ -13,6 +13,7 @@ import { gapSeverity, OPEN_GAPS_WHERE, planMastery, syncGaps, topicPassageCounts
 import { lastPageReader, smartbookChapters } from "../sources/smartbook";
 import { latestDocument } from "../sources/documents";
 import { sectionCount } from "../sources/details";
+import { libraryState, sharedFiles } from "../sources/shared";
 import type { ExamSessionInput } from "../../shared/exam-sessions";
 import { hasSessions, readSessions, saveSessions, sessionsFromInput, syncExamDates } from "./sessions";
 
@@ -304,6 +305,8 @@ export function readPlan(db: Database.Database, planId: string, now = Date.now()
   }>;
   const finished = finishedLessons(db, planId);
   const lastPage = lastPageReader(db);
+  const shared = sharedFiles(db);
+  const inLibrary = libraryState(db, planId);
   const topicViews = topics.map(({ tree_json, ...topic }) => ({
     ...topic,
     ...topicContent(db, planId, topic.id),
@@ -338,6 +341,8 @@ export function readPlan(db: Database.Database, planId: string, now = Date.now()
       ...source,
       sections: documentId ? sectionCount(db, documentId) : 0,
       pages: documentId ? lastPage(documentId) : null,
+      shared: shared.get(source.id) ?? null,
+      ...inLibrary(source.id),
     })),
   };
 }

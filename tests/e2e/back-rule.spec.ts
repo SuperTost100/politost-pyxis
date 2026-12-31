@@ -9,7 +9,7 @@ import { launchPyxis, setUp } from "./app-under-test";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
 import { seedPlan, seedSource, seedSubjects } from "./seed";
-import { clickSettled } from "./settled";
+import { boardCanvas, clickSettled } from "./settled";
 
 /**
  * The walk that guards the rule for going back: every page with a back control is reached the ways a student reaches
@@ -989,7 +989,7 @@ test("a drawing attached from the whiteboard lands in the chat it was opened fro
   test.setTimeout(90_000);
   const { page } = walk;
   await fromChat("Lavagna", "Lavagna")(walk);
-  const canvas = page.locator(".px-whiteboard canvas");
+  const canvas = await boardCanvas(page);
   const box = (await canvas.boundingBox())!;
   await page.mouse.move(box.x + 100, box.y + 200);
   await page.mouse.down();

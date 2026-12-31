@@ -236,6 +236,7 @@ async function dispatch(
     name === "chats.attach" ||
     name === "sources.import" ||
     name === "sources.replace" ||
+    name === "sources.addShared" ||
     name === "sources.preview" ||
     name === "study.ankiPreview" ||
     name === "study.ankiImport"
@@ -488,6 +489,8 @@ const routes = {
   "plans.complete": ["plans", "complete"],
   "plans.attachSources": ["plans", "attachSources"],
   "plans.removeSource": ["plans", "removeSource"],
+  "plans.toLibrary": ["plans", "toLibrary"],
+  "plans.fromLibrary": ["plans", "fromLibrary"],
   "plans.item": ["plans", "item"],
   "plans.openQuiz": ["plans", "openQuiz"],
   "plans.unfinished": ["plans", "unfinished"],
@@ -554,6 +557,7 @@ const routes = {
   "sources.rename": ["sources", "rename"],
   "sources.setKind": ["sources", "setKind"],
   "sources.replace": ["sources", "replace"],
+  "sources.addShared": ["sources", "addShared"],
   "sources.syllabus": ["sources", "syllabus", "signal"],
   "sources.reextract": ["sources", "reextract"],
   "sources.refresh": ["sources", "refresh", "signal"],

@@ -1,15 +1,17 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { numberedBoxes } from "@shared/book-boxes";
 import { topicTitle } from "@shared/book-text";
 import { spokenText } from "@shared/spoken-math";
-import { after, before, type Stretch } from "../lib/gradual";
+import { after, before, placeOf, type Reading, type Stretch } from "../lib/gradual";
 import { fitWideFormulas } from "../lib/wideFormulas";
+import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { MarkdownPieces, readMarkdown, type ReadMarkdown } from "./MarkdownView";
 
-export type TextRow = { id: string; text: string; boxes?: Parameters<typeof numberedBoxes>[1]; current: boolean };
+/** `gap`: the file goes on before this row with text that didn't come. */
+export type TextRow = { id: string; text: string; boxes?: Parameters<typeof numberedBoxes>[1]; current: boolean; gap?: boolean };
 
 /** How much is drawn at a time, in characters: a few hundredths of a second on a slow computer. */
 const STEP = 1500;
@@ -21,9 +23,22 @@ const PER_PIXEL = 2.5;
  * meanwhile: a book's chapter drawn in one go held it for a second or two. It starts at the cited row, or at the top,
  * and grows from there both ways. What is drawn above leaves what the student reads where it is. In the end the whole
  * text is on the page, as if drawn at once.
+ *
+ * Other rows are another text of the same place, as when the rest of a shared file arrives. That one starts at what is
+ * being read, and `HeldText` keeps it where it is on the screen. Give another place another `key`.
  */
-export function GradualText({ rows, book }: { rows: readonly TextRow[]; book: boolean }) {
-  const sheet = useRef<HTMLDivElement>(null);
+export function GradualText({
+  rows,
+  book,
+  sheet,
+  reading,
+}: {
+  rows: readonly TextRow[];
+  book: boolean;
+  sheet: RefObject<HTMLDivElement | null>;
+  /** What is being read as the rows change. */
+  reading: Reading | null;
+}) {
   const reads = useRef(new Map<string, ReadMarkdown>());
   // Two rows can hold the same words under boxes with other numbers.
   const keyOf = (row: number) => JSON.stringify([rows[row]!.boxes, rows[row]!.text]);
@@ -40,11 +55,26 @@ export function GradualText({ rows, book }: { rows: readonly TextRow[]; book: bo
   const isRead = (row: number) => reads.current.has(keyOf(row));
   const lengthsIfRead = (row: number) => (isRead(row) ? lengths(row) : null);
 
-  const [drawn, setDrawn] = useState<Stretch>(() => {
+  const inView = () => window.innerHeight * PER_PIXEL;
+  const atCitation = (): Stretch => {
     const start = { row: Math.max(0, rows.findIndex((row) => row.current)), piece: 0 };
-    const inView = window.innerHeight * PER_PIXEL;
-    return { from: before(start, inView / 2, lengths), to: after(start, inView, rows.length, lengths) };
-  });
+    return { from: before(start, inView() / 2, lengths), to: after(start, inView(), rows.length, lengths) };
+  };
+  // What is being read can be anywhere on the screen, so there is a screenful on both sides of its piece.
+  const atReading = (): Stretch | null => {
+    const start = reading && placeOf(reading, rows, (row) => read(row).pieces);
+    return start && { from: before(start, inView(), lengths), to: after({ row: start.row, piece: start.piece + 1 }, inView(), rows.length, lengths) };
+  };
+  const [stretch, setDrawn] = useState(atCitation);
+  // `lands`: the text opens at its citation, or at the top. One that takes another's place does not, or it would move.
+  const [text, setText] = useState({ rows, lands: true });
+  let drawn = stretch;
+  if (text.rows !== rows) {
+    const there = atReading();
+    drawn = there ?? atCitation();
+    setDrawn(drawn);
+    setText({ rows, lands: !there });
+  }
   const [, setReads] = useState(0);
   const above = drawn.from.row > 0 || drawn.from.piece > 0;
   const below = drawn.to.row < rows.length;
@@ -54,13 +84,15 @@ export function GradualText({ rows, book }: { rows: readonly TextRow[]; book: bo
   const owed = useRef(0);
 
   useLayoutEffect(() => {
+    owed.current = 0;
+    if (!text.lands) return;
     const scroller = sheet.current?.closest(".source-view-page");
     const cited = sheet.current?.querySelector(".is-current");
     // Centred, a long citation would open past its first words.
     if (cited) cited.scrollIntoView({ block: cited.getBoundingClientRect().height > window.innerHeight * 0.6 ? "start" : "center" });
     // The chapter before may have been read to its end.
     else if (scroller) scroller.scrollTop = 0;
-  }, [rows]);
+  }, [text, sheet]);
 
   useEffect(() => {
     if (!above && !below) return;
@@ -136,12 +168,19 @@ const GradualRow = memo(function GradualRow({ row, read, from, to }: { row: Text
   const label = useMemo(() => spokenText(topicTitle(row.text, 70)) || undefined, [row.text]);
   useLayoutEffect(() => fitWideFormulas(section.current!), [read]);
   return (
-    <section
-      ref={section}
-      className={row.current ? "source-viewer-paragraph is-current" : "source-viewer-paragraph"}
-      aria-label={row.current ? t("sources.viewer.cited") : label}
-    >
-      <MarkdownPieces read={read} from={from} to={to} />
-    </section>
+    <>
+      {row.gap && from === 0 ? (
+        <div className="source-gap" aria-hidden>
+          <Icon name="ellipsis" size={20} />
+        </div>
+      ) : null}
+      <section
+        ref={section}
+        className={row.current ? "source-viewer-paragraph is-current" : "source-viewer-paragraph"}
+        aria-label={row.current ? t("sources.viewer.cited") : label}
+      >
+        <MarkdownPieces read={read} from={from} to={to} />
+      </section>
+    </>
   );
 });

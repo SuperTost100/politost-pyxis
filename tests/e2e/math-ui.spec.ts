@@ -17,6 +17,7 @@ import { saveShot } from "./shots";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
 import { attachPythonRecording } from "./python-recording";
+import { boardCanvas } from "./settled";
 
 /**
  * How long the app lets a request take, a run and a check alike: `RUN_CEILING_MS` in `src/main/python-runtime.ts`, which covers
@@ -308,9 +309,7 @@ test("MATH-02 ASK-05 live Solver verification and attached drawing vision", asyn
     await page.evaluate(() => {
       window.location.hash = "/tools/whiteboard";
     });
-    // Canvas has an accessible label but no implicit image role.
-    const board = page.locator('canvas[aria-label="Lavagna"]');
-    await board.waitFor();
+    const board = await boardCanvas(page);
     const rect = (await board.boundingBox())!;
     await page.mouse.move(
       rect.x + rect.width * 0.2,

@@ -4,6 +4,7 @@ import {
   BookMarked,
   CheckCircle2,
   ChevronRight,
+  CircleDashed,
   FileText,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -12,6 +13,10 @@ import { useJobs } from "../features/jobs/queries";
 import { i18n } from "../locales/i18n";
 import "./SourceRow.css";
 import { formatBytes } from "@shared/format-bytes";
+import type { SharedFile } from "@shared/shared-file";
+import { shownStatus, sourceWords } from "../lib/sharedFile";
+import { wasPicked } from "../lib/useAddSharedFile";
+import { useSharedReading } from "../lib/useSharedReading";
 import { Logo } from "./Logo";
 import { MenuButton, useItemMenu } from "./ItemMenu";
 
@@ -34,7 +39,37 @@ export type SourceRowData = {
   scanJobId?: string;
   /** What tells it from another source with the same title and type (`useSourceNames`). */
   beyondType?: string[];
+  /** What a shared exam's file still lacks, when it or part of its text isn't here. */
+  shared?: SharedFile | null;
+  /** The file is in this exam and nowhere else in Pyxis. */
+  onlyHere?: boolean;
 };
+
+/** A source's state as an icon and a word. */
+function RowStatus({ status, children }: { status: string; children?: ReactNode }) {
+  const { t } = useTranslation();
+  const problem = PROBLEM.has(status);
+  return (
+    <span className={problem ? "small px-source-row-status is-problem" : "small px-source-row-status"} data-status={status}>
+      {status === "ready" ? (
+        <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden />
+      ) : status === "missing" ? (
+        <CircleDashed size={16} strokeWidth={1.75} aria-hidden />
+      ) : problem ? (
+        <AlertCircle size={16} strokeWidth={1.75} aria-hidden />
+      ) : (
+        <Logo working decorative size={16} />
+      )}
+      {t(`sources.status.${status}`, { defaultValue: status })}
+      {children}
+    </span>
+  );
+}
+
+/** The state of a shared exam's file whose text is still to be read. Only such a row follows the jobs. */
+function SharedStatus({ source, shared }: { source: SourceRowData; shared: SharedFile }) {
+  return <RowStatus status={shownStatus({ ...source, shared: useSharedReading(source.id, shared) })} />;
+}
 
 /** How far a scan's reading is. Only a row being read renders it, so the other rows skip job updates. */
 function ScanPercent({ jobId }: { jobId: string }) {
@@ -56,6 +91,8 @@ export function SourceRow(props: {
   aside?: ReactNode;
   /** Lines under the meta line, such as a failed import's reason or a new book version. */
   notes?: ReactNode;
+  /** At the end of the meta line, announced when it changes: what just happened to the source, with its way back. */
+  said?: ReactNode;
   actions: {
     items: NonNullable<MenuProps["items"]>;
     onSelect: (key: string) => void;
@@ -64,19 +101,18 @@ export function SourceRow(props: {
 }) {
   const { t } = useTranslation();
   const { source } = props;
+  const words = sourceWords(source, t, wasPicked(source.id));
   const meta = [
-    t(`sources.kind.${source.kind}`, { defaultValue: source.kind }),
+    words.kind,
     ...(source.beyondType ?? []),
     source.subject ?? null,
-    source.sections == null
-      ? null
-      : t("sources.sectionCount", { count: source.sections }),
+    words.text,
     source.bytes == null ? null : sizeText(source.bytes),
     source.planCount ? t("sources.usedIn", { count: source.planCount }) : null,
+    source.onlyHere && !source.shared && !props.said ? t("sources.sharedFile.onlyHere") : null,
   ]
     .filter(Boolean)
     .join(" · ");
-  const problem = PROBLEM.has(source.status);
   // The three-dots menu, which a right-click on the row opens too.
   const menu: MenuProps = {
     items: props.actions.items,
@@ -115,30 +151,29 @@ export function SourceRow(props: {
             {source.title}
           </span>
         )}
-        <span className="small px-source-row-meta">{meta}</span>
+        <span className="small px-source-row-meta">
+          {meta}
+          {props.said === undefined ? null : (
+            <span role="status">
+              {props.said ? (
+                <>
+                  {" · "}
+                  <span className="px-source-row-said">{props.said}</span>
+                </>
+              ) : null}
+            </span>
+          )}
+        </span>
         {props.notes}
       </div>
-      {props.aside ?? (
-      <span
-        className={
-          problem
-            ? "small px-source-row-status is-problem"
-            : "small px-source-row-status"
-        }
-      >
-        {source.status === "ready" ? (
-          <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden />
-        ) : problem ? (
-          <AlertCircle size={16} strokeWidth={1.75} aria-hidden />
+      {props.aside ??
+        (source.shared?.state === "partial" ? (
+          <SharedStatus source={source} shared={source.shared} />
         ) : (
-          <Logo working decorative size={16} />
-        )}
-        {t(`sources.status.${source.status}`, { defaultValue: source.status })}
-        {source.status === "ocr-queued" && source.scanJobId ? (
-          <ScanPercent jobId={source.scanJobId} />
-        ) : null}
-      </span>
-      )}
+          <RowStatus status={shownStatus(source)}>
+            {source.status === "ocr-queued" && source.scanJobId ? <ScanPercent jobId={source.scanJobId} /> : null}
+          </RowStatus>
+        ))}
       <MenuButton
         menu={menu}
         label={t("sources.actionsFor", { title: source.title })}

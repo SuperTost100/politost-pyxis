@@ -1018,6 +1018,7 @@ function ExamAside({
       <SourceDetails
         sourceId={detailSourceId}
         known={plan.sources.find((source) => source.id === detailSourceId)}
+        planId={planId}
         onClose={() => setDetailSourceId(null)}
         onOpen={setDetailSourceId}
       />

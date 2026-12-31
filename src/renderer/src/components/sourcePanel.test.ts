@@ -9,6 +9,7 @@ import {
   pageKey,
   pdfFailure,
   planPanel,
+  readerNote,
   readRange,
   type PanelSource,
 } from "./sourcePanel";
@@ -24,6 +25,7 @@ const source = (fields: Partial<PanelSource>): PanelSource => ({
   mime: "application/pdf",
   size: 1000,
   linked: false,
+  shared: null,
   missing: false,
   changed: false,
   older: false,
@@ -41,6 +43,34 @@ const cited = (fields: Partial<NonNullable<PanelSource["passage"]>>) => ({
   slide: null,
   chapter: null,
   ...fields,
+});
+
+describe("a shared exam's file in the panel", () => {
+  const text = { kind: "excerpt", original: null, mime: null, pages: null } as const;
+  const missing = (passages: number) => ({ state: "missing" as const, passages, reading: null });
+  const partial = (reading: "queued" | "extracting" | "failed" | null) => ({ state: "partial" as const, passages: 1, reading });
+  const note = (fields: Partial<PanelSource>) => {
+    const shown = source(fields);
+    return readerNote(shown, planPanel(shown));
+  };
+
+  it("offers the file when it didn't come and the exam cites nothing of it", () => {
+    const empty = source({ ...text, shared: missing(0) });
+    expect(planPanel(empty)).toMatchObject({ body: { show: "message", reason: "never-came" }, openFile: false });
+    expect(readerNote(empty, planPanel(empty))).toBeNull();
+    expect(messageText("never-came", empty).title).toBe("sources.sharedFile.emptyTitle");
+  });
+
+  it("says over the text what the student is reading, until all of it is here", () => {
+    expect(note({ ...text, shared: missing(2) })).toBe("missing");
+    expect(note({ kind: "docx", pages: null, shared: partial("queued") })).toBe("arriving");
+    expect(note({ kind: "docx", pages: null, shared: partial("extracting") })).toBe("arriving");
+    expect(note({ kind: "docx", pages: null, shared: partial("failed") })).toBe("unread");
+    expect(note({ kind: "docx", pages: null, shared: partial(null) })).toBe("unread");
+    expect(note({ kind: "docx", pages: null })).toBeNull();
+    // A PDF that came is drawn whole, whatever Pyxis has read of it.
+    expect(note({ shared: partial("queued") })).toBeNull();
+  });
 });
 
 describe("what the panel shows for each kind and state", () => {

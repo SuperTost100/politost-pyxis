@@ -252,9 +252,12 @@ describe("plan file", () => {
     const freshDb = openDatabase(":memory:");
     const excerptCopy = importPlan(freshDb, plain, 75_000);
     const resharedExcerpt = exportPlan(freshDb, excerptCopy);
+    // The file never came here, and it is passed on as the file it is, so the next student can still add it.
     expect(resharedExcerpt.sources?.[0]).toMatchObject({
-      kind: "excerpt",
+      kind: "smartbook",
       sha,
+      bytes: 3,
+      mime: "application/zip",
     });
     expect(resharedExcerpt.passages?.[0]?.sourceSha).toBe(sha);
     const embedded = exportPlan(db, plan.planId, { embed: true, workspace });

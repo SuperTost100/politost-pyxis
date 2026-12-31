@@ -9,6 +9,7 @@ import {
 import { chunkText, wholeSpans } from "./chunk";
 import { latestDocument } from "./documents";
 import { sectionCount } from "./details";
+import { sharedFiles } from "./shared";
 import { uuidv7 } from "../../shared/ids";
 import { fileKindOf, isFileKind } from "../../shared/file-kind";
 import { MATERIAL_KINDS, type MaterialKind } from "../../shared/linked-folders";
@@ -453,12 +454,14 @@ export function listSources(db: Database.Database) {
     folderKinds: string | null;
   }>;
   const lastPage = lastPageReader(db);
+  const shared = sharedFiles(db);
   // The figure is the one the source panel shows for the current version, not a count of passages or of saved versions.
   return rows.map(({ documentId, linkedFolderId, linkedMissingAt, linkedRoot, linkedPath, folderKinds, pastPaper, chosenKind, ...source }) => {
     const pages = documentId ? lastPage(documentId) : null;
     const kindChosen = isFileKind(chosenKind);
     return {
     ...source,
+    shared: shared.get(source.id) ?? null,
     pastPaper: pastPaper === 1,
     sections: documentId ? sectionCount(db, documentId) : 0,
     pages,
@@ -548,8 +551,9 @@ export function readingOrder(alias?: string): string {
   return `COALESCE(${at("page")}, ${at("slide")}, ${at("chapter")}), ${column("rowid")}`;
 }
 
-export function sourcePassages(db: Database.Database, sourceId: string, cited?: string) {
-  return viewerPassages(db, sourceId, undefined, cited);
+/** `excerpts`: the text is only what an exam cites, so each row says whether the file goes on without it before it (`gap`). */
+export function sourcePassages(db: Database.Database, sourceId: string, cited?: string, excerpts = false) {
+  return viewerPassages(db, sourceId, undefined, cited, excerpts);
 }
 
 export function chapterPassages(
@@ -557,8 +561,9 @@ export function chapterPassages(
   sourceId: string,
   chapter: number,
   cited?: string,
+  excerpts = false,
 ) {
-  return viewerPassages(db, sourceId, chapter, cited);
+  return viewerPassages(db, sourceId, chapter, cited, excerpts);
 }
 
 function isPlainText(db: Database.Database, sourceId: string): boolean {
@@ -570,7 +575,7 @@ function isPlainText(db: Database.Database, sourceId: string): boolean {
  * paragraph that holds the `cited` passage is current, whichever of its pieces was cited. A file that isn't a book can
  * have a whole section, or all of its text, in one row: there only the paragraphs with the cited words are current.
  */
-function viewerPassages(db: Database.Database, sourceId: string, chapter?: number, cited?: string) {
+function viewerPassages(db: Database.Database, sourceId: string, chapter?: number, cited?: string, excerpts = false) {
   const rows = db
     .prepare(
       `SELECT id, text, section_path, locator_json, char_start, char_end FROM passages
@@ -589,7 +594,11 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
   const places: Array<{ row: number; from: number }> = [];
   const mapped = mapPassages(rows);
   const merged = mergeViewerParagraphs(
-    mapped.map((row) => ({ ...row, current: row.id === cited })),
+    mapped.map((row, index) => ({
+      ...row,
+      current: row.id === cited,
+      gap: excerpts && index > 0 && textMissingBetween(rows[index - 1]!, rows[index]!),
+    })),
     rows.map((row) => row.char_start),
     places,
     isPlainText(db, sourceId),
@@ -617,10 +626,33 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
     place.row,
     1,
     ...(before ? [{ ...whole, text: before, current: false }] : []),
-    { ...whole, id: before ? rows[at]!.id : whole.id, text: whole.text.slice(start, next ? end : undefined).trim() },
-    ...(next && after ? [{ ...whole, id: next.id, text: after, current: false }] : []),
+    { ...whole, ...(before ? { gap: false } : {}), id: before ? rows[at]!.id : whole.id, text: whole.text.slice(start, next ? end : undefined).trim() },
+    ...(next && after ? [{ ...whole, gap: false, id: next.id, text: after, current: false }] : []),
   );
   return merged;
+}
+
+/** More characters than the spaces and blank lines two neighbouring passages are stored without. */
+const HOLE = 20;
+
+/**
+ * Whether the file has text between two of its cited passages, in reading order, that didn't come with them.
+ * shortcut: the end of a page or section isn't recorded, so text missing there, or whole sections skipped, goes unnoticed
+ * unless a page number does too, record each section's length in the exam's file if it matters.
+ */
+function textMissingBetween(
+  before: { section_path: string | null; locator_json: string | null; char_end: number },
+  after: { section_path: string | null; locator_json: string | null; char_start: number },
+): boolean {
+  const place = (row: { locator_json: string | null }) =>
+    (row.locator_json ? JSON.parse(row.locator_json) : {}) as { page?: number; slide?: number; chapter?: number; paragraph?: string };
+  const [from, to] = [place(before), place(after)];
+  const same =
+    before.section_path === after.section_path &&
+    (["page", "slide", "chapter", "paragraph"] as const).every((key) => from[key] === to[key]);
+  if (same) return after.char_start - before.char_end > HOLE;
+  const jump = (to.page ?? to.slide ?? 0) - (from.page ?? from.slide ?? 0) > 1;
+  return jump || after.char_start > HOLE;
 }
 
 /** How far beyond the cited words a mark may reach to take in a whole paragraph: about one more stored piece. */
@@ -813,6 +845,7 @@ function mergeViewerParagraphs<
     locator: { chapter?: number; paragraph?: string; boxes?: string[]; breaks?: number };
     sectionPath?: string | null;
     current?: boolean;
+    gap?: boolean;
   },
 >(rows: T[], starts: number[], places: Array<{ row: number; from: number }> = [], plain = false): Array<T & { boxes?: string[] }> {
   const result: Array<T & { boxes?: string[] }> = [];
@@ -826,6 +859,7 @@ function mergeViewerParagraphs<
     if (
       start > 0 &&
       previous &&
+      !row.gap &&
       placeOf(previous.locator) === placeOf(row.locator) &&
       previous.sectionPath === row.sectionPath
     ) {

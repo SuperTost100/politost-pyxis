@@ -1,3 +1,4 @@
+import { ONLY_IN_EXAM } from "../sources/shared";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { PLAN_TITLE_MAX } from "../../shared/plan-file";
@@ -71,9 +72,7 @@ export function planFootprint(db: Database.Database, planId: string) {
           WHERE a.plan_id = @plan AND a.submitted_at IS NOT NULL AND i.kind = 'simulation') AS simulations,
         (SELECT count(*) FROM cards WHERE plan_id = @plan) AS cards,
         (SELECT count(DISTINCT s.blob_sha) FROM plan_sources ps JOIN sources s ON s.id = ps.source_id
-          WHERE ps.plan_id = @plan AND s.library = 0 AND s.status != 'removed'
-            AND NOT EXISTS (SELECT 1 FROM sources o WHERE o.blob_sha = s.blob_sha AND o.status != 'removed'
-              AND (o.library = 1 OR EXISTS (SELECT 1 FROM plan_sources op WHERE op.source_id = o.id AND op.plan_id != @plan)))) AS files
+          WHERE ps.plan_id = @plan AND ${ONLY_IN_EXAM}) AS files
       FROM plans WHERE id = @plan`,
     )
     .get({ plan: planId }) as

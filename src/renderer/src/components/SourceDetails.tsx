@@ -20,18 +20,24 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { RequestOutput } from "@shared/ipc";
+import type { SharedFile } from "@shared/shared-file";
 import { useEngineNames } from "../lib/useEngineNames";
 import { invoke } from "../lib/ipc";
 import { kindWords } from "../lib/kindWords";
 import { pageRanges } from "../lib/pageRanges";
 import { usePlans, useSources } from "../lib/queries";
+import { shownStatus, sourceWords } from "../lib/sharedFile";
+import { useExamLibrary } from "../lib/useExamLibrary";
+import { useSharedReading } from "../lib/useSharedReading";
 import { refreshPlan } from "../lib/refreshPlan";
 import { i18n } from "../locales/i18n";
+import { Reveal } from "./Controls";
 import { IconButton } from "./IconButton";
+import { LibraryNote, type LibraryNoteKind } from "./LibraryNote";
 import { LoadError } from "./LoadError";
 import { Notice } from "./Notice";
 import { ScanNotice, scanPending } from "./ScanNotice";
-import { openSourceViewer } from "./SourceViewer";
+import { openings, openSourceViewer } from "./SourceViewer";
 import { sizeText } from "./SourceRow";
 import "./SourceDetails.css";
 import { Logo } from "./Logo";
@@ -43,7 +49,7 @@ type Section = Details["bySection"][number];
 type Syllabus = RequestOutput<"sources.syllabus">[number];
 
 /** What a caller already knows about the source, for one that is not in the Library list (a plan file's source). */
-export type SourceSummary = { id: string; title: string; kind: string; status: string; sections?: number };
+export type SourceSummary = { id: string; title: string; kind: string; status: string; sections?: number; shared?: SharedFile | null; library?: boolean };
 
 const PROBLEM = new Set(["failed", "needs-ocr", "interrupted", "cancelled"]);
 /** Sections shown before "Show all". */
@@ -76,11 +82,13 @@ function KindIcon({ kind, scan }: { kind: string; scan: boolean }) {
 /** The source's state as an icon and a word, the same words the row uses. */
 function SourceStatus({ status }: { status: string }) {
   const { t } = useTranslation();
-  const tone = status === "ready" ? "is-ok" : PROBLEM.has(status) ? "is-warn" : "is-info";
+  const tone = status === "ready" ? "is-ok" : status === "missing" ? "" : PROBLEM.has(status) ? "is-warn" : "is-info";
   return (
     <span className={`px-source-state ${tone}`}>
       {status === "ready" ? (
         <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden />
+      ) : status === "missing" ? (
+        <CircleDashed size={16} strokeWidth={1.75} aria-hidden />
       ) : PROBLEM.has(status) ? (
         <AlertCircle size={16} strokeWidth={1.75} aria-hidden />
       ) : (
@@ -89,6 +97,11 @@ function SourceStatus({ status }: { status: string }) {
       {t(`sources.status.${status}`, { defaultValue: status })}
     </span>
   );
+}
+
+/** The state of a shared exam's file whose text is still to be read, followed while it is. */
+function SharedStatus({ source, shared }: { source: SourceSummary; shared: SharedFile }) {
+  return <SourceStatus status={shownStatus({ ...source, shared: useSharedReading(source.id, shared) })} />;
 }
 
 /** One mark per page, coloured by how its text was read. The list under it says the same in words. */
@@ -204,6 +217,7 @@ function sectionWhere(section: Section, t: (key: string, options?: Record<string
 export function SourceDetails({
   sourceId,
   known,
+  planId,
   startRename = false,
   onClose,
   onOpen,
@@ -212,6 +226,8 @@ export function SourceDetails({
   sourceId: string | null;
   /** What the caller's list says about it, used when the Library list does not hold it. */
   known?: SourceSummary;
+  /** The exam whose page opened the panel: a file the Library doesn't have can be added to it from here. */
+  planId?: string;
   /** Opens with the title field ready, as the row menu's Rename asks. */
   startRename?: boolean;
   onClose: () => void;
@@ -239,6 +255,12 @@ export function SourceDetails({
   const [added, setAdded] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const examLibrary = useExamLibrary(planId ?? "");
+  const [said, setSaid] = useState<{ kind: LibraryNoteKind; subject: string | null } | null>(null);
+  const libraryButton = useRef<HTMLButtonElement>(null);
+  const libraryNote = useRef<HTMLParagraphElement>(null);
+  const [focusNext, setFocusNext] = useState<"note" | "button" | null>(null);
+  const moving = useRef(false);
   // Run once the panel has closed and focus is back on the row: opening the viewer, so its own close returns there.
   const afterClose = useRef<(() => void) | null>(null);
   const renameField = useRef<InputRef>(null);
@@ -255,8 +277,14 @@ export function SourceDetails({
       setShowAll(false);
       setAdded(null);
       setAddError(null);
+      setSaid(null);
+      setFocusNext(null);
     }
   }
+
+  // An answer about one opening of the panel must not change the next one, or bring a closed panel back.
+  const [panel] = useState(openings);
+  useEffect(() => panel.next, [panel, opening]);
 
   const details = useQuery({
     queryKey: ["source-details", id],
@@ -330,6 +358,47 @@ export function SourceDetails({
       setAddError(messageKeyOf(err));
     } finally {
       setAdding(false);
+    }
+  }
+
+  const inLibrary = listed !== undefined || (source as SourceSummary | undefined)?.library === true;
+  const missing = source?.shared?.state === "missing";
+  // Waits for what takes the focus to be drawn, which on a slow computer is not the next frame.
+  useEffect(() => {
+    const target = focusNext === "button" ? libraryButton.current : focusNext && (libraryNote.current?.querySelector("button") ?? libraryNote.current);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    setFocusNext(null);
+  });
+  /** Puts the file into the Library, or takes it out again. The focus follows: to "Annulla", and back to the button. */
+  async function setInLibrary(inside: boolean): Promise<void> {
+    if (!id || moving.current) return;
+    moving.current = true;
+    setAddError(null);
+    const stillOpen = panel.mark();
+    try {
+      if (inside) {
+        const result = await examLibrary.add(id);
+        if (stillOpen()) setSaid({ kind: result.already ? "already" : "added", subject: result.subject });
+        // The lists are read again whatever the panel shows by now.
+        await examLibrary.refresh();
+        if (!stillOpen()) return;
+        if (result.already && onOpen) {
+          // The exam now uses the Library's copy: the panel goes on with that one, and keeps what it just said.
+          setOpenedAs(`${result.sourceId}:${startRename}`);
+          onOpen(result.sourceId);
+        }
+        setFocusNext("note");
+      } else {
+        await examLibrary.take(id);
+        if (stillOpen()) setSaid(null);
+        await examLibrary.refresh();
+        if (stillOpen()) setFocusNext("button");
+      }
+    } catch (err) {
+      if (stillOpen()) setAddError(messageKeyOf(err));
+    } finally {
+      moving.current = false;
     }
   }
 
@@ -556,7 +625,7 @@ export function SourceDetails({
           <span>
             {[
               // The kind first ("Esercizi · PDF"), when the Library list knows it.
-              ...(listed ? kindWords(listed, t) : source ? [t(`sources.kind.${source.kind}`, { defaultValue: source.kind })] : []),
+              ...(listed ? kindWords(listed, t) : source ? [sourceWords(source, t).kind] : []),
               data ? t("sources.panel.added", { date: dayText(data.addedAt) }) : "",
             ]
               .filter(Boolean)
@@ -647,7 +716,11 @@ export function SourceDetails({
             {t("components.citation.open")}
           </Button>
           <span className="px-source-panel-spacer" />
-          {source ? <SourceStatus status={source.status} /> : null}
+          {source?.shared?.state === "partial" ? (
+            <SharedStatus source={source} shared={source.shared} />
+          ) : source ? (
+            <SourceStatus status={shownStatus(source)} />
+          ) : null}
         </div>
       </div>
       <div className="px-source-panel-body">
@@ -747,24 +820,46 @@ export function SourceDetails({
               {syllabus.data?.some((check) => check.state === "unavailable") ? (
                 <p className="small ink-muted px-source-note">{t("sources.syllabusUnavailable")}</p>
               ) : null}
-              {source?.status === "ready" && candidates.length ? (
-                <Dropdown
-                  trigger={["click"]}
-                  disabled={adding}
-                  menu={{
-                    items: candidates.map((plan) => ({ key: plan.id, label: plan.title })),
-                    onClick: ({ key }) => void addTo(key),
-                  }}
-                >
-                  <Button
-                    shape="round"
-                    className="px-source-add"
-                    loading={adding}
-                    icon={<Plus size={16} strokeWidth={1.75} aria-hidden />}
+              <div className="px-source-adds">
+                {source?.status === "ready" && !missing && candidates.length ? (
+                  <Dropdown
+                    trigger={["click"]}
+                    disabled={adding}
+                    menu={{
+                      items: candidates.map((plan) => ({ key: plan.id, label: plan.title })),
+                      onClick: ({ key }) => void addTo(key),
+                    }}
                   >
-                    {t(data.exams.length ? "sources.panel.addToExam" : "sources.panel.addToFirstExam")}
+                    <Button
+                      shape="round"
+                      loading={adding}
+                      icon={<Plus size={16} strokeWidth={1.75} aria-hidden />}
+                    >
+                      {t(data.exams.length ? "sources.panel.addToExam" : "sources.panel.addToFirstExam")}
+                    </Button>
+                  </Dropdown>
+                ) : null}
+                {planId && source && !inLibrary && !missing && !said ? (
+                  <Button
+                    ref={libraryButton}
+                    shape="round"
+                    icon={<BookOpen size={16} strokeWidth={1.75} aria-hidden />}
+                    onClick={() => void setInLibrary(true)}
+                  >
+                    {t("sources.sharedFile.toLibrary")}
                   </Button>
-                </Dropdown>
+                ) : null}
+              </div>
+              {planId ? (
+                <div role="status">
+                  {said ? (
+                    <Reveal>
+                      <p ref={libraryNote} tabIndex={-1} className="small ink-muted px-source-note">
+                        <LibraryNote kind={said.kind} subject={said.subject} onSwitch={() => void setInLibrary(false)} />
+                      </p>
+                    </Reveal>
+                  ) : null}
+                </div>
               ) : null}
               {added ? (
                 <p className="small px-source-note" role="status">

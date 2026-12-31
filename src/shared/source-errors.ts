@@ -48,6 +48,7 @@ const SOURCE_ERROR_KEYS: Record<string, string> = {
   "invalid-ocr-state": "sources.ocrNotScan",
   "ocr-not-scan": "sources.ocrNotScan",
   "source-busy": "sources.busy",
+  "library-busy": "sources.libraryBusy",
   "subject-sort-failed": "sources.sort.failed",
   "linked-sort-failed": "sources.sort.linkedFailed",
   "subject-missing": "sources.sort.subjectMissing",
