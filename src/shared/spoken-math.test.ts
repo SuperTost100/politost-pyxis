@@ -50,6 +50,7 @@ describe("spokenText", () => {
     expect(spokenText("$A=\\{x_{0}, \\frac{1}{2}\\}$", true)).toBe("A={x₀, 1/2}");
     expect(spokenText("$\\left\\{1,2\\right\\}$")).toBe("{1,2}");
     expect(spokenText("Budget $10-$20", true)).toBe("Budget $10-$20");
+    expect(spokenText("Termine $\\alpha$2", true)).toBe("Termine α2");
   });
 
   it("leaves no backslash or brace behind", () => {
