@@ -201,7 +201,8 @@ function oneShot<T>(name: string, input: unknown, signal?: AbortSignal): Promise
       finish(message.error ? new Error(message.error) : null, message.value);
     });
     worker.on("error", (error) =>
-      finish((error as { code?: string }).code === "ERR_WORKER_OUT_OF_MEMORY" ? new Error("source-worker-memory") : error),
+      // The worker answers with whatever goes wrong while it reads, so any other error is of the worker itself.
+      finish(new Error((error as { code?: string }).code === "ERR_WORKER_OUT_OF_MEMORY" ? "source-worker-memory" : "source-worker-exited", { cause: error })),
     );
     worker.on("exit", () => {
       if (!settled) finish(new Error("source-worker-exited"));

@@ -198,6 +198,16 @@ it("refuses even a good answer when the stop cannot be confirmed, and fails a cr
   fake.workers.length = 0;
 });
 
+it("says the worker went away when it fails outside its own answer, with what happened as the cause", async () => {
+  const failed = runSourceWorker("extract-worker", { path: "x", ext: ".docx" });
+  await vi.waitFor(() => expect(fake.workers).toHaveLength(1));
+  const cause = new Error("Cannot find module");
+  at(0).emit("error", cause);
+  at(0).stop();
+  await expect(failed).rejects.toMatchObject({ message: "source-worker-exited", cause });
+  fake.workers.length = 0;
+});
+
 it("removes the OCR scratch folder only after the worker has stopped, and leaves it when the stop is unconfirmed", async () => {
   const tess = mkdtempSync(join(tmpdir(), "pyxis-stop-"));
   const run = () => runSourceWorker<string>("extract-worker", { path: "", ext: "", tess, mode: "ocr", bytes: new Uint8Array(1) });
