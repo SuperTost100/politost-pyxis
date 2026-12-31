@@ -79,6 +79,8 @@ async function open(along: Array<keyof typeof FILES>, env: Record<string, string
   const userData = mkdtempSync(join(tmpdir(), "pyxis-shared-exam-"));
   const app = await launchPyxis({ userData, env });
   const page = await app.firstWindow();
+  // Wide enough for the reader beside the list: Windows runners open the window at 1024px, where it covers the list.
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Salta" }).click();
   await fromChiediToExams(page);
   const planId = await page.evaluate(async (file) => (await window.pyxis.invoke("plans.import", JSON.parse(file))).planId, exam(along));
