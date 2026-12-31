@@ -133,20 +133,18 @@ export function cardsCsv(
 }
 
 function planCards(db: Database.Database, planId: string, topicId?: string) {
-  return db
+  const language = exportLanguage(db, planId);
+  const rows = db
     .prepare(
-      `SELECT c.front, c.back, p.section_path AS source
+      `SELECT c.front, c.back, p.section_path, p.locator_json
        FROM cards c
        LEFT JOIN passages p ON p.id = c.passage_id
        WHERE c.plan_id = ? AND c.removed = 0 AND (? IS NULL OR c.topic_id = ?)
          AND (c.topic_id IS NULL OR NOT EXISTS (SELECT 1 FROM topics t WHERE t.id = c.topic_id AND t.archived_at IS NOT NULL))
        ORDER BY c.created_at`,
     )
-    .all(planId, topicId ?? null, topicId ?? null) as Array<{
-    front: string;
-    back: string;
-    source: string | null;
-  }>;
+    .all(planId, topicId ?? null, topicId ?? null) as Array<{ front: string; back: string } & StoredPlace>;
+  return rows.map((row) => ({ front: row.front, back: row.back, source: storedPlace(row, language) }));
 }
 
 function answerLine(
@@ -179,6 +177,21 @@ export function exportPlace(
   return section;
 }
 
+type StoredPlace = { section_path: string | null; locator_json: string | null };
+
+/** `exportPlace` for a passage's row as the database holds it. */
+export function storedPlace(row: StoredPlace, language: "it" | "en"): string {
+  const locator = row.locator_json
+    ? (JSON.parse(row.locator_json) as { slide?: number; picture?: number; heading?: string })
+    : null;
+  return exportPlace(row.section_path, locator, language);
+}
+
+/** The language an exam's exports name places in. */
+export function exportLanguage(db: Database.Database, planId: string): "it" | "en" {
+  return planLanguage(db, planId) === "Italian" ? "it" : "en";
+}
+
 function lessonSources(db: Database.Database, ids: string[], language: "it" | "en"): string[] {
   if (ids.length === 0) return [];
   const marks = ids.map(() => "?").join(", ");
@@ -189,14 +202,11 @@ function lessonSources(db: Database.Database, ids: string[], language: "it" | "e
        LEFT JOIN sources s ON s.id = p.source_id
        WHERE p.id IN (${marks})`,
     )
-    .all(...ids) as Array<{ id: string; section_path: string | null; locator_json: string | null; title: string | null }>;
+    .all(...ids) as Array<{ id: string; title: string | null } & StoredPlace>;
   const byId = new Map(
     rows.map((row) => {
       const title = row.title?.trim() ?? "";
-      const locator = row.locator_json
-        ? (JSON.parse(row.locator_json) as { slide?: number; picture?: number; heading?: string })
-        : null;
-      const place = exportPlace(row.section_path, locator, language);
+      const place = storedPlace(row, language);
       const label = title && place ? `${title}, ${place}` : title || place;
       return [row.id, label] as const;
     }),
@@ -204,13 +214,13 @@ function lessonSources(db: Database.Database, ids: string[], language: "it" | "e
   return ids.map((id) => byId.get(id) ?? "");
 }
 
-function sectionPaths(db: Database.Database, ids: string[]): string[] {
+function sectionPaths(db: Database.Database, ids: string[], language: "it" | "en"): string[] {
   if (ids.length === 0) return [];
   const marks = ids.map(() => "?").join(", ");
   const rows = db
-    .prepare(`SELECT id, section_path FROM passages WHERE id IN (${marks})`)
-    .all(...ids) as Array<{ id: string; section_path: string | null }>;
-  const byId = new Map(rows.map((row) => [row.id, row.section_path ?? ""]));
+    .prepare(`SELECT id, section_path, locator_json FROM passages WHERE id IN (${marks})`)
+    .all(...ids) as Array<{ id: string } & StoredPlace>;
+  const byId = new Map(rows.map((row) => [row.id, storedPlace(row, language)]));
   return ids.map((id) => byId.get(id) ?? "");
 }
 
@@ -239,7 +249,7 @@ export function exportMarkdown(
     if (!topic) throw new Error("topic-missing");
     // A topic in parts exports the parts written so far, in order; any other topic its lesson or its book text.
     const lesson = partsMarkdown(db, input.topicId) ?? readLesson(db, input.planId, input.topicId, input.wording);
-    const lang = planLanguage(db, input.planId) === "Italian" ? "it" : "en";
+    const lang = exportLanguage(db, input.planId);
     const labels = lang === "it" ? smartLabels.it : smartLabels.en;
     return {
       filename,
@@ -313,7 +323,7 @@ export function exportMarkdown(
         ...new Set(
           [
             ...(chapter?.chapter == null ? [] : [String(chapter.chapter)]),
-            ...sectionPaths(db, question.sourceIds ?? []),
+            ...sectionPaths(db, question.sourceIds ?? [], exportLanguage(db, input.planId)),
           ].filter(Boolean),
         ),
       ].join("; "),
