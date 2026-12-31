@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { launchPyxis } from "./app-under-test";
-import { clickSettled } from "./settled";
+import { boardCanvas, clickSettled } from "./settled";
 import { expectNoAxeViolations } from "./axe";
 import { saveShot } from "./shots";
 import { removeTestFolder } from "./cleanup";
@@ -22,7 +22,7 @@ import { fromChiediToExams } from "./doors";
 
 async function draw(page: Page) {
   // A freshly routed board has no layout box yet; measuring it earlier throws "canvas-missing".
-  await expect(page.locator(".px-whiteboard canvas")).toBeVisible();
+  await boardCanvas(page);
   // Routing can replace the canvas between visibility and measurement.
   let rect = await page.locator(".px-whiteboard canvas").boundingBox();
   await expect

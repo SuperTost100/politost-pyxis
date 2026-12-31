@@ -33,7 +33,7 @@ import { packServer } from "./pack-server";
 import { AuditRecord } from "./audit-record";
 import { BOXES_CHAPTER, BOXES_REPLY, makeBook } from "./book";
 import { seedPlan, seedSource, seedSubjects } from "./seed";
-import { atRest, clickSettled } from "./settled";
+import { atRest, boardCanvas, clickSettled } from "./settled";
 import { SHOTS, saveShot } from "./shots";
 import { removeTestFolder } from "./cleanup";
 import { answerNextMenu } from "./native-menu";
@@ -5883,7 +5883,7 @@ async function openState(page: Page, name: string) {
       ).toBeVisible();
       break;
     case "whiteboard-leave": {
-      const canvas = page.locator(".px-whiteboard canvas");
+      const canvas = await boardCanvas(page);
       const box = (await canvas.boundingBox())!;
       await page.mouse.move(box.x + 100, box.y + 120);
       await page.mouse.down();
