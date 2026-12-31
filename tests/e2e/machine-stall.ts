@@ -74,7 +74,8 @@ export async function watchStalls(page: Page) {
      */
     lost: async (limit = Infinity) => {
       const until = performance.now();
-      await within(30_000, looking);
+      // The look under way may be from before the `reset`, so one more is made after it.
+      await within(30_000, looking.then(look).catch(cutOff));
       return Math.round(stalls.reduce((sum, stall) => sum + Math.max(0, Math.min(limit, stall.late, stall.to - until + limit, until - stall.from)), 0));
     },
     stop: async () => {

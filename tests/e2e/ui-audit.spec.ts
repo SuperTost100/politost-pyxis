@@ -6717,8 +6717,8 @@ async function walk(slice: typeof auditRoutes) {
               // stood still for half of a click's 7 seconds while the step that failed was waiting. One whose page was busy,
               // waited or reported an error fails as it is.
               const limit = timeLimitOf(error);
-              const lost = limit && pageErrors.length === before ? await stalls.lost(limit) : 0;
-              if (lost >= 3_500 && again < 2) stalled = lost;
+              const lost = limit ? await stalls.lost(limit) : 0;
+              if (lost >= 3_500 && again < 2 && pageErrors.length === before) stalled = lost;
               else {
                 failures.push(`${key}: ${String(error).slice(0, 900)}`);
                 records.push({

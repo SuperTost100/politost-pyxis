@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,8 +13,31 @@ test("A time limit is read from the errors that say one", () => {
   expect(timeLimitOf(new Error("expect(received).toBe(expected)"))).toBeNull();
 });
 
+test("A stall right after a reset counts also when a look from before the reset is still waiting", async () => {
+  let at = 0;
+  let stands = true;
+  const held: Array<() => void> = [];
+  const cdp = {
+    send: async (method: string) => {
+      if (method === "Runtime.evaluate" && stands) await new Promise<void>((go) => held.push(go));
+      return { metrics: [{ name: "Timestamp", value: at / 1000 }, { name: "TaskDuration", value: 0 }] };
+    },
+    detach: async () => undefined,
+  };
+  const watch = await watchStalls({ context: () => ({ newCDPSession: async () => cdp }) } as unknown as Page);
+  await watch.reset();
+  at = 4_000;
+  const lost = watch.lost();
+  stands = false;
+  for (const go of held) go();
+  expect(await lost).toBeGreaterThan(3_000);
+  await watch.stop();
+});
+
 test("A stall of the machine is told from a page that is busy or waits, which stays the app's own", async () => {
   test.skip(process.platform === "win32", "Windows has no signal that stops a process and lets it go on");
+  // The measures take about 35 seconds, after a start that can be slow.
+  test.setTimeout(150_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-stall-"));
   const app = await launchPyxis({ userData });
   let stalls: Awaited<ReturnType<typeof watchStalls>> | undefined;
