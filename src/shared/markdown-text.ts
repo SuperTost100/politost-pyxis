@@ -1,5 +1,6 @@
 import { bookBoxes } from "./book-boxes";
 import { end, type MdNode, parseMarkdown, start } from "./markdown-tree";
+import { spokenText } from "./spoken-math";
 
 /** Nodes whose children run on in one line of text: a link's words stay in their sentence. */
 const INLINE = new Set(["paragraph", "heading", "tableCell", "emphasis", "strong", "delete", "link", "linkReference"]);
@@ -41,13 +42,13 @@ export function readerParts(markdown: string): ReaderPart[] {
 }
 
 /**
- * The start of a Markdown text as one plain line (`readerParts`), each formula as its source. Only the first
+ * The start of a Markdown text as one plain line (`readerParts`), each formula as readable signs. Only the first
  * `sourceChars` characters are parsed, which keeps the work bounded for any text. A construct cut by that bound reads as
  * its marks, so callers show far less than they parse.
  */
 export function readerText(markdown: string, sourceChars: number): string {
   return readerParts(bookBoxes(markdown.slice(0, sourceChars)))
-    .map((part) => (part.kind === "text" ? part.text : part.latex))
+    .map((part) => (part.kind === "text" ? part.text : spokenText(`$${part.latex.replace(/\s+/g, " ")}$`, true)))
     .join("")
     .replace(/\s+/g, " ")
     .trim();

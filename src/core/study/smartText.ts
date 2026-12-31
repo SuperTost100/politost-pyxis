@@ -239,6 +239,7 @@ export function smartSources(db: Database.Database, passageIds: string[]) {
         chapter?: number;
         picture?: number;
         section?: string;
+        heading?: string;
         version?: number;
       }>;
     }
@@ -252,6 +253,7 @@ export function smartSources(db: Database.Database, passageIds: string[]) {
           slide?: number;
           chapter?: number;
           picture?: number;
+          heading?: string;
         })
       : {};
     // The coarsest place the reader can open: a page, a slide, a chapter, a picture, else the section heading.
@@ -265,7 +267,7 @@ export function smartSources(db: Database.Database, passageIds: string[]) {
             : locator.picture != null
               ? { picture: locator.picture }
               : row.section_path
-                ? { section: row.section_path.slice(0, 120) }
+                ? { section: row.section_path.slice(0, 120), ...(locator.heading ? { heading: locator.heading.slice(0, 120) } : {}) }
                 : {};
     const source = sources.get(row.source_id) ?? {
       sourceId: row.source_id,

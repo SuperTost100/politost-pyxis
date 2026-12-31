@@ -273,6 +273,36 @@ describe("exportChat", () => {
     db.close();
   });
 
+  it("names the place of text under no heading in the export's language, and keeps a heading that says text", () => {
+    const db = openDatabase(":memory:");
+    db.exec(`
+      INSERT INTO chats (id, title, created_at, updated_at) VALUES ('ct', 'Note', 1, 1);
+      INSERT INTO sources (id, kind, title, status, library, created_at, updated_at) VALUES
+        ('a', 'text', 'appunti', 'ready', 1, 1, 1), ('b', 'text', 'manuale', 'ready', 1, 1, 1);
+      INSERT INTO source_documents (id, source_id, version, tree_json, created_at) VALUES ('da', 'a', 1, '{}', 1), ('db', 'b', 1, '{}', 1);
+      INSERT INTO passages (id, source_id, document_id, text, locator_json, section_path, created_at) VALUES
+        ('p1', 'a', 'da', 'uno', '{}', 'text', 1),
+        ('p2', 'b', 'db', 'due', '{"heading":"text"}', 'text', 1);
+      INSERT INTO messages (id, chat_id, role, body, created_at) VALUES ('r', 'ct', 'assistant', 'Vedi [P1] [P2].', 2);
+      INSERT INTO message_passages (message_id, passage_id, label) VALUES ('r', 'p1', 'P1'), ('r', 'p2', 'P2');
+    `);
+    expect(exportChat(db, "ct", "it").markdown).toContain("- appunti, tutto il testo\n- manuale, text");
+    expect(exportChat(db, "ct", "en").markdown).toContain("- appunti, whole text\n- manuale, text");
+    db.close();
+  });
+
+  it("leaves the formula a stopped reply did not finish out of the printed chat, not out of the Markdown file", () => {
+    const db = openDatabase(":memory:");
+    db.exec(`
+      INSERT INTO chats (id, title, created_at, updated_at) VALUES ('cs', 'Molla', 1, 1);
+      INSERT INTO messages (id, chat_id, role, body, stopped, created_at) VALUES
+        ('r', 'cs', 'assistant', 'La legge è $F = -k\\frac{x}{', 1, 2);
+    `);
+    expect(exportChat(db, "cs", "en", "drawn").markdown).not.toContain("frac");
+    expect(exportChat(db, "cs", "en").markdown).toContain("$F = -k\\frac{x}{");
+    db.close();
+  });
+
   it("writes one line on what a chat tool made in place of its block, and says when it was undone", () => {
     const db = openDatabase(":memory:");
     const id = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";

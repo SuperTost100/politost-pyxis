@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { MAP_INSTRUCTION_MAX, type MapAddress, type MapEntry } from "@shared/concept-map";
+import { spokenText } from "@shared/spoken-math";
 import { takeArrivalNote } from "../../app/arrival-note";
 import { afterDialog, Dialog } from "../../components/Dialog";
 import { EmptyArt } from "../../components/EmptyArt";
@@ -103,7 +104,7 @@ export function MapsHome() {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const order = tiles().map((tile) => tile.dataset.mapId!);
     setLeaving((current) => new Set(current).add(map.id));
-    setSaid(t("map.deleted", { title: map.title }));
+    setSaid(t("map.deleted", { title: spokenText(map.title, true) }));
     window.setTimeout(() => {
       before.current = reduced ? null : new Map(tiles().map((tile) => [tile.dataset.mapId!, tile.getBoundingClientRect()]));
       setRemoved((current) => new Set(current).add(map.id));
@@ -344,6 +345,9 @@ function MapCard({
     link.current?.focus({ preventScroll: true });
   }, [linkFocus, renaming]);
   const address = addressOf(map);
+  // A title and a request are shown as plain lines, so their formulas are written as signs. Renaming edits them as stored.
+  const title = spokenText(map.title, true);
+  const instruction = map.instruction ? spokenText(map.instruction, true) : "";
   const actions = useMapActions({
     address,
     mapId: map.id,
@@ -369,14 +373,14 @@ function MapCard({
           }}
         />
       ) : (
-        <h3 className="px-maps-card-title" title={map.title}>
-          {map.title}
+        <h3 className="px-maps-card-title" title={title}>
+          {title}
         </h3>
       )}
-      {map.instruction ? (
+      {instruction ? (
         // Maps of one topic share a title, so what the student asked for tells them apart. One line, the rest on hover.
-        <p className="px-maps-card-ask" title={map.instruction}>
-          {t("maps.asked", { text: map.instruction })}
+        <p className="px-maps-card-ask" title={instruction}>
+          {t("maps.asked", { text: instruction })}
         </p>
       ) : null}
       <p className="px-maps-card-origin">
@@ -412,7 +416,7 @@ function MapCard({
           className="px-maps-dots"
           size="sm"
           menu={actions.menu}
-          label={t("maps.actionsFor", { title: map.title })}
+          label={t("maps.actionsFor", { title })}
          
           onOpenChange={setDotsOpen}
         />

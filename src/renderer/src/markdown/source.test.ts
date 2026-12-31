@@ -91,3 +91,21 @@ describe("citation marks are hidden only where the page knows its passages", () 
     expect(markdownSource("Vale $x^2$ [P2].", (n) => n === 2)).toBe("Vale $x^2$[](cite:p2).");
   });
 });
+
+describe("an answer stopped in the middle of a formula", () => {
+  const stopped = (body: string) => markdownSource(body, undefined, false, [], true);
+
+  it("hides the unfinished formula in what is drawn", () => {
+    expect(stopped("La legge è $F = -k\\frac{x}{")).toBe("La legge è");
+    expect(stopped("La legge è \\(F = -k")).toBe("La legge è");
+    expect(stopped("La legge è:\n\n$$\nm\\ddot{x} + b\\dot{")).toBe("La legge è:");
+    expect(stopped("- primo\n- $x^{2} + ")).toBe("- primo");
+    expect(stopped("Testo\n- $x^{2} + ")).toBe("Testo");
+    expect(stopped("> Vale\n> $$\n> x +")).toBe("> Vale");
+  });
+
+  it("leaves finished formulas and prices as they are", () => {
+    for (const body of ["Vale $x^{2}$.", "Costa 25 $ e basta", "Costa $25", "Vale:\n\n$$\nx = 1\n$$"])
+      expect(stopped(body)).toBe(markdownSource(body));
+  });
+});

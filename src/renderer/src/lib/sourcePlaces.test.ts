@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInstance, type TFunction } from "i18next";
 import { beforeAll, describe, expect, it } from "vitest";
-import { citedOrder, citedPassageIds, lessonPlaces, listedPlaceText, nameOpensPlace, placeText, rowText, sourceGroups, sourceName, type CitedPlace } from "./sourcePlaces";
+import { citedOrder, citedPassageIds, lessonPlaces, listedPlaceText, localizeSection, nameOpensPlace, placeText, rowText, sourceGroups, sourceName, type CitedPlace } from "./sourcePlaces";
 
 const book = { sourceId: "b", title: "Analisi matematica 2" };
 const notes = { sourceId: "n", title: "Appunti · Lezione 14" };
@@ -232,5 +232,30 @@ describe("nameOpensPlace", () => {
     expect(nameOpensPlace(book!)).toBeNull();
     const [, text] = sourceGroups(places, [3, 8, 9]);
     expect(nameOpensPlace(text!)).toBeNull();
+  });
+});
+
+describe("the section of text under no heading", () => {
+  const txt = { sourceId: "t", title: "Appunti" };
+  const listed = (place: Partial<CitedPlace>) => sourceGroups([{ n: 1, passageId: "p1", ...txt, ...place }], [1])[0]!.places[0]!;
+
+  it("is named in the reader's language", () => {
+    expect(listedPlaceText(it_, listed({ section: "text" }))).toBe("Tutto il testo");
+    expect(listedPlaceText(en, listed({ section: "text" }))).toBe("Whole text");
+    expect(localizeSection("text", it_)).toBe("Tutto il testo");
+  });
+
+  it("keeps the name of a heading that says so", () => {
+    expect(listedPlaceText(it_, listed({ section: "text", heading: "text" }))).toBe("text");
+    expect(localizeSection("text", it_, "text")).toBe("text");
+    // The two are two places of one source.
+    const places = sourceGroups(
+      [
+        { n: 1, passageId: "p1", ...txt, section: "text" },
+        { n: 2, passageId: "p2", ...txt, section: "text", heading: "text" },
+      ],
+      [1, 2],
+    )[0]!.places;
+    expect(places.map((place) => listedPlaceText(it_, place))).toEqual(["Tutto il testo", "text"]);
   });
 });

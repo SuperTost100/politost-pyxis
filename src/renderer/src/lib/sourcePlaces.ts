@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import { parseMarkdown, start, walk } from "../../../shared/markdown-tree";
+import { isPlaceholderSection, NO_HEADING_SECTION } from "../../../shared/section-name";
 import { PASSAGE_MARK, parseLooseJson, replaceMarkRuns, splitCitationGroups } from "../../../shared/smart-text";
 import { TOOL_FENCE } from "../../../shared/tool-blocks";
 
@@ -17,6 +18,8 @@ export type CitedPlace = {
   picture?: number;
   /** A section's name, for a source without pages, slides, chapters or pictures. */
   section?: string | null;
+  /** The heading of the passage in its file, which tells a section called "text" from text under no heading. */
+  heading?: string;
   /** The version of the file the passage was read from: a linked file read again has a new one. */
   version?: number;
   /** Shown as the source's name when the title is not known. */
@@ -28,7 +31,7 @@ export type CitedPlace = {
 /** How a place is named in the list: a page, a slide, a chapter, a picture, a section, or the passage's place in its source. */
 export type PlaceLabel =
   | { kind: "page" | "slide" | "chapter" | "picture" | "passage"; n: number }
-  | { kind: "section"; text: string };
+  | { kind: "section"; text: string; heading?: string };
 
 /**
  * A place as the list shows it. Passages on the same page are one place, which stands for all of them: `passages` keeps
@@ -105,12 +108,21 @@ function placeLabel(place: CitedPlace): PlaceLabel | null {
   const picture = section ? PICTURE_SECTION.exec(section) : null;
   if (picture) return { kind: "picture", n: Number(picture[1]) };
   // "P3" is a passage number, not a name a reader knows.
-  return section && !/^P\d+$/.test(section) ? { kind: "section", text: section } : null;
+  if (!section || /^P\d+$/.test(section)) return null;
+  // Only a file's own "text" heading is carried: it is the one name that is also the placeholder.
+  const named = section === NO_HEADING_SECTION && !isPlaceholderSection(section, place.heading);
+  return { kind: "section", text: section, ...(named ? { heading: section } : {}) };
 }
 
-/** Localizes a stored `picture N` section name for UI labels outside the sources row (such as the source viewer). */
-export function localizeSection(section: string | null | undefined, t: Translate): string | null | undefined {
+/**
+ * A stored section name in the reader's language: `picture N`, and the placeholder of text under no heading. Every place
+ * that shows a section name reads it through this; `heading` is the passage's own, from its locator.
+ */
+export function localizeSection(section: string, t: Translate, heading?: string): string;
+export function localizeSection(section: string | null | undefined, t: Translate, heading?: string): string | null | undefined;
+export function localizeSection(section: string | null | undefined, t: Translate, heading?: string): string | null | undefined {
   if (!section) return section;
+  if (isPlaceholderSection(section, heading)) return t("sources.panel.wholeText");
   const picture = PICTURE_SECTION.exec(section.trim());
   return picture ? t("sourcesRow.place.picture", { n: Number(picture[1]) }) : section;
 }
@@ -190,7 +202,7 @@ export function listedPlaceText(t: Translate, place: ListedPlace): string {
 }
 
 export function placeText(t: Translate, label: PlaceLabel): string {
-  if (label.kind === "section") return label.text;
+  if (label.kind === "section") return localizeSection(label.text, t, label.heading);
   return t(`sourcesRow.place.${label.kind}`, { n: label.n });
 }
 
@@ -228,7 +240,7 @@ export function rowText(
 type LessonSource = {
   sourceId: string;
   title: string;
-  places: ReadonlyArray<{ passageId: string; page?: number; slide?: number; chapter?: number; picture?: number; section?: string; version?: number }>;
+  places: ReadonlyArray<{ passageId: string; page?: number; slide?: number; chapter?: number; picture?: number; section?: string; heading?: string; version?: number }>;
 };
 
 /**
@@ -259,6 +271,7 @@ export function lessonPlaces(
         chapter: place.chapter,
         picture: place.picture,
         section: place.section,
+        heading: place.heading,
         version: place.version,
       },
     ];

@@ -4567,6 +4567,8 @@
     "reviewToday_other": "Review today's {{count}}",
     "todayLine_one": "You have {{count}} flashcard to review today, {{subjects}}",
     "todayLine_other": "You have {{count}} flashcards to review today, {{subjects}}",
+    "todayOnly_one": "You have {{count}} flashcard to review today",
+    "todayOnly_other": "You have {{count}} flashcards to review today",
     "todaySubjects_one": "in {{count}} subject",
     "todaySubjects_other": "in {{count}} subjects",
     "browseAll": "Browse all",

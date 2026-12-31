@@ -581,8 +581,11 @@ export function displayMathLines(input: string): string {
  * text: a `\(`, a `\[` or a `$$`, or a `$` with a formula after it, which is a letter or a command or something
  * mathematical (a `^`, `_`, `=`, a brace, an operator). A dollar sign and a number, and then words, is a price and stays
  * text, as is one that ends a sentence (`12 $.`), and one with nothing after it yet may be either. Code is never held.
+ *
+ * With `hide`, for a text that was stopped and will get no more, the unfinished formula is left out instead, with the
+ * quote or list marks of a line that held nothing else.
  */
-export function holdOpenMath(input: string): string {
+export function holdOpenMath(input: string, hide = false): string {
   const fixed = prepared(input, true);
   const text = fixed.text;
   const root = parseMarkdown(text);
@@ -592,6 +595,7 @@ export function holdOpenMath(input: string): string {
   if (leaf.type === "code" || !leaf.position || end(leaf) < text.trimEnd().length) return input;
   const hold = (at: number, display: boolean, size: number) => {
     const lead = input.slice(0, fixed.back(at));
+    if (hide) return lead.replace(/(?:^|\n)[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]*)?$/, "").trimEnd();
     const own = /(?:^|\n)[ \t>]*$/.test(lead);
     return `${lead}${display && !own ? "\n\n" : ""}[…](pyxis-math:${display ? "display" : "inline"}:${Math.min(size, 120)})`;
   };

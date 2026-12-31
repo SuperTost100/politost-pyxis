@@ -45,6 +45,7 @@ type Request = {
   focus?: string;
   count: number;
   avoid: string[];
+  avoidFormulas?: string[];
   passages: Array<{ id: string; text: string; section: string }>;
 };
 
@@ -156,6 +157,66 @@ describe("proposeSubjectCards", () => {
       model: "test-model",
       repeats: 0,
     });
+  });
+
+  it("does not bring back a formula a saved card has, under another question, but keeps a card that asks about it", async () => {
+    const db = fixture();
+    createCard(db, { subjectId: "phys", front: "Secondo principio della dinamica?", back: "La legge è $F = m a$." });
+    createCard(db, { subjectId: "phys", front: "Legge di Ohm", back: "{{c1::nota}}" });
+    createCard(db, { subjectId: "phys", front: "L'energia cinetica è {{c1::$E_k = \\frac{1}{2} m v^2$}}.", back: "Scalare." });
+    const qa = (front: string, back: string) => ({ kind: "qa", front, back, passageId: "p3" });
+    const { seen, run } = recorded([
+      qa("Come si calcola la forza?", "$F=ma$"),
+      qa("Che relazione lega forza e massa?", "\\(F\\,=\\,ma\\), dove $m$ è la massa e $a$ l'accelerazione."),
+      qa("Formula dell'energia di moto?", "$E_{k}=\\frac12 mv^{2}$"),
+      qa("Come si chiama la legge $F=ma$?", "Secondo principio della dinamica"),
+      qa("A cosa serve $F=ma$?", "A trovare l'accelerazione di un corpo di cui si conoscono le forze, per esempio $F=ma$ su un piano."),
+      qa("Legge di Hooke?", "$F = -kx$"),
+    ]);
+    const result = await proposeSubjectCards(db, { subjectId: "phys", count: 6 }, run);
+    expect(seen[0]!.request.avoidFormulas).toEqual(["$E_k = \\frac{1}{2} m v^2$", "$F = m a$"]);
+    expect(result.cards.map((card) => card.front)).toEqual([
+      "Come si chiama la legge $F=ma$?",
+      "A cosa serve $F=ma$?",
+      "Legge di Hooke?",
+    ]);
+    expect(result.repeats).toBe(3);
+  });
+
+  it("does not bring back a formula a saved card has, under another question, but keeps a card that asks about it", async () => {
+    const db = fixture();
+    createCard(db, { subjectId: "phys", front: "Secondo principio della dinamica?", back: "La legge è $F = m a$." });
+    createCard(db, { subjectId: "phys", front: "Legge di Ohm", back: "Vedi il circuito." });
+    createCard(db, { subjectId: "phys", front: "L'energia cinetica è {{c1::$E_k = \\frac{1}{2} m v^2$}}.", back: "Scalare." });
+    const qa = (front: string, back: string) => ({ kind: "qa", front, back, passageId: "p3" });
+    const { seen, run } = recorded([
+      qa("Come si calcola la forza?", "$F=ma$"),
+      qa("Che relazione lega forza e massa?", "\\(F\\,=\\,ma\\), dove $m$ è la massa e $a$ l'accelerazione del corpo."),
+      qa("Formula dell'energia di moto?", "$E_{k}=\\frac{1}{2} mv^{2}$"),
+      qa("Come si chiama la legge $F=ma$?", "Secondo principio della dinamica"),
+      qa("A cosa serve la legge?", "A trovare l'accelerazione di un corpo di cui si conoscono le forze, come con $F=ma$."),
+      qa("Legge di Hooke?", "$F = -kx$"),
+    ]);
+    const result = await proposeSubjectCards(db, { subjectId: "phys", count: 6 }, run);
+    expect(seen[0]!.request.avoidFormulas).toEqual(["$E_k = \\frac{1}{2} m v^2$", "$F = m a$"]);
+    expect(result.cards.map((card) => card.front)).toEqual([
+      "Come si chiama la legge $F=ma$?",
+      "A cosa serve la legge?",
+      "Legge di Hooke?",
+    ]);
+    expect(result.repeats).toBe(3);
+  });
+
+  it("writes in the language of the material with no exam, and in the exam's with one", async () => {
+    const db = fixture();
+    db.exec("UPDATE plans SET content_language = 'en' WHERE id = 'mech'");
+    const { seen, run } = recorded([card("Forza?", "p3")]);
+    await proposeSubjectCards(db, { subjectId: "phys", count: 3 }, run);
+    await proposeSubjectCards(db, { subjectId: "phys", planId: "mech", topicId: "dyn", count: 3 }, run);
+    expect(seen[0]!.system).toContain(
+      "Write all output in the language the passages in the input are written in, or in Italian when they are too short to tell.",
+    );
+    expect(seen[1]!.system).toContain("Write all output in English.");
   });
 
   it("reads the whole subject without a topic or a focus, and stores nothing until the student saves", async () => {

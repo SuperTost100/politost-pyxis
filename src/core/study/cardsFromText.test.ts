@@ -100,7 +100,7 @@ const reply = [
 ];
 
 describe("cards proposed from a text", () => {
-  it("writes in the profile's language when no exam is chosen", async () => {
+  it("writes in the exam's language, and with no exam in the material's, the profile's when it can't be told", async () => {
     const db = fixture();
     db.prepare("UPDATE plans SET content_language = 'en' WHERE id = 'mech'").run();
     const { seen, run } = recorded(reply.map((card) => ({ ...card, passageId: null })));
@@ -108,7 +108,9 @@ describe("cards proposed from a text", () => {
     await proposeCards(db, { text: "Velocity is a rate.", passageIds: [] }, run);
     expect(seen).toHaveLength(2);
     expect(seen[0]!.system).toContain("Write all output in English.");
-    expect(seen[1]!.system).toContain("Write all output in Italian.");
+    expect(seen[1]!.system).toContain(
+      "Write all output in the language the text in the input is written in, or in Italian when it is too short to tell.",
+    );
     db.close();
   });
 

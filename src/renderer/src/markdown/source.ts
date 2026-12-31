@@ -42,19 +42,21 @@ function markChecks(body: string, steps: readonly string[]): string {
  * a formula whose closing delimiter has not come yet waits as a placeholder instead of showing as raw source or, for
  * `$$`, as an error. That comes after the LaTeX escapes are repaired, so the formula is classified as it will be drawn,
  * and before the markers: one put at the end of a paragraph would stand between an open formula and the end of the text,
- * and the formula would no longer look open.
+ * and the formula would no longer look open. `cut` says the text was stopped, so an unfinished formula is left out of
+ * what is drawn.
  */
 export function markdownSource(
   body: string,
   known?: KnownPassage,
   writing = false,
   checkSteps: readonly string[] = [],
+  cut = false,
 ): string {
   // A figure, chart or question block indented as far as Markdown's indented code, in a list item, is lifted to where it
   // reads as that block. The text is classified as it will be drawn: its LaTeX escapes (a `\times` that arrived as a tab)
   // are back first.
   const repaired = repairLatexInProse(liftBlocks(body));
-  const held = writing ? holdOpenMath(repaired) : repaired;
+  const held = writing || cut ? holdOpenMath(repaired, !writing) : repaired;
   const steps = checkSteps.map(repairLatexInProse);
   return displayMathLines(normalizeMathDelimiters(known ? linkCitations(markChecks(held, steps), known) : markChecks(held, steps)));
 }

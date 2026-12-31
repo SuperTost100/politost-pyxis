@@ -5,6 +5,7 @@ import { partsMarkdown } from "../study/parts";
 import { planLanguage } from "../engine/prompts";
 import { smartLabels, smartTextToMarkdown, stripPassageRefsOutsideCode } from "../../shared/smart-text";
 import { safeFileName } from "../../shared/file-name";
+import { isPlaceholderSection } from "../../shared/section-name";
 
 export type ExportLabels = {
   sources: string;
@@ -165,7 +166,7 @@ function answerLine(
 /** Formats a passage's stored place for an export, localizing `picture N` to `immagine N` in Italian. */
 export function exportPlace(
   sectionPath: string | null | undefined,
-  locator: { slide?: number; picture?: number } | null | undefined,
+  locator: { slide?: number; picture?: number; heading?: string } | null | undefined,
   language: "it" | "en",
 ): string {
   const section = sectionPath?.trim() ?? "";
@@ -174,6 +175,7 @@ export function exportPlace(
   }
   const picture = /^picture (\d+)$/i.exec(section);
   if (picture) return language === "it" ? `immagine ${picture[1]}` : `picture ${picture[1]}`;
+  if (isPlaceholderSection(section, locator?.heading)) return language === "it" ? "tutto il testo" : "whole text";
   return section;
 }
 
@@ -192,7 +194,7 @@ function lessonSources(db: Database.Database, ids: string[], language: "it" | "e
     rows.map((row) => {
       const title = row.title?.trim() ?? "";
       const locator = row.locator_json
-        ? (JSON.parse(row.locator_json) as { slide?: number; picture?: number })
+        ? (JSON.parse(row.locator_json) as { slide?: number; picture?: number; heading?: string })
         : null;
       const place = exportPlace(row.section_path, locator, language);
       const label = title && place ? `${title}, ${place}` : title || place;

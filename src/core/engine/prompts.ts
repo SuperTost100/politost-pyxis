@@ -177,6 +177,18 @@ export function planLanguage(db: Database.Database, planId: string): string {
   return contentLanguage(db, row?.content_language);
 }
 
+/**
+ * The language flashcards are written in: the exam's, or with no exam the material's own, which the model reads from it,
+ * with the profile's for material too short to tell.
+ */
+export function cardsLanguage(db: Database.Database, planId: string | undefined, material: "text" | "passages"): string {
+  if (planId) return planLanguage(db, planId);
+  const fallback = contentLanguage(db);
+  return material === "text"
+    ? `the language the text in the input is written in, or in ${fallback} when it is too short to tell`
+    : `the language the passages in the input are written in, or in ${fallback} when they are too short to tell`;
+}
+
 export function loadTemplate(id: TemplateId): PromptTemplate {
   return parseTemplate(id, TEMPLATE_SOURCES[id]);
 }

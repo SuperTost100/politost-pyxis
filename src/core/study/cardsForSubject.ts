@@ -3,7 +3,7 @@ import { z } from "zod";
 import { IpcError } from "../../shared/ipc";
 import { NEW_CARDS } from "../../shared/limits";
 import { generate, type GenerateInput } from "../engine/generate";
-import { planLanguage, systemPrompt } from "../engine/prompts";
+import { cardsLanguage, systemPrompt } from "../engine/prompts";
 import { selectionFor } from "../engine/selection";
 import { spread, subjectPassages, subjectSourceIds, SUBJECT_MAP } from "../maps/subject-sources";
 import { interestsLine } from "../profile/context";
@@ -11,12 +11,15 @@ import { latestDocument } from "../sources/documents";
 import { retrieveWithModel } from "../sources/retrieve";
 import { cardIssues, cardOf, faces, norm } from "./cardsFromBook";
 import { withSources, type ProposedCard } from "./cardsFromText";
+import { formulaAnswer } from "./formulaAnswer";
 import { requireTopic } from "./openLesson";
 import { snappingPassageIds } from "./passageIds";
 
 const TEMPLATE = "cards.subject";
 /** Fronts the subject has already, sent so the model writes new ones; the newest first, at most this many. */
 const AVOID_MAX = 80;
+/** Characters in all of the saved cards' formulas sent along, so the request stays short whatever the subject holds. */
+const FORMULA_CHARS = 3000;
 /** Passages a request reads, and their characters in all: as many as a whole-subject map. */
 const PASSAGES = SUBJECT_MAP.passages;
 const CHARS = SUBJECT_MAP.passages * SUBJECT_MAP.chars;
@@ -182,18 +185,18 @@ async function passagesFor(
   );
 }
 
-/** The fronts the subject's flashcards have already, compared as the saved ones are (case and spacing ignored). */
-function subjectFronts(db: Database.Database, subjectId: string): string[] {
+/** The faces of the subject's flashcards, the newest first. */
+function subjectCards(db: Database.Database, subjectId: string): Array<{ front: string; back: string }> {
   return db
-    .prepare(`SELECT front FROM cards WHERE subject_id = ? AND removed = 0 ORDER BY created_at DESC`)
-    .pluck()
-    .all(subjectId) as string[];
+    .prepare(`SELECT front, back FROM cards WHERE subject_id = ? AND removed = 0 ORDER BY created_at DESC, rowid DESC`)
+    .all(subjectId) as Array<{ front: string; back: string }>;
 }
 
 /**
  * Flashcards Pyxis proposes for a subject, or one topic of it, from the subject's own material, steered by what the
  * student asked for. Nothing is stored: the student checks them and saves them with `saveProposedCards`. Every card names
- * the passage that states its fact. A front the subject has already is dropped, and `repeats` says how many were.
+ * the passage that states its fact. A front the subject has already is dropped, as is a card whose answer is a formula a
+ * saved card answers with, and `repeats` says how many were.
  */
 export async function proposeSubjectCards(
   db: Database.Database,
@@ -220,7 +223,16 @@ export async function proposeSubjectCards(
   const selection = selectionFor(db, "cards");
   const passages = await passagesFor(db, { ...input, focus }, signal);
   const known = new Map(passages.map((row) => [row.id, row.text]));
-  const existing = subjectFronts(db, input.subjectId);
+  const saved = subjectCards(db, input.subjectId);
+  const existing = saved.map((card) => card.front);
+  const formulas = new Map(
+    saved.flatMap((card) => {
+      const formula = formulaAnswer(card);
+      return formula ? [[formula.key, formula.latex] as const] : [];
+    }),
+  );
+  let length = 0;
+  const avoidFormulas = [...formulas.values()].slice(0, AVOID_MAX).filter((latex) => (length += latex.length) <= FORMULA_CHARS);
   const schema = z
     .object({ cards: z.array(cardOf(z.string())).max(count) })
     .superRefine((value, ctx) => {
@@ -238,7 +250,7 @@ export async function proposeSubjectCards(
     signal,
     schema,
     system: [
-      systemPrompt(TEMPLATE, { contentLanguage: planLanguage(db, input.planId ?? "") }),
+      systemPrompt(TEMPLATE, { contentLanguage: cardsLanguage(db, input.planId, "passages") }),
       interestsLine(db),
     ]
       .filter(Boolean)
@@ -249,6 +261,7 @@ export async function proposeSubjectCards(
       ...(focus ? { focus } : {}),
       count,
       avoid: existing.slice(0, AVOID_MAX),
+      ...(avoidFormulas.length ? { avoidFormulas } : {}),
       passages,
     }),
   });
@@ -258,7 +271,8 @@ export async function proposeSubjectCards(
   const cards: ProposedCard[] = [];
   for (const row of data.cards) {
     const card = faces(row);
-    if (present.has(norm(card.front))) continue;
+    const formula = formulaAnswer(card);
+    if (present.has(norm(card.front)) || (formula && formulas.has(formula.key))) continue;
     cards.push({ ...card, passageId: row.passageId });
   }
   if (!data.cards.length) throw new IpcError("cards-nothing-matched", "flashcards.new.errors.nothingMatched");

@@ -56,6 +56,7 @@ import { setImportsLeft } from "../../lib/importing";
 import { linkPreviewText } from "./linkPreview";
 import { endImport, recordImport, settleFile } from "../lost-imports/store";
 import { MathText } from "../../components/math/MathText";
+import { localizeSection } from "../../lib/sourcePlaces";
 
 /** A found passage's snippet, kept between renders: the page renders at every letter typed in the search. */
 const HitSnippet = memo(function HitSnippet({ text, query }: { text: string; query: string }) {
@@ -1355,7 +1356,7 @@ export function LibraryPanel({
                     onClick={() => openHit(hit)}
                   >
                     <span className="px-library-hit-head">
-                      {hit.sectionPath ? <span className="body-strong">{hit.sectionPath}</span> : null}
+                      {hit.sectionPath ? <span className="body-strong">{localizeSection(hit.sectionPath, t, hit.locator.heading)}</span> : null}
                       <span className={hit.sectionPath ? "small" : "body-strong"}>{titleOf.get(hit.sourceId)}</span>
                     </span>
                     <span className="small">

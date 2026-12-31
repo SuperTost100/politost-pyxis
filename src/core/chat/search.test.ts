@@ -91,6 +91,15 @@ describe("searchChats", () => {
     expect(inside.text.slice(inside.start, inside.end)).toBe("$E_k = \\frac{1}{2}mv^2$");
   });
 
+  it("shows bold and italic words without their marks, and leaves a formula's signs", () => {
+    const { db, chat, message } = setup();
+    chat("a", "x", 1);
+    message("a", "assistant", "La **forza di richiamo** è *lineare*, ~~mai~~ con $a*b*c$ e `**k**`.");
+    const { text, start, end } = searchChats(db, "richiamo")[0]!.snippet!;
+    expect(text).toBe("La forza di richiamo è lineare, mai con $a*b*c$ e `**k**`.");
+    expect(text.slice(start, end)).toBe("richiamo");
+  });
+
   it("puts an ellipsis for a formula of several lines", () => {
     const { db, chat, message } = setup();
     chat("a", "Chat", 1);

@@ -3,7 +3,7 @@ import type Database from "better-sqlite3";
 import { z } from "zod";
 import { uuidv7 } from "../../shared/ids";
 import { generate, type GenerateInput } from "../engine/generate";
-import { planLanguage, systemPrompt, templateVersion } from "../engine/prompts";
+import { cardsLanguage, systemPrompt, templateVersion } from "../engine/prompts";
 import { selectionFor } from "../engine/selection";
 import { cardIssues, cardOf, faces, norm } from "./cardsFromBook";
 import { requireTopic } from "./openLesson";
@@ -229,7 +229,7 @@ export function withSources(db: Database.Database, cards: ProposedCard[]): Propo
 export async function proposeCards(
   db: Database.Database,
   input: {
-    /** The exam the cards may go under, which sets the language they are written in. */
+    /** The exam the cards may go under, which sets the language they are written in; without one the text does. */
     planId?: string;
     topicId?: string;
     text: string;
@@ -261,10 +261,7 @@ export async function proposeCards(
     signal,
     schema,
     system: [
-      systemPrompt(TEMPLATE, {
-        // With no exam, the profile's content language.
-        contentLanguage: planLanguage(db, input.planId ?? ""),
-      }),
+      systemPrompt(TEMPLATE, { contentLanguage: cardsLanguage(db, input.planId, "text") }),
       interestsLine(db),
     ]
       .filter(Boolean)
