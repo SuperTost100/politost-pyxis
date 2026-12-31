@@ -1,3 +1,5 @@
+import { isMapPath } from "./paths";
+
 /**
  * The trail: one record per history entry of the window, beside the browser's own history, so a page's back control can
  * name the place the student came from and return to it. Pure: `history.ts` feeds it the router's navigations and keeps
@@ -72,7 +74,7 @@ export function sectionOf(path: string): Section {
   if (chat) return { chat: chat[1]! };
   if (pathname === "/ask") return "ask";
   if (pathname === "/exams/library") return "library";
-  if (/^\/maps(\/|$)/.test(pathname) || /^\/plans\/[^/]+\/map\//.test(pathname)) return "maps";
+  if (pathname === "/maps" || isMapPath(pathname)) return "maps";
   if (/^\/(exams|plans)(\/|$)/.test(pathname)) return "exams";
   if (pathname === "/flashcards" || pathname.startsWith("/flashcards/") || pathname.startsWith("/cards/")) return "flashcards";
   return null;

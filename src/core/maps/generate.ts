@@ -30,7 +30,7 @@ import {
 import { mergeGraphs } from "./merge";
 import { spokenText } from "../../shared/spoken-math";
 import { isTopicScope, requireScope, type MapScope } from "./scope";
-import { filePassages, subjectPassages } from "./subject-sources";
+import { examPassages, subjectPassages } from "./subject-sources";
 
 type Input = MapScope;
 type Passage = { id: string; text: string; section: string };
@@ -257,17 +257,13 @@ function prepareSubjectMap(db: Database.Database, input: { subjectId: string }, 
   // A request in words reads the passages that name them first (`subjectPassages`).
   return overview(db, input, name, subjectPassages(db, input.subjectId, instruction), contentLanguage(db));
 }
-/** A whole exam's map, read from its study material as a subject's is from its own, in the exam's language. */
+/** A whole exam's map, read from its study material (`examPassages`) as a subject's is from its own, in the exam's language. */
 function prepareExamMap(db: Database.Database, input: { planId: string }, instruction?: string): Params {
   const plan = db.prepare("SELECT title, content_language AS language FROM plans WHERE id = ?").get(input.planId) as {
     title: string;
     language: string | null;
   };
-  const material = db
-    .prepare("SELECT source_id FROM plan_sources WHERE plan_id = ? AND role = 'material'")
-    .pluck()
-    .all(input.planId) as string[];
-  return overview(db, input, plan.title, filePassages(db, material, instruction), contentLanguage(db, plan.language));
+  return overview(db, input, plan.title, examPassages(db, input.planId, instruction), contentLanguage(db, plan.language));
 }
 /** A map built in one call. */
 function overview(db: Database.Database, input: Input, title: string, passages: Passage[], language: string): Params {

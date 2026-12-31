@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
+import { prepareMaps } from "../maps/generate";
 import { listAllMaps } from "../maps/library";
 import { mapScope } from "../maps/scope";
 import { listMaps, openMap, storeMap, type StoredMap } from "../maps/store";
@@ -10,9 +11,10 @@ import { liveOutline } from "../study/parts";
 import { checkBlock, partMarkdown, recapMarkdown } from "../study/test-parts";
 import { parseSmartText, smartQuestions } from "../../shared/smart-text";
 import { planFileSchema, type PlanFile } from "../../shared/plan-file";
-import { previewPlan } from "../../renderer/src/features/plans/importPreview";
+import { importRequest, previewPlan } from "../../renderer/src/features/plans/importPreview";
 import { exportPlan, importPlan, PlanFileError } from "./file";
 import { planMastery } from "./progress";
+import { removePlanSource } from "./views";
 
 type Db = ReturnType<typeof openDatabase>;
 
@@ -290,6 +292,59 @@ describe("a shared exam carries its maps", () => {
     const fresh = imported(file);
     expect(listMaps(fresh.db, { planId: fresh.planId, topicId: fresh.topics[1]! })).toHaveLength(2);
     expect(listMaps(fresh.db, { planId: fresh.planId })).toEqual([]);
+  });
+
+  it("keeps the exam's own map when the student has since removed a file from the exam", () => {
+    const db = workspace();
+    storeMap(db, { planId: "e1" }, map("m1", "Vettori e forze", ["libro-1", "libro-3"]));
+    removePlanSource(db, "e1", "libro");
+    const fresh = imported(copy(db));
+    expect(listMaps(fresh.db, { planId: fresh.planId }).map((one) => one.title)).toEqual(["Vettori e forze"]);
+    const [shown] = listMaps(fresh.db, { planId: fresh.planId });
+    const graph = openMap(fresh.db, { planId: fresh.planId }, 1, shown!.id);
+    expect(textOf(fresh.db, graph.nodes[0]!.sources ?? [])).toEqual(["Il vettore ha un modulo.", "La forza è un vettore."]);
+  });
+
+  it("keeps the exam's map when every topic is set aside, and puts it on an active topic when there is one", () => {
+    const db = workspace();
+    storeMap(db, { planId: "e1" }, map("m1", "Vettori", ["libro-1"]));
+    storeMap(db, { subjectId: "fisica" }, map("m2", "Forze", ["libro-3"]));
+    const at = (file: PlanFile) => (file.maps ?? []).map((row) => [row.topic, row.entries.map((entry) => entry.title).sort()]);
+    // Both cite passages of the second topic, which is set aside: the first one, still active, takes them.
+    db.prepare("UPDATE topics SET archived_at = 2 WHERE id = 't2'").run();
+    expect(at(copy(db))).toEqual([[0, ["Forze", "Vettori"]]]);
+    db.prepare("UPDATE topics SET archived_at = 2 WHERE id = 't1'").run();
+    const file = copy(db);
+    expect(at(file)).toEqual([[1, ["Forze", "Vettori"]]]);
+    const fresh = imported(file);
+    expect(listMaps(fresh.db, { planId: fresh.planId }).map((one) => one.title).sort()).toEqual(["Forze", "Vettori"]);
+    // An exam with no topic at all has nowhere to put them, and the file still carries them.
+    db.prepare("DELETE FROM topics WHERE plan_id = 'e1'").run();
+    const bare = imported(copy(db));
+    expect(listMaps(bare.db, { planId: bare.planId })).toHaveLength(2);
+  });
+
+  it("builds an imported exam's map from the quotes of the originals the student skipped, each passage once", () => {
+    const db = workspace();
+    source(db, "libro2", "Dispense", ["Il campo elettrico."]);
+    db.prepare("INSERT INTO plan_sources(plan_id,source_id) VALUES('e1','libro2')").run();
+    db.prepare("INSERT INTO topic_passages(topic_id,passage_id) VALUES('t1','libro2-1')").run();
+    // A passage two topics are about.
+    db.prepare("INSERT INTO topic_passages(topic_id,passage_id) VALUES('t1','libro-1')").run();
+    const file = copy(db);
+    const sent = (skip: string[]) => {
+      const preview = previewPlan(file, []);
+      const choices = Object.fromEntries(
+        file.sources!.map((entry, index) => [index, skip.includes(entry.title) ? "skip" : "excerpts"] as const),
+      );
+      const fresh = imported(importRequest(file, preview, choices, {}));
+      fresh.db.exec(`INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('default', '{"provider":"claude","model":"m"}', 1)`);
+      return prepareMaps(fresh.db, { planId: fresh.planId }).parts[0]!.passages.map((passage) => passage.text).sort();
+    };
+    const all = ["E un verso.", "Il campo elettrico.", "Il lavoro.", "Il vettore ha un modulo.", "La forza è un vettore."];
+    expect(sent([])).toEqual(all);
+    expect(sent(["Dispense"])).toEqual(all);
+    expect(sent(["Dispense", "Fisica 1"])).toEqual(all);
   });
 
   it("leaves out a subject's map made from anything but this exam's material, and one with no sources when the subject has another exam", () => {

@@ -80,6 +80,30 @@ it("gives each older lesson a key by which an older app finds it, that says noth
   expect(keys.map((key) => key.passageIds).sort()).toEqual([["p0"], ["p0"], ["p1"]]);
 });
 
+it("never passes a lesson that is not the book's text for it, with no AI tool named", async () => {
+  const db = await sender();
+  db.exec("UPDATE items SET engine_provider = NULL, model_id = NULL");
+  // A key from before keys were JSON names no version.
+  const legacy = bodies(db).findIndex((body) => body.includes("Prima stesura"));
+  db.prepare("UPDATE items SET body_json = json_set(body_json, '$.cacheKey', 'legacy') WHERE rowid = ?").run(
+    db.prepare("SELECT rowid FROM items ORDER BY rowid LIMIT 1 OFFSET ?").pluck().get(legacy),
+  );
+  const versions = (keys: string[]) => keys.map((key) => (JSON.parse(key) as { promptVersion: string }).promptVersion.split("|")[0]);
+  const file = JSON.parse(JSON.stringify(exportPlan(db, "plan"))) as PlanFile;
+  const book = (markdown: string) => !markdown.includes("stesura");
+  const expected = file.items!.map((item) => (book((item.body as { markdown: string }).markdown) ? "book-1" : "plan-file"));
+  expect(versions(file.items!.map((item) => (item.body as { cacheKey: string }).cacheKey))).toEqual(expected);
+  expect(versions(bodies(received(file).db).map((body) => (JSON.parse(body) as { cacheKey: string }).cacheKey))).toEqual(expected);
+  // A file an older version wrote carries the sender's own key.
+  const own = bodies(db).map((body) => JSON.parse(body) as { markdown: string; cacheKey: string });
+  for (const item of file.items!) {
+    const body = item.body as { markdown: string; cacheKey: string };
+    const saved = own.find((entry) => entry.markdown === body.markdown)!.cacheKey;
+    if (saved !== "legacy") body.cacheKey = saved;
+  }
+  expect(versions(bodies(received(file).db).map((body) => (JSON.parse(body) as { cacheKey: string }).cacheKey))).toEqual(expected);
+});
+
 it("stores nothing of the sender's key from a file an older version wrote", async () => {
   const db = await sender();
   const keys = bodies(db).map((body) => (JSON.parse(body) as { markdown: string; cacheKey: string }));
