@@ -425,6 +425,10 @@
   .px-ai-about {
     flex-basis: 100%;
   }
+  /* The status stays in the page for screen readers, and an empty one gives its gap back to the button after it. */
+  .px-ai-side > [role="status"]:empty {
+    margin-inline-end: -12px;
+  }
 }
 /* What leaves this computer, a panel as wide as the list and inset like it. */
 .px-onboarding .engine-notice {
@@ -443,20 +447,6 @@
 .px-onboarding .engine-notice > p,
 .px-onboarding .engine-notice-ask > p {
   margin-top: 6px;
-}
-.engine-notice-what {
-  margin: 8px 0 0;
-  padding-left: 20px;
-  display: grid;
-  gap: 3px;
-  color: var(--ink);
-}
-.engine-notice .engine-notice-list {
-  margin-top: 10px;
-  padding: 0;
-  list-style: none;
-  font-weight: 600;
-  color: var(--ink);
 }
 .engine-notice-ask > .px-btn {
   margin-top: 14px;

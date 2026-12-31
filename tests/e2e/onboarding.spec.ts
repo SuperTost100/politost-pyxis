@@ -560,6 +560,17 @@ test("First setup: a signed-out tool offers sign-in first, with none installed n
     for (const name of ["Claude", "ChatGPT", "Gemini"])
       await expect(button(aiRow(page, name), `Collega ${name}`)).toHaveText("Collega");
     await expect(page.getByRole("region", { name: /^Configura / })).toHaveCount(0);
+    // In a narrow window the button goes under its tool's text and starts where the text does.
+    const window = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    await page.setViewportSize({ width: 640, height: 800 });
+    for (const name of ["Claude", "ChatGPT", "Gemini"]) {
+      const text = (await aiRow(page, name).getByRole("heading").boundingBox())!;
+      const connect = (await button(aiRow(page, name), `Collega ${name}`).boundingBox())!;
+      expect(connect.y, name).toBeGreaterThan(text.y + text.height);
+      expect(Math.abs(connect.x - text.x), name).toBeLessThan(1);
+    }
+    await saveShot(page, "onboarding/2-ai-640.png");
+    await page.setViewportSize(window);
     // Continue is off and says why. "Later" is there, as a quiet link and not as the step's main action.
     await expect(primaryButtons(page)).toHaveCount(0);
     await expect(button(page, "Continua")).toBeDisabled();
@@ -573,7 +584,7 @@ test("First setup: a signed-out tool offers sign-in first, with none installed n
       "quando scrive flashcard o chiedi delle tue, quelle che hai già",
       "quando chiedi dei tuoi risultati, i voti dei quiz e lo stato degli argomenti di quell'esame",
       "dopo un quiz o un'altra prova, le risposte scritte da correggere e le domande che hai sbagliato, con le tue risposte, per capire che cosa ripassare",
-      "dal tuo profilo, il livello di studio, l'anno, la scuola, il corso e gli interessi, ma non il nome",
+      "dal tuo profilo possono uscire il livello di studio, l'anno, la scuola, il corso e gli interessi, ma non il nome",
     ]);
     await expect(leaves(page)).not.toContainText(/Anthropic|OpenAI|Google/);
     await expect(button(leaves(page), "Ho capito")).toHaveCount(0);

@@ -3592,7 +3592,6 @@
     "acknowledge": "I understand",
     "notice": {
       "title": "What leaves this computer",
-      "intro": "When you use an AI tool, the text, the retrieved passages and the attachments leave this computer. So do your flashcards, when it writes new ones or you ask about them, and the quiz grades and topic states of an exam, when you ask about your results. Your study level, year, school, course and interests can leave it too, but not your name. After a quiz or any other test, your written answers leave it to be graded, and so do the questions you got wrong with your answers, to work out what to review.",
       "item": "{{name}} sends them to {{vendor}}.",
       "item_vowel": "{{name}} sends them to {{vendor}}.",
       "later": "Not now",
@@ -3604,7 +3603,7 @@
         "flashcards": "when it writes flashcards or you ask about yours, the ones you already have",
         "results": "when you ask about your results, the quiz grades and topic states of that exam",
         "answers": "after a quiz or any other test, your written answers, to grade them, and the questions you got wrong with your answers, to work out what to review",
-        "profile": "from your profile, your study level, year, school, course and interests, but not your name"
+        "profile": "from your profile, your study level, year, school, course and interests can leave it, but not your name"
       },
       "nothingYet": "Right now I send nothing to any model: I ask you to confirm before using the AI.",
       "waits": "Pyxis sends nothing until you confirm.",
