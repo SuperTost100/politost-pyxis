@@ -67,18 +67,25 @@ import { MAP_INSTRUCTION_MAX, mapColors as fills, type MapAddress, type MapOp } 
 import "@xyflow/react/dist/style.css";
 import {
   CANVAS_MIN_ZOOM,
+  COLUMN_INDENT,
   FOLD_OUT,
   LEVELS_LINE,
+  MIN_READ_ZOOM,
   NODE_MIN_HEIGHT,
   NODE_WIDTH,
   REVEAL_MARGIN,
   TOOLS_STRIP,
+  arrange,
   around,
+  besideEachOther,
+  columnLink,
   fitViewport,
   sideLink,
   foldBelow,
+  layForm,
   levelsOf,
   levelsToMeasure,
+  limitsOf,
   openingOf,
   outward,
   parentIds,
@@ -87,7 +94,12 @@ import {
   revealViewport,
   smoothPath,
   startViewport,
+  wholeViewport,
+  type Arrangement,
+  type MapForm,
+  type MapPlacing,
 } from "./mapLayout";
+import { OutOfView } from "./OutOfView";
 import { describeChange } from "./mapChange";
 import { MapNameField, useMapActions } from "./MapActions";
 import { requestName } from "./mapMenu";
@@ -113,6 +125,10 @@ type FlowNode = Node<
      * the fold button sits there, as it sits on the right edge in the tree.
      */
     out?: { x: number; y: number; dx: number; dy: number };
+    /** In a tree turned into a column the branch opens under its node. */
+    column?: boolean;
+    /** How wide the concept may get, where the map's form gives it a limit of its own (see `limitsOf`). */
+    limit?: number;
   },
   "concept"
 >;
@@ -120,13 +136,15 @@ type FlowNode = Node<
 const MOTION_MS = 300;
 /** How long the window's size has to hold still before the map is fitted to it. */
 const RESIZE_REST_MS = 150;
-type FlowEdge = Edge<{ label?: string; active: boolean }, "cross">;
+type FlowEdge = Edge<{ label?: string; active: boolean; clear?: number }, "cross">;
 type RadialFlowEdge = Edge<{ root: string; band: [number, number] }, "radial">;
+type ColumnFlowEdge = Edge<Record<string, never>, "column">;
+type Size = { width: number; height: number };
 function ConceptNode({ id, data }: NodeProps<FlowNode>) {
   const { t } = useTranslation();
-  // The chevron points away from the node to unfold and back at it to fold: right and left in the tree, along the
-  // direction its links leave in the radial layout.
-  const out = data.out ?? { dx: 1, dy: 0 };
+  // The chevron points away from the node to unfold and back at it to fold: right and left in the tree, down and up in a
+  // column, along the direction its links leave in the radial layout.
+  const out = data.out ?? (data.column ? { dx: 0, dy: 1 } : { dx: 1, dy: 0 });
   const [away, back] =
     Math.abs(out.dx) >= Math.abs(out.dy)
       ? out.dx >= 0
@@ -140,13 +158,12 @@ function ConceptNode({ id, data }: NodeProps<FlowNode>) {
     <div
       className={`px-concept-node is-level-${data.level}`}
       style={
-        data.color
-          ? ({
-              "--node-fill": data.color.startsWith("#")
-                ? data.color
-                : `var(--${data.color})`,
-            } as CSSProperties)
-          : undefined
+        {
+          ...(data.color
+            ? { "--node-fill": data.color.startsWith("#") ? data.color : `var(--${data.color})` }
+            : {}),
+          ...(data.limit ? { maxWidth: data.limit } : {}),
+        } as CSSProperties
       }
     >
       <Handle id="in-l" type="target" position={Position.Left} />
@@ -200,7 +217,7 @@ function CrossEdge({
   const [hover, setHover] = useState(false);
   const [path, labelX, labelY] =
     sourcePosition === targetPosition
-      ? sideLink({ x: sourceX, y: sourceY }, { x: targetX, y: targetY })
+      ? sideLink({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }, data?.clear)
       : getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   const lit = hover || Boolean(data?.active);
   return (
@@ -249,6 +266,22 @@ function RadialEdge({ source, target, data, style }: EdgeProps<RadialFlowEdge>) 
     </g>
   );
 }
+// A link of the hierarchy in a tree turned into a column (see `columnLink`), which follows the boxes as the radial one does.
+function ColumnEdge({ source, target, style }: EdgeProps<ColumnFlowEdge>) {
+  const from = useInternalNode<FlowNode>(source);
+  const to = useInternalNode<FlowNode>(target);
+  if (!from || !to) return null;
+  const box = (node: typeof from) => ({
+    ...node.internals.positionAbsolute,
+    width: node.measured.width ?? NODE_WIDTH,
+    height: node.measured.height ?? NODE_MIN_HEIGHT,
+  });
+  return (
+    <g className="px-tree-edge" style={style?.opacity === undefined ? undefined : { opacity: style.opacity }}>
+      <BaseEdge path={columnLink(box(from), box(to))} />
+    </g>
+  );
+}
 const nodeTypes = { concept: ConceptNode };
 /**
  * The line in the canvas's corner. While branches are closed it says how many levels show and offers "Apri tutto"; once
@@ -292,7 +325,10 @@ function sessionOf(): Storage | undefined {
     return undefined;
   }
 }
-const edgeTypes = { cross: CrossEdge, radial: RadialEdge };
+const edgeTypes = { cross: CrossEdge, radial: RadialEdge, column: ColumnEdge };
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const sameSizes = (a: ReadonlyMap<string, Size>, b: ReadonlyMap<string, Size>) =>
+  [...b].every(([id, size]) => a.get(id)?.width === size.width && a.get(id)?.height === size.height);
 
 export function MapPage() {
   const { t } = useTranslation();
@@ -374,12 +410,13 @@ export function MapPage() {
   // from, or back into it, and the others move to their new places. `motion` holds where that node is and the frame.
   // `map` is the map the fold happened on, so switching maps mid-move cuts to the new one.
   const motion = useRef<{ origin?: string; map?: string; frame: number; all?: string }>({ frame: 0 });
-  // The branch that was just unfolded, until the view has been moved to show it.
-  const reveal = useRef<{ id: string; map?: string } | undefined>(undefined);
-  // Real node heights, measured by React Flow, so the layout can leave room for long labels.
-  const [heights, setHeights] = useState<Map<string, number>>(new Map());
-  // Their widths too: the radial layout places boxes by their real size, and a branch grows out of its node's edge.
-  const [widths, setWidths] = useState<Map<string, number>>(new Map());
+  // The real size of every concept, so the layout can leave room for long labels and a branch grows out of its node's edge.
+  const [sizes, setSizes] = useState<ReadonlyMap<string, Size>>(new Map());
+  // Their size where the map's form gives none of them a limit of its own, which the stored places are worked out from.
+  const [plain, setPlain] = useState<ReadonlyMap<string, Size>>(new Map());
+  // The sizes React Flow itself has measured. A form changes the others at once, and React Flow moves the ends of the links
+  // only for a concept whose size it finds changed.
+  const reported = useRef(new Map<string, Size>());
   // The map and layout the nodes were last drawn for, so a change to them can move the map instead of cutting.
   const drawn = useRef<{ map?: string; graph?: unknown; layout?: string; parents: Map<string, string | null> }>({
     parents: new Map(),
@@ -388,24 +425,31 @@ export function MapPage() {
   const [fold, setFold] = useState<{ mapId?: string; ids: Set<string> }>({
     ids: new Set(),
   });
-  // How the map opened, once its concepts are measured: the layout it was worked out for, whether that is the tight one,
-  // and whether the student then opened everything. None of it is stored: the next visit works it out again.
-  const [opening, setOpening] = useState<{ mapId?: string; layout?: string; tight: boolean; whole?: boolean }>({
-    tight: false,
+  // How the map opened, once its concepts are measured: the layout it was worked out for, the form it is drawn in, and
+  // whether the student then opened everything. None of it is stored: the next visit works it out again.
+  const [opening, setOpening] = useState<{ mapId?: string; layout?: string; form: MapForm; whole?: boolean }>({
+    form: { tight: false },
   });
   // The map whose opening view is on screen. Until then its concepts are drawn out of sight, to be measured.
   const [shownMap, setShownMap] = useState<string>();
   // The student has folded or opened a branch, so a change of layout keeps what they chose.
   const foldedByHand = useRef(false);
-  // The view "Apri tutto" and its way back move to, once every concept they show is measured.
-  const moveTo = useRef<"whole" | "start" | undefined>(undefined);
+  // The view to move to once every concept that shows is on the page: the whole map for "Apri tutto", the opening view for
+  // its way back and for a window that changed size, and for a branch that was just unfolded (`branch`) the view that
+  // shows it.
+  const moveTo = useRef<"whole" | "start" | { branch: string } | undefined>(undefined);
   const viewed = useRef("");
   // The concepts of the whole map as last fitted to the window.
   const wholeView = useRef<string | undefined>(undefined);
+  // The map as it was when a new window size last opened it again.
+  const refitted = useRef<unknown>(undefined);
   // Where the page itself last put the view, and until when it moves there. A student who has moved it since is left there.
   const placedView = useRef<{ x: number; y: number; zoom: number; until: number } | undefined>(undefined);
+  // The view the map last came to rest in, or is moving to.
+  const [rest, setRest] = useState<Viewport>();
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
+  const fitButton = useRef<HTMLSpanElement>(null);
   const moves = useRef<Promise<unknown>>(Promise.resolve());
   const listKey = ["maps", scopeKey];
   const list = useQuery({
@@ -618,7 +662,7 @@ export function MapPage() {
     if (!covered) return;
     setReady(undefined);
     setFold({ ids: new Set() });
-    setOpening({ tight: false });
+    setOpening({ form: { tight: false } });
     setShownMap(undefined);
     viewed.current = "";
     moveTo.current = undefined;
@@ -693,7 +737,12 @@ export function MapPage() {
   }, [building]);
   const radial = graph?.layout === "radial";
   const opened = opening.mapId === activeId && opening.layout === (graph?.layout ?? "tree");
-  const tight = opening.mapId === activeId && opening.tight;
+  const form = useMemo<MapForm>(
+    () => (opening.mapId === activeId ? opening.form : { tight: false }),
+    [opening, activeId],
+  );
+  const { tight } = form;
+  const column = !radial && Boolean(form.column);
   const folded = useMemo(
     () => (fold.mapId === activeId ? fold.ids : foldBelow(graph?.nodes ?? [], 1)),
     [fold, activeId, graph],
@@ -705,26 +754,68 @@ export function MapPage() {
       motion.current.origin = id;
       motion.current.map = activeId;
       foldedByHand.current = true;
+      refitted.current = undefined;
       setOpening((now) => (now.whole ? { ...now, whole: false } : now));
       const ids = new Set(foldedRef.current);
-      if (ids.delete(id)) reveal.current = { id, map: activeId };
-      else ids.add(id);
+      moveTo.current = ids.delete(id) ? { branch: id } : undefined;
+      if (!moveTo.current) ids.add(id);
       setFold({ mapId: activeId, ids });
     },
     [activeId],
   );
-  const sizes = useMemo(
-    () => new Map([...heights].map(([id, height]) => [id, { width: widths.get(id) ?? NODE_WIDTH, height }])),
-    [heights, widths],
-  );
+  /** The links outside the hierarchy. */
+  const links = useMemo(() => {
+    const parent = new Map((graph?.nodes ?? []).map((node) => [node.id, node.parent]));
+    return (graph?.edges ?? []).filter((edge) => parent.get(edge.to) !== edge.from && parent.get(edge.from) !== edge.to);
+  }, [graph]);
+  const limits = useMemo(() => limitsOf(graph?.nodes ?? [], radial ? { tight } : form), [graph, form, radial, tight]);
   // Where every concept that shows is drawn, and how many the folded ones hide. The radial layout also says where each
   // node's links leave it and where they turn.
   const placing = useMemo(
-    () => placeMap(graph?.nodes ?? [], folded, sizes, { radial, tight }),
-    [graph, folded, sizes, radial, tight],
+    () => placeMap(graph?.nodes ?? [], folded, sizes, { ...form, radial, links, plain }),
+    [graph, folded, sizes, plain, radial, form, links],
   );
   const { plan, spots } = placing;
   const levels = useMemo(() => levelsOf(graph?.nodes ?? [], folded), [graph, folded]);
+  /** The concepts on the page, each with the box whose width a form limits. */
+  function drawnConcepts() {
+    return new Map(
+      [...(canvas.current?.querySelectorAll<HTMLElement>(".react-flow__node") ?? [])].flatMap((node) => {
+        const pill = node.querySelector<HTMLElement>(".px-concept-node");
+        return pill ? [[node.dataset.id!, { node, pill }] as const] : [];
+      }),
+    );
+  }
+  /**
+   * The size every concept would have in a form, read off the page at once: the forms are tried on the real labels, with
+   * their formulas and fonts, and put back before anything is painted. A concept that is not on the page keeps the plain
+   * size it was last measured with.
+   */
+  function measurer() {
+    const concepts = drawnConcepts();
+    const read = (limitOf: ReadonlyMap<string, number>, ids: string[]) => {
+      const tried = ids.flatMap((id) => {
+        const concept = concepts.get(id);
+        return concept ? [{ id, ...concept, before: concept.pill.style.maxWidth }] : [];
+      });
+      for (const { id, pill } of tried) pill.style.maxWidth = limitOf.has(id) ? `${limitOf.get(id)}px` : "";
+      const found = tried.map(({ id, node }) => [id, { width: node.offsetWidth, height: node.offsetHeight }] as const);
+      for (const { pill, before } of tried) pill.style.maxWidth = before;
+      return found;
+    };
+    let base: ReadonlyMap<string, Size> | undefined;
+    return (asked: MapForm): ReadonlyMap<string, Size> => {
+      base ??= new Map([...plain, ...read(new Map(), [...concepts.keys()])]);
+      const limitOf = limitsOf(graph?.nodes ?? [], asked);
+      return limitOf.size ? new Map([...base, ...read(limitOf, [...limitOf.keys()])]) : base;
+    };
+  }
+  /** Draws the map in this form from the next frame on. */
+  function takeForm(next: Pick<Arrangement<unknown>, "form" | "sizes">, base: ReadonlyMap<string, Size>) {
+    setSizes((now) => (sameSizes(now, next.sizes) ? now : new Map([...now, ...next.sizes])));
+    setPlain((now) => (sameSizes(now, base) ? now : new Map([...now, ...base])));
+    setOpening((now) => (JSON.stringify(now.form) === JSON.stringify(next.form) ? now : { ...now, form: next.form }));
+  }
   // Works out how the map opens, before it is seen. The levels that could fit are drawn out of sight first; once they are
   // measured, the deepest ones close until the rest fits at a readable size. A change between the tree and the radial
   // layout works it out again from the sizes known by then, unless the student chose what is open.
@@ -741,14 +832,15 @@ export function MapPage() {
       foldedByHand.current = false;
     }
     // Another map is opened whole by its own "Apri tutto" only, not by the one of the map before it.
+    // The view that then opens works out the form for what is open.
     if (opening.mapId === activeId && (foldedByHand.current || opening.whole)) {
       setOpening({ ...opening, layout });
       return;
     }
-    const next = openingOf(graph.nodes, sizes, size, radial);
-    setFold({ mapId: activeId, ids: next.collapsed });
-    setOpening({ mapId: activeId, layout, tight: next.tight });
-  }, [opened, opening, graph, ready, activeId, fold, spots, sizes, radial]);
+    const { collapsed, ...form } = openingOf(graph.nodes, plain, size, radial, { links, measure: measurer() });
+    setFold({ mapId: activeId, ids: collapsed });
+    setOpening({ mapId: activeId, layout, form });
+  }, [opened, opening, graph, ready, activeId, fold, spots, sizes, plain, links, radial]);
   const parents = useMemo(() => parentIds(graph?.nodes ?? []), [graph]);
   const rank = useMemo(() => {
     const byId = new Map((graph?.nodes ?? []).map((n) => [n.id, n]));
@@ -761,7 +853,7 @@ export function MapPage() {
   useEffect(() => {
     const target: FlowNode[] =
       spots.map(({ node: n, at }) => {
-        const height = heights.get(n.id);
+        const measured = reported.current.get(n.id);
         return {
           id: n.id,
           type: "concept",
@@ -769,7 +861,7 @@ export function MapPage() {
           selected: selected === n.id,
           ariaLabel: spokenText(n.label, true),
           ariaRole: "group",
-          ...(height ? { measured: { width: widths.get(n.id) ?? NODE_WIDTH, height } } : {}),
+          ...(measured ? { measured } : {}),
           data: {
             label: n.label,
             level: rank.get(n.id) ?? 2,
@@ -777,6 +869,8 @@ export function MapPage() {
             hidden: placing.hidden.get(n.id) ?? 0,
             hasChildren: parents.has(n.id),
             toggle,
+            column,
+            limit: limits.get(n.id),
             ...(plan && n.parent !== null ? {
                   out: outward(plan.polar.get(n.id)?.angle ?? 0, sizes.get(n.id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT }),
                 } : {}),
@@ -810,16 +904,13 @@ export function MapPage() {
     )
       motion.current.all = activeId;
     const all = !origin && motion.current.all === activeId;
-    if ((!origin && !all) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if ((!origin && !all) || reducedMotion()) {
       motion.current.origin = undefined;
       motion.current.all = undefined;
       setNodes(target);
       return;
     }
-    const sizeOf = (id: string) => ({
-      width: widths.get(id) ?? NODE_WIDTH,
-      height: heights.get(id) ?? NODE_MIN_HEIGHT,
-    });
+    const sizeOf = (id: string) => sizes.get(id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT };
     // Where a node of `id`'s size sits centred on `node`.
     const centredOn = (at: { x: number; y: number }, on: string, id: string) => ({
       x: at.x + (sizeOf(on).width - sizeOf(id).width) / 2,
@@ -893,15 +984,15 @@ export function MapPage() {
     // ones slide into it and fade out. When the map redraws mid-move because a new node got measured, each node carries
     // on from where it is, so one already on its way out keeps going instead of vanishing.
     const originEnd = target.find((node) => node.id === originId)?.position ?? origin.position;
-    const originWidth = widths.get(origin.id) ?? NODE_WIDTH;
-    const originHeight = heights.get(origin.id) ?? NODE_MIN_HEIGHT;
+    const { width: originWidth, height: originHeight } = sizeOf(origin.id);
     // In the radial layout a branch grows out of its node's middle, since its children lie all round the node's far side.
+    // In a column it grows out of the node a step in from its left edge, where its children stand under it.
     const tucked = (at: { x: number; y: number }, id: string) =>
       radial
         ? centredOn(at, origin.id, id)
         : {
-            x: at.x + originWidth,
-            y: at.y + (originHeight - (heights.get(id) ?? originHeight)) / 2,
+            x: at.x + (column ? COLUMN_INDENT : originWidth),
+            y: at.y + (originHeight - (sizes.get(id)?.height ?? originHeight)) / 2,
           };
     const ids = new Set(target.map((node) => node.id));
     const leaving = nodesRef.current.filter((node) => !ids.has(node.id));
@@ -974,45 +1065,33 @@ export function MapPage() {
       cancelAnimationFrame(motion.current.frame);
       canvas.current?.removeAttribute("data-moving");
     };
-  }, [spots, placing, heights, widths, sizes, plan, graph, radial, selected, folded, parents, rank, toggle, activeId]);
+  }, [spots, placing, sizes, plan, graph, radial, column, limits, selected, folded, parents, rank, toggle, activeId]);
   /** Moves the view as little as it takes to show these concepts with their fold buttons, or as much of them as fits
    * round `parent`, clear of the levels line above them and the canvas's tools under them. */
-  function bringIntoView(ids: ReadonlySet<string>, parent: (typeof spots)[number]) {
+  function bringIntoView(
+    ids: ReadonlySet<string>,
+    parent: (typeof spots)[number],
+    { placing: placed, sizes: drawnAt }: { placing: typeof placing; sizes: ReadonlyMap<string, Size> } = { placing, sizes },
+  ) {
     const instance = flow.current;
     const size = canvas.current?.getBoundingClientRect();
     if (!instance || !size) return;
     const top = LEVELS_LINE - REVEAL_MARGIN;
     const now = instance.getViewport();
     const next = revealViewport(
-      around(placing.boxesOf(ids)),
-      parent.at.y + (heights.get(parent.node.id) ?? NODE_MIN_HEIGHT) / 2,
+      around(placed.boxesOf(ids)),
+      parent.at.y + (drawnAt.get(parent.node.id)?.height ?? NODE_MIN_HEIGHT) / 2,
       { ...now, y: now.y - top },
       { width: size.width, height: size.height - top - (TOOLS_STRIP - REVEAL_MARGIN) },
     );
-    if (next)
-      void instance.setViewport({ ...next, y: next.y + top }, {
-        duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : MOTION_MS,
-      });
+    if (next) slideTo({ ...next, y: next.y + top });
   }
-  // After an unfold, the view moves so the branch and its parent are on screen, once the new concepts are measured.
-  useEffect(() => {
-    const asked = reveal.current;
-    if (!asked || asked.map !== activeId || !flow.current || !canvas.current) return;
-    const inside = new Set([asked.id]);
-    const members = spots.filter(({ node }) => {
-      if (node.id !== asked.id && !(node.parent && inside.has(node.parent))) return false;
-      inside.add(node.id);
-      return true;
-    });
-    if (members.length < 2 || members.some(({ node }) => !heights.has(node.id))) return;
-    reveal.current = undefined;
-    bringIntoView(new Set(members.map(({ node }) => node.id)), members.find(({ node }) => node.id === asked.id)!);
-  }, [spots, placing, heights, activeId]);
   useEffect(() => {
     setSelected(undefined);
     setPaletteOpen(false);
-    setHeights(new Map());
-    setWidths(new Map());
+    setSizes(new Map());
+    setPlain(new Map());
+    reported.current = new Map();
     // "Apri tutto" pressed on the map before, and not carried out yet, was for that one.
     moveTo.current = undefined;
   }, [activeId]);
@@ -1026,7 +1105,7 @@ export function MapPage() {
     );
     const byId = new Map((graph?.nodes ?? []).map((n) => [n.id, n]));
     const rootId = graph?.nodes.find((n) => n.parent === null)?.id;
-    const result: Array<BuiltInEdge | FlowEdge | RadialFlowEdge> = [];
+    const result: Array<BuiltInEdge | FlowEdge | RadialFlowEdge | ColumnFlowEdge> = [];
     for (const e of graph?.edges ?? []) {
       let source = e.from;
       let target = e.to;
@@ -1044,14 +1123,15 @@ export function MapPage() {
       const forward = to >= from;
       // Two concepts of one column have no free side between them: from the right of one to the left of the other, the
       // line would run behind the boxes. It leaves and arrives on the right instead, round the ones in between.
-      const beside = !tree && !radial && Math.abs(to - from) < NODE_MIN_HEIGHT;
+      // In a column all of them stand one under the other.
+      const beside = !tree && !radial && (column || besideEachOther(from, to));
       const opacity = Math.min(faded.get(source) ?? 1, faded.get(target) ?? 1);
       const base = {
         id: JSON.stringify([e.from, e.to]),
         source,
         target,
         ...(opacity < 1 ? { style: { opacity } } : {}),
-        sourceHandle: forward ? "out-r" : "out-l",
+        sourceHandle: forward || beside ? "out-r" : "out-l",
         targetHandle: forward && !beside ? "in-l" : "in-r",
         focusable: false,
       };
@@ -1062,6 +1142,8 @@ export function MapPage() {
               type: "radial",
               data: { root: rootId, band: plan?.bands.get(source) ?? [0.35, 0.65] },
             }
+          : tree && column
+            ? { ...base, type: "column", data: {} }
           : tree
             ? {
                 ...base,
@@ -1075,23 +1157,23 @@ export function MapPage() {
             : {
                 ...base,
                 type: "cross",
-                data: { label: e.label, active },
+                data: { label: e.label, active, clear: placing.clearOf(source, target) },
               },
       );
     }
     return result;
-  }, [graph, nodes, selected, radial, plan, tight]);
+  }, [graph, nodes, selected, radial, column, placing, plan, tight]);
   const levelsLine = placing.hidden.size > 0 || Boolean(opening.whole);
-  function startView(duration = 0) {
-    const size = canvas.current?.getBoundingClientRect();
-    const root = spots.find(({ node }) => node.parent === null);
-    if (!size || !root) return;
-    const box = { ...root.at, ...(sizes.get(root.node.id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT }) };
-    moveView(startViewport(placing.boxes, box, size, levelsLine), duration);
-  }
-  function moveView(view: { x: number; y: number; zoom: number }, duration: number) {
+  /** Moves the view to where the page wants it (see `viewUntouched`). */
+  function moveView(view: Viewport, duration: number) {
     placedView.current = { ...view, until: performance.now() + duration };
+    setRest(view);
     void flow.current?.setViewport(view, { duration });
+  }
+  /** Moves the view for the student, who is then left there. */
+  function slideTo(view: Viewport) {
+    setRest(view);
+    void flow.current?.setViewport(view, { duration: reducedMotion() ? 0 : MOTION_MS });
   }
   /** Whether the view is still where the page put it, or on its way there. */
   function viewUntouched() {
@@ -1105,10 +1187,10 @@ export function MapPage() {
   }
   const shownConcepts = spots.map(({ node }) => node.id).join("\n");
   // "Adatta la mappa": the whole map in the window, however small that makes it (see `fitViewport`).
-  function fitMap(duration = 0) {
+  function fitMap(duration = 0, placed: MapPlacing<unknown> = placing) {
     const size = canvas.current?.getBoundingClientRect();
     if (!size || !spots.length) return;
-    const view = fitViewport(placing.boxes, size, levelsLine);
+    const view = fitViewport(placed.boxes, size, levelsLine);
     wholeView.current = shownConcepts;
     moveView(view, duration);
   }
@@ -1119,38 +1201,82 @@ export function MapPage() {
     motion.current.all = activeId;
     foldedByHand.current = false;
     moveTo.current = whole ? "whole" : "start";
-    const next = whole ? { collapsed: new Set<string>(), tight } : openingOf(graph.nodes, sizes, size, radial);
-    setFold({ mapId: activeId, ids: next.collapsed });
-    setOpening({ mapId: activeId, layout: graph.layout ?? "tree", tight: next.tight, whole });
+    // The form follows once the concepts it shows are on the page.
+    const collapsed = whole ? new Set<string>() : openingOf(graph.nodes, measurer()({ tight }), size, radial, { links }).collapsed;
+    setFold({ mapId: activeId, ids: collapsed });
+    setOpening((now) => ({ ...now, whole }));
   }
-  // The opening view (see `openingOf` and `startViewport`), which also shows the map for the first time. A switch between
-  // the tree and the radial layout moves the view there with the nodes, and so do "Apri tutto" and its way back.
+  // The opening view (see `arrange` and `startViewport`), which also shows the map for the first time. A switch between
+  // the tree and the radial layout moves the view there with the nodes, and so do "Apri tutto" and its way back. After an
+  // unfold the map keeps its form while all of it still reads, or takes another in which it does, and the view shows all
+  // of it; a map too big for that moves only as far as shows the branch and its parent. Every form is worked out on the
+  // concepts as they are drawn, so all of this waits until those that show are on the page.
   useEffect(() => {
     const key = `${activeId}:${graph?.layout}`;
-    if (ready !== activeId || !opened || !spots.length) return;
-    if (viewed.current === key && !moveTo.current) return;
-    if (spots.some(({ node }) => !heights.has(node.id))) return;
+    if (ready !== activeId || !graph || !opened || !spots.length || !flow.current) return;
+    const asked = moveTo.current ?? (viewed.current === key ? undefined : opening.whole ? "whole" : "start");
+    if (!asked || spots.some(({ node }) => !sizes.has(node.id))) return;
+    const size = canvas.current?.getBoundingClientRect();
+    if (!size) return;
+    const concepts = drawnConcepts();
+    if (spots.some(({ node }) => !concepts.has(node.id))) return;
     const again = viewed.current.startsWith(`${activeId}:`);
-    const duration = again && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? MOTION_MS : 0;
-    if (moveTo.current === "whole" || opening.whole) fitMap(duration);
-    else startView(duration);
+    const duration = again && !reducedMotion() ? MOTION_MS : 0;
     viewed.current = key;
     moveTo.current = undefined;
+    const options = { radial, links };
+    const measure = measurer();
+    const base = measure({ tight: false });
+    if (typeof asked === "object") {
+      let next = layForm(graph.nodes, folded, measure, size, form, options);
+      if (next.fit < MIN_READ_ZOOM) {
+        const other = arrange(graph.nodes, folded, measure, size, options);
+        if (other.fit >= MIN_READ_ZOOM) next = other;
+      }
+      takeForm(next, base);
+      if (next.fit >= MIN_READ_ZOOM) {
+        const view = wholeViewport(next.placing.boxes, flow.current.getViewport(), size, next.placing.hidden.size > 0);
+        if (view) moveView(view, duration);
+        return;
+      }
+      const inside = new Set([asked.branch]);
+      for (const { node } of next.placing.spots) if (node.parent && inside.has(node.parent)) inside.add(node.id);
+      const parent = next.placing.spots.find(({ node }) => node.id === asked.branch);
+      if (parent) bringIntoView(inside, parent, next);
+      return;
+    }
+    // The whole map is drawn as the tight layout has it: made wider or turned, it would only be smaller.
+    const next =
+      asked === "whole"
+        ? layForm(graph.nodes, folded, measure, size, { tight: true }, options)
+        : arrange(graph.nodes, folded, measure, size, options);
+    takeForm(next, base);
+    if (asked === "whole") fitMap(duration, next.placing);
+    else {
+      const root = next.placing.spots.find(({ node }) => node.parent === null)!;
+      const box = { ...root.at, ...next.sizes.get(root.node.id)! };
+      moveView(startViewport(next.placing.boxes, box, size, next.placing.hidden.size > 0, !radial), duration);
+    }
     setShownMap(activeId);
-  }, [ready, opened, opening, spots, heights, activeId, graph?.layout]);
+  }, [ready, opened, opening, spots, nodes, sizes, activeId, graph?.layout]);
   // An edit that adds or takes away concepts while the whole map is on screen keeps the whole map on screen. A student
   // who has moved the view or folded a branch since is left where they are.
   useEffect(() => {
     if (shownMap !== activeId || !opening.whole || foldedByHand.current || !wholeView.current) return;
-    if (wholeView.current === shownConcepts || spots.some(({ node }) => !heights.has(node.id)) || !viewUntouched()) return;
-    fitMap(window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : MOTION_MS);
-  }, [shownConcepts, spots, placing, heights, opening, shownMap, activeId]);
+    if (wholeView.current === shownConcepts || spots.some(({ node }) => !sizes.has(node.id)) || !viewUntouched()) return;
+    fitMap(reducedMotion() ? 0 : MOTION_MS);
+  }, [shownConcepts, spots, placing, sizes, opening, shownMap, activeId]);
   // A window that changes size opens the map again at that size, once it settles: whole if the student had opened it whole,
-  // or else with the levels that now fit. One who has moved the view or folded a branch is left where they are.
+  // or else with the levels that now fit. A student who has opened or closed branches keeps those, in the form that suits
+  // the new size, and one who has moved the view is left where they are.
   const refit = useRef(() => {});
-  const refitted = useRef<typeof graph>(undefined);
   refit.current = () => {
-    if (shownMap !== activeId || foldedByHand.current || !viewUntouched()) return;
+    if (shownMap !== activeId || !viewUntouched()) return;
+    if (foldedByHand.current) {
+      moveTo.current = "start";
+      setOpening((now) => ({ ...now }));
+      return;
+    }
     refitted.current = graph;
     if (opening.whole) fitMap();
     else showAll(false);
@@ -1202,32 +1328,25 @@ export function MapPage() {
       invoke("maps.patch", { ...address, mapId: activeId, ops }),
     );
   }
+  const measurerRef = useRef(measurer);
+  measurerRef.current = measurer;
   const placingRef = useRef(placing);
   placingRef.current = placing;
   const changes = useCallback(
     (changeset: NodeChangeset<FlowNode>) => {
       setNodes((current) => changeset.applyTo(current));
       const changes = changeset.toArray();
-      const wide = changes.flatMap((change) =>
-        change.type === "dimensions" && change.dimensions
-          ? [[change.id, Math.ceil(change.dimensions.width)] as const]
-          : [],
-      );
-      if (wide.length)
-        setWidths((current) =>
-          wide.every(([id, width]) => current.get(id) === width) ? current : new Map([...current, ...wide]),
-        );
       const measured = changes.flatMap((change) =>
-        change.type === "dimensions" && change.dimensions
-          ? [[change.id, Math.ceil(change.dimensions.height)] as const]
-          : [],
+        change.type === "dimensions" && change.dimensions ? [[change.id, change.dimensions] as const] : [],
       );
-      if (measured.length)
-        setHeights((current) => {
-          if (measured.every(([id, height]) => current.get(id) === height))
-            return current;
-          return new Map([...current, ...measured]);
-        });
+      if (measured.length) {
+        for (const [id, size] of measured) reported.current.set(id, size);
+        const merge = (found: ReadonlyArray<readonly [string, Size]>) => (now: ReadonlyMap<string, Size>) =>
+          sameSizes(now, new Map(found)) ? now : new Map([...now, ...found]);
+        setSizes(merge(measured));
+        const base = measurerRef.current()({ tight: false });
+        setPlain(merge(measured.map(([id, size]) => [id, base.get(id) ?? size] as const)));
+      }
       for (const change of changes) {
         if (
           change.type !== "position" ||
@@ -1572,7 +1691,7 @@ export function MapPage() {
   // A right-click on the empty canvas opens the same menu at the pointer.
   const canvasMenu = useItemMenu({ menu: actions.menu, region: t("map.more"), disabled: !graph || fresh });
   // A concept keeps what a right-click or the menu key did on it, and the tools on the canvas keep theirs.
-  const onCanvas = (target: EventTarget) => !(target instanceof Element && target.closest(".react-flow__node, .px-map-strip, .px-map-levels"));
+  const onCanvas = (target: EventTarget) => !(target instanceof Element && target.closest(".react-flow__node, .px-map-strip, .px-map-levels, .px-map-chip"));
   const canvasBind: typeof canvasMenu.bind = {
     onPointerDown: canvasMenu.bind.onPointerDown,
     onContextMenu: (event) => {
@@ -1897,6 +2016,7 @@ export function MapPage() {
                   setReady(activeId);
                 }}
                 onNodesChange={changes}
+                onMoveEnd={(_, view) => setRest(view)}
                 // The page does this itself (`onFocusCapture`): React Flow moves only to a concept that is wholly outside
                 // the canvas, not to one cut at its edge or under the levels line.
                 autoPanOnNodeFocus={false}
@@ -1965,6 +2085,14 @@ export function MapPage() {
                     onBack={() => showAll(false)}
                   />
                 ) : null}
+                <OutOfView
+                  placing={placing}
+                  line={levelsLine}
+                  rest={rest}
+                  onMove={slideTo}
+                  // The keyboard goes on from the tool that shows the whole map.
+                  onLast={() => fitButton.current?.querySelector("button")?.focus({ preventScroll: true })}
+                />
               </ReactFlow>
               {/* The tools that act on the whole canvas sit on it, at its bottom-right corner. */}
               <div className="px-map-strip" role="toolbar" aria-label={t("map.tools")}>
@@ -1985,7 +2113,9 @@ export function MapPage() {
                 <IconButton icon="undo-2" size="sm" variant="ghost" label={t("map.undo")} disabled={disabled || !graph.undo} onClick={undo} />
                 <IconButton icon="redo-2" size="sm" variant="ghost" label={t("map.redo")} disabled={disabled || !graph.redo} onClick={redo} />
                 <span className="px-map-strip-sep" aria-hidden />
-                <IconButton icon="scan" size="sm" variant="ghost" label={t("map.fit")} onClick={() => fitMap()} />
+                <span ref={fitButton} className="px-map-strip-fit">
+                  <IconButton icon="scan" size="sm" variant="ghost" label={t("map.fit")} onClick={() => fitMap()} />
+                </span>
               </div>
               {canvasMenu.popup}
             </div>

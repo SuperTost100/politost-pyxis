@@ -1408,6 +1408,14 @@
     "concepts_one": "{{count}} concetto",
     "concepts_other": "{{count}} concetti",
     "conceptsAt": "{{concepts}}, zoom {{zoom}}%",
+    "outOfView": {
+      "more_one": "Un altro concetto",
+      "more_other": "Altri {{count}} concetti",
+      "up": "{{concepts}} sopra",
+      "down": "{{concepts}} sotto",
+      "left": "{{concepts}} a sinistra",
+      "right": "{{concepts}} a destra"
+    },
     "openAll": "Apri tutto",
     "readable": "Torna alla vista leggibile",
     "export": "Esporta",

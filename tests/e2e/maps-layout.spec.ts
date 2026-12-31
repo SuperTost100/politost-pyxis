@@ -954,6 +954,285 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
   }
 });
 
+/** Concepts whose names are as long as a real map's: a root with seven main branches, or twelve, of three concepts each. */
+const mechanics = [
+  ["Grandezze fisiche, unità di misura, cifre e propagazione delle incertezze", "Sistema internazionale e analisi dimensionale", "Cifre significative e arrotondamento", "Errore assoluto, relativo e propagazione"],
+  ["Cinematica del punto materiale: moto rettilineo, parabolico e circolare", "Moto uniformemente accelerato e caduta libera", "Moto parabolico: gittata e tempo di volo", "Moto circolare: velocità angolare e accelerazione centripeta"],
+  ["Le tre leggi di Newton, i sistemi di riferimento e le forze apparenti", "Principio d'inerzia e riferimenti inerziali", "Seconda legge e diagramma di corpo libero", "Forza centrifuga e forza di Coriolis"],
+  ["Forze di attrito, tensione dei fili e piano inclinato", "Attrito statico e dinamico", "Tensione e carrucola ideale", "Scomposizione del peso sul piano inclinato"],
+  ["Lavoro, energia cinetica, forze conservative e conservazione dell'energia", "Teorema dell'energia cinetica", "Energia potenziale gravitazionale ed elastica", "Lavoro dell'attrito ed energia dissipata"],
+  ["Quantità di moto, impulso, urti elastici e anelastici in una dimensione", "Teorema dell'impulso", "Urto elastico: velocità finali", "Urto completamente anelastico e pendolo balistico"],
+  ["Momento angolare, momento d'inerzia e dinamica dei corpi rigidi", "Momento di una forza ed equilibrio", "Teorema di Huygens-Steiner", "Rotolamento senza strisciamento"],
+  ["Oscillazioni armoniche, pendolo semplice e risonanza di un sistema forzato", "Massa e molla: periodo e pulsazione", "Oscillazioni smorzate", "Curva di risonanza"],
+  ["Gravitazione universale, leggi di Keplero e velocità di fuga da un pianeta", "Campo ed energia gravitazionale", "Orbite circolari e terza legge", "Satellite geostazionario"],
+  ["Centro di massa, sistemi di punti materiali e teoremi di König", "Moto del centro di massa", "Forze interne e forze esterne", "Energia cinetica di un sistema"],
+  ["Statica dei fluidi: pressione, legge di Stevino e spinta di Archimede", "Principio di Pascal e torchio idraulico", "Barometro di Torricelli", "Condizione di galleggiamento"],
+  ["Dinamica dei fluidi ideali: portata, teorema di Bernoulli e tubo di Venturi", "Equazione di continuità", "Teorema di Torricelli", "Viscosità e regime laminare"],
+] as const;
+const mechanicsMap = (branches: number) => ({
+  title: "Meccanica classica",
+  nodes: [
+    { id: "root", parent: null as string | null, label: "Meccanica classica: dal punto materiale al corpo rigido" },
+    ...mechanics.slice(0, branches).flatMap(([label, ...under], i) => [
+      { id: `b${i}`, parent: "root", label },
+      ...under.map((label, j) => ({ id: `b${i}c${j}`, parent: `b${i}`, label })),
+    ]),
+  ],
+  links: [
+    { from: "b0", to: "b6", label: "si misura con" },
+    { from: "b3c0", to: "b4c2", label: "dissipa" },
+  ],
+});
+
+test("MAP-15 a first level that does not fit gets wider, or becomes a column, and chips count what is still out of view", async () => {
+  test.setTimeout(240_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-map-forms-"));
+  let db: DatabaseSync | undefined;
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
+    // The third is one the student arranged: a concept dragged to the left of the first level, under the root.
+    const [seven, twelve] = [mechanicsMap(7), mechanicsMap(12)];
+    const arranged = storedGraph(seven);
+    arranged.nodes = arranged.nodes.map((node) => (node.id === "b6" ? { ...node, x: 0, y: 420, pinned: true } : node));
+    const graphs = {
+      seven: storedGraph(seven),
+      twelve: storedGraph(twelve),
+      arranged,
+      radial: storedGraph(seven, "radial"),
+      drop: storedGraph(seven),
+    };
+    db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    seedSubjects(db, [{ id: "phys", name: "Fisica" }]);
+    db.prepare("INSERT INTO maps(id,subject_id,graph_json,grounding,created_at) VALUES('row-phys','phys',?,'sources',1)").run(
+      JSON.stringify({
+        version: 1,
+        maps: Object.entries(graphs).map(([id, graph]) => ({ id, title: seven.title, passageIds: [], grounding: "sources", graph })),
+      }),
+    );
+    const stored = () => (db!.prepare("SELECT graph_json FROM maps WHERE id = 'row-phys'").get() as { graph_json: string }).graph_json;
+    const saved = stored();
+    const open = async (id: string) => {
+      await page.evaluate((id) => {
+        location.hash = `/maps/phys?from=maps&map=${id}`;
+      }, id);
+      await page.reload();
+      await expect(page.locator(".react-flow__node").first()).toBeVisible();
+      await mapAtRest(page);
+    };
+    const fold = (id: string) => page.locator(`.react-flow__node[data-id="${id}"] .px-concept-fold`);
+    const chip = (side: string) => page.locator(`.px-map-chip.is-${side}`);
+    const chips = page.locator(".px-map-chip");
+    const box = async (id: string) => (await conceptBoxes(page)).find((box) => box.id === id)!;
+    /** The free part of the canvas, between the levels line and the tools, and the concepts not whole inside it. */
+    const cutConcepts = async () => {
+      const canvas = (await page.locator(".px-map-canvas").boundingBox())!;
+      return (await conceptBoxes(page))
+        .filter((box) => box.x < canvas.x + 15 || box.x + box.w > canvas.x + canvas.width - 15 || box.y < canvas.y + 39 || box.y + box.h > canvas.y + canvas.height - 55)
+        .map((box) => box.id);
+    };
+
+    // In a wide window the concepts get wider, so the seven branches show whole at their own size.
+    for (const width of [1280, 960]) {
+      await page.setViewportSize({ width, height: 800 });
+      await open("seven");
+      await expect(page.locator(".react-flow__node")).toHaveCount(8);
+      expect(await outOfSight(page), `${width}`).toEqual([]);
+      expect(await overlapping(page), `${width}`).toEqual([]);
+      expect(await viewZoom(page), `${width}`).toBeGreaterThanOrEqual(0.97);
+      expect((await box("b0")).w, `${width}`).toBeGreaterThan(280);
+      await expect(chips).toHaveCount(0);
+      await saveShot(page, `maps-forms/seven-${width}.png`);
+      // An opened branch keeps the whole map in view where it still reads.
+      await fold("b3").click();
+      await expect(page.locator(".react-flow__node")).toHaveCount(11);
+      await mapAtRest(page);
+      expect(await outOfSight(page), `${width}, a branch open`).toEqual([]);
+      expect(await overlapping(page), `${width}, a branch open`).toEqual([]);
+      expect(await viewZoom(page)).toBeGreaterThanOrEqual(0.85 - 1e-3);
+      await saveShot(page, `maps-forms/seven-${width}-open.png`);
+    }
+
+    // The links outside the hierarchy count in what the fit button shows, the one that swings out past the last column too.
+    await openAll(page);
+    await page.getByRole("button", { name: "Adatta la mappa" }).click();
+    await mapAtRest(page);
+    const reach = await page.locator(".px-cross-edge path.react-flow__edge-path").evaluateAll((paths) => {
+      const canvas = document.querySelector(".px-map-canvas")!.getBoundingClientRect();
+      return Math.max(...paths.map((path) => path.getBoundingClientRect().right)) - canvas.right;
+    });
+    expect(reach).toBeLessThanOrEqual(0);
+
+    // In a narrow window the tree turns: the root on top and its branches in a column under it, each a step in.
+    await page.setViewportSize({ width: 640, height: 800 });
+    await open("seven");
+    expect(await outOfSight(page)).toEqual([]);
+    expect(await overlapping(page)).toEqual([]);
+    expect(await viewZoom(page)).toBeGreaterThanOrEqual(0.85 - 1e-3);
+    const rows = (await conceptBoxes(page)).filter((box) => box.id !== "root");
+    const top = await box("root");
+    for (const row of rows) {
+      expect(row.y).toBeGreaterThan(top.y + top.h);
+      expect(row.x).toBeCloseTo(rows[0]!.x, 0);
+      expect(row.x).toBeGreaterThan(top.x);
+    }
+    await saveShot(page, "maps-forms/seven-640.png");
+    await fold("b3").click();
+    await expect(page.locator(".react-flow__node")).toHaveCount(11);
+    await mapAtRest(page);
+    // Too tall to read whole now: the branch and its concepts are in view, under it, and a chip counts the rest.
+    const cut = await cutConcepts();
+    for (const id of ["b3", "b3c0", "b3c1", "b3c2"]) expect(cut).not.toContain(id);
+    expect((await box("b3c0")).x).toBeGreaterThan((await box("b3")).x);
+    expect(await overlapping(page)).toEqual([]);
+    const said = async () => {
+      let sum = 0;
+      for (const text of await chips.allInnerTexts()) sum += /Un altro/.test(text) ? 1 : Number(/\d+/.exec(text)![0]);
+      return sum;
+    };
+    expect(cut.length).toBeGreaterThan(0);
+    expect(await said()).toBe(cut.length);
+    await saveShot(page, "maps-forms/seven-640-open.png");
+
+    // A map with too many branches starts at its first concept at the smallest size that reads, with the count of the rest.
+    await page.setViewportSize({ width: 960, height: 800 });
+    await open("twelve");
+    expect(await viewZoom(page)).toBeCloseTo(0.85, 2);
+    const canvas = (await page.locator(".px-map-canvas").boundingBox())!;
+    expect((await box("b0")).y - canvas.y).toBeCloseTo(40, 0);
+    await expect(chips).toHaveCount(1);
+    const below = (await cutConcepts()).length;
+    await expect(chip("down")).toHaveText(`Altri ${below} concetti`);
+    await expect(chip("down")).toHaveAccessibleName(`Altri ${below} concetti sotto`);
+    await saveShot(page, "maps-forms/twelve-960.png");
+    await expectNoAxeViolations(page);
+    // Its press brings the next ones, down to the last, and the keyboard is not left nowhere when it goes.
+    await chip("down").focus();
+    for (let press = 0; press < 4 && (await chip("down").count()); press++) {
+      await page.keyboard.press("Enter");
+      await mapAtRest(page);
+    }
+    await expect(chip("down")).toHaveCount(0);
+    expect(await cutConcepts()).not.toContain("b11");
+    await expect(chip("up")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Adatta la mappa" })).toBeFocused();
+    await saveShot(page, "maps-forms/twelve-960-end.png");
+    // The student is left there when the window changes size.
+    const there = await viewZoom(page);
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await mapAtRest(page);
+    expect(await viewZoom(page)).toBe(there);
+    await expect(chip("up")).toBeVisible();
+
+    // A wheel zoom moves the count with the view.
+    await page.locator(".react-flow__pane").hover({ position: { x: 5, y: 300 } });
+    await page.mouse.wheel(0, 900);
+    await expect(chips).toHaveCount(0);
+
+    // A radial map that cannot fit opens on its root, with a chip at each side it goes on past.
+    await page.setViewportSize({ width: 640, height: 800 });
+    await open("radial");
+    expect(await viewZoom(page)).toBeCloseTo(0.85, 2);
+    expect(await cutConcepts()).not.toContain("root");
+    expect(await said()).toBe((await cutConcepts()).length);
+    await expect(chip("left")).toBeVisible();
+    await expect(chip("right")).toBeVisible();
+    await saveShot(page, "maps-forms/radial-640.png");
+    // To the tree and back in this window: the column, then the rings.
+    await page.getByRole("radio", { name: "Albero" }).click();
+    await mapAtRest(page);
+    expect(await outOfSight(page)).toEqual([]);
+    await page.getByRole("button", { name: "Annulla", exact: true }).click();
+    await mapAtRest(page);
+    await expect(page.getByRole("radio", { name: "Radiale" })).toHaveAttribute("aria-checked", "true");
+    expect(await overlapping(page)).toEqual([]);
+    expect(await viewZoom(page)).toBeCloseTo(0.85, 2);
+    // Undoing the switch leaves "Ripeti" with something to redo, so the stored map is compared before the next change.
+    expect(JSON.parse(stored()).maps.map((map: { graph: { nodes: unknown } }) => map.graph.nodes)).toEqual(
+      JSON.parse(saved).maps.map((map: { graph: { nodes: unknown } }) => map.graph.nodes),
+    );
+
+    // The arranged map keeps the concept where the student put it, left of the others and under the root, at every width.
+    for (const width of [1280, 960, 640]) {
+      await page.setViewportSize({ width, height: 800 });
+      await open("arranged");
+      const [dragged, other, root] = [await box("b6"), await box("b5"), await box("root")];
+      expect(dragged.x + dragged.w, `${width}`).toBeLessThan(other.x + other.w);
+      expect(dragged.x, `${width}`).toBeLessThan(other.x);
+      expect(dragged.y, `${width}`).toBeGreaterThan(root.y + root.h);
+      expect(await overlapping(page), `${width}`).toEqual([]);
+      // A chip at the side stands clear of the concepts where there is room for it.
+      for (const side of ["left", "right"]) {
+        if (!(await chip(side).count())) continue;
+        const at = (await chip(side).boundingBox())!;
+        const over = (await conceptBoxes(page)).filter(
+          (box) => box.x < at.x + at.width && box.x + box.w > at.x && box.y < at.y + at.height && box.y + box.h > at.y,
+        );
+        expect(over.map((box) => box.id), `${width}, ${side}`).toEqual([]);
+      }
+      await saveShot(page, `maps-forms/arranged-${width}.png`);
+    }
+
+    // A concept dropped in the column stays where it was dropped, there and after a reload, and Annulla takes it back.
+    await open("drop");
+    const from = await box("b2");
+    await page.mouse.move(from.x + 20, from.y + from.h / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 26, from.y + from.h / 2 + 3, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => JSON.parse(stored()).maps.find((map: { id: string }) => map.id === "drop").graph.nodes.find((node: { id: string }) => node.id === "b2").pinned).toBe(true);
+    await mapAtRest(page);
+    // The view centres the map again when it opens, so the place is read against a concept that did not move.
+    const fromRoot = async () => {
+      const [at, root] = [await box("b2"), await box("root")];
+      return { x: at.x - root.x, y: at.y - root.y };
+    };
+    const dropped = await fromRoot();
+    expect(Math.abs((await box("b2")).x - from.x)).toBeGreaterThan(1);
+    await open("drop");
+    expect((await fromRoot()).x).toBeCloseTo(dropped.x, 0);
+    expect((await fromRoot()).y).toBeCloseTo(dropped.y, 0);
+    await page.getByRole("button", { name: "Annulla", exact: true }).click();
+    await expect.poll(async () => Math.abs((await box("b2")).x - (await box("b1")).x)).toBeLessThan(1);
+
+    // A window that changes size while a branch is open keeps the branch and takes the form of its new size.
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open("seven");
+    await fold("b3").click();
+    await mapAtRest(page);
+    await page.setViewportSize({ width: 640, height: 800 });
+    await expect.poll(async () => (await box("b0")).y > (await box("root")).y + (await box("root")).h).toBe(true);
+    await mapAtRest(page);
+    await expect(fold("b3")).toHaveAttribute("aria-expanded", "true");
+    expect(await overlapping(page)).toEqual([]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect.poll(async () => (await box("b0")).x > (await box("root")).x + (await box("root")).w).toBe(true);
+    await mapAtRest(page);
+    await expect(fold("b3")).toHaveAttribute("aria-expanded", "true");
+    expect(await outOfSight(page)).toEqual([]);
+    // The links end at the concepts' edges after the widths changed.
+    const ends = await page.evaluate(() => {
+      const root = document.querySelector('.react-flow__node[data-id="root"]')!.getBoundingClientRect();
+      const [path] = [...document.querySelectorAll<SVGPathElement>(".px-tree-edge .react-flow__edge-path")];
+      const at = path!.getPointAtLength(0).matrixTransform(path!.getScreenCTM()!);
+      return Math.abs(at.x - root.right);
+    });
+    expect(ends).toBeLessThan(6);
+    expect(errors).toEqual([]);
+  } finally {
+    if (db?.isOpen) db.close();
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
 test("MAP-12 exporting a radial map as SVG draws the picture the page shows", async () => {
   test.setTimeout(180_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-map-radial-export-"));

@@ -1408,6 +1408,14 @@
     "concepts_one": "{{count}} concept",
     "concepts_other": "{{count}} concepts",
     "conceptsAt": "{{concepts}} at {{zoom}}%",
+    "outOfView": {
+      "more_one": "1 more concept",
+      "more_other": "{{count}} more concepts",
+      "up": "{{concepts}} above",
+      "down": "{{concepts}} below",
+      "left": "{{concepts}} to the left",
+      "right": "{{concepts}} to the right"
+    },
     "openAll": "Open all",
     "readable": "Back to the readable view",
     "export": "Export",
