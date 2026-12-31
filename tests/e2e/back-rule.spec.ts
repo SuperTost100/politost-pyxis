@@ -434,12 +434,16 @@ const rows: Row[] = [
   {
     page: "/plans/:planId/map/:topicId?",
     how: "the whole exam's map with nothing behind it",
-    reach: first(`${exam}/map`),
+    reach: async (walk) => {
+      await first(`${exam}/map`)(walk);
+      // The way back names the exam's subject once the page knows the exam, which its title then shows.
+      await expect(walk.page.getByRole("heading", { level: 1, name: EXAM })).toBeVisible();
+    },
     label: "Mappe",
     lit: "Mappe",
     parent: true,
-    leadsTo: "/maps",
-    focus: "Mappe",
+    leadsTo: "/maps?subject=s-an",
+    focus: "Analisi",
   },
   {
     page: "/maps/:subjectId/:topicId?",
