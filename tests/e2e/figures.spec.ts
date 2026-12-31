@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { contrastOnDark, darkPixel } from "../../src/core/math/dark-figure";
 import { figureProgram } from "../../src/core/math/figure-program";
+import { labelCheck } from "../../src/core/math/label-check";
 import { importPickedSource } from "./picked-source";
 import { launchPyxis } from "./app-under-test";
 import { makeBook } from "./book";
@@ -532,10 +533,12 @@ test("a circuit whose code reaches for the network or the host fails with an err
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
+    // The page's own Python call takes 8000 characters, so these go without the label check, which is longer. The answer
+    // below runs its circuits as the app does, with the check.
     const run = async (name: string, code: string) =>
       (await page.evaluate(
         (code) => window.pyxis.invoke("tools.python", { code }),
-        figureProgram({ caption: name, code, figureKind: "circuit" }),
+        figureProgram({ caption: name, code, figureKind: "circuit" }).replace(`${labelCheck}\n`, () => ""),
       )) as { stdout: string; stderr: string; images?: string[]; timedOut: boolean };
     for (const [name, [code, error]] of Object.entries(hostile)) {
       const result = await run(name, code);
