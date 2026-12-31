@@ -66,7 +66,36 @@ export function subjectPassages(db: Database.Database, subjectId: string, focus?
 
 /** The passages of files chosen one by one, in the Library or studied by an exam, picked as `subjectPassages` picks a subject's. */
 export function filePassages(db: Database.Database, sourceIds: readonly string[], focus?: string): SubjectPassage[] {
-  const rows = db
+  return pickPassages(db, fileRows(db, sourceIds), focus);
+}
+
+/**
+ * The passages a whole exam's map is built from: those of its study material, and the quotes its topics keep of an
+ * original the student skipped when importing the exam, which belong to no source.
+ */
+export function examPassages(db: Database.Database, planId: string, focus?: string): SubjectPassage[] {
+  const material = db
+    .prepare("SELECT source_id FROM plan_sources WHERE plan_id = ? AND role = 'material'")
+    .pluck()
+    .all(planId) as string[];
+  // Under their topic's name, having no file's, and once when two topics are about one.
+  const quotes = db
+    .prepare(
+      `SELECT p.id, p.rowid AS rid, p.section_path, t.id AS source_id, t.title, MIN(t.position) AS position
+       FROM topics t
+       JOIN topic_passages tp ON tp.topic_id = t.id
+       JOIN passages p ON p.id = tp.passage_id AND p.source_id IS NULL
+       WHERE t.plan_id = ? AND t.archived_at IS NULL
+       GROUP BY p.id
+       ORDER BY position, t.id, p.rowid`,
+    )
+    .all(planId) as Row[];
+  return pickPassages(db, [...fileRows(db, material), ...quotes], focus);
+}
+
+/** Every passage of the files, at each one's newest version, in title and reading order. */
+function fileRows(db: Database.Database, sourceIds: readonly string[]): Row[] {
+  return db
     .prepare(
       `SELECT p.id, p.rowid AS rid, p.section_path, s.id AS source_id, s.title
        FROM sources s
@@ -77,7 +106,6 @@ export function filePassages(db: Database.Database, sourceIds: readonly string[]
        ORDER BY s.title COLLATE NOCASE, s.id, p.rowid`,
     )
     .all(JSON.stringify(sourceIds)) as Row[];
-  return pickPassages(db, rows, focus);
 }
 
 /** At most `SUBJECT_MAP.passages` of the rows, which are in reading order; the rules are in `subjectPassages`. */

@@ -33,7 +33,8 @@ import { askTurn, readChat, settleChecks } from "./turn";
  *
  * cases.json is a list of `{ id, material, turns: [question, ...] }`; each material folder holds source.md and meta.json.
  * Every case gets a new database with its chapter imported as a Markdown source, and one chat limited to that source, so
- * later turns continue the chat's session as in the app. The student's content language is the chapter's. The app's
+ * later turns continue the chat's session as in the app. The student's content language is the chapter's. A case with
+ * `material: null` and a `language` asks its questions with an empty Library. The app's
  * chat tools are offered, the stronger model included (PYXIS_EVAL_SOLVER, provider/model/effort, or "off"). Figures are
  * offered for every kind and drawn by a stub, as in the lesson evaluation.
  *
@@ -44,7 +45,7 @@ import { askTurn, readChat, settleChecks } from "./turn";
  */
 const live = process.env["PYXIS_LIVE_CHAT_EVAL"] === "1";
 
-type Case = { id: string; material: string; turns: string[] };
+type Case = { id: string; turns: string[] } & ({ material: string } | { material: null; language: Meta["language"] });
 type Meta = { id: string; title: string; subject: string; language: "it" | "en" };
 
 type CallRecord = {
@@ -140,8 +141,13 @@ describe.skipIf(!live)("chat evaluation, live", () => {
         const file = join(out, `${item.id}.json`);
         // A case that failed in an earlier run is asked again.
         if (stopped || (existsSync(file) && !(JSON.parse(readFileSync(file, "utf8")) as { error: string | null }).error)) continue;
-        const meta = JSON.parse(readFileSync(join(materials, item.material, "meta.json"), "utf8")) as Meta;
-        const source = readFileSync(join(materials, item.material, "source.md"), "utf8");
+        const chapter =
+          item.material === null
+            ? null
+            : {
+                meta: JSON.parse(readFileSync(join(materials, item.material, "meta.json"), "utf8")) as Meta,
+                source: readFileSync(join(materials, item.material, "source.md"), "utf8"),
+              };
         const db = openDatabase(":memory:");
         try {
           const pin = (feature: string, selection: Record<string, unknown>) =>
@@ -157,15 +163,15 @@ describe.skipIf(!live)("chat evaluation, live", () => {
           }
           db.prepare(
             "INSERT INTO profile (id, education_level, content_language, created_at, updated_at) VALUES ('me', 'university', ?, 1, 1)",
-          ).run(meta.language);
+          ).run(item.material === null ? item.language : chapter!.meta.language);
           configureDisclosure(db);
           acknowledgeProviders([provider]);
           setTools(chatToolList(db, false));
-          const { sourceId } = await sourceImports(db, tempDir("pyxis-chat-eval-workspace-")).data(
-            new TextEncoder().encode(source),
-            ".md",
-            meta.title,
-          );
+          const sourceIds: string[] = [];
+          if (chapter) {
+            const workspace = sourceImports(db, tempDir("pyxis-chat-eval-workspace-"));
+            sourceIds.push((await workspace.data(new TextEncoder().encode(chapter.source), ".md", chapter.meta.title)).sourceId);
+          }
 
           const rec = recorder();
           let chatId: string | undefined;
@@ -179,7 +185,7 @@ describe.skipIf(!live)("chat evaluation, live", () => {
               const result = await askTurn(db, {
                 ...(chatId ? { chatId } : {}),
                 text: question,
-                sourceIds: [sourceId],
+                ...(sourceIds.length ? { sourceIds } : {}),
                 run: rec.run,
                 python: stubFigures,
                 onDelta: (text) => {

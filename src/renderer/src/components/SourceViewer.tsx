@@ -3,15 +3,11 @@ import type { MenuProps } from "antd";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { numberedBoxes } from "@shared/book-boxes";
-import { topicTitle } from "@shared/book-text";
-import { spokenText } from "@shared/spoken-math";
 import { UNREAD_FORMULA } from "@shared/unread-formula";
 import { bookErrorKey } from "../lib/bookErrors";
 import { invoke } from "../lib/ipc";
 import { useSources } from "../lib/queries";
 import { localizeSection } from "../lib/sourcePlaces";
-import { fitWideFormulas } from "../lib/wideFormulas";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
@@ -27,8 +23,8 @@ import { outbound } from "../lib/queryClient";
 
 const PdfSourcePage = lazy(() => import("./PdfSourcePage"));
 // Markdown and math load only when the panel first shows text.
-let markdown: typeof import("./MarkdownView") | undefined;
-const loadMarkdown = async () => (markdown ??= await import("./MarkdownView"));
+let markdown: typeof import("./GradualText") | undefined;
+const loadMarkdown = async () => (markdown ??= await import("./GradualText"));
 
 /**
  * Where a source opens: at a cited passage, or at a source's start (its chapter or paragraph for a free book). `bookId`
@@ -553,7 +549,6 @@ function TextView({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const holder = useRef<HTMLDivElement>(null);
   const [markdownReady, setMarkdownReady] = useState(markdown != null);
   useEffect(() => {
     if (!markdownReady) void loadMarkdown().then(() => setMarkdownReady(true));
@@ -594,27 +589,15 @@ function TextView({
     void client.invalidateQueries({ queryKey: ["book-preview", bookId] }).then(() => rows.refetch());
   }, [changed]);
   const list = rows.data ?? [];
-  useEffect(() => (holder.current ? fitWideFormulas(holder.current) : undefined), [rows.data, markdownReady]);
-  useEffect(() => {
-    const cited = holder.current?.querySelector(".is-current");
-    // Centred, a long citation would open past its first words.
-    cited?.scrollIntoView({ block: cited.getBoundingClientRect().height > window.innerHeight * 0.6 ? "start" : "center" });
-  }, [rows.data, markdownReady]);
   const own = plan.body.show === "text" ? plan.body.ownApp : null;
-  const sheet = (
-    <div ref={holder} className={`source-paper source-viewer-chapter${plan.unit === "chapter" ? " is-book" : ""}`}>
-      {list.length === 0 && rows.isSuccess ? <p className="source-read-line">{t("sources.viewer.noReadText")}</p> : null}
-      {list.map((row) => (
-        <section
-          key={row.id}
-          className={row.current ? "source-viewer-paragraph is-current" : "source-viewer-paragraph"}
-          aria-label={row.current ? t("sources.viewer.cited") : spokenText(topicTitle(row.text, 70)) || undefined}
-        >
-          {markdown ? <markdown.MarkdownView>{plan.unit === "chapter" ? numberedBoxes(row.text, row.boxes) : row.text}</markdown.MarkdownView> : null}
-        </section>
-      ))}
-    </div>
-  );
+  const sheet =
+    list.length === 0 || !markdown ? (
+      <div className={`source-paper source-viewer-chapter${plan.unit === "chapter" ? " is-book" : ""}`}>
+        {rows.isSuccess && list.length === 0 ? <p className="source-read-line">{t("sources.viewer.noReadText")}</p> : null}
+      </div>
+    ) : (
+      <markdown.GradualText key={`${page}:${bookPackage ?? ""}`} rows={list} book={plan.unit === "chapter"} />
+    );
   // An exam shared without its files: there is only what the exam cites, or nothing.
   const notShared = source.kind === "excerpt" && source.original === null;
   return (

@@ -403,6 +403,7 @@ function ExamPage({ planId }: { planId: string }) {
       <ExportButton
         planId={planId}
         kind="plan"
+        title={t("examPage.share")}
         open={exportOpen}
         onOpenChange={setExportOpen}
       />
@@ -950,7 +951,7 @@ function ExamAside({
                         <span>
                           <b>{spokenText(map.title, true)}</b>
                           <small>
-                            {map.topicTitle ?? t("maps.wholeSubject")}
+                            {map.topicTitle ?? t(map.planId ? "maps.wholeExam" : "maps.wholeSubject")}
                           </small>
                         </span>
                       </Link>

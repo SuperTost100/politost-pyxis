@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { stripCheckFences, type AnchoredCheck, type MathCheck } from "@shared/math-check";
-import { createContext, isValidElement, memo, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, Fragment, isValidElement, memo, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import { checkQuery, textClaims } from "../lib/mathChecks";
 import { reachScrollingFormulas } from "../lib/scrollingFormulas";
@@ -8,6 +8,7 @@ import { citedPassage, type KnownPassage } from "../markdown/citations";
 import { KnownPassages } from "../markdown/knownPassages";
 import { rehypeBoxes } from "../markdown/boxes";
 import { rehypeMarks } from "../markdown/marks";
+import { splitPieces } from "../markdown/pieces";
 import { rehypePlugins, remarkPlugins } from "../markdown/plugins";
 import { markdownSource } from "../markdown/source";
 import { BoxHead } from "./BookBox";
@@ -209,30 +210,69 @@ export const MarkdownView = memo(function MarkdownView({
     () => ({ claims, canRun, knownPassage: known, figures, drawing, toolBlock, blocks }),
     [claims, canRun, known, figures, drawing, toolBlock, blocks],
   );
-  // The same element for the same text, so React skips the parse; the renderers read a changed scope from context.
-  const tree = useMemo(
-    () => (
-      <ReactMarkdown
-        remarkPlugins={remarkPlugins}
-        rehypePlugins={viewRehypePlugins}
-        skipHtml
-        urlTransform={urlTransform}
-        components={components}
-      >
-        {source}
-      </ReactMarkdown>
-    ),
-    [source],
+  const parts = useMemo(() => [source], [source]);
+  return <MarkdownParts parts={parts} scope={scope} variant={variant} />;
+});
+
+/** Memoized: the same text skips the parse, and the renderers read a changed scope from context. */
+const MarkdownPart = memo(function MarkdownPart({ source }: { source: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={viewRehypePlugins}
+      skipHtml
+      urlTransform={urlTransform}
+      components={components}
+    >
+      {source}
+    </ReactMarkdown>
   );
+});
 
+/** One text drawn from its parts in order; `first` is the place of the first one in the whole text. */
+function MarkdownParts({
+  parts,
+  first = 0,
+  scope,
+  variant,
+}: {
+  parts: readonly string[];
+  first?: number;
+  scope: MarkdownScope;
+  variant: "reading" | "body";
+}) {
   const text = useRef<HTMLDivElement>(null);
-  useEffect(() => (text.current ? reachScrollingFormulas(text.current) : undefined), [tree]);
-
+  useEffect(() => (text.current ? reachScrollingFormulas(text.current) : undefined), [parts]);
   return (
     <div ref={text} className={["px-markdown", `is-${variant}`].join(" ")}>
-      <Scope.Provider value={scope}>{tree}</Scope.Provider>
+      <Scope.Provider value={scope}>
+        {parts.map((part, index) => (
+          <Fragment key={first + index}>
+            {index > 0 ? "\n" : null}
+            <MarkdownPart source={part} />
+          </Fragment>
+        ))}
+      </Scope.Provider>
     </div>
   );
+}
+
+/** A text read and cut for `MarkdownPieces`. */
+export type ReadMarkdown = { claims: MathCheck[]; pieces: string[] };
+
+/** Reads a text for `MarkdownPieces`. A math check goes beside the step before it, so a text with checks is one piece. */
+export function readMarkdown(text: string): ReadMarkdown {
+  const claims = textClaims(text);
+  const source = markdownSource(stripCheckFences(text), undefined, false, claims.map((claim) => claim.step));
+  return { claims, pieces: claims.length > 0 ? [source] : splitPieces(source) };
+}
+
+/** The pieces `from` to `to` of a text, drawn as `MarkdownView` draws the whole. */
+export const MarkdownPieces = memo(function MarkdownPieces({ read, from, to }: { read: ReadMarkdown; from: number; to: number }) {
+  const canRun = useContext(RunnablePython);
+  const scope = useMemo(() => ({ claims: read.claims, canRun, drawing: false }), [read, canRun]);
+  const parts = useMemo(() => read.pieces.slice(from, to), [read, from, to]);
+  return <MarkdownParts parts={parts} first={from} scope={scope} variant="reading" />;
 });
 
 /** A formula still being written: a quiet bar of about its size, in the place the formula will be drawn. */

@@ -5,31 +5,13 @@ import {
   mainChannels,
   type Appearance,
   type AutoBackupStatus,
+  type CorePause,
   type OpenDialogOptions,
   type PyxisBridge,
   type ThemeSource,
 } from "../shared/bridge";
 import type { UpdateInstallView } from "../shared/updates";
-
-type Pending = {
-  resolve: (value: unknown) => void;
-  reject: (error: unknown) => void;
-  message: unknown;
-};
-
-const coreRestarted = {
-  code: "core-restarted",
-  messageKey: "errors.coreRestarted",
-  params: {},
-  detail: "",
-};
-
-const aborted = {
-  code: "aborted",
-  messageKey: "errors.aborted",
-  params: {},
-  detail: "",
-};
+import { coreRequests } from "./core-requests";
 
 // ponytail: a replacement port replays reads only. A write that died with the core is rejected so it cannot run twice. Upgrade path is a request id stored in the core.
 const replayable = new Set([
@@ -89,27 +71,40 @@ const replayable = new Set([
   "sources.places",
   "sources.chapter",
   "sources.viewerDocument",
+  "sources.books",
+  "sources.linkedFolders",
+  "sources.lostImports",
   "chats.list",
   "chats.read",
 ]);
 
+// Two reads can also write: a lesson asked to regenerate calls the model again, and exercises asked to generate queue a
+// job. Those are not replayed, or a restart would run them twice.
+function writes(message: { name?: string; input?: unknown }): boolean {
+  const input = message.input as { regenerate?: unknown; generate?: unknown } | undefined;
+  return (
+    (message.name === "study.lesson" && input?.regenerate === true) ||
+    (message.name === "study.exercises" && input?.generate === true)
+  );
+}
+
+const requests = coreRequests((message) => Boolean(message.name && replayable.has(message.name)) && !writes(message));
 let port: MessagePort | null = null;
-const pending = new Map<string, Pending>();
-const queued: unknown[] = [];
-const canceled = new Set<string>();
 const broadcasts = new Map<string, Set<(value: unknown) => void>>();
-const streams = new Map<string, (event: unknown) => void>();
 const portListeners = new Set<() => void>();
 let restarted: (() => void) | null = null;
 let unavailable = false;
 const unavailableListeners = new Set<(value: boolean) => void>();
 ipcRenderer.on(mainChannels.coreUnavailable, (_event, value: boolean) => {
   unavailable = value;
-  if (value) {
-    for (const item of pending.values()) item.reject(coreRestarted);
-    pending.clear();
-  }
+  if (value) requests.unavailable();
   for (const listener of unavailableListeners) listener(value);
+});
+// Main waits for the answer before it stops core, so no request is on its way to a core that is about to go.
+ipcRenderer.on(mainChannels.corePause, (_event, why: CorePause | null) => {
+  if (why === null) return requests.resume();
+  requests.pause(why);
+  ipcRenderer.send(mainChannels.corePause);
 });
 
 function handle(data: unknown): void {
@@ -128,83 +123,19 @@ function handle(data: unknown): void {
     return;
   }
   if (!message.id) return;
-  if (message.kind === "stream") {
-    streams.get(message.id)?.(message.event);
-    return;
-  }
-  if (message.kind === "end") {
-    pending.get(message.id)?.resolve(undefined);
-    pending.delete(message.id);
-    canceled.delete(message.id);
-    streams.delete(message.id);
-    return;
-  }
-  if (message.kind !== "res") return;
-  const item = pending.get(message.id);
-  if (!item) return;
-  pending.delete(message.id);
-  canceled.delete(message.id);
-  streams.delete(message.id);
-  if (message.ok) item.resolve(message.value);
-  else item.reject(message.error);
-}
-
-function post(message: unknown): void {
-  if (port) port.postMessage(message);
-  else queued.push(message);
-}
-
-// Two reads can also write: a lesson asked to regenerate calls the model again, and exercises asked to generate queue a
-// job. Those are not replayed, or a restart would run them twice.
-function writes(message: unknown): boolean {
-  const { name, input } = message as {
-    name?: string;
-    input?: { regenerate?: unknown; generate?: unknown };
-  };
-  return (
-    (name === "study.lesson" && input?.regenerate === true) ||
-    (name === "study.exercises" && input?.generate === true)
-  );
+  if (message.kind === "stream") requests.stream(message.id, message.event);
+  else if (message.kind === "end") requests.end(message.id);
+  else if (message.kind === "res") requests.answer(message.id, message.ok, message.value, message.error);
 }
 
 ipcRenderer.on("pyxis:port", (event) => {
   const next = event.ports[0];
   if (!next) return;
-  const replay: unknown[] = [];
-  let droppedWrite = false;
-  if (port) {
-    for (const [id, item] of pending) {
-      const message = item.message as { id?: string; name?: string };
-      if (message.id && canceled.has(message.id)) {
-        item.reject(aborted);
-        pending.delete(id);
-        canceled.delete(id);
-        streams.delete(id);
-        continue;
-      }
-      if (
-        message.name &&
-        replayable.has(message.name) &&
-        !writes(item.message)
-      ) {
-        replay.push(item.message);
-        continue;
-      }
-      item.reject(coreRestarted);
-      pending.delete(id);
-      canceled.delete(id);
-      streams.delete(id);
-      droppedWrite = true;
-    }
-  }
   port?.close();
   port = next;
   port.onmessage = (ev: MessageEvent) => handle(ev.data);
   port.start();
-  for (const message of queued) port.postMessage(message);
-  queued.length = 0;
-  for (const message of replay) port.postMessage(message);
-  if (droppedWrite) restarted?.();
+  if (requests.connect(port)) restarted?.();
   for (const cb of portListeners) cb();
 });
 
@@ -263,30 +194,10 @@ const bridge: PyxisBridge = {
     remove: (provider: string) =>
       ipcRenderer.invoke(mainChannels.keysRemove, provider),
   },
-  invoke(name, input) {
-    const id = crypto.randomUUID();
-    const message = { kind: "req", id, name, input };
-    const result = new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject, message });
-    });
-    post(message);
-    return result;
-  },
+  invoke: (name, input) => requests.send(name, input).result,
   stream(name, input, onEvent) {
-    const id = crypto.randomUUID();
-    streams.set(id, onEvent);
-    const message = { kind: "req", id, name, input };
-    const result = new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject, message });
-    });
-    post(message);
-    return {
-      result,
-      cancel() {
-        canceled.add(id);
-        post({ kind: "cancel", id });
-      },
-    };
+    const { id, result } = requests.send(name, input, onEvent);
+    return { result, cancel: () => requests.cancel(id) };
   },
   on(name, cb) {
     const set = broadcasts.get(name) ?? new Set();
@@ -311,6 +222,7 @@ const bridge: PyxisBridge = {
       unavailableListeners.delete(cb);
     };
   },
+  onCorePaused: (cb) => requests.onWaiting(cb),
   retryCore: () => ipcRenderer.invoke(mainChannels.coreRetry),
   killCore: () => ipcRenderer.invoke("dev:killCore"),
   backupWorkspace: () => ipcRenderer.invoke(mainChannels.workspaceBackup),

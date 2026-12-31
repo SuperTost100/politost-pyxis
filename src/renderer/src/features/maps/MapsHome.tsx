@@ -28,9 +28,10 @@ import { focusAfterRemoval } from "./mapMenu";
 type Handover = { gone?: boolean };
 /** What the map page leaves for Mappe after it deleted the map the student was looking at: its tile shrinks away here. */
 type Removal = { shrinkMap?: string };
-/** The scope a tile's map belongs to: a topic of an exam, or a whole subject. */
+/** The scope a tile's map belongs to: a topic of an exam, a whole exam, or a whole subject. */
 function addressOf(map: Pick<MapEntry, "subjectId" | "planId" | "topicId">): MapAddress {
-  return map.topicId ? { topicId: map.topicId, ...(map.planId ? { planId: map.planId } : {}) } : { subjectId: map.subjectId ?? "" };
+  if (map.topicId) return { topicId: map.topicId, ...(map.planId ? { planId: map.planId } : {}) };
+  return map.planId ? { planId: map.planId } : { subjectId: map.subjectId ?? "" };
 }
 /** An item removed shrinks in place, then the gap closes (docs/design-system/motion.md). */
 const SHRINK_MS = 220;
@@ -384,7 +385,7 @@ function MapCard({
         </p>
       ) : null}
       <p className="px-maps-card-origin">
-        {map.planTitle && map.topicTitle ? `${map.planTitle} · ${map.topicTitle}` : t("maps.wholeSubject")}
+        {map.planTitle ? `${map.planTitle} · ${map.topicTitle ?? t("maps.wholeExam")}` : t("maps.wholeSubject")}
       </p>
       <p className="px-maps-card-meta">
         {t("maps.concepts", { count: map.nodeCount })}
@@ -477,10 +478,10 @@ function NewMapDialog(props: {
     } else if (props.initialSubject) setSubjectId(props.initialSubject);
   }, [props.open]);
 
-  // Topics by id; a whole subject's maps by the subject's id.
+  // Topics by id; a whole subject's maps by the subject's id. An exam's own maps are offered by neither.
   const counts = new Map<string, number>();
   for (const map of existing.data ?? []) {
-    const key = map.topicId ?? map.subjectId;
+    const key = map.topicId ?? (map.planId ? null : map.subjectId);
     if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   const label = (title: string, key: string) =>
