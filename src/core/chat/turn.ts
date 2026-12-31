@@ -1017,18 +1017,26 @@ type KeptReply = { text: string; meta: Omit<StoppedReply, "within"> & { within: 
  * tools' results are looked at, since what no reply names is removed there.
  */
 export function recoverUnfinishedReplies(db: Database.Database): void {
+  const notRecovered = (err: unknown) =>
+    console.error("pyxis-core: unfinished reply not recovered", err instanceof Error ? err.message : "unknown");
   for (const { chatId, reply, again } of unfinishedChats<KeptReply, AnsweredAgain>(db)) {
     try {
       db.transaction(() => {
         if (!db.prepare(`SELECT 1 FROM chats WHERE id = ?`).get(chatId)) return;
-        const result = reply ? recoverReply(db, chatId, reply) : null;
+        let result: AskResult | null = null;
+        try {
+          // A transaction of its own: a reply that is refused (an exam is under way) must not take the earlier one along.
+          result = reply ? db.transaction(() => recoverReply(db, chatId, reply))() : null;
+        } catch (err) {
+          notRecovered(err);
+        }
         // The new answer had already taken the earlier one's place.
         if (!again || (again.earlier && !db.prepare(`SELECT 1 FROM messages WHERE id = ?`).get(again.earlier))) return;
         if (result) settleAgain(db, chatId, again, result);
         else keepEarlier(db, chatId, again);
       })();
     } catch (err) {
-      console.error("pyxis-core: unfinished reply not recovered", err instanceof Error ? err.message : "unknown");
+      notRecovered(err);
     }
     forgetUnfinished(db, chatId);
   }

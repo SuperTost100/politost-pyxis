@@ -153,6 +153,29 @@ describe("a crash of core while an answer is written (#666)", () => {
     }
   });
 
+  it("gives the earlier answer its cards back when an exam under way refuses the cut one", async () => {
+    const { db, crash } = setup();
+    const { chatId, message } = await askTurn(db, {
+      text: "Fammi una flashcard di Fisica 1",
+      run: async (input) => {
+        await createCards(input, [{ front: "Secondo principio?", back: "F = ma" }]);
+        return reply("Ecco.");
+      },
+    });
+    const again = unfinished(["Una nuova risposta a metà"]);
+    void regenerateTurn(db, { chatId, run: again.run });
+    await again.arrived;
+    await kept();
+    db.exec(`
+      INSERT INTO plans (id,title,status,created_at,updated_at) VALUES ('p','Physics','ready',1,1);
+      INSERT INTO items (id,plan_id,kind,body_json,created_at) VALUES ('exam','p','simulation','{"minutes":30,"questions":[]}',1);
+      INSERT INTO attempts (id,plan_id,item_id,started_at) VALUES ('attempt','p','exam',1);
+    `);
+    const next = crash();
+    expect(readChat(next, chatId).filter((row) => row.role === "assistant").map((row) => row.id)).toEqual([message!.id]);
+    expect(cardsInDeck(next)).toBe(1);
+  });
+
   it("leaves nothing behind once a turn ended: answered, answered again, failed, or kept by a quit", async () => {
     const { db } = setup();
     const { chatId } = await askTurn(db, {
