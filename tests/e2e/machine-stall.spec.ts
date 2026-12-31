@@ -52,6 +52,13 @@ test("A stall of the machine is told from a page that is busy or waits, which st
     expect(await watch.lost(60_000)).toBeGreaterThan(2_000);
     await wait(1_500);
     expect(await watch.lost(1_000)).toBeLessThan(700);
+    // Work the page does right after the stall, before it can answer, doesn't move the stall past the moment it was asked about.
+    await watch.reset();
+    const stall = stopped();
+    const work = wait(200).then(busy);
+    await wait(2_900);
+    expect(await watch.lost(7_000)).toBeGreaterThan(2_000);
+    await Promise.all([stall, work]);
     // A stall that ends just after a reset belongs to what came before it, also when the page is busy right after.
     const before = async () => {
       const stall = stopped();
