@@ -362,6 +362,7 @@ An older chat whose sources were picked by hand keeps answering from them, and i
 
 A chat has one way of answering, written in the one chat template, `chat.tutor`. The model reads what the student wants from the message and the conversation, and answers that, with no switch between modes and no word list in core that guesses it:
 
+- A question that asks only for one fact, such as a date, a place or a unit, gets one sentence. The follow-ups offer the rest.
 - A topic to explain gets the full explanation, with definitions, laws, derivations and a worked example.
 - An exercise or a question to solve is solved completely, step by step, with the result at the end. This is the default whenever the message does not say otherwise.
 - The student's own attempt, "I'm stuck", a hint, "don't tell me the answer" or "guide me" is not solved for them. The model says what is right, points at the first step that goes wrong and why, explains the idea the next step rests on, and ends with one question that has them take that step.
