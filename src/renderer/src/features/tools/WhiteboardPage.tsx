@@ -432,13 +432,13 @@ export function WhiteboardPage() {
           <div className="px-whiteboard-notice">
             <Notice tone="danger">{t(error)}</Notice>
           </div>
-        ) : kept.data?.unreadable && strokes.length === 0 ? (
-          <div className="px-whiteboard-notice">
-            <Notice tone="warning">{t("tools.boardLoadFailed")}</Notice>
-          </div>
         ) : notKept ? (
           <div className="px-whiteboard-notice">
             <Notice tone="warning">{t("tools.boardNotKept")}</Notice>
+          </div>
+        ) : kept.data?.unreadable && strokes.length === 0 ? (
+          <div className="px-whiteboard-notice">
+            <Notice tone="warning">{t("tools.boardLoadFailed")}</Notice>
           </div>
         ) : null}
       </div>
