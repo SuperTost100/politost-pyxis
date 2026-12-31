@@ -72,6 +72,14 @@ it("opens the newest older lesson and the book text of a shared exam, with no mo
   expect(found(JSON.stringify(exportPlan(copy.db, copy.planId)))).toEqual([]);
 });
 
+it("gives each older lesson a key by which an older app finds it, that says nothing of the sender", async () => {
+  const file = exportPlan(await sender(), "plan");
+  const keys = file.items!.map((item) => JSON.parse((item.body as { cacheKey: string }).cacheKey) as { promptVersion: string; passageIds: string[] });
+  expect(keys.map((key, i) => key.promptVersion === "book-1" || key.promptVersion === `plan-file|${file.items![i]!.id}`)).toEqual([true, true, true]);
+  // An older app opens the newest lesson whose key has exactly the topic's passages.
+  expect(keys.map((key) => key.passageIds).sort()).toEqual([["p0"], ["p0"], ["p1"]]);
+});
+
 it("stores nothing of the sender's key from a file an older version wrote", async () => {
   const db = await sender();
   const keys = bodies(db).map((body) => (JSON.parse(body) as { markdown: string; cacheKey: string }));

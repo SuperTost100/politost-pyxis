@@ -873,6 +873,13 @@ function filedReview(
 }
 
 /**
+ * The key of a lesson in a file, and of its copy once imported. Book text has no model, and is found again under the
+ * book's version. Each model lesson gets its own key, so that the newest of several is the one that opens.
+ */
+const fileLessonKey = (itemId: string, scopeId: string, passageIds: string[], provider: string | null | undefined) =>
+  cacheKey({ kind: "lesson", scopeId, passageIds, promptVersion: provider == null ? BOOK_VERSION : `plan-file|${itemId}` });
+
+/**
  * An item body without what belongs to the student who made it: their answers, their running jobs, and a lesson's
  * cache key, which names their wording, level, school and course.
  */
@@ -1182,6 +1189,8 @@ function exportContent(
           Array.isArray(ordered) ? ordered.filter((id): id is string => typeof id === "string") : undefined,
           passageIds,
         ),
+        // An older app finds a lesson by its key and the passages in it, so the file has one that says nothing else.
+        ...(row.kind === "lesson" ? { cacheKey: fileLessonKey(row.id, row.topic_id ?? planId, passageIds, row.engine_provider) } : {}),
       };
     }
     return {
@@ -1389,14 +1398,7 @@ function importPortablePlan(
       }
       if (Array.isArray(named)) passageIds = named.map((id: unknown) => ref(String(id))!);
     }
-    return cacheKey({
-      kind: "lesson",
-      scopeId,
-      passageIds,
-      // Book text has no model, and is found again under the book's version. Each model lesson gets its own key, so
-      // that the newest of several is the one that opens.
-      promptVersion: item.provider == null ? BOOK_VERSION : `plan-file|${ref(item.id)}`,
-    });
+    return fileLessonKey(ref(item.id)!, scopeId, passageIds, item.provider);
   }
   const mapGraph = (graph: ConceptGraph) => {
     validateGraph(graph);

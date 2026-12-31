@@ -721,15 +721,7 @@ it("carries lessons, questions, maps and quoted citations into a fresh workspace
     expect(copy.cards[0]?.grounding).toBe("sources");
     expect(t.passageIds).toEqual([p.id]);
     const lesson = copy.items!.find((i) => i.kind === "lesson")!;
-    // The file carries no cache key; the copy saved the lesson under one of its own.
-    expect(lesson.body).not.toHaveProperty("cacheKey");
-    const content = {
-      markdown: (lesson.body as { markdown: string }).markdown,
-      cacheKey: fresh
-        .prepare("SELECT json_extract(body_json, '$.cacheKey') FROM items WHERE plan_id = ? AND kind = 'lesson'")
-        .pluck()
-        .get(copy.id!) as string,
-    };
+    const content = lesson.body as { markdown: string; cacheKey: string };
     expect(content.markdown).toContain("[P1]");
     expect(content.markdown).toContain(`id="${copy.exercises![0]!.id}"`);
     expect(
