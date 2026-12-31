@@ -595,6 +595,8 @@
     "addFolderFiles_one": "Add {{count}} file",
     "addFolderFiles_other": "Add {{count}} files",
     "importing": "Importing {{current}} of {{total}}: {{name}}",
+    "importStopped_one": "Import stopped: 1 file was not added.",
+    "importStopped_other": "Import stopped: {{count}} files were not added.",
     "importResult": "Import result",
     "imported_one": "{{count}} file imported.",
     "imported_other": "{{count}} files imported.",
@@ -3941,6 +3943,8 @@
     "boardTools": "Drawing tools",
     "boardFile": "whiteboard",
     "boardFailed": "The drawing could not be saved or attached. Try again.",
+    "boardLoadFailed": "Pyxis couldn't open the drawing it had kept.",
+    "boardNotKept": "Pyxis can't keep this drawing: if you close now, the latest changes are lost. Save it as a picture.",
     "leaveBody": "The drawing since your last save will be lost."
   },
   "updates": {

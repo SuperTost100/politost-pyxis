@@ -345,10 +345,7 @@ export function sourceHandlers(
       )
       .get(catalogId) as { id: string; title: string; version: string | null; sha: string | null } | undefined;
   /** The source holding this exact package once its read is over, so a reader of the book needs no package at all. */
-  const storedBook = (book: CatalogBook): string | null => {
-    const id = existingSourceFor(db, book.sha256);
-    return id && db.prepare(`SELECT 1 FROM sources WHERE id = ? AND status = 'ready'`).get(id) ? id : null;
-  };
+  const storedBook = (book: CatalogBook): string | null => existingSourceFor(db, book.sha256, { ready: true });
   // The book being read before it is added, in memory only.
   const reading = createBookReading();
   /**
@@ -368,8 +365,8 @@ export function sourceHandlers(
     if (held && (!listed || held.sha === listed)) return { from: "held" as const, parsed: held.parsed, sha: held.sha };
     const book = await catalogBook(id, signal);
     if (listed && book.sha256 !== listed) {
-      const kept = existingSourceFor(db, listed);
-      if (kept && db.prepare(`SELECT 1 FROM sources WHERE id = ? AND status = 'ready'`).get(kept)) return { from: "stored" as const, sourceId: kept, book };
+      const kept = existingSourceFor(db, listed, { ready: true });
+      if (kept) return { from: "stored" as const, sourceId: kept, book };
       throw new Error("books-changed");
     }
     const stored = storedBook(book);
@@ -684,7 +681,8 @@ export function sourceHandlers(
         return { sourceId, existing: true as const };
       }
       const added = await this.importFile({ ...input, batch: lost.batch, sort: lost.sort });
-      return { sourceId: added.sourceId, existing: "existing" in added };
+      if ("existing" in added) return { sourceId: added.sourceId, existing: true };
+      return { sourceId: added.sourceId, existing: false, jobId: added.jobId };
     },
     paste(input: { title: string; text: string; sort?: boolean }) {
       try {

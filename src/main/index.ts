@@ -1113,8 +1113,8 @@ function installSpellChecker(): void {
 }
 
 /** Asks before a close or a quit that would lose files still being added. */
-const importGuard = new ImportGuard(async (left) => {
-  const options = leaveImportDialog(menuLanguage ?? systemLanguage(), left);
+const importGuard = new ImportGuard(async (left, signal) => {
+  const options = { ...leaveImportDialog(menuLanguage ?? systemLanguage(), left), signal };
   const { response } = mainWindow
     ? await dialog.showMessageBox(mainWindow, options)
     : await dialog.showMessageBox(options);

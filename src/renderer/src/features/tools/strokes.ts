@@ -31,40 +31,34 @@ export const SAME_SIZE: BoardView = { scale: 1, top: 0 };
  * the toolbar (`toolbar`), so a stroke that was clear of the toolbar still is.
  */
 export function viewOf(strokes: BoardStroke[], size: BoardSize, toolbar: number): BoardView {
+  // How far right and down the lines themselves reach: half of a line lies outside its points.
   let right = 0;
   let bottom = 0;
-  let half = 0;
   for (const stroke of strokes) {
-    half = Math.max(half, stroke.width / 2);
     for (const point of stroke.points) {
-      right = Math.max(right, point.x);
-      bottom = Math.max(bottom, point.y);
+      right = Math.max(right, point.x + stroke.width / 2);
+      bottom = Math.max(bottom, point.y + stroke.width / 2);
     }
-  }
-  // A board that fits keeps its size, also with a stroke right on the edge. One drawn smaller leaves room for its lines' width.
-  if (right > size.width || bottom > size.height) {
-    right += half;
-    bottom += half;
   }
   const scale = Math.min(
     1,
     right > 0 ? size.width / right : 1,
     bottom > toolbar ? Math.max(0, size.height - toolbar) / (bottom - toolbar) : 1,
   );
-  // A canvas with no room at all, as before the page is laid out, says nothing about the size to draw at.
-  return scale > 0 && scale < 1 ? { scale, top: toolbar * (1 - scale) } : SAME_SIZE;
+  // A canvas with no room at all, as before the page is laid out, says nothing about the size to draw at. A scale a
+  // rounding error below 1 is 1.
+  return scale > 0 && scale < 1 - 1e-9 ? { scale, top: toolbar * (1 - scale) } : SAME_SIZE;
 }
 
 /**
  * The board's point under a pointer at `at` on the canvas. A pointer dragged past the canvas's edge, or above the
- * board's, stops there, so no part of a stroke is ever out of sight. On a board drawn smaller it stops `half` a line
- * before the right and bottom edges: `viewOf` leaves that room, and a point in it would shrink the board again and again.
+ * board's, stops `half` a line inside it, so no part of a line is ever out of sight, and none reaches the room `viewOf`
+ * keeps, which would shrink the board again and again.
  */
 export function boardPoint(at: BoardPoint, size: BoardSize, view: BoardView, half = 0): BoardPoint {
-  const within = (value: number, most: number) => Math.max(0, Math.min(most, value));
-  const edge = view.scale < 1 ? half : 0;
+  const within = (value: number, most: number) => Math.max(half, Math.min(most - half, value));
   return {
-    x: within(at.x / view.scale, size.width / view.scale - edge),
-    y: within((at.y - view.top) / view.scale, (size.height - view.top) / view.scale - edge),
+    x: within(at.x / view.scale, size.width / view.scale),
+    y: within((at.y - view.top) / view.scale, (size.height - view.top) / view.scale),
   };
 }

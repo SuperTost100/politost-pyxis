@@ -9,7 +9,7 @@ import { sourceHandlers } from "./handlers";
 import { enqueueSourceData, enqueueSourceFile, registerSourceJobs, SourceExists, type Extraction } from "./jobs";
 import { linkedFolders } from "./linked";
 import { extractByExt, extractPlain } from "./documents";
-import { EXISTING_LINK_SQL, EXISTING_SOURCE_SQL, existingLinkFor, hashFiles } from "./quality";
+import { EXISTING_LINK_SQL, EXISTING_SOURCE_SQL, existingLinkFor, existingSourceFor, hashFiles, sha256 } from "./quality";
 import { blobSize, hasBlob } from "../blobs";
 import { commitStaged } from "../chat/test-attach";
 import { deleteChat } from "../chat/turn";
@@ -274,6 +274,54 @@ describe("a chat's own copy of a file", () => {
   });
 });
 
+describe("which source holds a file", () => {
+  it("is the Library's, also when a newer copy is kept out of it, so adding the file again lists nothing new", async () => {
+    const app = setup();
+    const path = app.file("appunti.txt");
+    const library = await app.add(path);
+    await app.idle();
+    // What an exam shared without its files keeps once the student finds the file, and what a chat keeps: a later copy.
+    const hidden = enqueueSourceData(
+      app.db, app.workspace, app.runner, readFileSync(path), ".txt", "appunti",
+      undefined, undefined, undefined, undefined, true,
+    );
+    await app.idle();
+    const found = existingSourceFor(app.db, sha256(readFileSync(path)));
+    expect(found).toBe(library.sourceId);
+    // The Library page brings what was found into the Library.
+    promoteSource(app.db, found!);
+    expect(app.sources().filter((source) => source.library === 1)).toHaveLength(1);
+    expect(app.sources().find((source) => source.id === hidden.sourceId)?.library).toBe(0);
+  });
+
+  it("is the hidden copy for a reader that needs one it can read now, while the Library's is being read again", async () => {
+    const app = setup();
+    const path = app.file("appunti.txt");
+    const library = await app.add(path);
+    await app.idle();
+    const hidden = enqueueSourceData(
+      app.db, app.workspace, app.runner, readFileSync(path), ".txt", "appunti",
+      undefined, undefined, undefined, undefined, true,
+    );
+    await app.idle();
+    app.db.prepare(`UPDATE sources SET status = 'extracting' WHERE id = ?`).run(library.sourceId);
+    const sha = sha256(readFileSync(path));
+    expect(existingSourceFor(app.db, sha)).toBe(library.sourceId);
+    expect(existingSourceFor(app.db, sha, { ready: true })).toBe(hidden.sourceId);
+  });
+
+  it("is the hidden copy when the Library has none", async () => {
+    const app = setup();
+    const path = app.file("appunti.txt");
+    const hidden = enqueueSourceData(
+      app.db, app.workspace, app.runner, readFileSync(path), ".txt", "appunti",
+      undefined, undefined, undefined, undefined, true,
+    );
+    await app.idle();
+    expect(existingSourceFor(app.db, sha256(readFileSync(path)))).toBe(hidden.sourceId);
+  });
+});
+
 describe("finding a saved link", () => {
   const save = (app: ReturnType<typeof setup>, href: string) =>
     enqueueSourceData(app.db, app.workspace, app.runner, new Uint8Array(), ".md", new URL(href).hostname, href);
@@ -330,8 +378,8 @@ describe("finding a saved link", () => {
 describe("the lookup by hash", () => {
   it("reads a hash through indexes on both sides, never the whole sources table", () => {
     const db = openDatabase(":memory:");
-    for (const libraryOnly of [0, 1]) {
-      const plan = (db.prepare(`EXPLAIN QUERY PLAN ${EXISTING_SOURCE_SQL}`).all("abc", "abc", libraryOnly) as Array<{
+    for (const only of [[0, 0], [1, 0], [0, 1]]) {
+      const plan = (db.prepare(`EXPLAIN QUERY PLAN ${EXISTING_SOURCE_SQL}`).all("abc", "abc", ...only) as Array<{
         detail: string;
       }>)
         .map((step) => step.detail)

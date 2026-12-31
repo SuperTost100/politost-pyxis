@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "antd";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -5,9 +6,11 @@ import { Download, Paperclip } from "lucide-react";
 import { useAppState } from "../../app/app-state";
 import { useLeaveGuard } from "../../app/useLeaveGuard";
 import { usePlace } from "../../app/usePlace";
+import { LoadError } from "../../components/LoadError";
 import { Notice } from "../../components/Notice";
 import { invoke } from "../../lib/ipc";
 import { saveErrorKey } from "../../lib/saveError";
+import { useDraftSaver } from "../study/draftSaver";
 import { BarTool, StudyLayout } from "../study/StudyBar";
 import { toolLine } from "./toolLine";
 import { boardPoint, SAME_SIZE, strokeHits, viewOf, type BoardStroke as Stroke, type BoardView } from "./strokes";
@@ -22,14 +25,31 @@ export function WhiteboardPage() {
   // The chat the board was opened from, which Attach returns to with the picture.
   const back = usePlace({});
   const [tool, setTool] = useState<"pen" | "erase">("pen");
-  const [strokes, setStrokes] = useState<Stroke[]>(() => {
-    try {
-      const saved = sessionStorage.getItem("pyxis-board");
-      return saved ? (JSON.parse(saved) as Stroke[]) : [];
-    } catch {
-      return [];
-    }
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  // The kept drawing is read once per visit. Until it is on the board, nothing draws over it or saves in its place.
+  const kept = useQuery({
+    queryKey: ["board"],
+    queryFn: () => invoke("tools.board", {}),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
+  const [ready, setReady] = useState(false);
+  const [notKept, setNotKept] = useState(false);
+  // Every change goes to core as it is made, also while an earlier one is being saved, so a quit or a crash loses nothing.
+  // Core saves them in order.
+  const saver = useDraftSaver<Stroke[]>(
+    async (next) => {
+      await invoke("tools.saveBoard", { drawing: next.length ? JSON.stringify(next) : null });
+      setNotKept(false);
+    },
+    () => setNotKept(true),
+    0,
+  );
+  const save = (next: Stroke[]) => {
+    saver.schedule(next);
+    void saver.flush(true);
+  };
   const [width, setWidth] = useState(4);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,12 +70,19 @@ export function WhiteboardPage() {
   // A board with nothing to lose leaves without a question, so unmounting sets it too; the next save starts it over.
   const left = useRef(false);
   useEffect(() => () => void (left.current = true), []);
+  useEffect(() => {
+    if (ready || !kept.data) return;
+    const saved = JSON.parse(kept.data.drawing ?? "[]") as Stroke[];
+    baseline.current = saved;
+    setStrokes(saved);
+    setReady(true);
+  }, [kept.data, ready]);
   useLeaveGuard({
     dirty: () => dirty.current,
     body: t("tools.leaveBody"),
     onLeave: () => {
       left.current = true;
-      sessionStorage.setItem("pyxis-board", JSON.stringify(baseline.current));
+      save(baseline.current);
       dirty.current = false;
     },
   });
@@ -116,8 +143,7 @@ export function WhiteboardPage() {
   }
   function point(event: PointerEvent<HTMLCanvasElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
-    const half = Math.max(width, ...strokes.map((stroke) => stroke.width)) / 2;
-    return boardPoint({ x: event.clientX - rect.left, y: event.clientY - rect.top }, rect, view.current, half);
+    return boardPoint({ x: event.clientX - rect.left, y: event.clientY - rect.top }, rect, view.current, width / 2);
   }
   const latest = useRef(strokes);
   latest.current = strokes;
@@ -171,7 +197,7 @@ export function WhiteboardPage() {
   function apply(next: Stroke[]) {
     dirty.current = JSON.stringify(next) !== JSON.stringify(baseline.current);
     setStrokes(next);
-    sessionStorage.setItem("pyxis-board", JSON.stringify(next));
+    save(next);
     paint(next);
   }
   function remember(next: Stroke[]) {
@@ -233,7 +259,7 @@ export function WhiteboardPage() {
     left.current = false;
     try {
       if (attach) {
-        const staged = await invoke("tools.stagePng", { dataUrl: url });
+        const staged = await invoke("tools.stagePng", { dataUrl: url, from: "whiteboard" });
         // Left meanwhile: the staged file is not handed on, or the next chat would attach it.
         if (left.current) return;
         sessionStorage.setItem("pyxis-board-file", staged.path);
@@ -352,7 +378,7 @@ export function WhiteboardPage() {
           ref={board}
           aria-label={t("tools.whiteboardTitle")}
           onPointerDown={(event) => {
-            if (busy) return;
+            if (busy || !ready) return;
             const at = point(event);
             event.currentTarget.setPointerCapture(event.pointerId);
             if (tool === "erase") {
@@ -398,9 +424,21 @@ export function WhiteboardPage() {
             paint(strokes);
           }}
         />
-        {error ? (
+        {kept.isError && !ready ? (
+          <div className="px-whiteboard-notice">
+            <LoadError onRetry={() => void kept.refetch()}>{t("tools.boardLoadFailed")}</LoadError>
+          </div>
+        ) : error ? (
           <div className="px-whiteboard-notice">
             <Notice tone="danger">{t(error)}</Notice>
+          </div>
+        ) : kept.data?.unreadable && strokes.length === 0 ? (
+          <div className="px-whiteboard-notice">
+            <Notice tone="warning">{t("tools.boardLoadFailed")}</Notice>
+          </div>
+        ) : notKept ? (
+          <div className="px-whiteboard-notice">
+            <Notice tone="warning">{t("tools.boardNotKept")}</Notice>
           </div>
         ) : null}
       </div>
