@@ -7,7 +7,7 @@ const RELATION = /[=<>≤≥≈≠∝≡]|\\(?:leq?|geq?|neq?|approx|propto|equi
 /** A legend after the formula, which names its symbols and asks nothing else. */
 const LEGEND = /^[\s.,;:(]*(?:dove|con|in cui|where|with|in which)(?![\p{L}])/iu;
 /** Words that say a formula follows and nothing about it, as in "Vale la relazione …". Shorter ones never count. */
-const PLAIN_WORDS = /^(?:vale|legge|formula|relazione|equazione|risulta|quindi|holds|equation|relation|given|that)$/;
+const PLAIN_WORDS = /^(?:vale|ottiene|abbiamo|scrive|legge|formula|relazione|equazione|risulta|quindi|holds|equation|relation|given|that|have|obtain)$/;
 /** Spacing, which does not make another formula. */
 const SPACING = /\\(?:left|right|quad|qquad)(?![A-Za-z])|\\[,;:! ]|~|\s+/g;
 
@@ -20,12 +20,15 @@ function saysMore(around: string, front: string): boolean {
   return (foldText(around).match(/\p{L}{4,}/gu) ?? []).some((word) => !PLAIN_WORDS.test(word) && !asked.includes(word));
 }
 
+/** Stands where a command ends before a letter. No formula has it. */
+const COMMAND_END = "\uE000";
+
 /** A formula with its spacing and the braces around single characters taken out, but never the end of a command. */
 function formulaKey(latex: string): string {
   return latex
     .replace(SPACING, " ")
     .replace(/\{([A-Za-z0-9])\}/g, " $1 ")
-    .replace(/(\\[A-Za-z]+)\s+(?=[A-Za-z])/g, "$1|")
+    .replace(/(\\[A-Za-z]+)\s+(?=[A-Za-z])/g, `$1${COMMAND_END}`)
     .replace(/\s+/g, "")
     .replace(/[.,;]+$/, "");
 }

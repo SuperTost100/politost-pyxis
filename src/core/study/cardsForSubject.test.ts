@@ -187,16 +187,19 @@ describe("proposeSubjectCards", () => {
     const db = fixture();
     createCard(db, { subjectId: "phys", front: "Forza?", back: "$F = ma$" });
     createCard(db, { subjectId: "phys", front: "Onda?", back: "$y = \\sinh x$" });
+    createCard(db, { subjectId: "phys", front: "Somma?", back: "$y=\\alpha x+\\beta z$" });
     const qa = (front: string, back: string) => ({ kind: "qa", front, back, passageId: "p3" });
     const { run } = recorded([
       qa("Quale legge lega forza, massa e accelerazione?", "Secondo principio della dinamica: $F=ma$."),
       qa("Come vale il secondo principio?", "Il secondo principio vale $F=m a$."),
+      qa("Quanto vale la forza?", "Si ottiene $F=ma$."),
+      qa("Con il modulo?", "$y=\\alpha|x+\\beta|z$"),
       qa("Che funzione si ottiene?", "$y=\\sin h x$"),
       qa("E quella iperbolica?", "$y=\\sinh{x}$"),
     ]);
-    const result = await proposeSubjectCards(db, { subjectId: "phys", count: 4 }, run);
-    expect(result.cards.map((card) => card.front)).toEqual(["Quale legge lega forza, massa e accelerazione?", "Che funzione si ottiene?"]);
-    expect(result.repeats).toBe(2);
+    const result = await proposeSubjectCards(db, { subjectId: "phys", count: 6 }, run);
+    expect(result.cards.map((card) => card.front)).toEqual(["Quale legge lega forza, massa e accelerazione?", "Con il modulo?", "Che funzione si ottiene?"]);
+    expect(result.repeats).toBe(3);
   });
 
   it("writes in the language of the material with no exam, and in the exam's with one", async () => {
