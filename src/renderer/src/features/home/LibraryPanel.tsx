@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Button, Input, Progress, Select, type GetRef, type MenuProps } from "antd";
+import { App, Button, Input, Progress, Select, type GetRef, type MenuProps } from "antd";
 import { FileText, CheckCircle2 } from "lucide-react";
 import { Dialog } from "../../components/Dialog";
 import { SegmentedTabs } from "../../components/SegmentedTabs";
@@ -53,6 +53,7 @@ import { Logo } from "../../components/Logo";
 import { LinkedFolders } from "./LinkedFolders";
 import { PLAN_NAME } from "../../app/OpenedPlans";
 import { setImportsLeft } from "../../lib/importing";
+import { onImportStop } from "../../lib/importStops";
 import { linkPreviewText } from "./linkPreview";
 import { endImport, recordImport, settleFile } from "../lost-imports/store";
 import { MathText } from "../../components/math/MathText";
@@ -78,6 +79,8 @@ type ImportResult = {
   imported: number;
   notes: Array<{ name: string; text: string }>;
   failed: Array<{ name: string; key: string }>;
+  /** Files a stop in Attività left out. */
+  stopped?: number;
   skipped: number;
   /** The names of the dropped items left out, each said on its own line; `skipped` also counts any without a name. */
   skippedNames: string[];
@@ -119,6 +122,11 @@ export function LibraryPanel({
   const [params] = useSearchParams();
   const list = useSources();
   const [addOpen, setAddOpen] = useState(importOnly);
+  // Read by an import still running, whose dialog may be closed, or gone with its page.
+  const dialogShown = useRef(addOpen);
+  dialogShown.current = addOpen;
+  useEffect(() => () => void (dialogShown.current = false), []);
+  const { message } = App.useApp();
   const [booksOpen, setBooksOpen] = useState(false);
   const [addTab, setAddTab] = useState<string>(tab);
   // One field searches titles or, with the Content scope, the passages inside the sources.
@@ -284,6 +292,7 @@ export function LibraryPanel({
     if (!paths.length && !skipped) return null;
     const outcome: ImportResult & { ids: string[]; done: string[]; added: string[] } = {
       imported: 0,
+      stopped: 0,
       notes: [],
       failed: [],
       skipped,
@@ -296,6 +305,9 @@ export function LibraryPanel({
     // Files added together are one request, which Attività shows as one row.
     const request = { id: crypto.randomUUID(), ...(input.folder ? { folder: input.folder } : {}) };
     const batch = paths.length > 1 ? request : undefined;
+    // "Ferma" in Attività on the readings of these files stops the ones still to be added too.
+    let stopped = false;
+    const over = onImportStop([request.id], () => (stopped = true));
     // Before the list is on record, so a close while core writes it asks too.
     setImportsLeft(run, paths.length);
     // Core keeps the list and ticks each file off, so the ones a shutdown leaves out are offered at the next start.
@@ -304,10 +316,19 @@ export function LibraryPanel({
       : [];
     try {
       for (const [index, path] of paths.entries()) {
+        if (stopped) {
+          outcome.stopped = paths.length - index;
+          break;
+        }
         setProgress({ done: index, total: paths.length, name: fileName(path) });
         setImportsLeft(run, paths.length - index);
         try {
           const preview = await invoke("sources.preview", { path });
+          // Stopped while the file was looked at: it is not added.
+          if (stopped) {
+            outcome.stopped = paths.length - index;
+            break;
+          }
           if (preview.blurry)
             outcome.notes.push({
               name: fileName(path),
@@ -336,6 +357,8 @@ export function LibraryPanel({
             else {
               outcome.imported += 1;
               outcome.added.push(value.sourceId);
+              // Stopped while the file went in: its reading stops like the others.
+              if (stopped && value.jobId) await invoke("jobs.cancel", { jobId: value.jobId }).catch(reportError);
             }
           }
           outcome.done.push(path);
@@ -364,11 +387,15 @@ export function LibraryPanel({
         }
       }
     } finally {
+      over();
       setProgress(null);
-      setImportsLeft(run, 0);
       // One sort for the files the run added, also when a refusal stopped it: those files are in.
       await sortAdded(outcome.added);
       if (paths.length) await endImport(request.id);
+      // Only now: with nothing left Pyxis closes, if the student asked to, and the two calls above have to get out.
+      setImportsLeft(run, 0);
+      // Said wherever the student is, since the dialog with the result may be closed.
+      if (outcome.stopped && !dialogShown.current) void message.info(t("sources.importStopped", { count: outcome.stopped }));
       // Files already in stay out of the checklist, whether the run finished or stopped on a refusal.
       const imported = new Set(outcome.done);
       if (imported.size)
@@ -403,7 +430,7 @@ export function LibraryPanel({
       setChapter(null);
       // A single clean import has nothing more to say. Anything else stays on screen, closing would hide it. So does a
       // drop on the Library page, which shows nothing else: its file lands wherever its subject puts it, often out of view.
-      const clean = value.imported === 1 && !value.notes.length && !value.failed.length && !value.skipped;
+      const clean = value.imported === 1 && !value.notes.length && !value.failed.length && !value.skipped && !value.stopped;
       if (clean && !input.keepOpen) closeAdd();
       else setResult(value);
     },
@@ -863,6 +890,7 @@ export function LibraryPanel({
               ? t("sources.imported", { count: result.imported })
               : (result.none ?? t("sources.importedNone"))}
           </p>
+          {result.stopped ? <p className="small">{t("sources.importStopped", { count: result.stopped })}</p> : null}
           {result.notes.length || result.failed.length || result.skipped ? (
             <ul className="small px-library-result-notes">
               {result.notes.map((note, index) => (

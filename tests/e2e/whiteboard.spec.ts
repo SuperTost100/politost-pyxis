@@ -38,9 +38,7 @@ async function draw(page: Page) {
   await page.mouse.up();
 }
 async function strokes(page: Page) {
-  return page.evaluate(
-    () => JSON.parse(sessionStorage.getItem("pyxis-board") ?? "[]").length,
-  );
+  return page.evaluate(async () => (JSON.parse((await window.pyxis.invoke("tools.board", {})).drawing ?? "[]") as unknown[]).length);
 }
 
 test("ASK-05 themes, drawing shortcuts, unsaved guard and current PNG attachment", async () => {
@@ -62,7 +60,7 @@ test("ASK-05 themes, drawing shortcuts, unsaved guard and current PNG attachment
         await page.evaluate(
           async ({ language, theme }) => {
             localStorage.setItem("pyxis.lang", language);
-            sessionStorage.removeItem("pyxis-board");
+            await window.pyxis.invoke("tools.saveBoard", { drawing: null });
             await window.pyxis.setAppearance(theme);
             location.hash = "/tools/whiteboard";
           },
@@ -88,11 +86,11 @@ test("ASK-05 themes, drawing shortcuts, unsaved guard and current PNG attachment
         ).toHaveAttribute("aria-pressed", "true");
         await page.keyboard.press("p");
         await draw(page);
-        expect(await strokes(page)).toBe(1);
+        await expect.poll(() => strokes(page)).toBe(1);
         await page.keyboard.press("Control+z");
-        expect(await strokes(page)).toBe(0);
+        await expect.poll(() => strokes(page)).toBe(0);
         await page.keyboard.press("Control+Shift+z");
-        expect(await strokes(page)).toBe(1);
+        await expect.poll(() => strokes(page)).toBe(1);
         await page.getByRole("button", { name: /^(Back to|Torna a) / }).click();
         await expect(page.getByRole("dialog")).toBeVisible();
         await clickSettled(page, page.getByRole("button", { name: /Stay here|Resta qui/ }));
@@ -197,8 +195,8 @@ test("the board follows a change of screen density that leaves its size as it wa
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
-    await page.evaluate(() => {
-      sessionStorage.removeItem("pyxis-board");
+    await page.evaluate(async () => {
+      await window.pyxis.invoke("tools.saveBoard", { drawing: null });
       location.hash = "/tools/whiteboard";
     });
     await draw(page);
@@ -241,8 +239,8 @@ test("a canvas whose context the browser lost and gave back is drawn again with 
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
-    await page.evaluate(() => {
-      sessionStorage.removeItem("pyxis-board");
+    await page.evaluate(async () => {
+      await window.pyxis.invoke("tools.saveBoard", { drawing: null });
       location.hash = "/tools/whiteboard";
     });
     await draw(page);
@@ -281,8 +279,8 @@ test("a screen twice as dense under a board half as big keeps the canvas' pixel 
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
-    await page.evaluate(() => {
-      sessionStorage.removeItem("pyxis-board");
+    await page.evaluate(async () => {
+      await window.pyxis.invoke("tools.saveBoard", { drawing: null });
       location.hash = "/tools/whiteboard";
     });
     const cdp = await page.context().newCDPSession(page);
@@ -368,12 +366,13 @@ test("a board attached and closed before its staging ends hands nothing on and m
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
-    await page.evaluate(() => {
-      sessionStorage.removeItem("pyxis-board");
+    await page.evaluate(async () => {
+      await window.pyxis.invoke("tools.saveBoard", { drawing: null });
       location.hash = "/tools/whiteboard";
     });
     await draw(page);
-    // The window's storage gives the drawing back as the board it opens with, so it starts clean: leaving asks nothing.
+    // The kept drawing comes back as the board it opens with, so it starts clean: leaving asks nothing.
+    await expect.poll(() => strokes(page)).toBe(1);
     await page.reload();
     const attach = page.getByRole("button", { name: "Allega alla chat" });
     await expect(attach).toBeEnabled();
@@ -383,7 +382,7 @@ test("a board attached and closed before its staging ends hands nothing on and m
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // The staging ends while the student is on Ask: the picture was written, and the board hands nothing on.
     const staged = join(userData, "workspace", "scratch", "whiteboard");
-    await expect.poll(() => existsSync(staged) && readdirSync(staged).length).toBeGreaterThan(0);
+    await expect.poll(() => existsSync(staged) && readdirSync(staged).filter((name) => name.endsWith(".png")).length).toBeGreaterThan(0);
     // The core's answer to a later request comes after the staging's, which the page has handled by then.
     await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
     expect(
@@ -405,8 +404,8 @@ test("ASK-05 an empty board cannot be saved, one eraser drag removes what it cro
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByRole("button", { name: "Salta" }).click();
     await fromChiediToExams(page);
-    await page.evaluate(() => {
-      sessionStorage.removeItem("pyxis-board");
+    await page.evaluate(async () => {
+      await window.pyxis.invoke("tools.saveBoard", { drawing: null });
       location.hash = "/tools/whiteboard";
     });
     const save = page.getByRole("button", { name: "Salva", exact: true });
@@ -422,7 +421,7 @@ test("ASK-05 an empty board cannot be saved, one eraser drag removes what it cro
     await page.mouse.down();
     await page.mouse.move(rect.x + 250, rect.y + 600, { steps: 12 });
     await page.mouse.up();
-    expect(await strokes(page)).toBe(2);
+    await expect.poll(() => strokes(page)).toBe(2);
     for (const button of [save, attach, clear]) await expect(button).toBeEnabled();
 
     // Dragging the eraser across both strokes removes both, as one step.
@@ -433,17 +432,17 @@ test("ASK-05 an empty board cannot be saved, one eraser drag removes what it cro
     await page.mouse.move(rect.x + 100, rect.y + 500, { steps: 12 });
     await page.mouse.move(rect.x + 250, rect.y + 600, { steps: 12 });
     await page.mouse.up();
-    expect(await strokes(page)).toBe(0);
+    await expect.poll(() => strokes(page)).toBe(0);
     await expect(save).toBeDisabled();
     await page.keyboard.press("Control+z");
-    expect(await strokes(page)).toBe(2);
+    await expect.poll(() => strokes(page)).toBe(2);
 
     // Clear empties the board and can be undone like any other change.
     await clear.click();
-    expect(await strokes(page)).toBe(0);
+    await expect.poll(() => strokes(page)).toBe(0);
     await expect(save).toBeDisabled();
     await page.keyboard.press("Control+z");
-    expect(await strokes(page)).toBe(2);
+    await expect.poll(() => strokes(page)).toBe(2);
     await page.getByRole("button", { name: "Torna a Chiedi" }).click();
     await clickSettled(page, page.getByRole("button", { name: "Esci senza salvare" }));
     await expect(page).toHaveURL(/#\/ask$/);
@@ -482,8 +481,8 @@ test("the board fills its window at every size, and a drawing is neither cut nor
     await fromChiediToExams(page);
     for (const size of SIZES) {
       await page.setViewportSize(size);
-      await page.evaluate(() => {
-        sessionStorage.removeItem("pyxis-board");
+      await page.evaluate(async () => {
+        await window.pyxis.invoke("tools.saveBoard", { drawing: null });
         location.hash = "/tools/whiteboard";
       });
       await page.reload();
@@ -496,18 +495,16 @@ test("the board fills its window at every size, and a drawing is neither cut nor
     }
     // A stroke drawn at one size is where it was drawn after the window changes and changes back.
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.evaluate(() => {
-      sessionStorage.removeItem("pyxis-board");
+    await page.evaluate(async () => {
+      await window.pyxis.invoke("tools.saveBoard", { drawing: null });
       location.hash = "/tools/whiteboard";
     });
     await page.reload();
     await draw(page);
-    const stored = () => page.evaluate(() => sessionStorage.getItem("pyxis-board"));
+    const stored = () => page.evaluate(async () => (await window.pyxis.invoke("tools.board", {})).drawing);
+    await expect.poll(stored).not.toBeNull();
     const drawn = await stored();
-    const start = await page.evaluate(() => {
-      const first = (JSON.parse(sessionStorage.getItem("pyxis-board") ?? "[]") as Array<{ points: Array<{ x: number; y: number }> }>)[0]!.points[0]!;
-      return first;
-    });
+    const start = (JSON.parse(drawn!) as Array<{ points: Array<{ x: number; y: number }> }>)[0]!.points[0]!;
     const inkAtStart = () =>
       page.evaluate(({ x, y }) => {
         const canvas = document.querySelector<HTMLCanvasElement>(".px-whiteboard canvas")!;
@@ -546,14 +543,15 @@ test("a drawing made in a wide window is whole in the narrowest one, where it ca
     // A board as an earlier version left it: one stroke at the left, one at the far right near the bottom.
     const left = { width: 4, points: [{ x: 100, y: 200 }, { x: 260, y: 300 }] };
     const right = { width: 4, points: [{ x: 1100, y: 600 }, { x: 1200, y: 640 }] };
-    await page.evaluate((strokes) => {
-      sessionStorage.setItem("pyxis-board", JSON.stringify(strokes));
+    await page.evaluate(async (strokes) => {
+      await window.pyxis.invoke("tools.saveBoard", { drawing: JSON.stringify(strokes) });
       location.hash = "/tools/whiteboard";
     }, [left, right]);
     await page.reload();
     const canvas = page.locator(".px-whiteboard canvas");
     await expect(canvas).toBeVisible();
-    const stored = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("pyxis-board")!) as Array<{ width: number; points: Array<{ x: number; y: number }> }>);
+    const stored = () =>
+      page.evaluate(async () => JSON.parse((await window.pyxis.invoke("tools.board", {})).drawing!) as Array<{ width: number; points: Array<{ x: number; y: number }> }>);
     /** The box of everything drawn, in the canvas's CSS pixels. */
     const ink = () =>
       canvas.evaluate((element) => {
@@ -601,6 +599,7 @@ test("a drawing made in a wide window is whole in the narrowest one, where it ca
       return { stroke: at(250, 430), blank: at(20, 500) };
     });
     expect(under.stroke).not.toEqual(under.blank);
+    await expect.poll(async () => (await stored()).length).toBe(3);
     expect((await stored()).slice(0, 2)).toEqual([left, right]);
     await page.keyboard.press("Control+z");
     await page.keyboard.press("e");
@@ -608,7 +607,7 @@ test("a drawing made in a wide window is whole in the narrowest one, where it ca
     await page.mouse.click(x + middle.x, y + middle.y);
     await expect.poll(stored).toEqual([left]);
     await page.keyboard.press("Control+z");
-    expect(await stored()).toEqual([left, right]);
+    await expect.poll(stored).toEqual([left, right]);
 
     // Back in the wide window the drawing is where it was, at the size it was.
     await page.setViewportSize({ width: 1280, height: 800 });

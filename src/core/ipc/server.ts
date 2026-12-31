@@ -449,6 +449,8 @@ const routes = {
   "tools.runtimeCancel": ["tools", "runtimeCancel"],
   "tools.runtimeRemove": ["tools", "runtimeRemove"],
   "tools.python": ["tools", "python"],
+  "tools.board": ["tools", "board", "bare"],
+  "tools.saveBoard": ["tools", "saveBoard"],
   "maps.list": ["maps", "list"],
   "maps.scope": ["maps", "scope"],
   "maps.export": ["maps", "export"],

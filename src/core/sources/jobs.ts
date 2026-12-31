@@ -901,7 +901,7 @@ export function enqueueSourceData(
     // second copy and no second job. A copy a chat or a plan file keeps out of the library does not count, because it
     // lives and dies with that chat or plan. Nothing awaits between this lookup and the insert below, so two imports
     // of one file cannot both pass it.
-    const existing = url ? existingLinkFor(db, url) : existingSourceFor(db, sha256(bytes), true);
+    const existing = url ? existingLinkFor(db, url) : existingSourceFor(db, sha256(bytes), { library: true });
     if (existing) {
       const { title: held } = db.prepare(`SELECT title FROM sources WHERE id = ?`).get(existing) as { title: string };
       throw new SourceExists(existing, held);

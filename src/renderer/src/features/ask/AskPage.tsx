@@ -46,6 +46,7 @@ import {
   isLocalFile,
   type PickedFile,
   readPendingSubject,
+  shownName,
   takeBoardAttachment,
   writePendingSubject,
 } from "./attachments";
@@ -1210,7 +1211,7 @@ export function AskPage() {
     for (const image of images) {
       try {
         const src = await pastedPng(image);
-        const staged = await invoke("tools.stagePng", { dataUrl: src });
+        const staged = await invoke("tools.stagePng", { dataUrl: src, from: "pasted" });
         await attachPaths([staged.path], { src, alt: t("ask.pastedImage"), name: t("ask.pastedImage") });
       } catch {
         setAttachNote("ask.pasteFailed");
@@ -1435,7 +1436,7 @@ export function AskPage() {
         ) : null}
         {leftOut.map((file) => (
           <Notice key={file.key} tone="warning" onClose={() => setLeftOut((now) => now.filter((item) => item !== file))}>
-            {t("ask.attach.leftOut", { name: file.name })}{" "}
+            {t("ask.attach.leftOut", { name: shownName(file.name, t) })}{" "}
             {t(attachmentLine({ id: "", name: file.name, kind: file.kind, size: 0, state: "failed", error: file.error })!.key, { max: MAX_ATTACHED_FILES })}
           </Notice>
         ))}
@@ -1511,7 +1512,7 @@ export function AskPage() {
           <ul className="ask-attachments" aria-live="polite" aria-label={t("ask.attach.sent")}>
             {files.map((file) => {
               const preview = previews[file.id];
-              const label = preview?.name ?? file.name;
+              const label = shownName(preview?.name ?? file.name, t);
               const view = views[file.id];
               return (
                 <li key={file.id}>

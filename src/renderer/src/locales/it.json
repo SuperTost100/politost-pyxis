@@ -595,6 +595,8 @@
     "addFolderFiles_one": "Aggiungi {{count}} file",
     "addFolderFiles_other": "Aggiungi {{count}} file",
     "importing": "Importo {{current}} di {{total}}: {{name}}",
+    "importStopped_one": "Importazione fermata: un file non è stato aggiunto.",
+    "importStopped_other": "Importazione fermata: {{count}} file non sono stati aggiunti.",
     "importResult": "Risultato dell'importazione",
     "imported_one": "{{count}} file importato.",
     "imported_other": "{{count}} file importati.",
@@ -3943,6 +3945,8 @@
     "boardTools": "Strumenti di disegno",
     "boardFile": "lavagna",
     "boardFailed": "Il disegno non è stato salvato o allegato. Riprova.",
+    "boardLoadFailed": "Pyxis non riesce ad aprire il disegno che aveva conservato.",
+    "boardNotKept": "Pyxis non riesce a conservare il disegno: se chiudi, le ultime modifiche vanno perse. Salvalo come immagine.",
     "leaveBody": "Il disegno dopo l'ultimo salvataggio andrà perso."
   },
   "updates": {

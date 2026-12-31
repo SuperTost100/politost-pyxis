@@ -59,7 +59,7 @@ export function bookState(
   db: Database.Database,
   book: CatalogBook,
 ): { sourceId: string | null; update: "available" | "running" | null } {
-  const exact = existingSourceFor(db, book.sha256, true);
+  const exact = existingSourceFor(db, book.sha256, { library: true });
   if (exact) return { sourceId: exact, update: null };
   const linked = db
     .prepare(

@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -333,9 +334,9 @@ test("MATH-02 ASK-05 live Solver verification and attached drawing vision", asyn
     );
     await page.mouse.up();
     await page.getByRole("button", { name: "Allega alla chat" }).click();
-    const attachment = page.getByText(/pyxis-board-.*\.png/);
-    await expect(attachment).toBeVisible();
-    const drawingPath = join(tmpdir(), (await attachment.innerText()).trim());
+    await expect(page.getByText("lavagna.png")).toBeVisible();
+    const stagedIn = join(userData, "workspace", "scratch", "whiteboard");
+    const drawingPath = join(stagedIn, readdirSync(stagedIn).find((name) => name.endsWith(".png"))!);
     const vision = (await page.evaluate(
       async (path) => {
         const file = await window.pyxis.invoke("chats.attach", { path });

@@ -28,42 +28,72 @@ export function leaveImportDialog(language: MenuLanguage, left: number) {
   };
 }
 
+/** How long an open question keeps its number before it is asked again with the new one. */
+const ASK_AGAIN_MS = 1_500;
+
 /**
  * Holds a close or a quit while files are being added. The page adds them one by one, so those still waiting go with it.
- * `ask` shows the question and resolves true for "close anyway".
+ * `ask` shows the question and resolves true for "close anyway"; `signal` takes the question down.
  */
 export class ImportGuard {
   private left = 0;
-  private asking = false;
   private leaving = false;
+  /** The question on screen: the number it shows, and what takes it down. */
+  private open: { left: number; box: AbortController } | null = null;
+  private again: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly ask: (left: number) => Promise<boolean>) {}
+  constructor(private readonly ask: (left: number, signal: AbortSignal) => Promise<boolean>) {}
 
-  /** How many files the page still has to add. */
+  /** How many files the page still has to add. An open question follows it, and with none left it goes. */
   set(left: number): void {
     this.left = left;
+    if (!this.open) return;
+    if (left === 0) this.open.box.abort();
+    // The system's dialog can't change its text, so it is taken down and asked again, but not at every file.
+    else
+      this.again ??= setTimeout(() => {
+        this.again = undefined;
+        if (this.open && this.open.left !== this.left) this.open.box.abort();
+      }, ASK_AGAIN_MS);
   }
 
-  /** The page is gone (closed, reloaded or crashed), and what it was adding with it. */
+  /** The page is gone (closed, reloaded or crashed), and what it was adding with it: an open question has no more point. */
   reset(): void {
     this.left = 0;
     this.leaving = false;
+    clearTimeout(this.again);
+    this.again = undefined;
+    const open = this.open;
+    this.open = null;
+    open?.box.abort();
   }
 
-  /** Whether the close must wait. When the student chooses to close anyway, `leave` closes again and is let through. */
+  /**
+   * Whether the close must wait. When the student chooses to close anyway, or the last file gets in while the question is
+   * open, `leave` closes again and is let through.
+   */
   holds(leave: () => void): boolean {
     if (this.left === 0 || this.leaving) return false;
-    if (!this.asking) {
-      this.asking = true;
-      void this.ask(this.left)
-        .catch(() => true)
-        .then((anyway) => {
-          this.asking = false;
-          if (!anyway) return;
-          this.leaving = true;
-          leave();
-        });
-    }
+    if (!this.open) void this.question(leave);
     return true;
+  }
+
+  private async question(leave: () => void): Promise<void> {
+    for (;;) {
+      const box = new AbortController();
+      this.open = { left: this.left, box };
+      const anyway = await this.ask(this.left, box.signal).catch(() => true);
+      // The page it was about is gone.
+      if (this.open?.box !== box) return;
+      clearTimeout(this.again);
+      this.again = undefined;
+      // Taken down by `set`: asked again with the number there is now, or gone with the last file, and the student had
+      // asked to close.
+      if (box.signal.aborted && this.left > 0) continue;
+      this.open = null;
+      if (!anyway && !box.signal.aborted) return;
+      this.leaving = true;
+      return leave();
+    }
   }
 }
