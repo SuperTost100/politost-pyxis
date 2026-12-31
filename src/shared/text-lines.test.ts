@@ -60,6 +60,14 @@ it("leaves code inside a list as it is written", () => {
   }
 });
 
+it("ends code left open in a list with its item", () => {
+  expect(keepLines(["- ```python\n  print(1)\n\n  print(2)\n- altra voce\nsegue\n\nAlfa\nBeta"])).toEqual([
+    "- ```python\n  print(1)\n\n  print(2)\n- altra voce  \nsegue\n\nAlfa  \nBeta",
+  ]);
+  // The next item may open code of its own.
+  expect(keepLines(["- ```\n  a\n- ```\n  b\n  c\nfine\nqui"])).toEqual(["- ```\n  a\n- ```\n  b\n  c\nfine  \nqui"]);
+});
+
 it("does not take the width of prose from its code", () => {
   const code = `\`\`\`\n${Array.from({ length: 40 }, () => "const totale = primo + secondo + terzo + quarto + quinto + sesto + settimo + ottavo + nono;").join("\n")}\n\`\`\``;
   const file = wrap(prose, 72);
