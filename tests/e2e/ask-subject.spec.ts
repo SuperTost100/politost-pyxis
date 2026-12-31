@@ -8,7 +8,7 @@ import { expectNoAxeViolations } from "./axe";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams, toLibrary } from "./doors";
 import { seedPlan, seedSource, seedSubjects } from "./seed";
-import { atRest, clickSettled } from "./settled";
+import { atRest, boardCanvas, clickSettled } from "./settled";
 import { saveShot } from "./shots";
 
 // The recorded engine answers every question with this reply, which cites the first passage it was given.
@@ -256,8 +256,7 @@ test("Ask: a subject chosen on a new chat's first page survives the whiteboard, 
     // The whiteboard: draw, attach the drawing, and come back to the new chat with the subject still chosen.
     await page.locator(".px-composer").getByRole("button", { name: "Lavagna", exact: true }).click();
     await expect(page).toHaveURL(/#\/tools\/whiteboard$/);
-    const canvas = page.locator(".px-whiteboard canvas");
-    await expect(canvas).toBeVisible();
+    const canvas = await boardCanvas(page);
     const rect = (await canvas.boundingBox())!;
     await page.mouse.move(rect.x + 100, rect.y + 200);
     await page.mouse.down();

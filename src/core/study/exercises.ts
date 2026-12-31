@@ -99,7 +99,9 @@ function bookExercises(db: Database.Database, topicId: string): ExerciseRow[] {
     kind: string | null;
     passage_id: string | null;
   }>;
-  // Plan import stamps planId on book exercises whose source was skipped; their quoted passages stay with no source.
+  // Plan import stamps planId on book exercises whose source was skipped; their quoted passages stay with no source. A
+  // merge with the Library's book stamps it on the ones that book doesn't have, with the other exams that used the copy in
+  // alsoPlanIds, and bookSourceId says whose passages the chapter is of. IS: with no book, the ones with no source.
   const detached = db
     .prepare(
       `SELECT e.id, e.prompt, e.answer, json_extract(e.locator_json, '$.kind') AS kind,
@@ -107,7 +109,7 @@ function bookExercises(db: Database.Database, topicId: string): ExerciseRow[] {
           SELECT p.id FROM passages p
           JOIN topic_passages tp ON tp.passage_id = p.id
           WHERE tp.topic_id = t.id
-            AND p.source_id IS NULL
+            AND p.source_id IS json_extract(e.locator_json, '$.bookSourceId')
             AND json_extract(p.locator_json, '$.chapter') = json_extract(e.locator_json, '$.chapter')
           ORDER BY p.created_at
           LIMIT 1
@@ -115,11 +117,11 @@ function bookExercises(db: Database.Database, topicId: string): ExerciseRow[] {
        FROM exercises e
        JOIN topics t ON t.id = ?
        WHERE e.smartbook_id IS NULL
-         AND json_extract(e.locator_json, '$.planId') = t.plan_id
+         AND (json_extract(e.locator_json, '$.planId') = t.plan_id OR t.plan_id IN (SELECT value FROM json_each(e.locator_json, '$.alsoPlanIds')))
          AND json_extract(e.locator_json, '$.chapter') IN (
            SELECT json_extract(p.locator_json, '$.chapter') FROM passages p
            JOIN topic_passages tp ON tp.passage_id = p.id
-           WHERE tp.topic_id = t.id AND p.source_id IS NULL
+           WHERE tp.topic_id = t.id AND p.source_id IS json_extract(e.locator_json, '$.bookSourceId')
          )
        ORDER BY e.created_at, e.rowid`,
     )

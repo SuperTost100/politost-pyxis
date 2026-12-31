@@ -6,7 +6,6 @@ import { statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import type Database from "better-sqlite3";
 import { IpcError, isAbort } from "../../shared/ipc";
-import { sourceErrorKey } from "../../shared/source-errors";
 import type { Extractor } from "./documents";
 import {
   downloadModel,
@@ -39,8 +38,10 @@ import { PASTE_MIN } from "./paste";
 import { listImportable, MAX_FOLDER_FILES } from "./folder";
 import { checkLinkPath, linkedFolders } from "./linked";
 import { linkedFile } from "./linked-file";
+import { sourceError } from "./errors";
+import { addExpectedFile, sharedFiles } from "./shared";
 import { readOldSharedFiles, rereadOldFiles } from "./reread";
-import { panelPage, panelSource, readOriginal } from "./panel";
+import { citedNow, panelPage, panelSource, readOriginal } from "./panel";
 import { markForSorting, moveSource, registerLibrarySort, sortEnded, sortingNow, sortView, startLibrarySort } from "./library-subjects";
 import { watchFolder } from "./linked-watch";
 import type { LinkMode } from "../../shared/linked-folders";
@@ -103,14 +104,6 @@ const CATALOG_FRESH_MS = 5 * 60_000;
 const e2eOcrBase = () => (process.env.PYXIS_E2E === "1" ? process.env.PYXIS_E2E_OCR_BASE : undefined);
 /** Test seam: the request to choose subjects fails, so a spec can check that the import around it does not. */
 const e2eSortFails = () => process.env.PYXIS_E2E === "1" && process.env.PYXIS_E2E_SORT_FAILS === "1";
-
-function sourceError(err: unknown): never {
-  const message = err instanceof Error ? err.message : "";
-  if (message === "encrypted-smartbook" || message === "licensed-smartbook") {
-    throw new IpcError("unsupported", "sources.encrypted");
-  }
-  throw new IpcError("invalid-output", sourceErrorKey(message) ?? "sources.importFailed", {}, message);
-}
 
 /** An import that found its material already a source answers with that source instead of failing. */
 function sameSource(err: unknown) {
@@ -887,6 +880,14 @@ export function sourceHandlers(
         sourceError(err);
       }
     },
+    /** Adds the file a shared exam came without. `added: false` when it is not the one the exam was made from. */
+    async addShared(input: { sourceId: string; path: string }) {
+      try {
+        return await addExpectedFile(db, workspace, runner, input);
+      } catch (err) {
+        sourceError(err);
+      }
+    },
     /** SRC-12: read the stored original again as a new version. A source plans use needs `confirmed`. */
     async reextract(input: { sourceId: string; confirmed: boolean }) {
       try {
@@ -1126,10 +1127,12 @@ export function sourceHandlers(
       };
     },
     chapter(input: { sourceId: string; chapter: number; paragraph?: string; passageId?: string }) {
+      const excerpts = sharedFiles(db, input.sourceId).size > 0;
+      const cited = input.passageId && citedNow(db, input.passageId);
       const rows =
         smartbookChapters(db, input.sourceId).length === 0
-          ? sourcePassages(db, input.sourceId, input.passageId)
-          : chapterPassages(db, input.sourceId, input.chapter, input.passageId);
+          ? sourcePassages(db, input.sourceId, cited, excerpts)
+          : chapterPassages(db, input.sourceId, input.chapter, cited, excerpts);
       return rows.map((row) => ({
         ...row,
         sourceId: input.sourceId,

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { launchPyxis } from "./app-under-test";
 import { killPyxis } from "./app-exit";
 import { removeTestFolder } from "./cleanup";
+import { boardCanvas } from "./settled";
 
 const canvas = ".px-whiteboard canvas";
 
@@ -29,7 +30,7 @@ const ink = (page: Page) =>
   });
 
 async function draw(page: Page, from = 200) {
-  const rect = (await page.locator(canvas).boundingBox())!;
+  const rect = (await (await boardCanvas(page)).boundingBox())!;
   await page.mouse.move(rect.x + 100, rect.y + from);
   await page.mouse.down();
   await page.mouse.move(rect.x + 260, rect.y + from + 90, { steps: 12 });

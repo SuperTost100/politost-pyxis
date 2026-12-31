@@ -8,6 +8,7 @@ import { invoke } from "../../lib/ipc";
 import { pastPapersQuery, sourcesQuery } from "../../lib/queries";
 import { useSourceNames } from "../../lib/sourceNames";
 import { refreshPlan } from "../../lib/refreshPlan";
+import { shownStatus } from "../../lib/sharedFile";
 import { attachableSources, sourcesUnreadable } from "./examSettingsData";
 import { LibraryPanel } from "../home/LibraryPanel";
 
@@ -114,7 +115,7 @@ export function AttachSourcesDialog({
             {
               title: t("sources.statusColumn"),
               dataIndex: "status",
-              render: (status: string) => t(`sources.status.${status}`, { defaultValue: status }),
+              render: (status: string, source) => t(`sources.status.${shownStatus(source)}`, { defaultValue: status }),
             },
           ]}
         />

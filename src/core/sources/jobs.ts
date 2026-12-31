@@ -220,6 +220,8 @@ export function registerSourceJobs(
     jobClass: "local",
     title: (params) => sourceTitle(db, params),
     group: (params) => importGroup(db, params),
+    // An exam's page follows the reading of its files by this, without reading the exam again at every step.
+    ref: (params) => (params as Partial<ImportParams>).sourceId ?? null,
     unlisted: isHeldReading,
     steps: [
       {

@@ -6,7 +6,9 @@ import { BookChoiceRow } from "../../components/BookChoiceRow";
 import { Dialog } from "../../components/Dialog";
 import { ScanNotice, scanPending } from "../../components/ScanNotice";
 import type { RequestOutput } from "@shared/ipc";
+import type { SharedFile } from "@shared/shared-file";
 import { searchMatcher } from "../../lib/search";
+import { shownStatus } from "../../lib/sharedFile";
 import { useSourceNames } from "../../lib/sourceNames";
 import { LibraryPanel } from "../home/LibraryPanel";
 
@@ -29,6 +31,8 @@ export type WizardSource = {
   blobSha?: string | null;
   /** A file read in place from a linked folder: it has no stored copy, and its scan is read from the folder. */
   linked?: { missing: boolean } | null;
+  /** What a shared exam's file still lacks. */
+  shared?: SharedFile | null;
   scanJobId?: string;
   error?: string;
 };
@@ -46,7 +50,7 @@ function SourceMeta({ source, beyondType }: { source: WizardSource; beyondType: 
       {[
         t(`sources.kind.${source.kind}`, { defaultValue: source.kind }),
         ...beyondType,
-        t(`sources.status.${source.status}`, { defaultValue: source.status }),
+        t(`sources.status.${shownStatus(source)}`, { defaultValue: source.status }),
       ].join(" · ")}
     </span>
   );

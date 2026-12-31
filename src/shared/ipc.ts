@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { LINK_MODES, MATERIAL_KINDS, MAX_LINK_PATHS, MAX_SUBJECT_NAME } from "./linked-folders";
 import { FILE_KINDS } from "./file-kind";
+import { SharedFileSchema } from "./shared-file";
 import { runtimePackIds } from "./figure-kinds";
 import { checkClaimSchema, anchoredCheckSchema } from "./math-check";
 import { MAX_EXAM_AT, PLAN_FILE_PARTS, PLAN_TITLE_MAX, planFileSchema } from "./plan-file";
@@ -2566,6 +2567,13 @@ export const requests = {
             sections: z.number().int().nonnegative(),
             pages: z.number().int().positive().nullable(),
             addedAt: z.number(),
+            shared: SharedFileSchema.nullable(),
+            /** The source itself is in the Library. */
+            library: z.boolean(),
+            /** The file is in this exam and nowhere else in Pyxis. */
+            onlyHere: z.boolean(),
+            /** The Library's own source of the same file, when the exam has a copy apart. */
+            twinId: z.string().nullable(),
           }),
         ),
       })
@@ -2632,8 +2640,19 @@ export const requests = {
     input: z.object({ planId: z.string().min(1), archived: z.boolean() }),
     output: z.object({ ok: z.boolean() }),
   },
+  /** Lists an exam's file in the Library. `already`: the Library had it, and the exam now uses that one (`sourceId`). */
+  "plans.toLibrary": {
+    input: z.object({ planId: z.string(), sourceId: z.string() }),
+    output: z.object({ sourceId: z.string(), already: z.boolean(), subject: z.string().nullable() }),
+  },
+  /** Undoes `plans.toLibrary` for a file the Library didn't have. */
+  "plans.fromLibrary": {
+    input: z.object({ planId: z.string(), sourceId: z.string() }),
+    output: z.object({ ok: z.literal(true) }),
+  },
   "plans.delete": {
-    input: z.object({ planId: z.string() }),
+    /** `keepFiles`: the files only this exam has stay, in the Library. */
+    input: z.object({ planId: z.string(), keepFiles: z.boolean().optional() }),
     output: z.object({ ok: z.boolean() }),
   },
   /** What deleting the plan would remove, for the confirmation that lists it. */
@@ -3317,6 +3336,7 @@ export const requests = {
         pages: z.number().int().positive().nullable(),
         /** When the file was added, which tells apart two files with the same title, type and length. */
         addedAt: z.number(),
+        shared: SharedFileSchema.nullable(),
       }),
     ),
   },
@@ -4014,6 +4034,11 @@ export const requests = {
       }),
     ),
   },
+  /** Gives a shared exam a file it came without. `added: false`: it is not the file the exam was made from. */
+  "sources.addShared": {
+    input: z.object({ sourceId: z.string(), path: z.string().min(1) }),
+    output: z.object({ added: z.boolean() }),
+  },
   "sources.reextract": {
     input: z.object({ sourceId: z.string(), confirmed: z.boolean() }),
     output: z.object({
@@ -4161,6 +4186,8 @@ export const requests = {
         locator: locatorSchema,
         boxes: boxLabelsSchema,
         current: z.boolean(),
+        /** The file goes on before this row with text that didn't come: these are only the passages an exam cites. */
+        gap: z.boolean().optional(),
       }),
     ),
   },
@@ -4184,6 +4211,7 @@ export const requests = {
         mime: z.string().nullable(),
         size: z.number().nullable(),
         linked: z.boolean(),
+        shared: SharedFileSchema.nullable(),
         missing: z.boolean(),
         changed: z.boolean(),
         older: z.boolean(),

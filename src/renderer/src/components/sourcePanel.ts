@@ -1,9 +1,10 @@
 import type { RequestOutput } from "../../../shared/ipc";
+import { isArriving } from "../lib/sharedFile";
 
 export type PanelSource = NonNullable<RequestOutput<"sources.panel">>;
 
 /** Why the panel shows a message instead of the file: each has its own words and its own way out. */
-export type PanelReason = "missing" | "removed" | "locked" | "reading" | "failed";
+export type PanelReason = "missing" | "never-came" | "removed" | "locked" | "reading" | "failed";
 
 /**
  * What the panel draws for a source:
@@ -52,6 +53,8 @@ export function planPanel(source: PanelSource, opened: { chapter?: number } = {}
   if (source.state === "removed") return { ...message("removed"), openFile: false };
   if (source.missing && !source.original) return message("missing");
   if (source.state === "locked") return message("locked");
+  // A shared exam's file that didn't come and that the exam doesn't cite: there is no text either.
+  if (source.shared?.state === "missing" && source.shared.passages === 0) return message("never-came");
   const drawable = source.original !== null;
   if (source.kind === "pdf" && drawable)
     return { ...base, body: { show: "pdf" }, unit: "page", start: Math.max(1, passage?.page ?? 1), count: null };
@@ -84,11 +87,24 @@ export function planPanel(source: PanelSource, opened: { chapter?: number } = {}
 }
 
 /**
+ * What the fixed line over the text says of a shared exam's file: `missing` when the file didn't come, `arriving` while
+ * the rest of its text is on its way, `unread` when nothing is bringing it. A file drawn from its original is all there.
+ */
+export type ReaderNoteKind = "missing" | "arriving" | "unread";
+
+export function readerNote(source: PanelSource, plan: PanelPlan): ReaderNoteKind | null {
+  if (!source.shared || plan.body.show !== "text") return null;
+  if (source.shared.state === "missing") return "missing";
+  return isArriving(source.shared) ? "arriving" : "unread";
+}
+
+/**
  * The words of a message: a linked file that moved sends the student to its folder, a stored copy that is gone to
  * "Sostituisci il file", and a removed source says it left the Library.
  */
 export function messageText(reason: PanelReason, source: PanelSource | null): { title: string; body: string } {
   if (reason === "removed") return { title: "sources.panel.gone", body: "sources.viewer.removedBody" };
+  if (reason === "never-came") return { title: "sources.sharedFile.emptyTitle", body: "sources.sharedFile.emptyBody" };
   if (reason === "missing" && source && !source.linked) return { title: "sources.viewer.missingStoredTitle", body: "sources.viewer.missingStored" };
   return { title: `sources.viewer.${reason}Title`, body: `sources.viewer.${reason}Body` };
 }

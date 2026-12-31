@@ -377,6 +377,8 @@ export function WhiteboardPage() {
         <canvas
           ref={board}
           aria-label={t("tools.whiteboardTitle")}
+          // Nothing can be drawn until the drawing kept from before is there.
+          aria-busy={(!ready && !kept.isError) || undefined}
           onPointerDown={(event) => {
             if (busy || !ready) return;
             const at = point(event);

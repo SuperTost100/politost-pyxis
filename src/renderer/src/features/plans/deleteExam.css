@@ -1,0 +1,68 @@
+/* The line about the files folds away while the box under it keeps them. It draws its own bullet, since a grid has none. */
+.px-delete-files {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-left: -18px;
+}
+.px-delete-files > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.px-delete-files span {
+  position: relative;
+  display: block;
+  padding-left: 18px;
+}
+.px-delete-files span::before {
+  content: "";
+  position: absolute;
+  top: calc(0.5lh - 2.5px);
+  left: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.px-delete-files.is-kept {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+/* Takes back the space the list leaves around the folded line, whose own row can't get shorter than nothing. */
+.px-delete-files.is-kept + li {
+  margin-top: -6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .px-delete-files {
+    transition:
+      grid-template-rows var(--duration-small) var(--ease-out),
+      visibility var(--duration-small);
+  }
+  .px-delete-files + li {
+    transition: margin-top var(--duration-small) var(--ease-out);
+  }
+}
+.px-dialog-description > .px-delete-keep {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font: 500 calc(14px * var(--text-scale, 1)) / calc(20px * var(--text-scale, 1)) var(--font-sans);
+  cursor: pointer;
+}
+.px-delete-keep input {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.px-delete-keep input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

@@ -89,3 +89,14 @@ export async function clickSettled(page: Page, target: Locator) {
   await animationsSettled(page);
   await target.click();
 }
+
+/**
+ * The whiteboard's canvas, once it can be drawn on. It shows a moment before the drawing kept from last time is there, and
+ * a stroke drawn in between is not taken. A student can't draw that fast.
+ */
+export async function boardCanvas(page: Page): Promise<Locator> {
+  const canvas = page.locator(".px-whiteboard canvas");
+  await expect(canvas).toBeVisible();
+  await expect(canvas).not.toHaveAttribute("aria-busy");
+  return canvas;
+}

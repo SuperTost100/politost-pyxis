@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MenuProps } from "antd";
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { keepLines } from "@shared/text-lines";
@@ -9,15 +9,18 @@ import { bookErrorKey } from "../lib/bookErrors";
 import { invoke } from "../lib/ipc";
 import { useSources } from "../lib/queries";
 import { localizeSection } from "../lib/sourcePlaces";
+import { useAddSharedFile } from "../lib/useAddSharedFile";
 import { Button } from "./Button";
+import { HeldText } from "./HeldText";
 import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
 import { MenuButton, menuTakesEscape, useItemMenu } from "./ItemMenu";
 import { LoadError } from "./LoadError";
 import { Logo } from "./Logo";
 import { PdfPasswordDialog } from "./PdfPassword";
+import { ReaderNote } from "./ReaderNote";
 import { SelectionMenu } from "./SelectionMenu";
-import { clampPage, messageText, pageKey, planPanel, type PanelPlan, type PanelReason, type PanelSource } from "./sourcePanel";
+import { clampPage, messageText, pageKey, planPanel, readerNote, type PanelPlan, type PanelReason, type PanelSource } from "./sourcePanel";
 import type { PdfOutcome } from "./PdfSourcePage";
 import "./SourceViewer.css";
 import { outbound } from "../lib/queryClient";
@@ -32,8 +35,11 @@ const loadMarkdown = async () => (markdown ??= await import("./GradualText"));
  * is a free book that is not in the Library: it is read from its package, and nothing of it is stored.
  */
 export type SourceLocation = { passageId?: string; sourceId?: string; chapter?: number; paragraph?: string; bookId?: string };
-/** The actions on the file, the same menu its cover in the Library has, read each time the panel draws its head. */
-export type SourceMenu = () => { items: NonNullable<MenuProps["items"]>; onSelect: (key: string) => void } | null;
+/**
+ * The actions on the file, the same menu its cover in the Library has, read each time the panel draws its head. `addFile`
+ * asks for a file that didn't come in the panel itself, which then says why one wasn't taken.
+ */
+export type SourceMenu = () => { items: NonNullable<MenuProps["items"]>; onSelect: (key: string, addFile?: () => void) => void } | null;
 /** A row under the panel's head, read each time it draws: a book not in the Library says so and offers to add it. */
 export type SourceBar = () => ReactNode;
 type Opening = SourceLocation & { back?: () => void; menu?: SourceMenu; bar?: SourceBar; focusAfter?: FocusAfter };
@@ -67,6 +73,25 @@ export function refreshSourceViewer(): void {
 export function closeSourceViewer(): void {
   window.dispatchEvent(new CustomEvent(closeName));
 }
+
+/**
+ * Tells one opening of a panel from the next, for an answer that comes back after the student has moved on: `mark()` is
+ * asked before the wait, and what it returns says after it whether that opening is still the one there.
+ */
+export function openings() {
+  let count = 0;
+  return {
+    next: () => void (count += 1),
+    mark: () => {
+      const at = count;
+      return () => at === count;
+    },
+  };
+}
+
+const viewerOpenings = openings();
+/** What the reader shows now: what it returns is false once the reader shows something else or is closed. */
+export const markSourceViewer = viewerOpenings.mark;
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -108,11 +133,13 @@ export function useSourceView(
   const view = bookId ? (book.data ? bookPanel(bookId, book.data.title) : null) : (source.data ?? null);
   const listed = view ? sources.data?.find((row) => row.id === view.sourceId) : undefined;
   const menu = props.menu?.() ?? null;
+  // The body's own way of asking for a file that didn't come, for the head's menu. None while the body isn't drawn yet.
+  const addHere = useRef<() => void>(undefined);
   const what = book.data
     ? [t("books.bookName"), t("books.chapters", { count: book.data.chapters.length }), t("books.free")].join(" · ")
     : [listed ? t(`sources.fileKind.${listed.fileKind}`) : null, localizeSection(view?.passage?.sectionPath, t, view?.passage?.heading)].filter(Boolean).join(" · ");
   const title = view?.title ?? (read.isPending ? "" : t("sources.details"));
-  const menuProps: MenuProps = { items: menu?.items ?? [], onClick: ({ key }) => menu?.onSelect(key) };
+  const menuProps: MenuProps = { items: menu?.items ?? [], onClick: ({ key }) => menu?.onSelect(key, addHere.current) };
   const itemMenu = useItemMenu({ menu: menuProps, disabled: !menu });
   const head = (
     <div className="source-viewer-head" {...itemMenu.bind}>
@@ -152,11 +179,13 @@ export function useSourceView(
     )
   ) : (
     <SourceBody
-      key={`${props.openKey ?? 0}:${view.sourceId}:${view.passage?.id ?? ""}`}
+      // Not the passage core names: that changes when the file is read again, and the text being read has to stay.
+      key={`${props.openKey ?? 0}:${view.sourceId}:${location.passageId ?? ""}`}
       location={location}
       source={view}
       bookChapters={book.data?.chapters}
       bookPackage={book.data?.package}
+      addRef={addHere}
       onClose={props.onClose}
     />
   );
@@ -176,6 +205,7 @@ function bookPanel(id: string, title: string): PanelSource {
     mime: null,
     size: null,
     linked: false,
+    shared: null,
     missing: false,
     changed: false,
     older: false,
@@ -211,10 +241,13 @@ function SourceBody({
   source,
   bookChapters,
   bookPackage,
+  addRef,
   onClose,
 }: {
   location: SourceLocation;
   source: PanelSource;
+  /** Given the way to ask for the file here, for the head's menu. */
+  addRef: RefObject<(() => void) | undefined>;
   /** The chapters of a book read before it is added, which has no stored copy to ask. */
   bookChapters?: Array<{ number: number; title: string }>;
   /** The package those chapters were listed from (`sources.bookPreview`). */
@@ -232,6 +265,36 @@ function SourceBody({
   const [scan, setScan] = useState(false);
   const [said, setSaid] = useState("");
   const [openFailed, setOpenFailed] = useState(false);
+  // The file changed under the open panel: its text gave way to its pages, or more of it was read.
+  const shape = `${plan.body.show}:${plan.unit}`;
+  const [drawn, setDrawn] = useState({ shape, count: plan.count });
+  if (drawn.shape !== shape || drawn.count !== plan.count) {
+    setDrawn({ shape, count: plan.count });
+    if (drawn.shape !== shape) setPage(plan.start);
+    setCount(plan.count);
+  }
+  const scroller = useRef<HTMLDivElement>(null);
+  const addShared = useAddSharedFile();
+  const [addProblem, setAddProblem] = useState<string | null>(null);
+  // It said why a file wasn't taken: once the source has its file, given here or on the row beside, that is over.
+  if (addProblem && source.shared?.state !== "missing") setAddProblem(null);
+  async function addFile() {
+    const result = await addShared(source.sourceId);
+    if (result.outcome === "cancelled") return;
+    setAddProblem(result.outcome === "wrong" ? "sources.sharedFile.wrongFile" : result.outcome === "failed" ? result.messageKey : null);
+    // The control that asked for the file goes with the need for it, at once or once the source is read again: the focus
+    // goes to what is being read, unless the student has moved it away meanwhile.
+    const at = document.activeElement;
+    if (result.outcome === "added" && (!at || at === document.body || at.closest(".source-fixed-note") || scroller.current?.contains(at)))
+      scroller.current?.focus({ preventScroll: true });
+  }
+  useEffect(() => {
+    const ask = () => void addFile();
+    addRef.current = ask;
+    return () => {
+      if (addRef.current === ask) addRef.current = undefined;
+    };
+  });
   const chapters = useQuery({
     queryKey: ["source-chapters", source.sourceId],
     enabled: plan.unit === "chapter" && !bookChapters,
@@ -282,6 +345,7 @@ function SourceBody({
   }
   const problem = pdfProblem === "locked" ? "locked" : pdfProblem === "missing" ? "missing" : null;
   const body = problem ? ({ show: "message", reason: problem } as const) : plan.body;
+  const note = readerNote(source, { ...plan, body });
   const showPassage =
     source.passage !== null &&
     (body.show === "message" ||
@@ -312,11 +376,12 @@ function SourceBody({
       <div className="visually-hidden" aria-live="polite">
         {said}
       </div>
-      <div className="source-view-page" tabIndex={0} aria-label={t("sources.viewer.pageArea")}>
+      <ReaderNote kind={note} passages={source.shared?.passages ?? 0} problem={addProblem} scroller={scroller} onAdd={() => void addFile()} />
+      <div ref={scroller} className="source-view-page" tabIndex={0} aria-label={t("sources.viewer.pageArea")}>
         {openFailed ? <p className="source-view-note is-problem" role="alert">{t("sources.viewer.openFileFailed")}</p> : null}
         {plan.changed && body.show !== "message" ? <p className="source-view-note">{t("sources.viewer.changed")}</p> : null}
         {gone ? <p className="source-view-note">{t("sources.viewer.pageGone", { page: plan.start, count: total })}</p> : null}
-        {plan.reading && body.show !== "message" ? (
+        {plan.reading && body.show !== "message" && !note ? (
           <p className="source-view-note">
             <Logo working decorative size={18} />
             {t("sources.viewer.stillReading")}
@@ -355,7 +420,7 @@ function SourceBody({
         ) : body.show === "text" ? (
           <TextView location={location} source={source} plan={plan} page={page} bookPackage={bookPackage} onClose={onClose} />
         ) : (
-          <Message reason={body.reason} source={source} />
+          <Message reason={body.reason} source={source} problem={addProblem} onAdd={() => void addFile()} />
         )}
         {showPassage && source.passage ? <CitedPassage text={source.passage.text} section={localizeSection(source.passage.sectionPath, t, source.passage.heading) ?? null} /> : null}
       </div>
@@ -436,15 +501,35 @@ function CitedPassage({ text, section }: { text: string; section: string | null 
 }
 
 /** Why the file can't be shown now, and the way out when there is one. */
-function Message({ reason, source = null }: { reason: PanelReason; source?: PanelSource | null }) {
+function Message({
+  reason,
+  source = null,
+  problem = null,
+  onAdd,
+}: {
+  reason: PanelReason;
+  source?: PanelSource | null;
+  /** Why the file just picked wasn't taken, as a message key. */
+  problem?: string | null;
+  /** Lets the student pick the file a shared exam came without. */
+  onAdd?: () => void;
+}) {
   const { t } = useTranslation();
   const [unlocking, setUnlocking] = useState(false);
   const text = messageText(reason, source);
   return (
     <div className="source-message" role="status">
-      {reason === "reading" ? <Logo working decorative size={44} /> : <Icon name={reason === "locked" ? "lock" : "circle-alert"} size={22} />}
+      {reason === "reading" ? <Logo working decorative size={44} /> : reason === "never-came" ? <Icon name="circle-dashed" size={36} strokeWidth={1.4} /> : <Icon name={reason === "locked" ? "lock" : "circle-alert"} size={22} />}
       <h3 className="source-message-title">{t(text.title)}</h3>
       <p className="source-message-body">{t(text.body)}</p>
+      {reason === "never-came" && onAdd ? (
+        <>
+          {problem ? <p className="source-message-body source-message-problem">{t(problem)}</p> : null}
+          <Button variant="secondary" onClick={onAdd}>
+            {t("sources.sharedFile.add")}
+          </Button>
+        </>
+      ) : null}
       {reason === "locked" && source?.errorJobId ? (
         <>
           <Button variant="secondary" size="sm" onClick={() => setUnlocking(true)}>
@@ -550,6 +635,7 @@ function TextView({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const holder = useRef<HTMLDivElement>(null);
   const [markdownReady, setMarkdownReady] = useState(markdown != null);
   useEffect(() => {
     if (!markdownReady) void loadMarkdown().then(() => setMarkdownReady(true));
@@ -561,7 +647,12 @@ function TextView({
   const rows = useQuery({
     // A book's package is in the key, so a chapter cached from another version is never shown under this one's list.
     queryKey: ["source-panel-text", source.sourceId, plan.unit, page, passageId, location.chapter, location.paragraph, bookPackage],
-    queryFn: async () => {
+    // The file was read again and its passages have new ids: the same place keeps its text until the new one is here.
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === source.sourceId && query.queryKey[2] === plan.unit && query.queryKey[3] === page && query.queryKey[7] === bookPackage
+        ? previous
+        : undefined,
+    queryFn: async (): Promise<Array<{ id: string; text: string; boxes?: string[]; current: boolean; gap?: boolean }>> => {
       // A book not in the Library has no stored text: its chapter is read from the package core holds in memory, the one the
       // chapters were listed from (the preview names it), so a list and the text under it are of the same version.
       if (bookId)
@@ -579,7 +670,7 @@ function TextView({
         paragraph: location.paragraph,
         passageId,
       });
-      return all.map((row) => ({ id: row.id, text: row.text, boxes: row.boxes, current: row.current }));
+      return all.map((row) => ({ id: row.id, text: row.text, boxes: row.boxes, current: row.current, gap: row.gap }));
     },
   });
   // The book was updated while it was open and its old version can no longer be read: the chapters are listed again from the
@@ -598,19 +689,20 @@ function TextView({
     return read.map((row, index) => ({ ...row, text: kept[index]! }));
   }, [rows.data, source.mime]);
   const own = plan.body.show === "text" ? plan.body.ownApp : null;
+  const place = `${plan.unit}:${page}:${bookPackage ?? ""}`;
+  const Text = markdown?.GradualText;
   const sheet =
-    list.length === 0 || !markdown ? (
+    list.length === 0 || !Text ? (
       <div className={`source-paper source-viewer-chapter${plan.unit === "chapter" ? " is-book" : ""}`}>
         {rows.isSuccess && list.length === 0 ? <p className="source-read-line">{t("sources.viewer.noReadText")}</p> : null}
       </div>
     ) : (
-      <markdown.GradualText key={`${page}:${bookPackage ?? ""}`} rows={texts} book={plan.unit === "chapter"} />
+      <HeldText box={holder} rows={texts} place={place} excerpts={source.shared !== null}>
+        {(shown, reading) => <Text key={place} rows={shown} reading={reading} sheet={holder} book={plan.unit === "chapter"} />}
+      </HeldText>
     );
-  // An exam shared without its files: there is only what the exam cites, or nothing.
-  const notShared = source.kind === "excerpt" && source.original === null;
   return (
     <>
-      {notShared ? <p className="source-view-note">{t("sources.viewer.notShared")}</p> : null}
       {own ? <p className="source-view-note">{t(own === "slides" ? "sources.viewer.ownAppSlides" : "sources.viewer.ownApp")}</p> : null}
       {list.some((row) => row.text.includes(UNREAD_FORMULA)) ? (
         <p className="source-view-note">{t("sources.viewer.unreadFormula", { mark: UNREAD_FORMULA })}</p>
@@ -618,7 +710,7 @@ function TextView({
       {rows.isError ? <LoadError onRetry={() => void rows.refetch()}>{t(changed ? "sources.books.changed" : "sources.viewerFailed")}</LoadError> : null}
       {rows.isPending || !markdownReady ? (
         <PagePlaceholder />
-      ) : (plan.reading || notShared) && rows.isSuccess && list.length === 0 ? null : bookId ? ( // The note above says why there is no text.
+      ) : plan.reading && rows.isSuccess && list.length === 0 ? null : bookId ? ( // The note above says why there is no text.
         // Asking about a selection needs stored passages, which a book not yet added does not have.
         sheet
       ) : (
@@ -669,6 +761,7 @@ export function SourceViewer({ watch }: { watch?: (listener: () => void) => () =
         focusAfter.current = (event as CustomEvent<Opening>).detail.focusAfter ?? null;
       }
       counter.current += 1;
+      viewerOpenings.next();
       shownAt.current = pathOf(window.location.hash);
       // Opened from a dialog (a citation in "Crea flashcard"): the dialog is in the top layer and the page behind it is
       // inert, so the panel is drawn inside that dialog, over it, and goes with it. A drawer is covered by z-index.
@@ -692,6 +785,7 @@ export function SourceViewer({ watch }: { watch?: (listener: () => void) => () =
     // Both end the panel at once; an exit still running then gives the focus to nothing.
     const shut = () => {
       counter.current += 1;
+      viewerOpenings.next();
       setOpening(null);
     };
     const leave = () => {
@@ -759,6 +853,8 @@ export function SourceViewer({ watch }: { watch?: (listener: () => void) => () =
   const close = useCallback(() => {
     // A second close while the panel is leaving would find its targets already used and send the focus to the heading.
     if (leavingAnimation.current) return;
+    // Closed for whoever waits to change it, from now and not from the end of its way out.
+    viewerOpenings.next();
     const element = panel.current;
     const back = trigger.current;
     const after = focusAfter.current;
@@ -793,6 +889,7 @@ export function SourceViewer({ watch }: { watch?: (listener: () => void) => () =
     ? () => {
         const back = opening.back!;
         trigger.current = null;
+        viewerOpenings.next();
         setOpening(null);
         back();
       }
