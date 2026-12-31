@@ -195,6 +195,15 @@ test("a page opened while a backup copy is written waits for it and never says t
       const wrote = page.evaluate((name) => window.pyxis.invoke("subjects.add", { name }).then(() => "ok", (err: { code?: string }) => err.code), `Materia ${round}`);
       const working = page.getByText("Sto salvando una copia dei tuoi dati.", { exact: false });
       await expect(working).toBeVisible();
+      // It opens beside the page's title, not over it.
+      const title = (await page.getByRole("heading", { level: 1 }).first().boundingBox())!;
+      const notice = (await page.locator(".core-notice").boundingBox())!;
+      const words = await page.getByRole("heading", { level: 1 }).first().evaluate((heading) => {
+        const range = document.createRange();
+        range.selectNodeContents(heading);
+        return range.getBoundingClientRect().right;
+      });
+      expect(notice.x >= words || notice.y >= title.y + title.height).toBe(true);
       if (round === 0)
         for (const theme of ["dark", "light"] as const) {
           await page.evaluate((value) => window.pyxis.setAppearance(value), theme);
