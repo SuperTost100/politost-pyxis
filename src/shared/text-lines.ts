@@ -30,9 +30,13 @@ export function keepLines(texts: readonly string[]): string[] {
 /** Which lines of a text Markdown shows as code: between two fences, or indented after an empty line. */
 function codeLines(lines: string[]): boolean[] {
   let fence = "";
+  /** How far in the text of the list item starts that the open fence is in, or 0 outside a list. */
+  let item = 0;
   let indented = false;
   return lines.map((line, i) => {
     const mark = FENCE.exec(line)?.[1];
+    // A line further out ends the item, and its code with it.
+    if (fence && line.trim() && indentOf(line) < item) fence = "";
     if (fence) {
       if (mark?.startsWith(fence) && line.trim() === mark) fence = "";
       return true;
@@ -41,9 +45,14 @@ function codeLines(lines: string[]): boolean[] {
     indented = INDENTED.test(line) && line.trim() !== "" && (indented || !lines[i - 1]?.trim());
     if (indented || !mark) return indented;
     fence = mark;
+    const before = line.slice(0, line.indexOf(mark));
+    item = before.trim() ? columns(before) : 0;
     return true;
   });
 }
+
+const columns = (text: string) => text.replaceAll("\t", "    ").length;
+const indentOf = (line: string) => columns(/^\s*/.exec(line)![0]);
 
 /** The break after `line` is one that wrapping makes: the next word would have passed the width. */
 function wrapped(line: string, next: string, width: number): boolean {
