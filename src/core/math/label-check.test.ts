@@ -104,7 +104,7 @@ describe.skipIf(!available)("the label check of a drawing", () => {
     python.runPython(setup.replaceAll("\\n", "\n"));
     python.runPython(MEASURE);
     // The check's own time limit would make these depend on how busy the machine is, so its clock stands still.
-    if (!process.env.PYXIS_TIMES) python.runPython("import time\ntime.perf_counter = lambda: 0");
+    python.runPython("import time\ntime.perf_counter = lambda: 0");
   }, 90000);
 
   it("leaves a drawing with nothing to fix exactly as it was", () => {
@@ -135,6 +135,32 @@ describe.skipIf(!available)("the label check of a drawing", () => {
     } finally {
       python.runPython("time.perf_counter = _clock");
     }
+  }, 60000);
+
+  it("moves the labels of a 3D drawing and of a circuit's kind of picture too", () => {
+    const solid = `
+fig = plt.figure(); ax = fig.add_subplot(projection='3d')
+ax.plot([0, 1], [0, 1], [0, 1]); ax.text(1, 1, 1, 'v = (1, 1, 1)'); ax.text(1, 1, 1.02, 'punta')
+`;
+    expect(draw(plot(solid)).images).toHaveLength(2);
+    // The numbers of a 3D axis stay where they are, and a label on one of them moves off it.
+    const onNumber = `
+fig = plt.figure(); ax = fig.add_subplot(projection='3d'); ax.set_zlim(0, 1)
+fig.set_dpi(120); fig.canvas.draw()
+box = ax.zaxis.get_major_ticks()[2].label1.get_window_extent()
+label = ax.text2D(*fig.transFigure.inverted().transform((box.x0, box.y0)), 'quota', transform=fig.transFigure)
+`;
+    expect(draw(plot(onNumber)).images).toHaveLength(2);
+    // A circuit is saved in a tight box around what it holds, which a moved label must not leave.
+    const tight = `plt.rcParams.update({'savefig.bbox': 'tight', 'savefig.pad_inches': 0.15})\n${plane}`;
+    expect(draw(plot(tight)).images).toHaveLength(2);
+    expect(measure().close).toBe(0);
+  }, 60000);
+
+  it("hands over the first figure alone when the code shows several itself", () => {
+    const one = draw(plot(quiet)).images;
+    const several = draw(plot(`${quiet}\nplt.show()\nplt.plot([1, 2])\nplt.show()\nplt.plot([2, 1])`));
+    expect(several.images).toEqual(one);
   }, 60000);
 
   it("leaves a name in the middle of its shape and a label with a box of its own where they are", () => {

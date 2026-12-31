@@ -35,6 +35,7 @@ from matplotlib.transforms import Affine2D
 DPI = 120       # what the sandbox saves a figure at
 BUDGET = 2.0    # seconds for the whole check
 AIR = 4.0       # pixels between a moved label and a line
+NEAR = 2.0      # pixels under which a label and a line read as touching
 FAR = 72        # pixels, the longest move
 EDGE = 3.0      # pixels between a moved label and the picture's edge
 SEEN = 40       # how much a pixel differs from the colour around it when a line can be seen there
@@ -232,12 +233,12 @@ class Check:
             out += [*ax.tables, ax.title, ax._left_title, ax._right_title]
             for c in ax.collections:
                 out += getattr(c, "labelTexts", None) or []
-            if ax.axison:
-                solid = ax.name == "3d"
+            solid = ax.name == "3d"
+            if ax._axis3don if solid else ax.axison:
                 for axis in (ax.xaxis, ax.yaxis, ax.zaxis) if solid else (ax.xaxis, ax.yaxis):
                     out += [axis.label, axis.offsetText]
                     # Asking a 3D axis for its ticks puts their numbers back where a flat plot has them.
-                    for tick in axis.get_majorticks() if solid else axis._update_ticks():
+                    for tick in axis.get_major_ticks() if solid else axis._update_ticks():
                         out += [tick.label1, tick.label2]
         out += [*self.fig.legends, *self.fig.texts]
         self.words = {id(a) for a in out}
@@ -283,20 +284,20 @@ class Check:
     def visible_under(self, label):
         """Is there anything to see under the letters, such as a line? A faint grid or a hidden line is not."""
         h, w = self.ground.shape[:2]
-        x0, y0 = np.floor(label.centre - label.size / 2 - 1).astype(int)
-        x1, y1 = np.ceil(label.centre + label.size / 2 + 1).astype(int)
+        x0, y0 = np.floor(label.centre - label.size / 2 - NEAR).astype(int)
+        x1, y1 = np.ceil(label.centre + label.size / 2 + NEAR).astype(int)
         if x0 < 0 or y0 < 0 or x1 > w or y1 > h:
             return True
         part = self.ground[h - y1:h - y0, x0:x1, :3].astype(int)
         ys, xs = np.mgrid[h - y1:h - y0, x0:x1]
         points = np.stack([xs + 0.5, h - ys - 0.5], axis=-1)
-        under = part[(points @ DIRS.T <= label.reach + 1).all(axis=-1)]
+        under = part[(points @ DIRS.T <= label.reach + NEAR).all(axis=-1)]
         return len(under) > 0 and bool((np.abs(under - common(under)).max(axis=1) > SEEN).any())
 
     def touches_line(self, label):
         if "line" not in label.clear:
             lines = self.strokes_of(label)
-            label.clear["line"] = not label.boxed and len(lines) > 0 and bool((self.gap(label.reach, lines) < 0).any()) and self.visible_under(label)
+            label.clear["line"] = not label.boxed and len(lines) > 0 and bool((self.gap(label.reach, lines) < NEAR).any()) and self.visible_under(label)
         return label.clear["line"]
 
     def touches_words(self, label):
@@ -491,10 +492,13 @@ def install():
     first = []
 
     def checked(*args, **kwargs):
+        # A drawing is one figure, the first, so code that shows more of them adds nothing.
+        if first:
+            return plt.close("all")
         numbers = plt.get_fignums()
-        if first or not numbers:
-            return show(*args, **kwargs)
-        # A drawing is one figure, the first. Its picture goes out as it is, before anything measures it.
+        if not numbers:
+            return
+        # Its picture goes out as it is, before anything measures it.
         first.append(plt.figure(numbers[0]))
         for number in numbers[1:]:
             plt.close(number)
