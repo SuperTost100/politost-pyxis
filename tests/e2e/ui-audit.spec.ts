@@ -28,6 +28,7 @@ import { imageOnlyPdf } from "./scanned-pdf-fixture";
 import { docx } from "./source-panel-fixture";
 import { manyPagePdf } from "../../src/core/sources/test-pdf";
 import { launchPyxis } from "./app-under-test";
+import { timeLimitOf, watchStalls } from "./machine-stall";
 import { packServer } from "./pack-server";
 import { AuditRecord } from "./audit-record";
 import { BOXES_CHAPTER, BOXES_REPLY, makeBook } from "./book";
@@ -6454,6 +6455,7 @@ async function walk(slice: typeof auditRoutes) {
   expect(slice.length).toBeGreaterThan(0);
   const page = await auditApp!.firstWindow();
   const first = failures.length;
+  const stalls = await watchStalls(page);
   try {
     for (const language of ["it", "en"] as const)
       for (const theme of ["dark", "light"] as const)
@@ -6479,12 +6481,15 @@ async function walk(slice: typeof auditRoutes) {
               }),
             process.env.PYXIS_UI_LARGE ? ("lg" as const) : ("md" as const),
           );
-          for (const [name, route] of slice) {
+          for (let at = 0, again = 0; at < slice.length; at += 1) {
+            const [name, route] = slice[at]!;
             // A state about a short window gets one; every other state the combination's height.
             await page.setViewportSize({ width, height: SHORT_STATES.has(name) ? 640 : 800 });
             const key = `${name}-${language}-${theme}-${width}${process.env.PYXIS_UI_LARGE ? "-large" : ""}`;
             const before = pageErrors.length;
             auditNow = key;
+            await stalls.reset();
+            let stalled = 0;
             try {
               await resetPacks(page, name);
               lookChats(name);
@@ -6708,15 +6713,23 @@ async function walk(slice: typeof auditRoutes) {
                     .join("; ")}; moving: ${moving.join(", ") || "nothing"}`,
                 );
             } catch (error) {
-              failures.push(`${key}: ${String(error).slice(0, 900)}`);
-              records.push({
-                name,
-                route,
-                language,
-                theme,
-                width,
-                failed: String(error),
-              });
+              // The limits are the app's. A state that ran out of time is walked again, twice at most, when the machine
+              // stood still for half of a click's 7 seconds while the step that failed was waiting. One whose page was busy or
+              // waited fails as it is.
+              const limit = timeLimitOf(error);
+              const lost = limit ? await stalls.lost(limit) : 0;
+              if (lost >= 3_500 && again < 2) stalled = lost;
+              else {
+                failures.push(`${key}: ${String(error).slice(0, 900)}`);
+                records.push({
+                  name,
+                  route,
+                  language,
+                  theme,
+                  width,
+                  failed: String(error),
+                });
+              }
             }
             record.write();
             // The turn ask-tool-working holds would keep its chat busy in the next language, theme or width: it is stopped,
@@ -6727,6 +6740,21 @@ async function walk(slice: typeof auditRoutes) {
                 records.push({ name, route, language, theme, width, failed: `the held turn did not stop: ${String(error)}` });
                 record.write();
               });
+            // A page that reported an error fails too, however late the error came: the next walk would start after it.
+            if (stalled && pageErrors.length > before) {
+              const failed = pageErrors.slice(before).join("; ");
+              failures.push(`${key}: ${failed.slice(0, 900)}`);
+              records.push({ name, route, language, theme, width, failed });
+              record.write();
+              stalled = 0;
+            }
+            if (stalled) {
+              console.log(`M14 ${key}: walked again, the machine stood still for ${stalled} ms`);
+              again += 1;
+              at -= 1;
+              continue;
+            }
+            again = 0;
             console.log(
               `M14 ${key}: ${failures.at(-1)?.startsWith(key) ? failures.at(-1) : "passed"}`,
             );
@@ -6734,6 +6762,7 @@ async function walk(slice: typeof auditRoutes) {
         }
   } finally {
     record.write();
+    await stalls.stop();
   }
   expect(failures.slice(first), failures.slice(first).join("\n")).toEqual([]);
 }
