@@ -155,7 +155,7 @@ test("each row and the reader say which file didn't come and which is still to b
     await pick(app, at("lab"));
     await disp.locator('[aria-haspopup="menu"]').click();
     await clickSettled(page, page.getByRole("menuitem", { name: "Aggiungi il file…" }));
-    await expect(disp.getByRole("alert")).toContainText("Questo file non è quello atteso dall'esame.");
+    await expect(disp.getByRole("alert")).toContainText("Non è il file da cui è stato creato l'esame.");
     await expect(disp).toContainText("File non arrivato");
     await expectNoAxeViolations(page);
     await shoot(page, "wrong-file");

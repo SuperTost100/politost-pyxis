@@ -251,7 +251,7 @@ function SourceBody({
   async function addFile() {
     const result = await addShared(source.sourceId);
     if (result.outcome === "cancelled") return;
-    setAddProblem(result.outcome === "wrong" ? "shared.review.mismatch" : result.outcome === "failed" ? result.messageKey : null);
+    setAddProblem(result.outcome === "wrong" ? "sources.sharedFile.wrongFile" : result.outcome === "failed" ? result.messageKey : null);
     // The control that asked for the file goes with the need for it, at once or once the source is read again: the focus
     // goes to what is being read, unless the student has moved it away meanwhile.
     const at = document.activeElement;

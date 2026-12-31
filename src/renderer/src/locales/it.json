@@ -666,6 +666,7 @@
       "add": "Aggiungi il file…",
       "addLink": "Aggiungi il file",
       "addAnother": "Scegli un altro file",
+      "wrongFile": "Non è il file da cui è stato creato l'esame.",
       "missingNote": "Questo file non è arrivato con l'esame: ne hai solo i brani che l'esame cita.",
       "arrivingNote_one": "Sto leggendo il resto del file: per ora vedi solo il brano che l'esame cita.",
       "arrivingNote_other": "Sto leggendo il resto del file: per ora vedi solo i brani che l'esame cita.",

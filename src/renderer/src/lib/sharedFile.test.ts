@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SharedFile } from "../../../shared/shared-file";
-import { isArriving, readingNow, shownStatus, sourceWords } from "./sharedFile";
+import { isArriving, readingNow, removeHelp, shownStatus, sourceWords } from "./sharedFile";
 
 const shared = (fields: Partial<SharedFile>): SharedFile => ({ state: "partial", passages: 1, reading: "queued", ...fields });
 const missing = (passages: number) => shared({ state: "missing", passages, reading: null });
@@ -41,6 +41,15 @@ describe("what a list says of a shared exam's file", () => {
   it("counts a file as arriving only while a reading is waiting or running", () => {
     expect([shared({}), shared({ reading: "extracting" })].map(isArriving)).toEqual([true, true]);
     expect([null, missing(1), shared({ reading: null }), shared({ reading: "failed" })].map(isArriving)).toEqual([false, false, false, false]);
+  });
+
+  it.each([
+    ["a file of the Library", { library: true, twinId: null }, "removeSourceHelp"],
+    ["the exam's copy of a file the Library has", { library: false, twinId: "a" }, "removeSourceHelp"],
+    ["a file only the exam has", { library: false, twinId: null }, "removeSourceHelpHere"],
+    ["a file that didn't come", { library: false, twinId: null, shared: missing(1) }, "removeSourceHelpMissing"],
+  ] as const)("says what is left after taking out %s", (_name, source, key) => {
+    expect(removeHelp(source)).toBe(`planOverview.${key}`);
   });
 
   it("follows the import of that source and no other job", () => {

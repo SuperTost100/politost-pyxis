@@ -39,6 +39,14 @@ export function sourceWords(source: SharedSource, t: Translate, picked = false):
   return { kind, text: sections };
 }
 
+/** What taking a file out of the exam leaves, for its question: the Library may have it as this source or as another. */
+export const removeHelp = (source: { library: boolean; twinId: string | null; shared?: SharedFile | null }): string =>
+  source.library || source.twinId
+    ? "planOverview.removeSourceHelp"
+    : source.shared?.state === "missing"
+      ? "planOverview.removeSourceHelpMissing"
+      : "planOverview.removeSourceHelpHere";
+
 const IMPORTS = new Set(["source-import", "source-import-vision"]);
 
 /** Where the reading of a source is now, from the jobs in progress, or null when none is waiting or running. */

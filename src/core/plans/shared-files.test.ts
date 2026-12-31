@@ -511,4 +511,49 @@ describe("a file only a shared exam has", () => {
     expect(mine.db.prepare("SELECT target_id FROM flags").pluck().get()).toBe("theirs-1");
     expect(mine.db.prepare("SELECT body_json FROM items WHERE kind = 'lesson'").pluck().get()).toContain("theirs-1");
   });
+
+  /** The exam's book and the Library's, with the same exercise under two ids. */
+  function twoBooks() {
+    const mine = computer();
+    const { planId, source } = withItsFile(mine);
+    const copy = mine.library("La mia dispensa");
+    mine.db.exec(`
+      INSERT INTO smartbooks (id,source_id,meta_json,created_at) VALUES ('bs','${source}','{}',1),('bc','${copy}','{}',1);
+      INSERT INTO exercises (id,smartbook_id,prompt,locator_json,created_at) VALUES
+        ('mine-1','bs','Uno','{"chapter":1,"exercise":"1.1","kind":"exercise"}',1),
+        ('theirs-1','bc','Uno','{"chapter":1,"exercise":"1.1","kind":"exercise"}',1);
+      INSERT INTO chats (id,title,created_at,updated_at) VALUES ('chat','Domande',1,1);
+    `);
+    const quiz = (state: string) =>
+      mine.db
+        .prepare("INSERT INTO jobs (id,kind,state,params_json,created_at,updated_at) VALUES ('quiz','quiz-build',?,?,1,1)")
+        .run(state, JSON.stringify({ snapshot: { files: [source], questions: [{ sourceId: "mine-1" }] } }));
+    return { mine, planId, source, copy, quiz };
+  }
+
+  it("renames what a quiz undone in a chat holds, and its stopped build, so both can come back", () => {
+    const { mine, planId, source, copy, quiz } = twoBooks();
+    quiz("cancelled");
+    const kept = JSON.stringify({ rows: { items: [{ body_json: JSON.stringify({ questions: [{ sourceId: "mine-1" }] }) }] } });
+    mine.db
+      .prepare("INSERT INTO chat_tool_results (id,chat_id,tool,data_json,undone_json,created_at) VALUES ('undone','chat','create_quiz','{}',?,1),('deleted','chat','propose_delete',?,NULL,1)")
+      .run(kept, kept);
+    mine.plans.toLibrary({ planId, sourceId: source });
+    const texts = mine.db
+      .prepare("SELECT undone_json FROM chat_tool_results WHERE id = 'undone' UNION ALL SELECT data_json FROM chat_tool_results WHERE id = 'deleted'")
+      .pluck()
+      .all();
+    expect(texts).toEqual([kept.replace("mine-1", "theirs-1"), kept.replace("mine-1", "theirs-1")]);
+    expect(JSON.parse(mine.db.prepare("SELECT params_json FROM jobs WHERE id = 'quiz'").pluck().get() as string)).toEqual({
+      snapshot: { files: [copy], questions: [{ sourceId: "theirs-1" }] },
+    });
+  });
+
+  it("is not merged while a quiz with its exercises is being written", () => {
+    const { mine, planId, source, quiz } = twoBooks();
+    quiz("running");
+    mine.db.prepare("UPDATE jobs SET params_json = replace(params_json, ?, 'x')").run(source);
+    expect(() => mine.plans.toLibrary({ planId, sourceId: source })).toThrow();
+    expect(mine.db.prepare("SELECT COUNT(*) FROM exercises").pluck().get()).toBe(2);
+  });
 });

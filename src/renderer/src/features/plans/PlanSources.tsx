@@ -17,6 +17,7 @@ import { SourceRow } from "../../components/SourceRow";
 import { errorDetails } from "../../lib/errorDetails";
 import { invoke } from "../../lib/ipc";
 import { sourcesQuery, usePlan } from "../../lib/queries";
+import { removeHelp } from "../../lib/sharedFile";
 import { useAddSharedFile } from "../../lib/useAddSharedFile";
 import { messageKeyOf, useExamLibrary } from "../../lib/useExamLibrary";
 import { useSourceNames } from "../../lib/sourceNames";
@@ -128,13 +129,7 @@ export function PlanSources({ planId }: { planId: string }) {
   const askRemove = (source: PlanSource) =>
     void confirm({
       title: t("planOverview.removeSourceTitle", { title: names.name(source) }),
-      body: t(
-        source.library
-          ? "planOverview.removeSourceHelp"
-          : source.shared?.state === "missing"
-            ? "planOverview.removeSourceHelpMissing"
-            : "planOverview.removeSourceHelpHere",
-      ),
+      body: t(removeHelp(source)),
       // The file isn't deleted, so the button keeps its own verb.
       confirm: t("planOverview.removeSource"),
       // The dialog stays, busy, until the source is out; a failure is said above the list.
@@ -256,7 +251,7 @@ export function PlanSources({ planId }: { planId: string }) {
                   notes={
                     wrongFile === source.id && source.shared?.state === "missing" ? (
                       <Reveal className="px-source-row-warning small">
-                        <span role="alert">{t("shared.review.mismatch")}</span>{" "}
+                        <span role="alert">{t("sources.sharedFile.wrongFile")}</span>{" "}
                         <button type="button" className="px-source-link" onClick={() => void addFile(source.id)}>
                           {t("sources.sharedFile.addAnother")}
                         </button>

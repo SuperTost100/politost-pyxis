@@ -196,6 +196,9 @@ const NAMING_SOURCES = [
   ["chats", "scope_json"],
   ["chats", "context_json"],
   ["plan_sources", "paper_json"],
+  // A quiz or a map made in a chat and then undone or deleted, which «Ripristina» or «Annulla» brings back.
+  ["chat_tool_results", "data_json"],
+  ["chat_tool_results", "undone_json"],
 ] as const;
 
 /**
@@ -216,7 +219,14 @@ function mergeSources(db: Database.Database, runner: Runner | undefined, from: s
     .prepare(`SELECT id FROM jobs WHERE state IN ('queued', 'running', 'interrupted') AND instr(params_json, ?) > 0`)
     .pluck()
     .all(from) as string[];
-  if (hasUnfinishedJob(db, to) || others.some((id) => !reading.includes(id))) throw new Error("library-busy");
+  // A quiz being written holds the exercises it was given, and saves their ids when it ends.
+  const writing = db
+    .prepare(
+      `SELECT 1 FROM jobs j, exercises e JOIN smartbooks b ON b.id = e.smartbook_id
+       WHERE b.source_id = ? AND j.state IN ('queued', 'running') AND instr(j.params_json, e.id) > 0 LIMIT 1`,
+    )
+    .get(from);
+  if (hasUnfinishedJob(db, to) || writing || others.some((id) => !reading.includes(id))) throw new Error("library-busy");
 
   // The copy's readings come before the Library's, which stays the one in use. The hash says which file each was of.
   const shift = db.prepare(`SELECT COALESCE(MAX(version), 0) FROM source_documents WHERE source_id = ?`).pluck().get(from) as number;
@@ -241,6 +251,12 @@ function mergeSources(db: Database.Database, runner: Runner | undefined, from: s
   for (const [table, column] of NAMING_SOURCES) {
     const rename = db.prepare(`UPDATE ${table} SET ${column} = replace(${column}, @old, @new) WHERE instr(${column}, @old) > 0`);
     for (const [old, now] of renamed) rename.run({ old, new: now });
+  }
+  // A job that stopped can be started again, from what it was given and the steps it had saved.
+  const stopped = `SELECT id FROM jobs WHERE state IN ('failed', 'cancelled', 'interrupted') AND id NOT IN (SELECT value FROM json_each(@reading))`;
+  for (const [table, column, job] of [["jobs", "params_json", "id"], ["job_steps", "output_json", "job_id"]] as const) {
+    const rename = db.prepare(`UPDATE ${table} SET ${column} = replace(${column}, @old, @new) WHERE instr(${column}, @old) > 0 AND ${job} IN (${stopped})`);
+    for (const [old, now] of renamed) rename.run({ old, new: now, reading: JSON.stringify(reading) });
   }
   db.prepare(`DELETE FROM settings WHERE key IN (?, ?)`).run(`syllabus.${from}`, expectedFileKey(from));
   db.prepare(`DELETE FROM smartbooks WHERE source_id = ?`).run(from);

@@ -666,6 +666,7 @@
       "add": "Add the file…",
       "addLink": "Add the file",
       "addAnother": "Choose another file",
+      "wrongFile": "This isn't the file the exam was made from.",
       "missingNote": "This file didn't come with the exam: you only have the passages the exam cites.",
       "arrivingNote_one": "I'm reading the rest of the file: for now you see only the passage the exam cites.",
       "arrivingNote_other": "I'm reading the rest of the file: for now you see only the passages the exam cites.",
