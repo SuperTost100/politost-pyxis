@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
-import { FIGURE_IMAGE_MAX } from "../../shared/smart-text";
+import { FIGURE_IMAGE_MAX, darkFigureKey } from "../../shared/smart-text";
 
 /**
  * A figure for the dark theme, made from the picture drawn for the light one. Every kind (a plot, a circuit, a graph) is
@@ -91,6 +92,11 @@ export function darkPixel(r: number, g: number, b: number): [number, number, num
 const SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 /** The most pixels a picture may have to be turned: the sandbox draws far less. */
 const PIXELS_MAX = 8_000_000;
+/**
+ * The most colours it may have. Each takes a few microseconds, on core's own thread, and a drawing has some thousands: only
+ * a photo or a picture made to be slow has more, and it stays as it is.
+ */
+const COLOURS_MAX = 50_000;
 
 function chunk(type: string, data: Buffer): Buffer {
   const head = Buffer.alloc(4);
@@ -189,6 +195,7 @@ export function darkFigure(image: string, max = FIGURE_IMAGE_MAX): string | null
       const key = (pixels[i]! << 16) | (pixels[i + 1]! << 8) | pixels[i + 2]!;
       let turned = seen.get(key);
       if (turned === undefined) {
+        if (seen.size === COLOURS_MAX) return null;
         const [r, g, b] = darkPixel(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!);
         turned = (r << 16) | (g << 8) | b;
         seen.set(key, turned);
@@ -202,4 +209,35 @@ export function darkFigure(image: string, max = FIGURE_IMAGE_MAX): string | null
   } catch {
     return null;
   }
+}
+
+/** The dark pictures made last, by the picture they are of: a lesson is handed to its page many times while it is read. */
+const made = new Map<string, string | null>();
+const MADE_MAX = 32;
+
+/** `darkFigure`, remembering what it made in this run of the app. */
+export function knownDarkFigure(image: string): string | null {
+  const key = createHash("sha256").update(image).digest("base64");
+  const known = made.get(key);
+  const dark = known === undefined ? darkFigure(image) : known;
+  // Put back as the newest, so the oldest is the one that goes.
+  made.delete(key);
+  made.set(key, dark);
+  if (made.size > MADE_MAX) made.delete(made.keys().next().value!);
+  return dark;
+}
+
+/**
+ * A lesson's pictures with the dark theme's beside them, for its page. They are made from the stored pictures as the
+ * lesson is handed over, which takes a few hundredths of a second each, and are not stored: a lesson written before there
+ * were any has them too, and a shared exam's file stays as it is.
+ */
+export function withDarkFigures(figures: Record<string, string>): Record<string, string> {
+  const all = { ...figures };
+  for (const [key, image] of Object.entries(figures)) {
+    if (key.endsWith("-dark") || figures[darkFigureKey(key)]) continue;
+    const dark = knownDarkFigure(image);
+    if (dark) all[darkFigureKey(key)] = dark;
+  }
+  return all;
 }
