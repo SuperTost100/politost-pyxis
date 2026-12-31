@@ -2,6 +2,7 @@ import { Button } from "antd";
 import { CircleX, Info, TriangleAlert, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Logo } from "./Logo";
 import "./Notice.css";
 
 const tones = {
@@ -19,6 +20,7 @@ export function Notice({
   onClose,
   title,
   titleLevel = 2,
+  working = false,
 }: {
   tone: keyof typeof tones;
   children: ReactNode;
@@ -33,6 +35,8 @@ export function Notice({
   title?: ReactNode;
   /** The heading level of `title`; 1 when the message is the whole page. */
   titleLevel?: 1 | 2;
+  /** Something is under way while the notice shows: the working mark takes the place of the icon. */
+  working?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -44,7 +48,7 @@ export function Notice({
       role={tone === "danger" ? "alert" : "status"}
     >
       <span className="px-notice-line">
-        <Icon size={16} strokeWidth={1.75} aria-hidden />
+        {working ? <Logo size={18} working decorative /> : <Icon size={16} strokeWidth={1.75} aria-hidden />}
       </span>
       <div className="px-notice-body">
         {title ? <Heading className="px-notice-title">{title}</Heading> : null}

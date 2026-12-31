@@ -77,7 +77,9 @@ describe("prompt templates", () => {
     // its letter or position, and version 21 has the model give create_quiz how many questions of each kind. Version 24
     // opens every answer with what was asked and lets the question set the rest: a fixed order of parts did worse.
     // Version 26: a few passages of a file are an extract, never the file, and a name that fits several files is asked about.
-    expect(loadTemplate("chat.tutor").version).toBe("27");
+    // Version 28 answers a question that asks for one fact in one sentence. Its two examples stay: without one, the model kept adding a second and a third.
+    expect(loadTemplate("chat.tutor").version).toBe("28");
+    expect(loadTemplate("chat.tutor").body).toContain("the whole reply is one sentence");
     expect(loadTemplate("chat.tutor").body).toContain("never say or imply that the file lacks something");
     expect(loadTemplate("chat.tutor").body).toContain("When the question comes from a common mistake");
     expect(loadTemplate("chat.tutor").body).toContain("Never ask the student for today's date or the exam's date");

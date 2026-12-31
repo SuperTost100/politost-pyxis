@@ -10,7 +10,6 @@ import { RouterProvider } from "react-router";
 import type { Appearance, ThemeSource } from "@shared/bridge";
 import { pyxisTheme } from "../design-system/theme/pyxis-theme";
 import type { Locale } from "../locales/i18n";
-import { CoreNotice } from "./CoreNotice";
 import { EngineFallbackNotice } from "./EngineFallbackNotice";
 import { MenuCommands } from "./MenuCommands";
 import { OpenedPlans } from "./OpenedPlans";
@@ -155,7 +154,6 @@ function StudyApp() {
             <BackupNotice />
             <UpdateNotice />
           </div>
-          <CoreNotice />
           <EngineFallbackNotice />
           <MenuCommands />
           <OpenedPlans />

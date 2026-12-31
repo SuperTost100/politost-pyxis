@@ -59,7 +59,7 @@ const rows: Row[] = [
       parent: { to: `/maps?subject=${params.subjectId ?? ""}`, name: key("doors.maps") },
     }),
   },
-  { path: "/plans/:planId/map/:topicId", place: () => ({ name: key("map.title"), parent: { to: "/maps", name: key("doors.maps") } }) },
+  { path: "/plans/:planId/map/:topicId?", place: () => ({ name: key("map.title"), parent: { to: "/maps", name: key("doors.maps") } }) },
   { path: "/plans/:planId/practice/:topicId", place: studyOf(key("places.practice")) },
   { path: "/plans/:planId/lesson/:topicId", place: studyOf(key("lesson.title")) },
   { path: "/plans/:planId/intro", place: studyOf(key("plans.intro")) },

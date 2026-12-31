@@ -45,7 +45,7 @@ A row, tile or card with a three-dots menu uses `ItemMenu`: the dots and a right
 | Component      | What it's for                                                                                                                                                                               |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `EmptyState`   | A page with nothing in it: one line and one action, no title; `centred` puts the block in the middle of the page, with an `EmptyArt` drawing above ([empty states](layout.md#empty-states)) |
-| `Notice`       | An inline message with a tone (info, warning or danger), an optional action and technical details                                                                                           |
+| `Notice`       | An inline message with a tone (info, warning or danger), an optional action and technical details; with `working` the working mark replaces its icon                                        |
 | `ErrorState`   | A failed load, build or quiz: one danger notice that says what failed, the fix, and the details behind a toggle                                                                             |
 | `LoadError`    | A failed load with Try again, so a page never stays empty without a word                                                                                                                    |
 | `StepLines`    | The steps of a long job, each pending, running, done or failed                                                                                                                              |

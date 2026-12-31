@@ -331,6 +331,11 @@ export const planFileSchema = z.object({
               provider: z.string().max(100).optional(),
               model: z.string().max(200).optional(),
               grounding: z.enum(["sources", "general"]).optional(),
+              /**
+               * The map is the whole exam's. It sits on the topic it is closest to, where an older app, which ignores
+               * this, shows it.
+               */
+              wholeExam: z.literal(true).optional(),
             }),
           )
           .max(1000),

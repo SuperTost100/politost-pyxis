@@ -18,7 +18,7 @@ type Row = {
 
 /**
  * Every map for the Maps section, by subject in the subjects' order. Within a subject the maps of the whole subject come
- * first, then each exam's in exam and topic order, then the order a row holds its maps in. Maps of an archived or
+ * first, then each exam's (its own, then its topics') in exam and topic order, then the order a row holds its maps in. Maps of an archived or
  * deleted topic stay out, as do those of a deleted subject that no exam holds. Every word of the search has to appear in
  * the map's title or labels, or in its exam, topic or subject name, ignoring case and accents.
  */
@@ -33,6 +33,7 @@ export function listAllMaps(db: Database.Database, query = ""): MapEntry[] {
        LEFT JOIN topics t ON t.id = m.topic_id
        LEFT JOIN subjects s ON s.id = m.subject_id
        WHERE CASE WHEN m.plan_id IS NULL THEN s.id IS NOT NULL
+         WHEN m.topic_id IS NULL THEN json_extract(m.graph_json, '$.exam') = 1
          ELSE t.id IS NOT NULL AND t.archived_at IS NULL END
        ORDER BY s.id IS NULL, s.position, s.name COLLATE NOCASE, s.id, m.plan_id IS NOT NULL,
          p.title COLLATE NOCASE, p.id, t.position, t.id`,

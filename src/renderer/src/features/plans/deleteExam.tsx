@@ -4,16 +4,19 @@ import { useTranslation } from "react-i18next";
 import type { RequestOutput } from "@shared/ipc";
 import { useConfirm } from "../../components/Dialog";
 import { invoke } from "../../lib/ipc";
+import { useStillHere } from "../../lib/useStillHere";
 
 /**
  * The question before an exam is deleted, for its settings page and its card in Esami. It says what goes with the exam,
  * then runs `remove` while the dialog stays, busy. "Archivia invece", for an exam that can be archived, runs `archive`.
+ * Nothing is asked if the student has left the page by the time the counts are read.
  * A failure is the caller's to show.
  */
 export function useAskDeleteExam() {
   const { t } = useTranslation();
   const client = useQueryClient();
   const confirm = useConfirm();
+  const stillHere = useStillHere();
   const asking = useRef(false);
   return async (
     exam: { id: string; title: string; canArchive: boolean },
@@ -26,6 +29,7 @@ export function useAskDeleteExam() {
       const counts = await client
         .fetchQuery({ queryKey: ["plan-footprint", exam.id], queryFn: () => invoke("plans.footprint", { planId: exam.id }), staleTime: 0 })
         .catch(() => null);
+      if (!stillHere()) return;
       const answer = await confirm({
         title: t("examSettings.deleteTitle", { title: exam.title }),
         body: <DeleteBody counts={counts} canArchive={exam.canArchive} />,
