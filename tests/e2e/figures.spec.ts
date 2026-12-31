@@ -301,6 +301,12 @@ test("plots and circuits in a lesson and an Ask answer are drawn in the Python s
       await look(page, lang, theme, width);
       // Reopening reads the cached lesson and its images; nothing runs again.
       await expect(figures).toHaveCount(3);
+      // On the sheet in the theme's colours, from the pictures the lesson was stored with.
+      for (const drawing of await figures.all()) {
+        await expect(drawing.locator(theme === "dark" ? "img.px-figure-dark" : "img.px-figure-light")).toBeVisible();
+        await expect(drawing.locator(theme === "dark" ? "img.px-figure-light" : "img.px-figure-dark")).toBeHidden();
+        await expect(drawing.locator(".px-figure-open")).toHaveCSS("background-color", theme === "dark" ? "rgb(23, 27, 34)" : "rgb(255, 255, 255)");
+      }
       await figures.first().scrollIntoViewIfNeeded();
       await saveShot(page, `figures/lesson-${lang}-${theme}-${width}.png`);
       await figures.nth(1).scrollIntoViewIfNeeded();

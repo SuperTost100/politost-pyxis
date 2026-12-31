@@ -3,6 +3,7 @@ import { Lightbulb } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  darkFigureKey,
   figureKey,
   parseSmartText,
   type CheckQuestion,
@@ -66,7 +67,10 @@ export function SmartText({
   streaming?: boolean;
   /** Which [Pn] marks name one of the lesson's passages; the sources row under the text lists them. */
   knownPassage?: KnownPassage;
-  /** Images of the figure blocks, by `figureKey`. While `streaming`, a figure without one is still being drawn. */
+  /**
+   * Images of the figure blocks, by `figureKey`, with the dark theme's by `darkFigureKey`. While `streaming`, a figure
+   * without one is still being drawn.
+   */
   figures?: Record<string, string>;
   /**
    * A lesson part's final question: the last check is labelled `label`, and with `keys` the letters A to D answer the
@@ -163,6 +167,7 @@ export function SmartText({
               key={segment.block.id}
               caption={segment.block.caption}
               image={figures[figureKey(segment.block.code, segment.block.figureKind)]}
+              darkImage={figures[darkFigureKey(figureKey(segment.block.code, segment.block.figureKind))]}
               drawing={streaming && figures[figureKey(segment.block.code, segment.block.figureKind)] === undefined}
             />
           ) : (
