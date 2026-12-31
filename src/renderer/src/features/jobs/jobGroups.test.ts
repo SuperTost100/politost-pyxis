@@ -60,6 +60,7 @@ describe("jobs list groups", () => {
     expect(fromCore.finishedItems.map((item) => item.job?.id)).toEqual(["f"]);
     expect(requestPath(nothing)).toEqual({ to: "/plans/p1/map/t1", state: { job: "m" } });
     expect(requestPath({ ...nothing, ref: "map:s1" })).toEqual({ to: "/maps/s1", state: { job: "m" } });
+    expect(requestPath({ ...nothing, ref: "map:p1:" })).toEqual({ to: "/plans/p1/map", state: { job: "m" } });
     // Two requests of one topic lead to one page, and each names its own job.
     const older = requestPath({ ...nothing, id: "old" });
     const newer = requestPath({ ...nothing, id: "new" });

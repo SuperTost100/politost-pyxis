@@ -335,6 +335,8 @@ const routes = [
   ["simulation-ready", "/plans/audit-ready-plan/simulation"],
   ["simulation-result", "/plans/audit-plan/exam/audit-exam-attempt"],
   ["map", "/plans/audit-plan/map/audit-topic"],
+  // The whole exam's map, before it is built.
+  ["map-whole-exam", "/plans/audit-plan/map"],
   // The Maps section: maps by subject, no map at all, a search with no match, the new-map dialog, and a map opened from it with its export menu.
   ["maps", "/maps"],
   ["maps-empty", "/maps"],

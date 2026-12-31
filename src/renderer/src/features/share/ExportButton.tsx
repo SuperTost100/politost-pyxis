@@ -29,6 +29,7 @@ export function ExportButton({
   disabled = false,
   open: controlled,
   onOpenChange,
+  title,
 }: {
   planId: string;
   topicId?: string;
@@ -39,6 +40,8 @@ export function ExportButton({
   /** Opened from elsewhere, such as a menu: no button of its own is shown. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** The dialog's name when the action that opens it is not called Esporta, such as Condividi l'esame. */
+  title?: string;
 }) {
   const { t } = useTranslation();
   const { message } = App.useApp();
@@ -158,7 +161,7 @@ export function ExportButton({
       <Dialog
         open={open}
         width="md"
-        title={t("export.title")}
+        title={title ?? t("export.title")}
         busy={busy}
         onClose={() => setOpen(false)}
         actions={[{ label: t("export.save"), working: busy, onClick: () => void save() }]}

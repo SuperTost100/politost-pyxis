@@ -38,6 +38,6 @@ describe("the offer of an import's lost files", () => {
 });
 
 it("keeps a file on record when it can go in later, and not when the file itself is the problem", () => {
-  for (const key of ["sources.lost.missing", "errors.coreRestarted", "sources.ocrDataOffline"]) expect(canTryAgain(key)).toBe(true);
+  for (const key of ["sources.lost.missing", "errors.coreRestarted", "errors.corePaused", "sources.ocrDataOffline"]) expect(canTryAgain(key)).toBe(true);
   for (const key of ["sources.fileEmpty", "sources.importFailed", "errors.fileAccessDenied"]) expect(canTryAgain(key)).toBe(false);
 });
