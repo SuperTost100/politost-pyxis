@@ -38,6 +38,11 @@ function deletions(text: string): Deletion[] {
   return found;
 }
 
+/** What each deletion of a cloze hides, without its hint. */
+export function clozeTerms(text: string): string[] {
+  return deletions(text).map((deletion) => deletion.answer);
+}
+
 export function isCloze(front: string): boolean {
   return deletions(front).length > 0;
 }

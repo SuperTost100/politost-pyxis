@@ -132,6 +132,9 @@ describe("Anki package", () => {
       }
     };
     expect(fields()).toContain("Fonte: 1. Moti");
+    db.prepare("UPDATE passages SET section_path = 'text'").run();
+    expect(fields()).toContain("Fonte: tutto il testo");
+    db.prepare("UPDATE passages SET section_path = '1. Moti'").run();
     db.prepare("UPDATE plans SET content_language = 'en'").run();
     expect(fields()).toContain("Source: 1. Moti");
   });

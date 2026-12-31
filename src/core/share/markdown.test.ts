@@ -253,6 +253,18 @@ describe("markdown export", () => {
     expect(english).toContain("Source: 1. Moti");
     expect(english).toContain("Answer: true");
     expect(exportCardsCsv(db, { planId: "en" }).csv).toContain("Source: 1. Moti");
+    // Text under no heading is stored as "text", which only a heading of that name may show.
+    db.prepare("UPDATE passages SET section_path = 'text'").run();
+    for (const [planId, place] of [["it", "Fonte: tutto il testo"], ["en", "Source: whole text"]] as const) {
+      expect(exportMarkdown(db, { planId, kind: "quiz", answers: true }).markdown).toContain(place);
+      expect(exportMarkdown(db, { planId, kind: "cards" }).markdown).toContain(place);
+      expect(exportCardsCsv(db, { planId }).csv).toContain(place);
+    }
+    db.prepare(`UPDATE passages SET locator_json = '{"heading":"text"}'`).run();
+    expect(exportCardsCsv(db, { planId: "it" }).csv).toContain("Fonte: text");
+    // So does a heading that reads like a picture's place.
+    db.prepare(`UPDATE passages SET section_path = 'picture 1', locator_json = '{"heading":"picture 1"}'`).run();
+    expect(exportCardsCsv(db, { planId: "it" }).csv).toContain("Fonte: picture 1");
     expect(lessonMarkdown("Moti", "Testo", ["1. Moti"], exportLabels.it)).toContain("## Fonti\n\n- 1. Moti");
     // The text carries no citation marks: the list at the end names the sources. Code keeps its brackets.
     expect(lessonMarkdown("Moti", "Vale $v = at$ [P1], come a p. 3 [P2; P3].\n\n`a[P1]`", ["1. Moti"])).toBe(
