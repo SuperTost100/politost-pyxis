@@ -165,7 +165,13 @@ function oneShot<T>(name: string, input: unknown, signal?: AbortSignal): Promise
     // stopped, whether it finished, failed, was cancelled or timed out, so a terminated run leaves nothing behind.
     const tess = (input as { tess?: unknown } | null)?.tess;
     const scratch = name === "extract-worker" && typeof tess === "string" && tess ? join(ocrScratchRoot(tess), randomUUID()) : undefined;
-    const worker = spawn(name, scratch ? { ...(input as object), scratch } : input);
+    let worker: Worker;
+    try {
+      worker = spawn(name, scratch ? { ...(input as object), scratch } : input);
+    } catch (cause) {
+      // Node has no thread to give, for example when memory is short.
+      throw new Error("source-worker-exited", { cause });
+    }
     let settled = false;
     let limit: ReturnType<typeof setTimeout> | undefined;
     // The first outcome (answer, failure, cancel, time limit or exit) is the result, but it is only handed back once the thread has

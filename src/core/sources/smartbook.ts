@@ -755,9 +755,7 @@ export function passagesAround(db: Database.Database, passageId: string) {
       sourceId: row.source_id ?? "",
       text: item.text,
       sectionPath: item.section_path,
-      locator: item.locator_json
-        ? (JSON.parse(item.locator_json) as PassageHit["locator"])
-        : {},
+      locator: locatorOf(item.locator_json) as PassageHit["locator"],
       current: item.id === passageId,
     })),
     rows.map((item) => item.char_start ?? 0),
