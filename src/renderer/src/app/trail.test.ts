@@ -343,6 +343,7 @@ describe("sectionOf", () => {
     expect(sectionOf("/maps")).toBe("maps");
     expect(sectionOf("/maps/s1/t1")).toBe("maps");
     expect(sectionOf("/plans/p/map/t")).toBe("maps");
+    expect(sectionOf("/plans/p/map?from=maps&map=m")).toBe("maps");
     expect(sectionOf("/flashcards/all")).toBe("flashcards");
     expect(sectionOf("/cards/due")).toBe("flashcards");
     expect(sectionOf("/settings/engines")).toBeNull();

@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchPyxis, setUp } from "./app-under-test";
+import { expectNoAxeViolations } from "./axe";
 import { animationsSettled, clickSettled } from "./settled";
 import { SHOTS, saveShot } from "./shots";
 import { removeTestFolder } from "./cleanup";
@@ -1049,5 +1050,65 @@ test("a citation of a file the student picked opens in the file's whole text, wi
   } finally {
     await app.close();
     removeTestFolder(userData);
+  }
+});
+
+test("a map of the whole subject arrives as the exam's own map", async () => {
+  test.setTimeout(120_000);
+  const dir = mkdtempSync(join(tmpdir(), "pyxis-open-plan-file-"));
+  const file = join(dir, "Fisica con mappa.pyxis");
+  const labels = ["Cinematica", "Velocità", "Accelerazione", "Traiettoria"];
+  const graph = {
+    layout: "tree",
+    undo: null,
+    nodes: labels.map((label, i) => ({ id: `n${i}`, label, parent: i ? "n0" : null, x: 0, y: 0, pinned: false })),
+    edges: labels.slice(1).map((_, i) => ({ from: "n0", to: `n${i + 1}` })),
+  };
+  writeFileSync(
+    file,
+    plan("Fisica con mappa", {
+      maps: [{ id: "row", topic: 0, entries: [{ id: "m", title: "Tutta la fisica", passageIds: [], graph, wholeExam: true }] }],
+    }),
+  );
+  const { app, page, userData } = await start([file]);
+  try {
+    await page.getByRole("button", { name: "Salta" }).click();
+    await page.getByRole("button", { name: "Aggiungi ai miei esami", exact: true }).click();
+    await expect(page).toHaveURL(/#\/plans\//);
+    const exam = page.url().split("#")[1]!;
+
+    // The exam's page lists it as the whole exam's, and it opens at the exam's own address, under no topic.
+    const link = page.locator(".px-exam-aside").getByRole("link", { name: /Tutta la fisica/ });
+    await expect(link).toContainText("Tutto l'esame");
+    await shoot(page, "exam-map-aside");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`#${exam}/map(\\?|$)`));
+    await expect(page.getByText("Accelerazione").first()).toBeVisible();
+    await shoot(page, "exam-map");
+    await expectNoAxeViolations(page);
+
+    await page.evaluate(() => {
+      location.hash = "/maps";
+    });
+    await expect(page.getByText("Fisica con mappa · Tutto l'esame")).toBeVisible();
+    await shoot(page, "exam-map-tile");
+
+    // Without it the exam's map page offers to make one.
+    await page.evaluate(async (planId) => {
+      const [map] = await window.pyxis.invoke("maps.list", { planId });
+      await window.pyxis.invoke("maps.delete", { planId, mapId: map!.id });
+    }, exam.split("/")[2]!);
+    await page.evaluate((hash) => {
+      location.hash = hash;
+    }, `${exam}/map`);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Crea una mappa di questo esame" })).toBeVisible();
+    await shoot(page, "exam-map-empty");
+    await expectNoAxeViolations(page);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+    rmSync(dir, { recursive: true, force: true });
   }
 });

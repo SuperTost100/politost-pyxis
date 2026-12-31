@@ -298,17 +298,19 @@ export function MapPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const describeEngineError = useEngineError();
-  // `/maps/:subjectId/:topicId?` names a subject and maybe one of its topics; `/plans/:planId/map/:topicId`, the older
-  // address, a topic of an exam. Core reads either as the same map.
+  // `/maps/:subjectId/:topicId?` names a subject and maybe one of its topics; `/plans/:planId/map/:topicId?` a whole
+  // exam, or a topic by its older address. Core reads both addresses of a topic as the same map.
   const params = useParams();
   const address = useMemo<MapAddress>(
     () =>
       params.topicId
         ? { topicId: params.topicId, ...(params.planId ? { planId: params.planId } : {}) }
-        : { subjectId: params.subjectId ?? "" },
+        : params.planId
+          ? { planId: params.planId }
+          : { subjectId: params.subjectId ?? "" },
     [params.subjectId, params.planId, params.topicId],
   );
-  const scopeKey = params.topicId ?? `subject:${params.subjectId ?? ""}`;
+  const scopeKey = params.topicId ?? (params.planId ? `exam:${params.planId}` : `subject:${params.subjectId ?? ""}`);
   // The Maps section opens one map by id and expects its close button to lead back there.
   const [search, setSearch] = useSearchParams();
   const openMap = search.get("map") ?? undefined;
@@ -462,7 +464,9 @@ export function MapPage() {
   const planId = scope.data?.planId ?? undefined;
   const topicId = scope.data?.topicId ?? undefined;
   const subjectName = scope.data?.subjectName ?? undefined;
-  const wholeSubject = !params.topicId;
+  const level = params.topicId ? "topic" : params.planId ? "exam" : "subject";
+  // The name of what the maps are of: the topic, the exam or the subject.
+  const ownName = { topic: scope.data?.topicTitle, exam: scope.data?.planTitle, subject: subjectName }[level];
   const mapKey = ["map", scopeKey, activeId];
   const map = useQuery({
     queryKey: mapKey,
@@ -589,12 +593,9 @@ export function MapPage() {
   }, [sourceOpen, closeSource]);
   // Another map, or another scope, starts without the panel.
   useEffect(() => setSourceOpen(false), [scopeKey, activeId]);
-  // The finished map is named after the topic, or the subject for a whole-subject map, so the page shows that name from
-  // the first frame, before the map exists.
-  const title =
-    list.data?.find((m) => m.id === activeId)?.title ??
-    (wholeSubject ? scope.data?.subjectName : scope.data?.topicTitle) ??
-    t("map.title");
+  // The finished map is named after the topic, the exam or the subject, so the page shows that name from the first
+  // frame, before the map exists.
+  const title = list.data?.find((m) => m.id === activeId)?.title ?? ownName ?? t("map.title");
   const job = build.data;
   const building = Boolean(job && ["queued", "running"].includes(job.state));
   // The request found nothing in the material and no map was built. With a map to show, the notice says it instead.
@@ -1529,9 +1530,7 @@ export function MapPage() {
   // A map still being written has no map to show yet; its menu offers only to delete it, which stops its build.
   const writingJob = working ? (jobId ?? (building ? job?.jobId : undefined)) : undefined;
   // A map asked for in words goes by its request until it has a name, as the working line says.
-  const writingTitle =
-    (writingJob ? job?.instruction?.trim() : undefined) ||
-    ((wholeSubject ? scope.data?.subjectName : scope.data?.topicTitle) ?? t("map.title"));
+  const writingTitle = (writingJob ? job?.instruction?.trim() : undefined) || (ownName ?? t("map.title"));
   const backTo = (scope.data?.subjectId ?? params.subjectId)
     ? `/maps?subject=${encodeURIComponent(scope.data?.subjectId ?? params.subjectId ?? "")}`
     : "/maps";
@@ -1616,11 +1615,9 @@ export function MapPage() {
           onClick: ({ key }) => pickMap(key),
         }
       : undefined;
-  const scopeName = (wholeSubject ? scope.data?.subjectName : scope.data?.topicTitle) ?? t("map.title");
+  const scopeName = ownName ?? t("map.title");
   // The working state names the map being built, which is the scope's own name until the map has a title.
-  const workingLine = t("map.buildingOf", {
-    title: (wholeSubject ? scope.data?.subjectName : scope.data?.topicTitle) ?? t("map.title"),
-  });
+  const workingLine = t("map.buildingOf", { title: scopeName });
   // What the student asked for, in one quiet line under the working line, so they see the request was taken.
   // A retry shows the words it asks again with from the click, before its build is read.
   const workingAsk = building || (busy && fresh && retrying) ? job?.instruction : starting ? wanted.current : undefined;
@@ -1867,10 +1864,14 @@ export function MapPage() {
           </div>
         ) : !graph ? (
           <div className="px-map-empty">
-            <h2 className="title-2">{t(wholeSubject ? "map.emptySubject" : "map.empty")}</h2>
-            <p className="small">{t(wholeSubject ? "map.emptySubjectBody" : "map.emptyBody")}</p>
+            <h2 className="title-2">
+              {t({ topic: "map.empty", exam: "map.emptyExam", subject: "map.emptySubject" }[level])}
+            </h2>
+            <p className="small">
+              {t({ topic: "map.emptyBody", exam: "map.emptyExamBody", subject: "map.emptySubjectBody" }[level])}
+            </p>
             <Button disabled={disabled} onClick={() => void generateMaps()}>
-              {t(wholeSubject ? "map.generateSubject" : "map.generate")}
+              {t(level === "subject" ? "map.generateSubject" : "map.generate")}
             </Button>
           </div>
         ) : (
