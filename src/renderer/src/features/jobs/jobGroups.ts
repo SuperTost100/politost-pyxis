@@ -138,7 +138,8 @@ export function finishedLabelKey(kind: string): string | undefined {
 /**
  * Where a request that found nothing leads, when it has somewhere to go: a map request opens its map page, where the
  * request can be changed. The page is the scope's, shared by every request of it, so the navigation state names the job
- * whose row was pressed. `ref` is `map:<subjectId>` or `map:<planId>:<topicId>` (core's map build).
+ * whose row was pressed. `ref` is `map:<subjectId>`, `map:<planId>:<topicId>` or, for a whole exam, `map:<planId>:`
+ * (core's map build).
  */
 export function requestPath(
   job: Pick<JobView, "id" | "kind" | "state" | "error" | "ref">,
@@ -146,9 +147,10 @@ export function requestPath(
   if (job.kind !== "map-build" || !endedEmpty(job) || !job.ref?.startsWith("map:")) return undefined;
   const [first, topicId] = job.ref.slice(4).split(":");
   if (!first) return undefined;
-  const to = topicId
-    ? `/plans/${encodeURIComponent(first)}/map/${encodeURIComponent(topicId)}`
-    : `/maps/${encodeURIComponent(first)}`;
+  const to =
+    topicId === undefined
+      ? `/maps/${encodeURIComponent(first)}`
+      : `/plans/${encodeURIComponent(first)}/map${topicId ? `/${encodeURIComponent(topicId)}` : ""}`;
   return { to, state: { job: job.id } };
 }
 

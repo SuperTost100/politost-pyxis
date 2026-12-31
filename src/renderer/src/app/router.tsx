@@ -122,7 +122,7 @@ const pages = [
       // A map belongs to Maps and opens inside the shell, by its subject and, for a topic's map, the topic. The exam's
       // address still opens a topic's map, for older links and for an exam that has no subject.
       { path: "maps/:subjectId/:topicId?", lazy: mapPage },
-      { path: "plans/:planId/map/:topicId", lazy: mapPage },
+      { path: "plans/:planId/map/:topicId?", lazy: mapPage },
       { path: "plans/:planId/:view?", lazy: page(plans, "PlanPage") },
       { path: "settings/subjects", loader: () => replace("/exams") },
       { path: "settings/:section?", lazy: page(() => import("../features/settings/SettingsPage"), "SettingsPage") },
