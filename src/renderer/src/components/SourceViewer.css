@@ -194,6 +194,19 @@
   display: grid;
   place-items: center;
 }
+/* Where a long text is still being drawn, in the sheet's own margin. */
+.source-more {
+  position: absolute;
+  bottom: 4px;
+  left: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+}
+.source-more.is-above {
+  top: 6px;
+  bottom: auto;
+}
 .source-viewer-chapter :is(h1, h2, h3, h4) {
   color: var(--ink);
   font-family: var(--font-serif);

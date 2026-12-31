@@ -99,7 +99,7 @@ function crossLinks(graph: ConceptGraph) {
 export function mapOutline(
   title: string,
   graph: ConceptGraph,
-  context: { planTitle: string; topicTitle: string } | { subjectName: string },
+  context: { planTitle: string; topicTitle?: string | null } | { subjectName: string },
   language: MapExportLanguage = "en",
 ): string {
   const words = labels[language];
@@ -129,7 +129,7 @@ export function mapOutline(
     `# ${oneLine(title) || words.untitled}`,
     "subjectName" in context
       ? `${words.subject}: ${oneLine(context.subjectName)}`
-      : `${words.exam}: ${oneLine(context.planTitle)} · ${words.topic}: ${oneLine(context.topicTitle)}`,
+      : `${words.exam}: ${oneLine(context.planTitle)}${context.topicTitle ? ` · ${words.topic}: ${oneLine(context.topicTitle)}` : ""}`,
     lines.join("\n"),
   ];
   const links = crossLinks(graph);
@@ -373,9 +373,9 @@ export function exportMap(
   const map = readStoredMap(db, scope, input.mapId);
   if (!map) throw new Error("map-missing");
   const named = describeScope(db, scope);
-  // A topic map names its exam and topic, as it always has; a whole-subject map names its subject.
+  // A topic map names its exam and topic, an exam's map its exam, and a whole-subject map its subject.
   const context =
-    named.planTitle !== null && named.topicTitle !== null
+    named.planTitle !== null
       ? { planTitle: named.planTitle, topicTitle: named.topicTitle }
       : { subjectName: named.subjectName ?? "" };
   const name = safeFileName(map.title, labels[input.language].untitled);

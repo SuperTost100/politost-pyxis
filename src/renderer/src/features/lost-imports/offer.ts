@@ -3,10 +3,10 @@ import { isOcrRefusal } from "../../components/ocrErrors";
 
 /**
  * Whether a file that was not added can still go in as it is: it is not where it was picked, it waits for the OCR data, or
- * core restarted while it was added. Such a file stays on record. Any other failure is the file's own.
+ * core restarted or was paused while it was added. Such a file stays on record. Any other failure is the file's own.
  */
 export const canTryAgain = (key: string): boolean =>
-  key === "sources.lost.missing" || key === "errors.coreRestarted" || isOcrRefusal(key);
+  key === "sources.lost.missing" || key === "errors.coreRestarted" || key === "errors.corePaused" || isOcrRefusal(key);
 
 /** Where the offer of an import's lost files is: the first screen, or Attività once the student set it aside. */
 export type LostPlace = "start" | "jobs";
