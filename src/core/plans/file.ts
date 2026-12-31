@@ -1,4 +1,4 @@
-import { planEducation, snapshotPlanEducation } from "./education";
+import { snapshotPlanEducation } from "./education";
 import { markPlanImported } from "./views";
 import { readSessions, saveSessions, syncExamDates } from "./sessions";
 import type Database from "better-sqlite3";
@@ -23,7 +23,7 @@ import { MAX_SOURCE_BYTES } from "../../shared/source-types";
 import { hasBlob, putBlob, readBlob, removeBlob } from "../blobs";
 import { sha256 } from "../sources/quality";
 import { latestReview } from "../study/cards";
-import { cacheKey } from "../study/lesson";
+import { BOOK_VERSION, cacheKey } from "../study/lesson";
 import { keyWording, liveOutline, passageKey } from "../study/parts";
 import { partTextSql } from "../study/partText";
 import { validateGraph, type ConceptGraph } from "../maps/graph";
@@ -193,7 +193,6 @@ export function exportPlan(
     state_json: string | null;
     reviewed_at: number | null;
   }>;
-  const education = planEducation(db, planId);
   const content = exportContent(db, planId, index, options?.progress === true);
   // exportGapState keeps the order of `items`, so these positions hold in the finished file.
   const itemIndex = new Map((content.items ?? []).map((item, i) => [item.id, i]));
@@ -280,7 +279,6 @@ export function exportPlan(
       plan.style === "decide"
         ? plan.style
         : "decide",
-    ...(education ? { educationLevel: education } : {}),
     sources: (
       db
         .prepare(
@@ -874,6 +872,10 @@ function filedReview(
   };
 }
 
+/**
+ * An item body without what belongs to the student who made it: their answers, their running jobs, and a lesson's
+ * cache key, which names their wording, level, school and course.
+ */
 function cleanContent(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(cleanContent);
   if (!value || typeof value !== "object") return value;
@@ -892,6 +894,7 @@ function cleanContent(value: unknown): unknown {
             "submittedAt",
             "jobId",
             "picked",
+            "cacheKey",
           ].includes(key),
       )
       .map(([key, item]) => [key, cleanContent(item)]),
@@ -1085,13 +1088,6 @@ function exportContent(
     if (typeof value === "string") {
       for (const match of value.matchAll(/:::exercise\{[^}\n]*\bid="(.*?)"/g))
         citedIds.add(match[1]!);
-    }
-    if (typeof value === "string" && key === "cacheKey") {
-      try {
-        citations(JSON.parse(value));
-      } catch {
-        /* Old non-JSON cache keys have no passage references. */
-      }
     }
   }
   for (const row of db
@@ -1362,15 +1358,6 @@ function importPortablePlan(
           .map(([k, item]) => [k, remap(item, k)]),
       );
     if (typeof value === "string") {
-      if (key === "cacheKey") {
-        let cache: unknown;
-        try {
-          cache = JSON.parse(value);
-        } catch {
-          throw new PlanFileError("bad-body");
-        }
-        return JSON.stringify(remap(cache));
-      }
       if (key === "id" || key === "nodeId") return ids.get(value) ?? value;
       if (REFERENCE_KEYS.includes(key)) return ref(value);
       return value.replace(
@@ -1380,6 +1367,29 @@ function importPortablePlan(
       );
     }
     return value;
+  }
+  // A saved lesson is found by its cache key, so an imported one gets a key of its own. A file from an older version
+  // carries the sender's: only the passages it names are read from it, and none of it is stored.
+  function lessonKey(item: NonNullable<PlanFile["items"]>[number], scopeId: string, linked: string[]): string {
+    const carried = (item.body as { cacheKey?: string }).cacheKey;
+    let passageIds = linked;
+    if (carried !== undefined) {
+      let named: unknown;
+      try {
+        named = (JSON.parse(carried) as { passageIds?: unknown } | null)?.passageIds;
+      } catch {
+        throw new PlanFileError("bad-body");
+      }
+      if (Array.isArray(named)) passageIds = named.map((id: unknown) => ref(String(id))!);
+    }
+    return cacheKey({
+      kind: "lesson",
+      scopeId,
+      passageIds,
+      // Book text has no model, and is found again under the book's version. Each model lesson gets its own key, so
+      // that the newest of several is the one that opens.
+      promptVersion: item.provider == null ? BOOK_VERSION : `plan-file|${ref(item.id)}`,
+    });
   }
   const mapGraph = (graph: ConceptGraph) => {
     validateGraph(graph);
@@ -1520,7 +1530,9 @@ function importPortablePlan(
     // An older file may carry an empty or repeated citation order; the order names each linked passage once.
     if ((i.kind === "lesson" || i.kind === "intro") && Array.isArray((body as { passageIds?: unknown }).passageIds))
       body = { ...(body as object), passageIds: citationOrder((body as { passageIds: string[] }).passageIds, passageIds) };
-    return { ...i, topicId: topicRef(topicIds, i.topic), body, passageIds };
+    const topicId = topicRef(topicIds, i.topic);
+    if (i.kind === "lesson") body = { ...(body as object), cacheKey: lessonKey(i, topicId ?? planId, passageIds) };
+    return { ...i, topicId, body, passageIds };
   });
   const lessons = (file.lessons ?? []).map((lesson, l) => {
     const topicId = topicRef(topicIds, lesson.topic)!;
