@@ -2,6 +2,7 @@ import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanst
 import { useSyncExternalStore } from "react";
 import { reportError } from "../../lib/errorReports";
 import { setImportsLeft } from "../../lib/importing";
+import { onImportStop } from "../../lib/importStops";
 import { invoke } from "../../lib/ipc";
 import { canTryAgain, offerFor, type LostPlace, type LostProblem } from "./offer";
 
@@ -117,9 +118,12 @@ async function addAgain(client: QueryClient, place: LostPlace): Promise<void> {
   const added: string[] = [];
   let reused = 0;
   let stopped = false;
+  // "Ferma" in Attività on the readings of these files stops the run as its own button does.
+  let halted = false;
+  const over = onImportStop(offer.ids, () => (halted = true));
   try {
     for (const [index, file] of files.entries()) {
-      stopped = adding()?.stopping === true;
+      stopped = halted || adding()?.stopping === true;
       if (stopped) break;
       setImportsLeft("lost", files.length - index);
       setRun({ phase: "adding", place, done: index, total: files.length, name: file.name, stopping: false });
@@ -129,14 +133,18 @@ async function addAgain(client: QueryClient, place: LostPlace): Promise<void> {
         if (!value) continue;
         if (value.existing) reused += 1;
         else added.push(value.sourceId);
+        if (halted && value.jobId) await invoke("jobs.cancel", { jobId: value.jobId }).catch(reportError);
       } catch (err) {
         const key = messageKeyOf(err);
         problems.push({ name: file.name, key });
         await settleFile(file.id, { error: key });
       }
     }
-  } finally {
+  } catch (err) {
     setImportsLeft("lost", 0);
+    throw err;
+  } finally {
+    over();
   }
   // The subjects are chosen as they would have been: also for the files that got in before the import was cut short, but
   // not for one that was in the Library already, whose subject the student may have stopped Pyxis from choosing.
@@ -147,6 +155,8 @@ async function addAgain(client: QueryClient, place: LostPlace): Promise<void> {
     const sourceIds = sorting.slice(from, from + 2000);
     await invoke("sources.sortSubjects", { sourceIds }).then(() => sourceIds.forEach((id) => sorted.add(id)), reportError);
   }
+  // Only now: with nothing left Pyxis closes, if the student asked to, and the sort has to get out first.
+  setImportsLeft("lost", 0);
   void client.invalidateQueries({ queryKey: ["sources"] });
   void client.invalidateQueries({ queryKey: ["jobs"] });
   // Without an answer, the imports of the files that did not go in count as still on record, so they can be tried again.

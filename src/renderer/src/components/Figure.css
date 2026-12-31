@@ -45,6 +45,10 @@
 [data-theme="dark"] .px-figure-frame:has(.px-figure-dark) .px-figure-open {
   background: #171b22;
 }
+/* On a lesson's sheet the drawing has the sheet's own colour, so it lies on the page without a card. */
+[data-theme="dark"] .px-smart .px-figure-frame:has(.px-figure-dark) .px-figure-open {
+  box-shadow: none;
+}
 [data-theme="dark"] .px-figure-frame:has(.px-figure-dark) .px-figure-light {
   display: none;
 }

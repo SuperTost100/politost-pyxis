@@ -67,6 +67,25 @@ export function layoutTree(
   return placed;
 }
 
+// The column a tree turns into where the window has no room for its concepts side by side: how much further in than its
+// parent a concept starts, and the space between one row and the next.
+export const COLUMN_INDENT = 20;
+export const COLUMN_ROW_GAP = 10;
+
+/**
+ * The tree as a column: every concept on a row of its own, under the ones before it and a step further in than its
+ * parent. `nodes` come in the order they are drawn, each parent before its children.
+ */
+export function layoutColumn(nodes: Item[], heights: ReadonlyMap<string, number>): Map<string, { x: number; y: number }> {
+  const placed = new Map<string, { x: number; y: number }>();
+  let y = 0;
+  for (const node of nodes) {
+    const parent = node.parent === null ? undefined : placed.get(node.parent);
+    placed.set(node.id, { x: parent ? parent.x + COLUMN_INDENT : 0, y });
+    y += (heights.get(node.id) ?? NODE_MIN_HEIGHT) + COLUMN_ROW_GAP;
+  }
+  return placed;
+}
 
 /**
  * The radial layout works in a plane squashed sideways by this factor, where a 240 px wide concept is about as wide as

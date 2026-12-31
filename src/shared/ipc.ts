@@ -2295,8 +2295,18 @@ export const requests = {
       truncated: z.boolean(),
     }),
   },
+  // The strokes on the whiteboard as the page wrote them (JSON), or null for an empty board. `unreadable`: a drawing was
+  // kept but can't be read, and is now aside.
+  "tools.board": {
+    input: z.object({}),
+    output: z.object({ drawing: z.string().nullable(), unreadable: z.boolean().optional() }),
+  },
+  "tools.saveBoard": {
+    input: z.object({ drawing: z.string().max(64_000_000).nullable() }),
+    output: z.object({}),
+  },
   "tools.stagePng": {
-    input: z.object({ dataUrl: z.string().max(4_000_000) }),
+    input: z.object({ dataUrl: z.string().max(4_000_000), from: z.enum(["whiteboard", "graph", "pasted"]) }),
     output: z.object({ path: z.string() }),
   },
   "maps.list": {
@@ -3380,7 +3390,8 @@ export const requests = {
    */
   "sources.importLost": {
     input: z.object({ file: z.string() }),
-    output: z.object({ sourceId: z.string(), existing: z.boolean() }).nullable(),
+    // `jobId`: the reading of a file that went in now, so a stop that came meanwhile can stop it too.
+    output: z.object({ sourceId: z.string(), existing: z.boolean(), jobId: z.string().optional() }).nullable(),
   },
   /** Chooses the subjects of files the Library just added, as one background job. Null when none is left to sort. */
   "sources.sortSubjects": {

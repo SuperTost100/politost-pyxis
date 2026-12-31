@@ -75,36 +75,36 @@ describe("checkClaim", () => {
       const png =
         "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
       const tools = toolHandlers(workspace);
-      const staged = tools.stagePng({ dataUrl: png });
+      const staged = tools.stagePng({ dataUrl: png, from: "whiteboard" });
       expect(
         staged.path.startsWith(join(workspace, "scratch", "whiteboard")),
       ).toBe(true);
       expect(readFileSync(staged.path)[0]).toBe(0x89);
-      const again = tools.stagePng({ dataUrl: png });
+      const again = tools.stagePng({ dataUrl: png, from: "whiteboard" });
       expect(again.path).not.toBe(staged.path);
       expect(() =>
-        tools.stagePng({ dataUrl: "data:image/png;base64,iQAAAAAAAAA=" }),
+        tools.stagePng({ dataUrl: "data:image/png;base64,iQAAAAAAAAA=", from: "whiteboard" }),
       ).toThrow(/png-invalid/);
       expect(() =>
-        tools.stagePng({ dataUrl: "data:image/png;base64,iVBORw0KGgo=" }),
+        tools.stagePng({ dataUrl: "data:image/png;base64,iVBORw0KGgo=", from: "whiteboard" }),
       ).toThrow(/png-invalid/);
       const huge = Buffer.concat([
         Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
         Buffer.alloc(3_100_000),
       ]).toString("base64");
       expect(() =>
-        tools.stagePng({ dataUrl: `data:image/png;base64,${huge}` }),
+        tools.stagePng({ dataUrl: `data:image/png;base64,${huge}`, from: "whiteboard" }),
       ).toThrow(/png-invalid/);
-      for (let index = 0; index < 25; index++) tools.stagePng({ dataUrl: png });
+      for (let index = 0; index < 25; index++) tools.stagePng({ dataUrl: png, from: "whiteboard" });
       expect(
         readdirSync(join(workspace, "scratch", "whiteboard")).length,
       ).toBeLessThanOrEqual(21);
       const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
-      const stale = tools.stagePng({ dataUrl: png });
+      const stale = tools.stagePng({ dataUrl: png, from: "whiteboard" });
       utimesSync(stale.path, old, old);
-      tools.stagePng({ dataUrl: png });
+      tools.stagePng({ dataUrl: png, from: "whiteboard" });
       expect(existsSync(stale.path)).toBe(false);
-      expect(() => toolHandlers().stagePng({ dataUrl: png })).toThrow(
+      expect(() => toolHandlers().stagePng({ dataUrl: png, from: "whiteboard" })).toThrow(
         /workspace-missing/,
       );
     } finally {

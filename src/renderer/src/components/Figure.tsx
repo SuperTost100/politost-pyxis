@@ -5,6 +5,7 @@ import { stripPassageRefs } from "@shared/smart-text";
 import { copyImage, saveImage } from "../lib/imageActions";
 import { plainReading } from "../features/ask/outline";
 import { imageFileName } from "../lib/imageName";
+import { pngSize } from "../lib/pngSize";
 import { Icon } from "./Icon";
 import { ImageViewer } from "./ImageViewer";
 import { InlineMarkdown } from "./InlineMarkdown";
@@ -123,9 +124,9 @@ export function Figure({
             aria-label={t("components.figure.open", { caption: plainReading(caption) })}
             onClick={() => setOpen(true)}
           >
-            <img className="px-figure-light" src={image} alt={plainReading(caption)} />
+            <img className="px-figure-light" src={image} alt={plainReading(caption)} decoding="sync" {...pngSize(image)} />
             {darkImage ? (
-              <img className="px-figure-dark" src={darkImage} alt={plainReading(caption)} />
+              <img className="px-figure-dark" src={darkImage} alt={plainReading(caption)} decoding="sync" {...pngSize(darkImage)} />
             ) : null}
           </button>
           <MenuButton

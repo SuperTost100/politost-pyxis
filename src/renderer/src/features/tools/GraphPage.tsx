@@ -163,7 +163,7 @@ export function GraphPage() {
         backgroundColor: color,
       });
       if (attach) {
-        const staged = await invoke("tools.stagePng", { dataUrl });
+        const staged = await invoke("tools.stagePng", { dataUrl, from: "graph" });
         sessionStorage.setItem("pyxis-board-file", staged.path);
         // Back to the chat the student came from, with the formulas added to that chat's draft.
         const chat = lastAskChat(sessionStorage);
