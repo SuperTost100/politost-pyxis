@@ -23,7 +23,7 @@ import {
   renameMap,
   undoMap,
 } from "./store";
-import type { MapScope } from "./scope";
+import { mapScope, type MapScope } from "./scope";
 import { listAllMaps } from "./library";
 import { addSubject } from "../plans/subjects";
 /** `count` passages with `chars` characters of text each; by default three calls' worth of material. */
@@ -1219,6 +1219,37 @@ describe("renaming and deleting a map", () => {
     await expect(edit).rejects.toThrow("map-missing");
     expect(deleted).toBe(true);
     expect(listMaps(db, input)).toEqual([]);
+    db.close();
+  });
+});
+
+describe("a whole exam's maps", () => {
+  it("are built from the exam's material, listed as the exam's, apart from its topic's, and deleted", async () => {
+    const { db, input } = fixture(3);
+    const exam = mapScope(db, { planId: input.planId });
+    let asked = "";
+    await generateMaps(db, exam, async (request) => {
+      asked = request.prompt;
+      return response(generated(request.prompt));
+    });
+    expect(JSON.parse(asked)).toMatchObject({ title: "Fisica" });
+    expect((JSON.parse(asked) as { passages: unknown[] }).passages).toHaveLength(3);
+    const [map] = listMaps(db, exam);
+    expect(map).toMatchObject({ title: "Fisica", passageCount: 3, grounding: "sources" });
+    expect(listMaps(db, input)).toEqual([]);
+    expect(listAllMaps(db)).toMatchObject([{ id: map!.id, planId: input.planId, topicId: null, topicTitle: null }]);
+    // A map of a topic deleted since has no topic either, and stays out.
+    db.prepare("INSERT INTO maps (id, plan_id, graph_json, created_at) VALUES ('orphan', ?, ?, 1)").run(
+      input.planId,
+      JSON.stringify({ version: 1, maps: [{ ...readStoredMap(db, exam)!, id: "orphan" }] }),
+    );
+    expect(listAllMaps(db).map((entry) => entry.id)).toEqual([map!.id]);
+    const runner = createRunner(db, () => {});
+    registerMapJobs(db, runner, run);
+    expect(deleteMapAndBuilds(db, runner, exam, { mapId: map!.id })).toBe(true);
+    expect(listAllMaps(db)).toEqual([]);
+    expect(() => mapScope(db, { planId: "gone" })).toThrow("plan-missing");
+    expect(() => mapScope(db, { planId: input.planId, subjectId: "s" })).toThrow("map-scope");
     db.close();
   });
 });

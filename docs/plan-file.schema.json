@@ -1244,6 +1244,10 @@
                     "sources",
                     "general"
                   ]
+                },
+                "wholeExam": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -1667,6 +1671,10 @@
           "data": {
             "type": "string",
             "maxLength": 357913944
+          },
+          "wholeText": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [

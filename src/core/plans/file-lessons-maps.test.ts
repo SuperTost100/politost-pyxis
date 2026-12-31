@@ -244,33 +244,52 @@ describe("a shared exam carries its lessons in parts", () => {
 });
 
 describe("a shared exam carries its maps", () => {
-  it("brings back the map made for the exam's subject, on the topic it is about, where the exam shows and opens it", () => {
+  it("brings back the map made for the exam's subject as the exam's own map, where the exam shows and opens it", () => {
     const db = workspace();
     storeMap(db, { subjectId: "fisica" }, map("m1", "Vettori e forze", ["libro-1", "libro-3"]));
     const file = copy(db);
     expect(previewPlan(file, []).counts.maps).toBe(1);
     expect(previewPlan(file, []).path.map((topic) => topic.maps)).toEqual([0, 1]);
     const fresh = imported(file);
-    // The exam's page lists the maps of `maps.all` that name the exam, and opens each by its topic.
+    // The exam's page lists the maps of `maps.all` that name the exam. This one names no topic: it is the exam's.
     const [entry, ...rest] = listAllMaps(fresh.db).filter((one) => one.planId === fresh.planId);
     expect(rest).toEqual([]);
-    expect(entry).toMatchObject({ title: "Vettori e forze", topicId: fresh.topics[1]!, nodeCount: 2, instruction: null });
-    const graph = openMap(fresh.db, mapScope(fresh.db, { topicId: entry!.topicId! }), 1, entry!.id);
+    expect(entry).toMatchObject({ title: "Vettori e forze", topicId: null, nodeCount: 2, instruction: null });
+    for (const topicId of fresh.topics) expect(listMaps(fresh.db, { planId: fresh.planId, topicId })).toEqual([]);
+    const graph = openMap(fresh.db, mapScope(fresh.db, { planId: fresh.planId }), 1, entry!.id);
     expect(graph.nodes.map((node) => [node.label, textOf(fresh.db, node.sources ?? [])])).toEqual([
       ["Vettori e forze", ["Il vettore ha un modulo.", "La forza è un vettore."]],
       ["Vettori e forze, un ramo", ["Il vettore ha un modulo."]],
     ]);
   });
 
-  it("puts a topic's maps and the subject's in the one row a topic has", () => {
+  it("keeps a topic's maps on the topic and the subject's on the exam, also when shared again", () => {
     const db = workspace();
     storeMap(db, { planId: "e1", topicId: "t2" }, map("m0", "Vettori", ["libro-1"]));
     storeMap(db, { subjectId: "fisica" }, map("m1", "Vettori e forze", ["libro-1", "libro-3"]));
     const fresh = imported(copy(db));
-    expect(listMaps(fresh.db, { planId: fresh.planId, topicId: fresh.topics[1]! }).map((one) => one.title)).toEqual([
-      "Vettori",
-      "Vettori e forze",
+    const titles = ({ db: at, planId, topics }: ReturnType<typeof imported>) => ({
+      exam: listMaps(at, { planId }).map((one) => one.title),
+      topic: listMaps(at, { planId, topicId: topics[1]! }).map((one) => one.title),
+    });
+    expect(titles(fresh)).toEqual({ exam: ["Vettori e forze"], topic: ["Vettori"] });
+    const again = planFileSchema.parse(exportPlan(fresh.db, fresh.planId)) as PlanFile;
+    expect(titles(imported(again))).toEqual({ exam: ["Vettori e forze"], topic: ["Vettori"] });
+  });
+
+  it("lets an older app read an exam's map on the topic it is about, in the one row a topic has", () => {
+    const db = workspace();
+    storeMap(db, { planId: "e1", topicId: "t2" }, map("m0", "Vettori", ["libro-1"]));
+    storeMap(db, { subjectId: "fisica" }, map("m1", "Vettori e forze", ["libro-1", "libro-3"]));
+    const file = copy(db);
+    expect(file.maps!.map((row) => [row.topic, row.entries.map((entry) => entry.title)])).toEqual([
+      [1, ["Vettori", "Vettori e forze"]],
     ]);
+    // A file written before exam maps marks none, and imports as it did: everything on the topic.
+    for (const entry of file.maps![0]!.entries) delete entry.wholeExam;
+    const fresh = imported(file);
+    expect(listMaps(fresh.db, { planId: fresh.planId, topicId: fresh.topics[1]! })).toHaveLength(2);
+    expect(listMaps(fresh.db, { planId: fresh.planId })).toEqual([]);
   });
 
   it("leaves out a subject's map made from anything but this exam's material, and one with no sources when the subject has another exam", () => {

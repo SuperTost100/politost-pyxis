@@ -27,7 +27,7 @@ import { BOOK_VERSION, cacheKey } from "../study/lesson";
 import { keyWording, liveOutline, passageKey } from "../study/parts";
 import { partTextSql } from "../study/partText";
 import { validateGraph, type ConceptGraph } from "../maps/graph";
-import { parseCollection, type StoredMap } from "../maps/store";
+import { EXAM_MAPS_ROW, parseCollection, type StoredMap } from "../maps/store";
 import { figureImages } from "../../shared/smart-text";
 
 export type { PlanFile };
@@ -978,12 +978,12 @@ function exportLessons(
 }
 
 /**
- * The maps that belong to the exam: those of its topics, and of the maps made for its whole subject the ones made
- * from the exam's study material alone. What a map says comes from all it cites, so one that also cites another exam's
- * material, or a file the exam does not use, would show it to whoever gets the file. One with no sources goes when the
- * subject has no other exam it could be about. An imported exam has no subject, so a subject's map travels on the topic
- * that shares most of its passages (the first active topic when none does): the imported exam shows it there, in an older
- * app too. What the student asked for when the map was made stays out.
+ * The maps that belong to the exam: those of its topics, its own, and of the maps made for its whole subject the ones
+ * made from the exam's study material alone. What a map says comes from all it cites, so one that also cites another
+ * exam's material, or a file the exam does not use, would show it to whoever gets the file. A subject's map with no
+ * sources goes when the subject has no other exam it could be about. An imported exam has no subject, so a subject's map
+ * becomes the exam's own (`wholeExam`). In the file it travels on the topic that shares most of its passages (the first
+ * active topic when none does), where an older app shows it. What the student asked for when the map was made stays out.
  */
 function exportMaps(
   db: Database.Database,
@@ -1027,6 +1027,9 @@ function exportMaps(
     if (topic === undefined) return [];
     return [{ id: row.id, topic, entries: parseCollection(row).maps.map(entry) }];
   });
+  const exam = db
+    .prepare(`SELECT id,topic_id,graph_json,grounding FROM maps WHERE plan_id=? AND ${EXAM_MAPS_ROW}`)
+    .get(planId) as Row | undefined;
   const subject = db
     .prepare(
       `SELECT m.id,m.topic_id,m.graph_json,m.grounding,
@@ -1034,7 +1037,6 @@ function exportMaps(
        FROM plans p JOIN maps m ON m.subject_id=p.subject_id AND m.plan_id IS NULL AND m.topic_id IS NULL WHERE p.id=?`,
     )
     .get(planId) as (Row & { shared: number }) | undefined;
-  if (!subject) return maps;
   const topics = (
     db.prepare("SELECT id FROM topics WHERE plan_id=? AND archived_at IS NULL ORDER BY position,id").pluck().all(planId) as string[]
   ).map((id) => ({
@@ -1042,17 +1044,22 @@ function exportMaps(
     passages: new Set(db.prepare("SELECT passage_id FROM topic_passages WHERE topic_id=?").pluck().all(id) as string[]),
   }));
   if (!topics.length) return maps;
-  for (const map of parseCollection(subject).maps) {
+  const whole = [
+    ...(exam ? parseCollection(exam).maps.map((map) => ({ map, shared: false })) : []),
+    ...(subject ? parseCollection(subject).maps.map((map) => ({ map, shared: subject.shared === 1 })) : []),
+  ];
+  for (const { map, shared: otherExams } of whole) {
     const { nodes, undo, redo } = map.graph;
     const drawn = [...nodes, ...(undo?.nodes ?? []), ...(redo?.nodes ?? [])];
     const cited = new Set([...map.passageIds, ...drawn.flatMap((node) => node.sources ?? [])].filter(exists));
-    if (![...cited].every(ofExam) || (subject.shared && cited.size === 0)) continue;
+    if (![...cited].every(ofExam) || (otherExams && cited.size === 0)) continue;
     const shared = topics.map((topic) => [...cited].filter((id) => topic.passages.has(id)).length);
     const topic = topics[shared.indexOf(Math.max(...shared))]!.index;
     // A topic keeps all its maps in one row, the only one its page reads.
     const row = maps.find((one) => one.topic === topic);
-    if (row) row.entries.push(entry(map));
-    else maps.push({ id: uuidv7(), topic, entries: [entry(map)] });
+    const own = { ...entry(map), wholeExam: true as const };
+    if (row) row.entries.push(own);
+    else maps.push({ id: uuidv7(), topic, entries: [own] });
   }
   return maps;
 }
@@ -2008,20 +2015,23 @@ function importPortablePlan(
         );
       }
     });
-    maps.forEach((m, i) =>
-      db
-        .prepare(
-          "INSERT INTO maps(id,plan_id,topic_id,graph_json,grounding,created_at) VALUES(?,?,?,?,?,?)",
-        )
-        .run(
-          mapIds[i],
-          planId,
-          m.topicId,
-          JSON.stringify({ version: 1, maps: m.entries }),
-          m.entries.some((e) => e.passageIds.length) ? "sources" : "general",
-          now,
-        ),
-    );
+    // The exam's own maps share one row, without a topic; each topic keeps the rest of its own.
+    const rows = [
+      ...maps.map((m, i) => ({ id: mapIds[i]!, topicId: m.topicId, exam: false, entries: m.entries.filter((e) => !e.wholeExam) })),
+      { id: uuidv7(now + sequence++), topicId: null, exam: true, entries: maps.flatMap((m) => m.entries.filter((e) => e.wholeExam)) },
+    ];
+    for (const row of rows) {
+      if (!row.entries.length) continue;
+      const entries = row.entries.map(({ wholeExam: _placed, ...entry }) => entry);
+      db.prepare("INSERT INTO maps(id,plan_id,topic_id,graph_json,grounding,created_at) VALUES(?,?,?,?,?,?)").run(
+        row.id,
+        planId,
+        row.topicId,
+        JSON.stringify({ version: 1, ...(row.exam ? { exam: true } : {}), maps: entries }),
+        entries.some((e) => e.passageIds.length) ? "sources" : "general",
+        now,
+      );
+    }
     progress.forEach((event) =>
       db
         .prepare(

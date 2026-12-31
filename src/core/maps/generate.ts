@@ -30,7 +30,7 @@ import {
 import { mergeGraphs } from "./merge";
 import { spokenText } from "../../shared/spoken-math";
 import { isTopicScope, requireScope, type MapScope } from "./scope";
-import { subjectPassages } from "./subject-sources";
+import { filePassages, subjectPassages } from "./subject-sources";
 
 type Input = MapScope;
 type Passage = { id: string; text: string; section: string };
@@ -174,7 +174,11 @@ function cleanInstruction(instruction: string | undefined): string | undefined {
 export function prepareMaps(db: Database.Database, input: Input, instruction?: string): Params {
   requireScope(db, input);
   const text = cleanInstruction(instruction);
-  const params = isTopicScope(input) ? prepareTopicMap(db, input) : prepareSubjectMap(db, input, text);
+  const params = isTopicScope(input)
+    ? prepareTopicMap(db, input)
+    : "planId" in input
+      ? prepareExamMap(db, input, text)
+      : prepareSubjectMap(db, input, text);
   return text ? { ...params, instruction: text } : params;
 }
 function prepareTopicMap(db: Database.Database, input: Input & { planId: string; topicId: string }): Params {
@@ -245,17 +249,33 @@ function prepareTopicMap(db: Database.Database, input: Input & { planId: string;
 }
 /**
  * A request gets one map. A topic's material may be read in several parts, which join into that one map afterwards. A
- * whole subject gets its map built in one call from passages spread over all its sources (`subjectPassages`). The
+ * whole subject, as a whole exam, gets its map built in one call from passages spread over all its sources (`subjectPassages`). The
  * profile's content language is used, since a subject has no exam that sets one.
  */
 function prepareSubjectMap(db: Database.Database, input: { subjectId: string }, instruction?: string): Params {
   const name = db.prepare("SELECT name FROM subjects WHERE id = ?").pluck().get(input.subjectId) as string;
+  // A request in words reads the passages that name them first (`subjectPassages`).
+  return overview(db, input, name, subjectPassages(db, input.subjectId, instruction), contentLanguage(db));
+}
+/** A whole exam's map, read from its study material as a subject's is from its own, in the exam's language. */
+function prepareExamMap(db: Database.Database, input: { planId: string }, instruction?: string): Params {
+  const plan = db.prepare("SELECT title, content_language AS language FROM plans WHERE id = ?").get(input.planId) as {
+    title: string;
+    language: string | null;
+  };
+  const material = db
+    .prepare("SELECT source_id FROM plan_sources WHERE plan_id = ? AND role = 'material'")
+    .pluck()
+    .all(input.planId) as string[];
+  return overview(db, input, plan.title, filePassages(db, material, instruction), contentLanguage(db, plan.language));
+}
+/** A map built in one call. */
+function overview(db: Database.Database, input: Input, title: string, passages: Passage[], language: string): Params {
   return {
     input,
-    // A request in words reads the passages that name them first (`subjectPassages`).
-    parts: [{ title: name, passages: subjectPassages(db, input.subjectId, instruction) }],
+    parts: [{ title, passages }],
     selection: selectionFor(db, "map"),
-    language: contentLanguage(db),
+    language,
     next: 0,
     mapId: uuidv7(),
     built: [],
@@ -349,12 +369,14 @@ async function buildPart(
     model: result.model,
   };
 }
-/** The topic's or subject's own name, which the finished map's root and title take. */
+/** The topic's, exam's or subject's own name, which the finished map's root and title take. */
 function scopeTitle(db: Database.Database, input: Input): string {
   return (
     isTopicScope(input)
       ? db.prepare("SELECT title FROM topics WHERE id = ?").pluck().get(input.topicId)
-      : db.prepare("SELECT name FROM subjects WHERE id = ?").pluck().get(input.subjectId)
+      : "planId" in input
+        ? db.prepare("SELECT title FROM plans WHERE id = ?").pluck().get(input.planId)
+        : db.prepare("SELECT name FROM subjects WHERE id = ?").pluck().get(input.subjectId)
   ) as string;
 }
 /** Joins the parts that gave a map; a part of a focused request that found nothing is left out. */
@@ -386,11 +408,12 @@ export function registerMapJobs(
 ): void {
   runner.register("map-build", {
     about: (params) => aboutScope(db, (params as Params).input),
-    // The scope, so the jobs list can open the map page of a request that found nothing: `map:<subjectId>` or
-    // `map:<planId>:<topicId>`.
+    // The scope, so the jobs list can open the map page of a request that found nothing: `map:<subjectId>`,
+    // `map:<planId>:<topicId>`, or `map:<planId>:` for a whole exam.
     ref: (params) => {
       const input = (params as Params).input;
-      return isTopicScope(input) ? `map:${input.planId}:${input.topicId}` : `map:${input.subjectId}`;
+      if (isTopicScope(input)) return `map:${input.planId}:${input.topicId}`;
+      return "planId" in input ? `map:${input.planId}:` : `map:${input.subjectId}`;
     },
     retryParams: (params) => ({ ...(params as Params), selection: selectionFor(db, "map") }),
     jobClass: "model-cli",
@@ -433,9 +456,10 @@ export function registerMapJobs(
     ],
   });
 }
-/** What the jobs list says a map build is about: the exam and topic, or the subject. */
+/** What the jobs list says a map build is about: the exam and topic, the exam, or the subject. */
 function aboutScope(db: Database.Database, input: Input) {
   if (isTopicScope(input)) return aboutPlan(db, input.planId, input.topicId);
+  if ("planId" in input) return aboutPlan(db, input.planId);
   const subject = db.prepare("SELECT name FROM subjects WHERE id = ?").pluck().get(input.subjectId) as
     | string
     | undefined;
@@ -457,9 +481,18 @@ export function startChatMap(
   const params: Params = { ...prepareMaps(db, { subjectId }, topic), title: topic, ...(passages.length ? { parts: [{ title: topic, passages }] } : {}) };
   return { jobId: runner.start("map-build", params), mapId: params.mapId! };
 }
+/** The map builds of one scope: what the scope does not name, its jobs do not name either. Takes `scopeValues`. */
+const SCOPE_BUILDS = `kind = 'map-build' AND json_extract(params_json, '$.input.planId') IS ?
+  AND json_extract(params_json, '$.input.topicId') IS ? AND json_extract(params_json, '$.input.subjectId') IS ?`;
+function scopeValues(input: Input): (string | null)[] {
+  return [
+    "planId" in input ? input.planId : null,
+    isTopicScope(input) ? input.topicId : null,
+    "subjectId" in input ? input.subjectId : null,
+  ];
+}
 /**
- * The scope's newest map-build job, as `columns`, or the scope's job `jobId` when one is given. A subject's job has no
- * topic in its params. `instruction` narrows it to the builds that were asked for with that instruction ("" for none);
+ * The scope's newest map-build job, as `columns`, or the scope's job `jobId` when one is given. `instruction` narrows it to the builds that were asked for with that instruction ("" for none);
  * left out, any build counts.
  */
 function latestBuild<T>(
@@ -475,19 +508,9 @@ function latestBuild<T>(
     (instruction === undefined ? "" : " AND COALESCE(json_extract(params_json, '$.instruction'), '') = ?") +
     (jobId === undefined ? " AND NOT (dismissed <> 0 AND state <> 'succeeded')" : " AND id = ?");
   const extra = [...(instruction === undefined ? [] : [instruction]), ...(jobId === undefined ? [] : [jobId])];
-  return (
-    isTopicScope(input)
-      ? db
-          .prepare(
-            `SELECT ${columns} FROM jobs WHERE kind = 'map-build' AND json_extract(params_json, '$.input.planId') = ? AND json_extract(params_json, '$.input.topicId') = ?${asked} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-          )
-          .get(input.planId, input.topicId, ...extra)
-      : db
-          .prepare(
-            `SELECT ${columns} FROM jobs WHERE kind = 'map-build' AND json_extract(params_json, '$.input.subjectId') = ? AND json_extract(params_json, '$.input.topicId') IS NULL${asked} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-          )
-          .get(input.subjectId, ...extra)
-  ) as T | undefined;
+  return db
+    .prepare(`SELECT ${columns} FROM jobs WHERE ${SCOPE_BUILDS}${asked} ORDER BY created_at DESC, rowid DESC LIMIT 1`)
+    .get(...scopeValues(input), ...extra) as T | undefined;
 }
 /**
  * Starts the build of a request. A request without an instruction gets one map per topic or subject: an earlier build of
@@ -554,7 +577,7 @@ export async function editMap(
     signal,
     schema,
     system: systemPrompt("map.edit", {
-      contentLanguage: isTopicScope(input)
+      contentLanguage: "planId" in input
         ? planLanguage(db, input.planId)
         : contentLanguage(db),
     }),
@@ -602,19 +625,10 @@ export function deleteMapAndBuilds(
     ? latestBuild<{ mapId: string | null }>(db, input, "json_extract(params_json, '$.mapId') AS mapId", undefined, target.jobId)
     : undefined;
   const mapId = target.mapId ?? build?.mapId ?? undefined;
-  const builds = isTopicScope(input)
-    ? (db
-        .prepare(
-          "SELECT id FROM jobs WHERE kind = 'map-build' AND state <> 'succeeded' AND json_extract(params_json, '$.input.planId') = ? AND json_extract(params_json, '$.input.topicId') = ? AND (id = ? OR json_extract(params_json, '$.mapId') = ?)",
-        )
-        .pluck()
-        .all(input.planId, input.topicId, target.jobId ?? null, mapId ?? null) as string[])
-    : (db
-        .prepare(
-          "SELECT id FROM jobs WHERE kind = 'map-build' AND state <> 'succeeded' AND json_extract(params_json, '$.input.subjectId') = ? AND json_extract(params_json, '$.input.topicId') IS NULL AND (id = ? OR json_extract(params_json, '$.mapId') = ?)",
-        )
-        .pluck()
-        .all(input.subjectId, target.jobId ?? null, mapId ?? null) as string[]);
+  const builds = db
+    .prepare(`SELECT id FROM jobs WHERE ${SCOPE_BUILDS} AND state <> 'succeeded' AND (id = ? OR json_extract(params_json, '$.mapId') = ?)`)
+    .pluck()
+    .all(...scopeValues(input), target.jobId ?? null, mapId ?? null) as string[];
   // The builds stop first: a running one checks its signal right before it stores the map, so it never stores it now.
   for (const id of builds) runner.discard(id);
   // A map already gone counts as deleted: the student wanted it gone, and it is.
