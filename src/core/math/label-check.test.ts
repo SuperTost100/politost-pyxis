@@ -219,6 +219,12 @@ for r, name in ((0.93, 'pressione'), (0.9, 'temperatura')):
 disc = fig.axes[0].patch.get_path().transformed(fig.axes[0].patch.get_transform())
 bool(all(disc.contains_points(t.get_window_extent(fig.canvas.get_renderer()).corners()).all() for t in fig.axes[0].texts))`),
     ).toBe(true);
+    // A long name across the top of the disc is cut at both ends, with none of its corners in the disc.
+    const across = `
+fig, ax = plt.subplots(subplot_kw={'projection': 'polar'}); ax.axis('off'); ax.set_ylim(0, 1)
+ax.text(np.pi / 2, 0.97, 'temperatura critica', ha='center', va='center', clip_on=True)
+`;
+    expect(draw(plot(across)).images).toHaveLength(2);
     // One the axes already cut comes back inside them.
     const cut = `
 fig, ax = plt.subplots(); ax.axis('off'); ax.set_xlim(0, 1); ax.set_ylim(0, 1)

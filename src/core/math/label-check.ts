@@ -312,18 +312,25 @@ class Check:
         box = label.text.get_clip_box() if label.text.get_clip_on() else None
         return self.frame if box is None else np.minimum(self.frame, (box.x1, box.y1, -box.x0, -box.y0))
 
-    def corners_inside(self, label, steps):
-        """Which of a label's corners are inside the shape it is clipped to, such as a polar plot's disc, after each step."""
+    def clip(self, label):
+        """The shape a label is clipped to, such as a polar plot's disc, or None."""
         path, move = label.text.get_transformed_clip_path_and_affine() if label.text.get_clip_on() else (None, None)
-        points = label.points + steps[:, None]
-        if path is None:
+        return None if path is None else path.transformed(move)
+
+    def corners_inside(self, label, steps):
+        """Which of a label's corners are inside the shape it is clipped to, after each step."""
+        points, clip = label.points + steps[:, None], self.clip(label)
+        if clip is None:
             return np.ones(points.shape[:2], dtype=bool)
-        return path.transformed(move).contains_points(points.reshape(-1, 2)).reshape(points.shape[:2])
+        return clip.contains_points(points.reshape(-1, 2)).reshape(points.shape[:2])
 
     def cut(self, label):
         over = label.reach[[0, K // 4, K // 2, 3 * K // 4]] - self.room(label)
-        inside = self.corners_inside(label, STEPS[:1])
-        return bool((over > 0.5).any() and (over < label.size[[0, 1, 0, 1]]).all()) or bool(inside.any() and not inside.all())
+        if (over > 0.5).any() and (over < label.size[[0, 1, 0, 1]]).all():
+            return True
+        # A long label can cross the shape with every corner out of it.
+        return not self.corners_inside(label, STEPS[:1]).all() and any(
+            self.clip(label).intersects_path(Path(line[[0, 1, 2, 3, 0]]), filled=True) for line in label.points.reshape(-1, 4, 2))
 
     def place(self, label, scale, lines):
         """The shortest move that frees the label, or None."""
