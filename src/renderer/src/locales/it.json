@@ -1440,6 +1440,14 @@
     "concepts_one": "{{count}} concetto",
     "concepts_other": "{{count}} concetti",
     "conceptsAt": "{{concepts}}, zoom {{zoom}}%",
+    "outOfView": {
+      "more_one": "Un altro concetto",
+      "more_other": "Altri {{count}} concetti",
+      "up": "{{concepts}} sopra",
+      "down": "{{concepts}} sotto",
+      "left": "{{concepts}} a sinistra",
+      "right": "{{concepts}} a destra"
+    },
     "openAll": "Apri tutto",
     "readable": "Torna alla vista leggibile",
     "export": "Esporta",
@@ -3621,7 +3629,6 @@
     "acknowledge": "Ho capito",
     "notice": {
       "title": "Cosa esce da questo computer",
-      "intro": "Quando usi uno strumento AI, escono da questo computer il testo, i brani estratti e gli allegati. Escono anche le tue flashcard, quando ne scrive di nuove o chiedi di quelle che hai, e i voti dei quiz e lo stato degli argomenti di un esame, quando chiedi dei tuoi risultati. Dal tuo profilo possono uscire il livello di studio, l'anno, la scuola, il corso e gli interessi, ma non il nome. Dopo un quiz o un'altra prova escono le risposte scritte da correggere e le domande che hai sbagliato, con le tue risposte, per capire che cosa ripassare.",
       "item": "{{name}} li invia a {{vendor}}.",
       "item_vowel": "{{name}} li invia ad {{vendor}}.",
       "later": "Non ora",
@@ -3633,7 +3640,7 @@
         "flashcards": "quando scrive flashcard o chiedi delle tue, quelle che hai già",
         "results": "quando chiedi dei tuoi risultati, i voti dei quiz e lo stato degli argomenti di quell'esame",
         "answers": "dopo un quiz o un'altra prova, le risposte scritte da correggere e le domande che hai sbagliato, con le tue risposte, per capire che cosa ripassare",
-        "profile": "dal tuo profilo, il livello di studio, l'anno, la scuola, il corso e gli interessi, ma non il nome"
+        "profile": "dal tuo profilo possono uscire il livello di studio, l'anno, la scuola, il corso e gli interessi, ma non il nome"
       },
       "nothingYet": "Adesso non invio nulla a nessun modello: prima di usare l'AI ti chiedo conferma.",
       "waits": "Pyxis non invia niente finché non confermi.",

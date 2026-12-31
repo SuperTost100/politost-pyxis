@@ -76,6 +76,21 @@ function useAcknowledge(onDone: () => void) {
   return { acknowledge, busy, failed };
 }
 
+/** What leaves the computer, said once for the dialog and the setup step. */
+function Leaves() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <p>{t("engines.notice.leaves")}</p>
+      <ul className="engine-notice-what">
+        {(["text", "passages", "attachments", "flashcards", "results", "answers", "profile"] as const).map((item) => (
+          <li key={item}>{t(`engines.notice.what.${item}`)}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 /** Who gets it: one line for each engine, with the company behind it. */
 function Recipients({ engines }: { engines: readonly NoticeEngine[] }) {
   const { t } = useTranslation();
@@ -105,21 +120,19 @@ function Recipients({ engines }: { engines: readonly NoticeEngine[] }) {
 function UntilConfirmed({
   engines,
   others = false,
-  className,
 }: {
   engines: readonly NoticeEngine[];
   others?: boolean;
-  className?: string;
 }) {
   const { t, i18n } = useTranslation();
   const blocked = engines.filter((engine) => !engine.acknowledged);
-  if (!blocked.length) return <p className={className}>{t("engines.notice.works")}</p>;
-  if (!others && blocked.length === engines.length) return <p className={className}>{t("engines.notice.waits")}</p>;
+  if (!blocked.length) return <p>{t("engines.notice.works")}</p>;
+  if (!others && blocked.length === engines.length) return <p>{t("engines.notice.waits")}</p>;
   const names = new Intl.ListFormat(i18n.language.startsWith("it") ? "it" : "en-GB", {
     style: "long",
     type: "conjunction",
   }).format(blocked.map((engine) => engine.name));
-  return <p className={className}>{t("engines.notice.waitsNamed", { count: blocked.length, names })}</p>;
+  return <p>{t("engines.notice.waitsNamed", { count: blocked.length, names })}</p>;
 }
 
 /** One panel for all engines: what leaves the computer, and where each engine sends it. */
@@ -132,20 +145,19 @@ function EngineNoticeBody({
 }) {
   const { t } = useTranslation();
   return (
-    <>
-      <p className="body">{t("engines.notice.intro")}</p>
+    <div className="engine-notice-body body">
+      <Leaves />
       <Recipients engines={engines} />
-      <UntilConfirmed engines={engines} className="body" />
+      <UntilConfirmed engines={engines} />
       {failed ? <p role="alert">{t("engines.disclosureFailed")}</p> : null}
-    </>
+    </div>
   );
 }
 
 /**
  * The same facts as a panel of the setup step, there from the start. With no tool connected it says what will leave;
  * with one connected (`waiting`) it names the company and asks to confirm; once every tool in use is confirmed
- * (`confirmed`) it folds to one line that opens again. The facts are those of `engines.notice.intro`: a change to one
- * is a change to both.
+ * (`confirmed`) it folds to one line that opens again.
  */
 export function EngineNoticePanel({
   waiting,
@@ -180,18 +192,6 @@ export function EngineNoticePanel({
       ?.querySelector<HTMLElement>(".engine-notice-again")
       ?.focus({ preventScroll: true });
   }, [folded]);
-  const facts = (
-    <>
-      <p>{t("engines.notice.leaves")}</p>
-      <ul className="engine-notice-what">
-        {(["text", "passages", "attachments", "flashcards", "results", "answers", "profile"] as const).map(
-          (item) => (
-            <li key={item}>{t(`engines.notice.what.${item}`)}</li>
-          ),
-        )}
-      </ul>
-    </>
-  );
   return (
     <section
       ref={root}
@@ -216,7 +216,7 @@ export function EngineNoticePanel({
           </div>
           {reading ? (
             <div className="engine-notice-facts" id={factsId}>
-              {facts}
+              <Leaves />
               <Recipients engines={confirmed} />
             </div>
           ) : null}
@@ -226,7 +226,7 @@ export function EngineNoticePanel({
           <h2 className="engines-summary-title">
             {t("engines.notice.title")}
           </h2>
-          {facts}
+          <Leaves />
           {asks ? (
             <div className="engine-notice-ask">
               <Recipients engines={waiting} />
