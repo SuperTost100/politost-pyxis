@@ -36,7 +36,7 @@ import { LibraryNote, type LibraryNoteKind } from "./LibraryNote";
 import { LoadError } from "./LoadError";
 import { Notice } from "./Notice";
 import { ScanNotice, scanPending } from "./ScanNotice";
-import { openSourceViewer } from "./SourceViewer";
+import { openings, openSourceViewer } from "./SourceViewer";
 import { sizeText } from "./SourceRow";
 import "./SourceDetails.css";
 import { Logo } from "./Logo";
@@ -279,6 +279,10 @@ export function SourceDetails({
     }
   }
 
+  // An answer about one opening of the panel must not change the next one, or bring a closed panel back.
+  const [panel] = useState(openings);
+  useEffect(() => panel.next, [panel, opening]);
+
   const details = useQuery({
     queryKey: ["source-details", id],
     enabled: open && id != null,
@@ -368,11 +372,14 @@ export function SourceDetails({
     if (!id || moving.current) return;
     moving.current = true;
     setAddError(null);
+    const stillOpen = panel.mark();
     try {
       if (inside) {
         const result = await examLibrary.add(id);
-        setSaid({ kind: result.already ? "already" : "added", subject: result.subject });
+        if (stillOpen()) setSaid({ kind: result.already ? "already" : "added", subject: result.subject });
+        // The lists are read again whatever the panel shows by now.
         await examLibrary.refresh();
+        if (!stillOpen()) return;
         if (result.already && onOpen) {
           // The exam now uses the Library's copy: the panel goes on with that one, and keeps what it just said.
           setOpenedAs(`${result.sourceId}:${startRename}`);
@@ -381,12 +388,12 @@ export function SourceDetails({
         setFocusNext("note");
       } else {
         await examLibrary.take(id);
-        setSaid(null);
+        if (stillOpen()) setSaid(null);
         await examLibrary.refresh();
-        setFocusNext("button");
+        if (stillOpen()) setFocusNext("button");
       }
     } catch (err) {
-      setAddError(messageKeyOf(err));
+      if (stillOpen()) setAddError(messageKeyOf(err));
     } finally {
       moving.current = false;
     }

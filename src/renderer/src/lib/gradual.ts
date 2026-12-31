@@ -1,3 +1,5 @@
+import { parseMarkdown, walk } from "../../../shared/markdown-tree";
+
 /** A place between two pieces of a text in rows: before `piece` of `row`. The end is before the first piece of the row after the last. */
 export type Place = { row: number; piece: number };
 /** What is drawn of the text: always one stretch, which grows at both ends. */
@@ -41,10 +43,18 @@ export type Reading = { parts: readonly string[]; cited: boolean };
 /** Only the letters and digits, which a text has the same on the page and in its Markdown. */
 export const lettersOf = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, "");
 
+/** A row's words as the page draws them, where it writes some as character references (`&amp;`, `&#232;`). */
+function drawnText(text: string): string {
+  if (!/&#?\w+;/.test(text)) return text;
+  let drawn = "";
+  walk(parseMarkdown(text), (node) => void (drawn += node.value ?? ""));
+  return drawn;
+}
+
 /** The place of what is being read in another text in rows, or null when it isn't there. `pieces` reads one row. */
 export function placeOf(reading: Reading, rows: ReadonlyArray<{ text: string; current: boolean }>, pieces: (row: number) => readonly string[]): Place | null {
   const holds = (text: string) => {
-    const letters = lettersOf(text);
+    const letters = lettersOf(drawnText(text));
     return reading.parts.every((part) => letters.includes(part));
   };
   let row = reading.cited ? rows.findIndex((one) => one.current && holds(one.text)) : -1;

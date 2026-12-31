@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MenuProps } from "antd";
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { keepLines } from "@shared/text-lines";
@@ -35,8 +35,11 @@ const loadMarkdown = async () => (markdown ??= await import("./GradualText"));
  * is a free book that is not in the Library: it is read from its package, and nothing of it is stored.
  */
 export type SourceLocation = { passageId?: string; sourceId?: string; chapter?: number; paragraph?: string; bookId?: string };
-/** The actions on the file, the same menu its cover in the Library has, read each time the panel draws its head. */
-export type SourceMenu = () => { items: NonNullable<MenuProps["items"]>; onSelect: (key: string) => void } | null;
+/**
+ * The actions on the file, the same menu its cover in the Library has, read each time the panel draws its head. `addFile`
+ * asks for a file that didn't come in the panel itself, which then says why one wasn't taken.
+ */
+export type SourceMenu = () => { items: NonNullable<MenuProps["items"]>; onSelect: (key: string, addFile: () => void) => void } | null;
 /** A row under the panel's head, read each time it draws: a book not in the Library says so and offers to add it. */
 export type SourceBar = () => ReactNode;
 type Opening = SourceLocation & { back?: () => void; menu?: SourceMenu; bar?: SourceBar; focusAfter?: FocusAfter };
@@ -70,6 +73,25 @@ export function refreshSourceViewer(): void {
 export function closeSourceViewer(): void {
   window.dispatchEvent(new CustomEvent(closeName));
 }
+
+/**
+ * Tells one opening of a panel from the next, for an answer that comes back after the student has moved on: `mark()` is
+ * asked before the wait, and what it returns says after it whether that opening is still the one there.
+ */
+export function openings() {
+  let count = 0;
+  return {
+    next: () => void (count += 1),
+    mark: () => {
+      const at = count;
+      return () => at === count;
+    },
+  };
+}
+
+const viewerOpenings = openings();
+/** What the reader shows now: what it returns is false once the reader shows something else or is closed. */
+export const markSourceViewer = viewerOpenings.mark;
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -111,11 +133,13 @@ export function useSourceView(
   const view = bookId ? (book.data ? bookPanel(bookId, book.data.title) : null) : (source.data ?? null);
   const listed = view ? sources.data?.find((row) => row.id === view.sourceId) : undefined;
   const menu = props.menu?.() ?? null;
+  // The body's own way of asking for a file that didn't come, for the head's menu.
+  const addHere = useRef<() => void>(undefined);
   const what = book.data
     ? [t("books.bookName"), t("books.chapters", { count: book.data.chapters.length }), t("books.free")].join(" · ")
     : [listed ? t(`sources.fileKind.${listed.fileKind}`) : null, localizeSection(view?.passage?.sectionPath, t)].filter(Boolean).join(" · ");
   const title = view?.title ?? (read.isPending ? "" : t("sources.details"));
-  const menuProps: MenuProps = { items: menu?.items ?? [], onClick: ({ key }) => menu?.onSelect(key) };
+  const menuProps: MenuProps = { items: menu?.items ?? [], onClick: ({ key }) => menu?.onSelect(key, () => addHere.current?.()) };
   const itemMenu = useItemMenu({ menu: menuProps, disabled: !menu });
   const head = (
     <div className="source-viewer-head" {...itemMenu.bind}>
@@ -161,6 +185,7 @@ export function useSourceView(
       source={view}
       bookChapters={book.data?.chapters}
       bookPackage={book.data?.package}
+      addRef={addHere}
       onClose={props.onClose}
     />
   );
@@ -216,10 +241,13 @@ function SourceBody({
   source,
   bookChapters,
   bookPackage,
+  addRef,
   onClose,
 }: {
   location: SourceLocation;
   source: PanelSource;
+  /** Given the way to ask for the file here, for the head's menu. */
+  addRef: RefObject<(() => void) | undefined>;
   /** The chapters of a book read before it is added, which has no stored copy to ask. */
   bookChapters?: Array<{ number: number; title: string }>;
   /** The package those chapters were listed from (`sources.bookPreview`). */
@@ -248,6 +276,8 @@ function SourceBody({
   const scroller = useRef<HTMLDivElement>(null);
   const addShared = useAddSharedFile();
   const [addProblem, setAddProblem] = useState<string | null>(null);
+  // It said why a file wasn't taken: once the source has its file, given here or on the row beside, that is over.
+  if (addProblem && source.shared?.state !== "missing") setAddProblem(null);
   async function addFile() {
     const result = await addShared(source.sourceId);
     if (result.outcome === "cancelled") return;
@@ -258,6 +288,9 @@ function SourceBody({
     if (result.outcome === "added" && (!at || at === document.body || at.closest(".source-fixed-note") || scroller.current?.contains(at)))
       scroller.current?.focus({ preventScroll: true });
   }
+  useEffect(() => {
+    addRef.current = () => void addFile();
+  });
   const chapters = useQuery({
     queryKey: ["source-chapters", source.sourceId],
     enabled: plan.unit === "chapter" && !bookChapters,
@@ -721,6 +754,7 @@ export function SourceViewer({ watch }: { watch?: (listener: () => void) => () =
         focusAfter.current = (event as CustomEvent<Opening>).detail.focusAfter ?? null;
       }
       counter.current += 1;
+      viewerOpenings.next();
       shownAt.current = pathOf(window.location.hash);
       // Opened from a dialog (a citation in "Crea flashcard"): the dialog is in the top layer and the page behind it is
       // inert, so the panel is drawn inside that dialog, over it, and goes with it. A drawer is covered by z-index.
@@ -744,6 +778,7 @@ export function SourceViewer({ watch }: { watch?: (listener: () => void) => () =
     // Both end the panel at once; an exit still running then gives the focus to nothing.
     const shut = () => {
       counter.current += 1;
+      viewerOpenings.next();
       setOpening(null);
     };
     const leave = () => {
@@ -811,6 +846,8 @@ export function SourceViewer({ watch }: { watch?: (listener: () => void) => () =
   const close = useCallback(() => {
     // A second close while the panel is leaving would find its targets already used and send the focus to the heading.
     if (leavingAnimation.current) return;
+    // Closed for whoever waits to change it, from now and not from the end of its way out.
+    viewerOpenings.next();
     const element = panel.current;
     const back = trigger.current;
     const after = focusAfter.current;
@@ -845,6 +882,7 @@ export function SourceViewer({ watch }: { watch?: (listener: () => void) => () =
     ? () => {
         const back = opening.back!;
         trigger.current = null;
+        viewerOpenings.next();
         setOpening(null);
         back();
       }

@@ -19,10 +19,10 @@ function partsOf(block: Element): string[] {
 }
 
 /**
- * Keeps the paragraph being read where it is on the screen while the text around it is replaced, as when the whole of a
- * shared exam's file takes the place of its cited passages: the cited paragraph when it is in view, else the first one
- * that is. The old text stays on the page until that paragraph is measured. Then `children` draws the new one, told what
- * was being read so that it draws that part first, and the scroll is set before anything is painted.
+ * Keeps the words being read where they are on the screen while the text around them is replaced, as when the whole of a
+ * shared exam's file takes the place of its cited passages: the start of the cited paragraph when it is in view, else of
+ * the first one that is. The old text stays on the page until those words are measured. Then `children` draws the new one,
+ * told what was being read so that it draws that part first, and the scroll is set before anything is painted.
  */
 export function HeldText<Rows>({
   box,
@@ -66,6 +66,29 @@ export function HeldText<Rows>({
   return children(now.rows, now.reading);
 }
 
+/**
+ * Where on the screen `find`, a block's words, starts: the new paragraph can have more text before them, as when what was
+ * cited starts partway through it. The block's top when they can't be marked out.
+ */
+function topOf(block: Element, find: string): number {
+  const at = new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")).exec(block.textContent ?? "");
+  const range = document.createRange();
+  const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(), before = 0, open = false; at && node; node = walk.nextNode()) {
+    const length = node.nodeValue!.length;
+    if (!open && at.index < before + length) {
+      range.setStart(node, at.index - before);
+      open = true;
+    }
+    if (open && at.index + at[0].length <= before + length) {
+      range.setEnd(node, at.index + at[0].length - before);
+      return range.getBoundingClientRect().top;
+    }
+    before += length;
+  }
+  return block.getBoundingClientRect().top;
+}
+
 /** What is being read on the sheet and where it is on the screen. */
 function measure(box: Element, excerpts: boolean): { held: Held; reading: Reading | null } | null {
   const scroller = box.closest<HTMLElement>(".source-view-page");
@@ -86,7 +109,7 @@ function measure(box: Element, excerpts: boolean): { held: Held; reading: Readin
     held: {
       scroller,
       words: words(first).slice(0, 80),
-      top: first.getBoundingClientRect().top,
+      top: topOf(first, words(first).slice(0, 80)),
       cited: cited?.contains(first) ?? false,
       had: excerpts ? blocks.map(words) : null,
     },
@@ -99,7 +122,7 @@ function putBack(box: Element, held: Held): void {
   const blocks = blocksOf(box);
   const cited = held.cited ? box.querySelector(".is-current") : null;
   const same = blocks.find((block) => cited?.contains(block) && words(block).includes(held.words)) ?? blocks.find((block) => words(block).includes(held.words));
-  if (same) scroller.scrollTop += same.getBoundingClientRect().top - held.top;
+  if (same) scroller.scrollTop += topOf(same, held.words) - held.top;
   scroller.style.overflowAnchor = "";
   if (!held.had || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const { top, bottom } = scroller.getBoundingClientRect();

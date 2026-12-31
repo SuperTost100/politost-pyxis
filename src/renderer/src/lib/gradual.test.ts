@@ -58,3 +58,17 @@ describe("the place of what is being read in another text", () => {
     expect(placeOf(reading(false, "Il calore"), rows, pieces)).toBeNull();
   });
 });
+
+describe("the place of words a row writes as character references", () => {
+  const found = (row: string, ...parts: string[]) =>
+    placeOf({ parts: parts.map(lettersOf), cited: false }, [{ text: "Uno.", current: false }, { text: row, current: false }], () => [row]);
+
+  it("is the row that draws them", () => {
+    expect(found("Heat &amp; mass transfer measurements", "Heat & mass transfer measurements")).toEqual({ row: 1, piece: 0 });
+    expect(found("Cos&igrave; &#232; &#x41;&nbsp;**volte**.", "Così è A\u00a0", "volte")).toEqual({ row: 1, piece: 0 });
+  });
+
+  it("keeps them as written where the page does, in code", () => {
+    expect(found("In HTML si scrive `&amp;` per la e commerciale.", "In HTML si scrive ", "&amp;", " per la e commerciale.")).toEqual({ row: 1, piece: 0 });
+  });
+});

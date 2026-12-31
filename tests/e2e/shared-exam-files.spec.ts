@@ -451,3 +451,185 @@ test("without the tick the files go with the exam, and an exam with no such file
     await close();
   }
 });
+
+test("the reader says why a file picked from its menu wasn't taken, and drops it once the file is here", async () => {
+  test.setTimeout(120_000);
+  // No local job runs, so a file that is taken stays in the queue and its line stays up.
+  const { app, page, close } = await open([], { PYXIS_E2E_LOCAL_JOBS: "0" });
+  try {
+    const [disp, eserc] = [rowOf(page, "Dispensa di meccanica"), rowOf(page, "Esercizi svolti")];
+    const line = reader(page).locator(".source-fixed-note-line");
+    const fromMenu = async (of: Locator) => {
+      // The menu chosen from before is gone, so there is one «Aggiungi il file…» to click.
+      await expect(page.getByRole("menuitem")).toHaveCount(0);
+      await of.locator('[aria-haspopup="menu"]').click();
+      await clickSettled(page, page.getByRole("menuitem", { name: "Aggiungi il file…" }));
+    };
+    const readerHead = reader(page).locator(".source-viewer-row");
+
+    await disp.getByRole("button", { name: "Dispensa di meccanica", exact: true }).click();
+    await expect(line).toContainText("Questo file non è arrivato con l'esame");
+    await pick(app, at("lab"));
+    await fromMenu(readerHead);
+    await expect(line).toContainText("Non è il file da cui è stato creato l'esame.");
+    // Given from the row instead, beside the reader: the line is about the reading now.
+    await pick(app, at("disp"));
+    await fromMenu(disp);
+    await expect(line).toContainText("Sto leggendo il resto del file");
+    await expect(line).not.toContainText("Non è il file");
+
+    // Wrong from the line's own link, then right from the reader's menu.
+    await eserc.getByRole("button", { name: "Esercizi svolti", exact: true }).click();
+    await expect(reader(page).getByRole("heading", { name: "Esercizi svolti" })).toBeVisible();
+    await pick(app, at("lab"));
+    await reader(page).getByRole("button", { name: "Aggiungi il file", exact: true }).click();
+    await expect(line).toContainText("Non è il file da cui è stato creato l'esame.");
+    await pick(app, at("eserc"));
+    await fromMenu(readerHead);
+    await expect(line).toContainText("Sto leggendo il resto del file");
+    await expect(line).not.toContainText("Non è il file");
+  } finally {
+    await close();
+  }
+});
+
+test("a file that reaches the Library after the student has moved on changes neither the panel nor the reader", async () => {
+  test.setTimeout(150_000);
+  // Putting a file into the Library is answered only when this file exists, so the test moves on first.
+  const release = join(folder, "answer-to-library");
+  const { app, page, planId, close } = await open(["disp", "eserc", "lab"], { PYXIS_E2E_READ_DELAY: `plans.toLibrary=until:${release}` });
+  try {
+    const [lab, disp, eserc] = ["Appunti di laboratorio", "Dispensa di meccanica", "Esercizi svolti"].map((name) => rowOf(page, name)) as [Locator, Locator, Locator];
+    for (const row of [lab, disp, eserc]) await expect(row).toContainText("Pronta", { timeout: 30_000 });
+    const ofExam = () => page.evaluate(async (id) => (await window.pyxis.invoke("plans.read", { planId: id }))!.sources.map((source) => source.id), planId);
+    // Two of them are in the Library already, so adding them merges the exam's copy into the Library's.
+    const own = await ofExam();
+    for (const name of ["lab", "eserc"] as const) {
+      const { sourceId } = await importPickedSource(page, app, at(name));
+      expect(own).not.toContain(sourceId);
+      await expect
+        .poll(() => page.evaluate(async (id) => (await window.pyxis.invoke("sources.panel", { sourceId: id }))?.status, sourceId), { timeout: 30_000 })
+        .toBe("ready");
+    }
+    await page.reload();
+    await expect(lab).not.toContainText("solo in questo esame");
+    const answer = async (done: () => Promise<void>) => {
+      writeFileSync(release, "");
+      await done();
+      // What the reply does next in the window, after the lists are read again.
+      await page.waitForTimeout(500);
+      rmSync(release);
+    };
+    /** Waits until the exam no longer has its own copy of that file. */
+    const merged = (copy: string) => async () => void (await expect.poll(ofExam).not.toContain(copy));
+    const idOf = (row: Locator) => row.getAttribute("data-source-id") as Promise<string>;
+    const detailsOf = async (row: Locator, name: string) => {
+      await row.locator('[aria-haspopup="menu"]').click();
+      await clickSettled(page, page.getByRole("menuitem", { name: "Dettagli della fonte" }));
+      return page.getByRole("dialog", { name });
+    };
+
+    // The details of one file, closed before the answer, and another's opened.
+    let details = await detailsOf(disp, "Dispensa di meccanica");
+    await details.getByRole("button", { name: "Aggiungi alla Libreria" }).click();
+    await details.getByRole("button", { name: "Chiudi" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    details = await detailsOf(eserc, "Esercizi svolti");
+    await expect(details.getByRole("button", { name: "Aggiungi alla Libreria" })).toBeVisible();
+    await answer(async () => void (await expect(disp).not.toContainText("solo in questo esame")));
+    await expect(details).not.toContainText("Aggiunta alla Libreria");
+    await expect(details.getByRole("button", { name: "Aggiungi alla Libreria" })).toBeVisible();
+    await details.getByRole("button", { name: "Chiudi" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // A merge answered after the details are closed: they stay closed.
+    details = await detailsOf(lab, "Appunti di laboratorio");
+    const labCopy = await idOf(lab);
+    await details.getByRole("button", { name: "Aggiungi alla Libreria" }).click();
+    await details.getByRole("button", { name: "Chiudi" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await answer(merged(labCopy));
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // A merge asked from the reader, which shows another file when the answer comes.
+    const esercCopy = await idOf(eserc);
+    await eserc.getByRole("button", { name: "Esercizi svolti", exact: true }).click();
+    await reader(page).locator('.source-viewer-row [aria-haspopup="menu"]').click();
+    await clickSettled(page, page.getByRole("menuitem", { name: "Aggiungi alla Libreria" }));
+    await disp.getByRole("button", { name: "Dispensa di meccanica", exact: true }).click();
+    const title = reader(page).locator(".source-viewer-title");
+    await expect(title).toContainText("Dispensa di meccanica");
+    await answer(merged(esercCopy));
+    await expect(title).toContainText("Dispensa di meccanica");
+  } finally {
+    await close();
+  }
+});
+
+/** A paragraph long enough to be stored in several passages. */
+const LONG = Array.from({ length: 40 }, (_, n) => `Frase ${n + 1}: il lavoro di una forza costante lungo uno spostamento è uno scalare.`).join(" ");
+
+test("a paragraph cited from its middle keeps the words being read in place when the rest of it arrives", async () => {
+  test.setTimeout(150_000);
+  const made = mkdtempSync(join(tmpdir(), "pyxis-long-paragraph-"));
+  const file = join(made, "Capitolo lungo.docx");
+  writeFileSync(file, docxOf([...HANDOUT.slice(0, 6), LONG, ...HANDOUT.slice(6, 12)]));
+  let shared: string;
+  const maker = await launchPyxis({ userData: join(made, "maker") });
+  try {
+    const page = await maker.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    const { sourceId } = await importPickedSource(page, maker, file);
+    await expect
+      .poll(() => page.evaluate(async (id) => (await window.pyxis.invoke("sources.panel", { sourceId: id }))?.status, sourceId), { timeout: 30_000 })
+      .toBe("ready");
+    const db = new DatabaseSync(join(made, "maker", "workspace", "pyxis.db"));
+    seedPlan(db, { id: "lungo", title: "Paragrafo lungo", topics: [{ id: "t", title: "Lavoro" }], sourceIds: [sourceId] });
+    const passage = db.prepare("SELECT id, text FROM passages WHERE source_id = ? AND text LIKE '%Frase 20:%'").get(sourceId) as { id: string; text: string };
+    // The premise: what the exam cites starts partway through the paragraph.
+    expect(passage.text).toMatch(/^(?!Frase 1:)/);
+    expect(passage.text).not.toContain("Paragrafo");
+    db.prepare("INSERT INTO topic_passages(topic_id, passage_id) VALUES('t', ?)").run(passage.id);
+    db.close();
+    shared = JSON.stringify(await page.evaluate(() => window.pyxis.invoke("plans.export", { planId: "lungo", embed: false })));
+  } finally {
+    await maker.close();
+  }
+  const app = await launchPyxis({ userData: join(made, "taker") });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    const planId = await page.evaluate(async (json) => (await window.pyxis.invoke("plans.import", JSON.parse(json))).planId, shared);
+    const db = new DatabaseSync(join(made, "taker", "workspace", "pyxis.db"));
+    const cited = (db.prepare("SELECT p.id FROM topic_passages tp JOIN passages p ON p.id = tp.passage_id").get() as { id: string }).id;
+    db.close();
+    await toMaterial(page, planId);
+    await page.evaluate((passageId) => window.dispatchEvent(new CustomEvent("pyxis:source-viewer", { detail: { passageId } })), cited);
+    const marked = reader(page).locator(".is-current");
+    await expect(marked).toBeInViewport();
+    await animationsSettled(page);
+    const words = (await marked.locator("p").first().innerText()).slice(0, 40);
+    expect(words).not.toContain("Frase 1:");
+    /** Where on the screen those words are, wherever in their paragraph. */
+    const top = () =>
+      marked.locator("p").first().evaluate((block, words) => {
+        const node = block.firstChild!;
+        const from = node.textContent!.indexOf(words);
+        const range = document.createRange();
+        range.setStart(node, from);
+        range.setEnd(node, from + words.length);
+        return range.getBoundingClientRect().top;
+      }, words);
+    const before = await top();
+    await pick(app, file);
+    await reader(page).getByRole("button", { name: "Aggiungi il file", exact: true }).click();
+    await expect(reader(page).locator(".source-fixed-note-line")).toHaveCount(0, { timeout: 30_000 });
+    await expect(reader(page).locator(".source-viewer-chapter:not([aria-busy])")).toContainText("Frase 1:");
+    await animationsSettled(page);
+    expect(Math.abs((await top()) - before)).toBeLessThan(3);
+  } finally {
+    await app.close();
+    removeTestFolder(made);
+  }
+});

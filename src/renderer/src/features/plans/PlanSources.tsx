@@ -11,7 +11,7 @@ import { ErrorState } from "../../components/ErrorState";
 import { Notice } from "../../components/Notice";
 import { SkeletonRows } from "../../components/Skeleton";
 import { SourceDetails } from "../../components/SourceDetails";
-import { closeSourceViewer, openSourceViewer, refreshSourceViewer } from "../../components/SourceViewer";
+import { closeSourceViewer, markSourceViewer, openSourceViewer, refreshSourceViewer } from "../../components/SourceViewer";
 import { LibraryNote, type LibraryNoteKind } from "../../components/LibraryNote";
 import { SourceRow } from "../../components/SourceRow";
 import { errorDetails } from "../../lib/errorDetails";
@@ -63,7 +63,7 @@ export function PlanSources({ planId }: { planId: string }) {
   const reader = useRef<{
     sources: PlanSource[];
     items: (source: PlanSource) => ReturnType<typeof itemsOf>;
-    choose: (source: PlanSource, key: string, where: Said["where"]) => void;
+    choose: (source: PlanSource, key: string, where: Said["where"], addInReader?: () => void) => void;
     bar: (sourceId: string) => ReactNode;
   }>(null!);
   useEffect(() => refreshSourceViewer(), [plan.data, said]);
@@ -87,6 +87,7 @@ export function PlanSources({ planId }: { planId: string }) {
     // The menu's button stays on: it has the focus.
     busyRef.current = true;
     setError("");
+    const sameReader = markSourceViewer();
     try {
       if (inside) {
         const added = await examLibrary.add(id);
@@ -94,7 +95,7 @@ export function PlanSources({ planId }: { planId: string }) {
         setSaid({ id: added.sourceId, kind: added.already ? "already" : "added", subject: added.subject, where });
         await examLibrary.refresh();
         // The exam's own copy is gone, and the reader that showed it goes on with the Library's.
-        if (added.already && where === "reader") openReader(added.sourceId);
+        if (added.already && where === "reader" && sameReader()) openReader(added.sourceId);
       } else {
         await examLibrary.take(id);
         setSaid((now) => (now?.id === id ? { ...now, kind: "undone" } : now));
@@ -139,9 +140,10 @@ export function PlanSources({ planId }: { planId: string }) {
           await refresh();
         }),
     });
-  function choose(source: PlanSource, key: string, where: Said["where"]) {
+  function choose(source: PlanSource, key: string, where: Said["where"], addInReader?: () => void) {
     if (key === "remove") return askRemove(source);
-    if (key === "file") return void addFile(source.id);
+    // Asked from the reader, the reader takes the file, so what is wrong with it is said there.
+    if (key === "file") return addInReader ? addInReader() : void addFile(source.id);
     if (key === "library") return void setInLibrary(source.id, true, where);
     if (where === "reader") closeSourceViewer();
     setDetailSourceId(source.id);
@@ -175,7 +177,8 @@ export function PlanSources({ planId }: { planId: string }) {
       {
         menu: () => {
           const source = shown();
-          return source ? { items: reader.current.items(source), onSelect: (key) => reader.current.choose(source, key, "reader") } : null;
+          if (!source) return null;
+          return { items: reader.current.items(source), onSelect: (key, addFile) => reader.current.choose(source, key, "reader", addFile) };
         },
         bar: () => reader.current.bar(sourceId),
       },
