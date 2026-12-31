@@ -559,10 +559,10 @@ html[data-focus-source="keyboard"] .ant-picker-focused:has(:focus-visible) {
   font: inherit;
 }
 
+/* What core's notice says (CoreNotice.tsx) opens where the other notices do, in .px-message-host. */
 .core-notice {
-  position: fixed;
-  z-index: 20;
-  top: 72px;
+  position: absolute;
+  top: var(--px-message-top);
   left: 50%;
   width: min(480px, calc(100% - 48px));
   transform: translateX(-50%);

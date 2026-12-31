@@ -133,6 +133,12 @@ let screen: { current: Screen } | null = null;
 /** The page on screen, if it shows the turn's chat. */
 const showing = (turn: Turn) =>
   screen && runsIn(turn, screen.current.chat()) ? screen.current : null;
+/** Core ended while the turn ran, by a crash or on purpose for a backup: it kept what it had, and the next core knows it. */
+const coreWentAway = (err: unknown) => errorKey(err) === "errors.coreRestarted" || errorKey(err) === "errors.corePaused";
+/** The app's own notice says that core restarted, on every page, so the chat does not say it a second time. */
+const saidByNotice = (err: unknown) => errorKey(err) === "errors.coreRestarted";
+/** How long a turn that ended with its core waits for the chat as the next core has it. */
+const READ_AGAIN_MS = 2_000;
 /** Stands in for a turn's chat while none runs. */
 const noChat = { subscribe: () => () => undefined, get: () => "" };
 
@@ -658,6 +664,18 @@ export function AskPage() {
     return () => watch.disconnect();
   }, []);
 
+  /**
+   * Reads a chat whose turn ended with its core, so the reply so far takes the place of the one on screen without a gap. A
+   * core that does not come back must not keep the turn running.
+   */
+  const readAgain = (id: string) =>
+    Promise.race([
+      client
+        .fetchQuery({ queryKey: ["chat", id], queryFn: () => invoke("chats.read", { chatId: id }), staleTime: 0 })
+        .catch(() => undefined),
+      new Promise((resolve) => window.setTimeout(resolve, READ_AGAIN_MS)),
+    ]);
+
   // A suggestion chip or "Answer generally" sends only its own text: the typed draft and pending photos stay in the composer, unsent.
   async function send(
     text: string,
@@ -833,6 +851,17 @@ export function AskPage() {
         result.leftOut,
       );
     } catch (err) {
+      const kept = turn.questionId.get() !== null && !turn.dropped ? turn.chat.get() : "";
+      if (kept && coreWentAway(err)) {
+        // The next core has the question, the chat and the reply so far, so the chat stays open and nothing goes back to
+        // the composer.
+        askedGeneral.set(kept, options.allowGeneral === true);
+        drafts.previews.drop(attached.map((file) => file.id));
+        await readAgain(kept);
+        void client.invalidateQueries({ queryKey: ["chats"] });
+        if (!saidByNotice(err)) showing(turn)?.fail(err);
+        return;
+      }
       restore();
       const aborted = errorKey(err) === "errors.aborted";
       if (!startedIn && movedToChat && !turn.dropped) {
@@ -841,7 +870,7 @@ export function AskPage() {
         // An existing chat keeps the question it stored, so the thread shows it with Try again.
         if (startedIn && !turn.dropped)
           void client.invalidateQueries({ queryKey: ["chat", startedIn] });
-        if (!aborted && !turn.dropped) showing(turn)?.fail(err);
+        if (!aborted && !turn.dropped && !saidByNotice(err)) showing(turn)?.fail(err);
       }
     } finally {
       turns.end(turn);
@@ -963,8 +992,10 @@ export function AskPage() {
           reply.covered && last?.role === "assistant",
         );
       })
-      .catch((err: unknown) => {
-        if (errorKey(err) !== "errors.aborted" && !turn.dropped) showing(turn)?.fail(err);
+      .catch(async (err: unknown) => {
+        if (turn.dropped) return;
+        if (coreWentAway(err)) await readAgain(chatId);
+        if (errorKey(err) !== "errors.aborted" && !saidByNotice(err)) showing(turn)?.fail(err);
       })
       .finally(() => {
         turns.end(turn);

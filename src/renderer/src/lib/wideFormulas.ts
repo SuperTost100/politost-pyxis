@@ -6,7 +6,8 @@
 export function fitWideFormulas(sheet: HTMLElement) {
   const fit = () => {
     const pieces = [...sheet.querySelectorAll<HTMLElement>(".katex-html > .katex-base")].filter((piece) => !piece.closest(".katex-display"));
-    for (const piece of pieces) piece.style.cssText = "";
+    // Only the ones it changed: an untouched formula given an empty style is styled and laid out again all the same.
+    for (const piece of pieces) if (piece.style.length) piece.style.cssText = "";
     const wide = pieces.filter((piece) => piece.getBoundingClientRect().width > (piece.closest("p, li, td, th, h1, h2, h3, h4")?.clientWidth ?? Infinity) + 1);
     for (const piece of wide)
       piece.style.cssText = "display: inline-block; max-width: 100%; overflow: auto hidden; vertical-align: bottom";

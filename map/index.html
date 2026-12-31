@@ -139,7 +139,7 @@ button:disabled { opacity: .35; cursor: default; }
 const MAP = {
   title: "Pyxis internals",
   intro: "The window and the main process on top, core below, and what the app reaches outside itself on the right. Each lane reads left to right. Pick a replay above, or select any card to see what it does.",
-  asOf: "2026-12-23",
+  asOf: "2026-12-31",
   w: 1800, h: 1095,
   zones: [
     { x: 200, y: 20, w: 1150, h: 450, label: "Window and main process", sub: "Electron's privileged side" },
@@ -162,7 +162,7 @@ const MAP = {
     { id: "window", x: 225, y: 190, w: 200, h: 110, t: "Window", s: "React renderer, pages load on first visit",
       what: "The React app the student sees, served from pyxis-app:// with the CSP from src/main/csp.ts. It talks to core over a MessagePort that main hands it, with React Query for request state, and to main only through the preload bridge. It never passes a file path to core.", doc: "docs/architecture.md" },
     { id: "main", x: 485, y: 190, w: 210, h: 110, t: "Main process", s: "window, keys, menus, backups, updates",
-      what: "Electron's main process. It owns the BrowserWindow, safeStorage for API keys, native dialogs, the menu in Italian and English, workspace moves, backup and restore, and the pyxis-blob: and runtime protocols. It starts core, hands it the keys and the window's port, and restarts it with a new port if it exits.", doc: "src/main/index.ts" },
+      what: "Electron's main process. It owns the BrowserWindow, safeStorage for API keys, native dialogs, the menu in Italian and English, workspace moves, backup and restore, and the pyxis-blob: and runtime protocols. It starts core, hands it the keys and the window's port, and restarts it with a new port if it exits. It also ends the AI tools a crashed core left running on macOS and Linux.", doc: "src/main/index.ts" },
     { id: "helpers", ghost: 1, x: 520, y: 335, w: 620, h: 125 },
     { id: "python", slim: 1, x: 535, y: 375, w: 190, h: 72, t: "Python sandbox", s: "Pyodide and SymPy, fresh per run",
       what: "A hidden, sandboxed window that runs Pyodide with SymPy in a fresh worker for each run. It draws matplotlib figures for lessons and answers and checks math for grading. Core reaches it through main, and it cannot read the workspace.", doc: "src/sandbox" },
@@ -173,12 +173,12 @@ const MAP = {
 
     // core
     { id: "ipc", x: 225, y: 560, w: 200, h: 110, t: "Request handlers", s: "checks every request with Zod",
-      what: "Core's side of the MessagePort. Each request in src/shared/ipc.ts is parsed with Zod before it is dispatched, and errors come back as { code, messageKey, params, detail }. When core restarts, preload sends the open reads on its replay list, such as sources.list, again through the new port and fails every other open request with core-restarted, so a write never runs twice.", doc: "src/core/ipc/server.ts" },
+      what: "Core's side of the MessagePort. Each request in src/shared/ipc.ts is parsed with Zod before it is dispatched, and errors come back as { code, messageKey, params, detail }. When core restarts, preload sends the open reads on its replay list, such as sources.list, again through the new port and fails every other open request with core-restarted, so a write never runs twice. While main stops core on purpose, for a manual backup or a move, every request waits in preload for the next core.", doc: "src/core/ipc/server.ts" },
     { id: "jobs", x: 225, y: 740, w: 200, h: 110, t: "Job runner", s: "durable steps, resumes after a restart",
       what: "Stores jobs and their named steps in pyxis.db, saving each step's output before the next one. Local steps resume on their own after a restart; a step that calls a model waits for Resume. Limits: two CLI model jobs, four API jobs and one fewer local job than the computer has cores.", doc: "src/core/jobs/runner.ts" },
     { id: "features", ghost: 1, x: 485, y: 520, w: 230, h: 292 },
     { id: "chat", slim: 1, x: 500, y: 565, w: 200, h: 72, t: "Chat turn", s: "Ask: search, session, tools",
-      what: "Runs one turn of an Ask chat: picks the subject, searches the Library's passages, continues the chat's session with the AI tool and stores the reply with its sources and tool blocks.", doc: "src/core/chat/turn.ts" },
+      what: "Runs one turn of an Ask chat: picks the subject, searches the Library's passages, continues the chat's session with the AI tool and stores the reply with its sources and tool blocks. It saves the text so far at most every 400 ms, so a crash of core loses only a moment of it.", doc: "src/core/chat/turn.ts" },
     { id: "sources", slim: 1, x: 500, y: 647, w: 200, h: 72, t: "Sources", s: "import, OCR, index",
       what: "Imports PDFs, Office files, photos, links and smartbooks as jobs: extract, store the passages, then index them for search. A scanned PDF goes to the source-ocr job. It also records the files an import still has to add, so the ones a shutdown leaves out are offered at the next start.", doc: "src/core/sources" },
     { id: "study", slim: 1, x: 500, y: 729, w: 200, h: 72, t: "Study", s: "plans, lessons, quizzes, maps, cards",

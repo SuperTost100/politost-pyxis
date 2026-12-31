@@ -51,15 +51,15 @@ describe("ASK-09 plan education level", () => {
     database.close();
   });
 
-  it("travels in the plan file, and an older file takes the importer's profile level", () => {
+  it("stays out of the plan file, and only an older file that carries it sets the copy's level", () => {
     const source = db("upper-secondary");
     const { planId } = createPlan(source, { title: "Fisica", sourceIds: [], draftTopics: [{ title: "Moto" }] });
     const file = exportPlan(source, planId);
-    expect(file.educationLevel).toBe("upper-secondary");
+    // The level is the sender's, from their profile.
+    expect(file).not.toHaveProperty("educationLevel");
     const target = db("university");
-    expect(planEducation(target, importPlan(target, file))).toBe("upper-secondary");
-    const { educationLevel: _dropped, ...older } = file;
-    expect(planEducation(target, importPlan(target, older))).toBe("university");
+    expect(planEducation(target, importPlan(target, file))).toBe("university");
+    expect(planEducation(target, importPlan(target, { ...file, educationLevel: "upper-secondary" }))).toBe("upper-secondary");
     source.close();
     target.close();
   });

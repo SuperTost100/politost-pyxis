@@ -120,6 +120,8 @@ export interface PyxisBridge {
   onPort(cb: () => void): () => void;
   onCoreRestarted(cb: () => void): () => void;
   onCoreUnavailable(cb: (unavailable: boolean) => void): () => void;
+  /** Hears why main paused core on purpose while a request of the page waits for it, and null once none does. */
+  onCorePaused(cb: (pause: CorePause | null) => void): () => void;
   retryCore(): Promise<void>;
   killCore(): Promise<void>;
   backupWorkspace(): Promise<"saved" | "cancelled">;
@@ -220,8 +222,13 @@ export interface PyxisBridge {
 /** One item of a context menu the window asks main to show. */
 export type ContextMenuItem = { id: string; label: string; enabled?: boolean };
 
+/** Why main stopped core on purpose. It starts core again by itself. */
+export type CorePause = "backup" | "move" | "restore" | "wipe";
+
 export const mainChannels = {
   coreUnavailable: "core:unavailable",
+  /** From main: why it is about to stop core, or null when it did not. The window answers a pause once it holds its requests. */
+  corePause: "core:pause",
   coreRetry: "core:retry",
   appearanceGet: "appearance:get",
   appearanceSet: "appearance:set",
