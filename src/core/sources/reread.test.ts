@@ -192,6 +192,18 @@ describe("files read by an earlier version", () => {
     expect(t.texts(sourceId)).toEqual([OLD.pages[0]!.text]);
     expect(t.versions(sourceId)).toEqual([null]);
     expect(t.onRead).not.toHaveBeenCalled();
+    // Even when the first text is back before the second check of its hash.
+    t.read.mockImplementationOnce(async () => {
+      writeFileSync(path, docxOf(["Altro."]));
+      const document = await extractDocx(readFileSync(path));
+      writeFileSync(path, FILE);
+      return { document };
+    });
+    writeFileSync(path, FILE);
+    await t.run();
+    expect(t.read).toHaveBeenCalledTimes(2);
+    expect(t.texts(sourceId)).toEqual([OLD.pages[0]!.text]);
+    expect(t.onRead).not.toHaveBeenCalled();
   });
 
   it("are read by themselves some time after the start, without an engine", async () => {

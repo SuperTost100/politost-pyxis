@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import type Database from "better-sqlite3";
 import { isImageExt, maxSourceBytes } from "../../shared/source-types";
 import { hasBlob, readBlob } from "../blobs";
@@ -60,14 +61,15 @@ export async function rereadOldFiles(deps: {
     if (!file || !free(db, source)) continue;
     let document: ExtractedDocument | undefined;
     try {
-      document = (await deps.read(file)).document;
+      document = (await deps.read({ path: file.path, ext: file.ext })).document;
     } catch (error) {
       // The reader stopped, which says nothing about the file: the next start tries again.
       if (error instanceof Error && READER_STOPPED.includes(error.message)) continue;
       // A damaged file fails every time, so the reading there is counts as the one this version makes.
     }
     // A linked file saved while it was being read gave the text of another file: its folder's own check reads that one.
-    const unchanged = source.sha !== null || (await originalOf(source)) !== null;
+    // The time tells of one saved twice, back to what it said.
+    const unchanged = source.sha !== null || (await originalOf(source))?.savedAt === file.savedAt;
     if (!db.open) return;
     if (!unchanged || !free(db, source)) continue;
     if (!document || document.scanned || readByOcr(db, source.documentId) || !document.pages.some((page) => page.text.trim()) || sameText(db, source.documentId, document)) {
@@ -78,16 +80,17 @@ export async function rereadOldFiles(deps: {
     deps.onRead(source.id);
   }
 
-  async function originalOf(source: Old): Promise<{ path: string; ext: string } | null> {
+  async function originalOf(source: Old): Promise<{ path: string; ext: string; savedAt?: number } | null> {
     const ext = extForMime(source.mime);
     if (!ext) return null;
     if (source.sha) return hasBlob(workspace, source.sha) ? { path: readBlob(workspace, source.sha).file, ext } : null;
     if (!source.contentHash || !linkedFile(db, source.id)) return null;
     try {
       const path = readableLinkedPath(db, source.id);
+      const savedAt = statSync(path).mtimeMs;
       // A file that changed is read by its folder's own check, as a new file and not as a new reading of the old one.
       const [sha] = await deps.hash([path], maxSourceBytes(ext));
-      return sha === source.contentHash ? { path, ext } : null;
+      return sha === source.contentHash ? { path, ext, savedAt } : null;
     } catch {
       return null;
     }

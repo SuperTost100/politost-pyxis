@@ -77,3 +77,17 @@ it("does not take the width of prose from its code", () => {
 it("still keeps an indented line that goes on a paragraph", () => {
   expect(keepLines(["Titolo\n    rientrato\nfine"])).toEqual(["Titolo  \n    rientrato  \nfine"]);
 });
+
+it("measures a tab after a list marker to its tab stop", () => {
+  const code = "-\t```\n    a\n    b\n    ```";
+  expect(keepLines([code])).toEqual([code]);
+});
+
+it("leaves code in a quote as it is written", () => {
+  const code = "> ```python\n> total = a + \\\n>     b\n> ```";
+  expect(keepLines([`${code}\n\nAlfa\nBeta`])).toEqual([`${code}\n\nAlfa  \nBeta`]);
+});
+
+it("adds nothing inside a code span that crosses a line", () => {
+  expect(keepLines(["Scrivi `a\nb` e poi\nbasta, con `c`\nfine"])).toEqual(["Scrivi `a\nb` e poi  \nbasta, con `c`  \nfine"]);
+});

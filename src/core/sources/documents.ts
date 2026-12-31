@@ -381,7 +381,7 @@ function slidesOf(entries: BoundedZip): Array<{ number: number; key: string; tex
     const text = notes
       ? `${shown}${shown ? "\n\n" : ""}${SPEAKER_NOTES_LABEL} ${notes}`
       : shown;
-    slides.push({ number: slide, key, text, bare: shown.replaceAll(UNREAD_FORMULA, "").trim().length < emptyPage });
+    slides.push({ number: slide, key, text, bare: shown.replaceAll(UNREAD_FORMULA, "").replace(/\s+/g, " ").trim().length < emptyPage });
   }
   return slides;
 }
