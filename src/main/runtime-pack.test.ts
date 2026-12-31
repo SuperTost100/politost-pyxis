@@ -155,7 +155,11 @@ it("hashes an installed file again only after it changes", async () => {
   // A file is served only under its own pack.
   expect(await verifiedRuntimeFile(path, "drawing", "runtime.js")).toBeUndefined();
   expect(await verifiedRuntimeFile(path, "drawing", "circuits.whl")).toEqual(new Uint8Array(Buffer.from("wheel")));
-  writeFileSync(join(path, "runtimes/pyodide/test/runtime.js"), "bad");
+  const runtimeFile = join(path, "runtimes/pyodide/test/runtime.js");
+  writeFileSync(runtimeFile, "bad");
+  // Same size and inode, so only the time tells. A coarse file clock can leave the old one: set it as a later edit would.
+  const later = new Date(Date.now() + 60_000);
+  utimesSync(runtimeFile, later, later);
   expect(await verifiedRuntimeFile(path, "pyodide", "runtime.js")).toBeUndefined();
   expect((await currentRuntimeStatus(path)).phase).toBe("idle");
 });
