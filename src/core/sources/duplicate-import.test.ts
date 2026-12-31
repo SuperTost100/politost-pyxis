@@ -9,7 +9,7 @@ import { sourceHandlers } from "./handlers";
 import { enqueueSourceData, enqueueSourceFile, registerSourceJobs, SourceExists, type Extraction } from "./jobs";
 import { linkedFolders } from "./linked";
 import { extractByExt, extractPlain } from "./documents";
-import { EXISTING_LINK_SQL, EXISTING_SOURCE_SQL, existingLinkFor, hashFiles } from "./quality";
+import { EXISTING_LINK_SQL, EXISTING_SOURCE_SQL, existingLinkFor, existingSourceFor, hashFiles, sha256 } from "./quality";
 import { blobSize, hasBlob } from "../blobs";
 import { commitStaged } from "../chat/test-attach";
 import { deleteChat } from "../chat/turn";
@@ -271,6 +271,38 @@ describe("a chat's own copy of a file", () => {
     expect(row(app, library.sourceId)).toEqual({ library: 1, status: "ready" });
     expect(passages(app, library.sourceId)).toBeGreaterThan(0);
     expect(blob(app)).toBe(true);
+  });
+});
+
+describe("which source holds a file", () => {
+  it("is the Library's, also when a newer copy is kept out of it, so adding the file again lists nothing new", async () => {
+    const app = setup();
+    const path = app.file("appunti.txt");
+    const library = await app.add(path);
+    await app.idle();
+    // What an exam shared without its files keeps once the student finds the file, and what a chat keeps: a later copy.
+    const hidden = enqueueSourceData(
+      app.db, app.workspace, app.runner, readFileSync(path), ".txt", "appunti",
+      undefined, undefined, undefined, undefined, true,
+    );
+    await app.idle();
+    const found = existingSourceFor(app.db, sha256(readFileSync(path)));
+    expect(found).toBe(library.sourceId);
+    // The Library page brings what was found into the Library.
+    promoteSource(app.db, found!);
+    expect(app.sources().filter((source) => source.library === 1)).toHaveLength(1);
+    expect(app.sources().find((source) => source.id === hidden.sourceId)?.library).toBe(0);
+  });
+
+  it("is the hidden copy when the Library has none", async () => {
+    const app = setup();
+    const path = app.file("appunti.txt");
+    const hidden = enqueueSourceData(
+      app.db, app.workspace, app.runner, readFileSync(path), ".txt", "appunti",
+      undefined, undefined, undefined, undefined, true,
+    );
+    await app.idle();
+    expect(existingSourceFor(app.db, sha256(readFileSync(path)))).toBe(hidden.sourceId);
   });
 });
 

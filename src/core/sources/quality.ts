@@ -83,10 +83,11 @@ export const EXISTING_SOURCE_SQL = `SELECT id FROM sources
          OR id IN (SELECT source_id FROM linked_files WHERE content_hash = ? AND missing_at IS NULL))
     AND status NOT IN ('removed', 'failed', 'cancelled', 'interrupted')
     AND (? = 0 OR library = 1)
-  ORDER BY created_at DESC, rowid DESC LIMIT 1`;
+  ORDER BY library DESC, created_at DESC, rowid DESC LIMIT 1`;
 
 /**
- * The newest source whose current file has this hash and that is still usable: reading, waiting or ready.
+ * The source whose current file has this hash and that is still usable (reading, waiting or ready): the Library's when it
+ * has one, since a caller that reuses a hidden source promotes it and would list the file twice, then the newest.
  * A removed, failed, cancelled or interrupted source does not count, so importing that file again starts over.
  * A file a linked folder reads in place has no stored copy, so its hash is on the folder's row, and counts while the
  * file is still there. A chat attachment or a plan file can leave a usable source out of the library

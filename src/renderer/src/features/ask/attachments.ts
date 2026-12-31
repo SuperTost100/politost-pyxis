@@ -8,6 +8,14 @@ export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() || path;
 }
 
+/**
+ * The name a student reads for an attached file. The whiteboard's picture is staged under a name of Pyxis's own
+ * (`tools.stagePng`), also in chats sent before, so it shows as the board instead.
+ */
+export function shownName(name: string, t: (key: string) => string): string {
+  return /^pyxis-board-\d+-[0-9a-f]{8}\.png$/.test(name) ? `${t("tools.boardFile")}.png` : name;
+}
+
 const PNG_PREFIX = "data:image/png;base64,";
 
 /**

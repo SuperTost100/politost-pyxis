@@ -661,7 +661,8 @@ export function sourceHandlers(
         return { sourceId, existing: true as const };
       }
       const added = await this.importFile({ ...input, batch: lost.batch, sort: lost.sort });
-      return { sourceId: added.sourceId, existing: "existing" in added };
+      if ("existing" in added) return { sourceId: added.sourceId, existing: true };
+      return { sourceId: added.sourceId, existing: false, jobId: added.jobId };
     },
     paste(input: { title: string; text: string; sort?: boolean }) {
       try {

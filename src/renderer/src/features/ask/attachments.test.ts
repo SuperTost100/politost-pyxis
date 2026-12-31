@@ -16,6 +16,7 @@ import {
   readPendingFiles,
   readPendingSubject,
   takeBoardAttachment,
+  shownName,
   writePendingFiles,
   writePendingSubject,
 } from "./attachments";
@@ -137,6 +138,19 @@ describe("Ask attachments", () => {
     expect(lastAskChat(store({ "pyxis.trail": trail("/tools/whiteboard", "ask") }))).toBeUndefined();
     expect(lastAskChat(store({ "pyxis.trail": "{" }))).toBeUndefined();
     expect(lastAskChat(store({}))).toBeUndefined();
+  });
+});
+
+describe("the whiteboard's picture", () => {
+  const t = (key: string) => (key === "tools.boardFile" ? "lavagna" : key);
+
+  it("shows under the board's name, not under the name of its staged file, also in an old chat", () => {
+    expect(shownName("pyxis-board-1798700000000-0a1b2c3d.png", t)).toBe("lavagna.png");
+  });
+
+  it("leaves every other name as it is", () => {
+    for (const name of ["foto.png", "pyxis-board-note.png", "pyxis-board-1798700000000-0a1b2c3d.png.pdf", "Lezione 1.pdf"])
+      expect(shownName(name, t)).toBe(name);
   });
 });
 

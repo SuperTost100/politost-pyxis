@@ -2,11 +2,13 @@ import { randomBytes } from "node:crypto";
 import {
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { writeFileAtomic } from "../atomic-write";
 import type { Runner } from "../jobs/runner";
 import { checkClaim, type CheckClaim } from "./check";
 import { runtimeRequest } from "./runtime-client";
@@ -77,7 +79,27 @@ export function registerRuntimeJob(runner: Runner): void {
 export function toolHandlers(workspace = "", runner?: Runner) {
   const staging = workspace ? join(workspace, "scratch", "whiteboard") : "";
   if (staging) pruneStaged(staging);
+  // The drawing on the whiteboard, kept through a quit or a crash. It lives in `scratch`: deleting everything removes it,
+  // and a backup neither holds it nor brings an old one back.
+  const board = staging ? join(staging, "board.json") : "";
   return {
+    board(): { drawing: string | null } {
+      try {
+        return { drawing: board ? readFileSync(board, "utf8") : null };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return { drawing: null };
+        throw error;
+      }
+    },
+    saveBoard(input: { drawing: string | null }) {
+      if (!board) throw new Error("workspace-missing");
+      if (input.drawing === null) rmSync(board, { force: true });
+      else {
+        mkdirSync(staging, { recursive: true });
+        writeFileAtomic(board, input.drawing);
+      }
+      return {};
+    },
     check(input: CheckClaim) {
       return checkClaim(input);
     },
