@@ -100,17 +100,28 @@ const reply = [
 ];
 
 describe("cards proposed from a text", () => {
-  it("writes in the exam's language, and with no exam in the material's, the profile's when it can't be told", async () => {
+  it("writes in the exam's language, and with no exam in the text's, its passages' or the profile's, the first that can be told", async () => {
     const db = fixture();
     db.prepare("UPDATE plans SET content_language = 'en' WHERE id = 'mech'").run();
     const { seen, run } = recorded(reply.map((card) => ({ ...card, passageId: null })));
     await proposeCards(db, { planId: "mech", topicId: "kin", text: "Velocity is a rate.", passageIds: [] }, run);
-    await proposeCards(db, { text: "Velocity is a rate.", passageIds: [] }, run);
-    expect(seen).toHaveLength(2);
-    expect(seen[0]!.system).toContain("Write all output in English.");
-    expect(seen[1]!.system).toContain(
-      "Write all output in the language the text in the input is written in, or in Italian when it is too short to tell.",
-    );
+    db.prepare("UPDATE plans SET content_language = 'it' WHERE id = 'mech'").run();
+    await proposeCards(db, { planId: "mech", topicId: "kin", text: "Velocity is the rate of change of position.", passageIds: [] }, run);
+    // No exam: the profile's language is Italian.
+    await proposeCards(db, { text: "Velocity is the rate of change of position.", passageIds: [] }, run);
+    await proposeCards(db, { text: "La velocità è la rapidità con cui cambia la posizione.", passageIds: ["p1"] }, run);
+    await proposeCards(db, { text: "$v = dx/dt$", passageIds: ["p1", "p2"] }, run);
+    await proposeCards(db, { text: "$v = dx/dt$", passageIds: [] }, run);
+    await proposeCards(db, { text: "Скорость показывает, как быстро меняется положение тела, а ускорение показывает, как быстро меняется скорость.", passageIds: [] }, run);
+    expect(seen.map((call) => /Write all output in ([^.]+)\./.exec(call.system!)![1])).toEqual([
+      "English",
+      "Italian",
+      "English",
+      "Italian",
+      "English",
+      "Italian",
+      "the language the course material in the input is written in, whatever language the rest of the input is in",
+    ]);
     db.close();
   });
 

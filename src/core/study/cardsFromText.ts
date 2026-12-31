@@ -261,7 +261,7 @@ export async function proposeCards(
     signal,
     schema,
     system: [
-      systemPrompt(TEMPLATE, { contentLanguage: cardsLanguage(db, input.planId, "text") }),
+      systemPrompt(TEMPLATE, { contentLanguage: cardsLanguage(db, input.planId, [text, passages.map((row) => row.text).join("\n\n")]) }),
       interestsLine(db),
     ]
       .filter(Boolean)

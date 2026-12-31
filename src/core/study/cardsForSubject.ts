@@ -11,15 +11,19 @@ import { latestDocument } from "../sources/documents";
 import { retrieveWithModel } from "../sources/retrieve";
 import { cardIssues, cardOf, faces, norm } from "./cardsFromBook";
 import { withSources, type ProposedCard } from "./cardsFromText";
-import { formulaAnswer } from "./formulaAnswer";
+import { answerFormulas, formulaAnswer } from "./formulaAnswer";
 import { requireTopic } from "./openLesson";
 import { snappingPassageIds } from "./passageIds";
 
 const TEMPLATE = "cards.subject";
-/** Fronts the subject has already, sent so the model writes new ones; the newest first, at most this many. */
+/** Flashcards the subject has already, sent so the model writes new ones; the newest first, at most this many. */
 const AVOID_MAX = 80;
-/** Characters in all of the saved cards' formulas sent along, so the request stays short whatever the subject holds. */
-const FORMULA_CHARS = 3000;
+/**
+ * Characters sent of one back, as many as a card Pyxis writes can have, and of all of them; past that, a card goes with
+ * its front alone. The backs keep a fact or a formula from coming back under another question.
+ */
+const BACK_CHARS = 300;
+const BACKS_CHARS = 12_000;
 /** Passages a request reads, and their characters in all: as many as a whole-subject map. */
 const PASSAGES = SUBJECT_MAP.passages;
 const CHARS = SUBJECT_MAP.passages * SUBJECT_MAP.chars;
@@ -195,8 +199,8 @@ function subjectCards(db: Database.Database, subjectId: string): Array<{ front: 
 /**
  * Flashcards Pyxis proposes for a subject, or one topic of it, from the subject's own material, steered by what the
  * student asked for. Nothing is stored: the student checks them and saves them with `saveProposedCards`. Every card names
- * the passage that states its fact. A front the subject has already is dropped, as is a card whose answer is a formula a
- * saved card answers with, and `repeats` says how many were.
+ * the passage that states its fact. A front the subject has already is dropped, as is a card whose answer is only a
+ * formula that a saved card's answer states, and `repeats` says how many were.
  */
 export async function proposeSubjectCards(
   db: Database.Database,
@@ -225,14 +229,12 @@ export async function proposeSubjectCards(
   const known = new Map(passages.map((row) => [row.id, row.text]));
   const saved = subjectCards(db, input.subjectId);
   const existing = saved.map((card) => card.front);
-  const formulas = new Map(
-    saved.flatMap((card) => {
-      const formula = formulaAnswer(card);
-      return formula ? [[formula.key, formula.latex] as const] : [];
-    }),
-  );
+  const formulas = new Set(saved.flatMap(answerFormulas));
   let length = 0;
-  const avoidFormulas = [...formulas.values()].slice(0, AVOID_MAX).filter((latex) => (length += latex.length) <= FORMULA_CHARS);
+  const avoid = saved.slice(0, AVOID_MAX).map((card) => {
+    const back = card.back.slice(0, BACK_CHARS);
+    return (length += back.length) <= BACKS_CHARS ? { front: card.front, back } : { front: card.front };
+  });
   const schema = z
     .object({ cards: z.array(cardOf(z.string())).max(count) })
     .superRefine((value, ctx) => {
@@ -250,7 +252,7 @@ export async function proposeSubjectCards(
     signal,
     schema,
     system: [
-      systemPrompt(TEMPLATE, { contentLanguage: cardsLanguage(db, input.planId, "passages") }),
+      systemPrompt(TEMPLATE, { contentLanguage: cardsLanguage(db, input.planId, [passages.map((row) => row.text).join("\n\n")]) }),
       interestsLine(db),
     ]
       .filter(Boolean)
@@ -260,8 +262,7 @@ export async function proposeSubjectCards(
       ...(topic ? { topic } : {}),
       ...(focus ? { focus } : {}),
       count,
-      avoid: existing.slice(0, AVOID_MAX),
-      ...(avoidFormulas.length ? { avoidFormulas } : {}),
+      avoid,
       passages,
     }),
   });
@@ -272,7 +273,7 @@ export async function proposeSubjectCards(
   for (const row of data.cards) {
     const card = faces(row);
     const formula = formulaAnswer(card);
-    if (present.has(norm(card.front)) || (formula && formulas.has(formula.key))) continue;
+    if (present.has(norm(card.front)) || (formula && formulas.has(formula))) continue;
     cards.push({ ...card, passageId: row.passageId });
   }
   if (!data.cards.length) throw new IpcError("cards-nothing-matched", "flashcards.new.errors.nothingMatched");

@@ -3,7 +3,9 @@ import { mathSpans, normalizeMathDelimiters } from "../../shared/math-delimiters
 import { clozeTerms, isCloze } from "./cloze";
 
 /** What makes a formula a law or a result rather than a symbol or a value: it relates two things. */
-const RELATION = /[=<>≤≥≈≠∝≡]|\\(?:leq?|geq?|neq?|approx|propto|equiv|sim|simeq|ll|gg|to|rightarrow|Rightarrow|iff)(?![A-Za-z])/;
+const RELATION = /[=<>≤≥≈≠∝≡]|\\(?:leq?|geq?|neq?|approx|propto|equiv|sim|simeq|ll|gg|to|rightarrow|Rightarrow|iff)(?![A-Za-z])/g;
+/** A symbol with its subscript, so the resistances of $1/R = 1/R_1 + 1/R_2$ are three. */
+const SYMBOL = /(?:\\[A-Za-z]+|[A-Za-z])(?:_(?:\{[^{}]*\}|\w))?/g;
 /** A legend after the formula, which names its symbols and asks nothing else. */
 const LEGEND = /^[\s.,;:(]*(?:dove|con|in cui|where|with|in which)(?![\p{L}])/iu;
 /** Words that say a formula follows and nothing about it, as in "Vale la relazione …". Shorter ones never count. */
@@ -23,7 +25,10 @@ function saysMore(around: string, front: string): boolean {
 /** Stands where a command ends before a letter. No formula has it. */
 const COMMAND_END = "\uE000";
 
-/** A formula with its spacing and the braces around single characters taken out, but never the end of a command. */
+/**
+ * What formulas that differ only in spacing share: the formula with its spacing and the braces around single characters
+ * taken out, but never the end of a command.
+ */
 function formulaKey(latex: string): string {
   return latex
     .replace(SPACING, " ")
@@ -33,25 +38,37 @@ function formulaKey(latex: string): string {
     .replace(/[.,;]+$/, "");
 }
 
-/**
- * The formula a card's answer is, when the answer is essentially one relation: its LaTeX as written, and `key`, the same
- * for two that differ only in spacing. The answer of a cloze card is what it hides. Null for an answer in words, such as
- * the name or the use of a formula.
- */
-export function formulaAnswer(card: { front: string; back: string }): { latex: string; key: string } | null {
+type Card = { front: string; back: string };
+
+/** A card's answer, which for a cloze is what it hides, and the relations in it, each with its key and place. */
+function relationsOf(card: Card): { answer: string; relations: Array<{ key: string; start: number; end: number }> } {
   const answer = normalizeMathDelimiters(isCloze(card.front) ? clozeTerms(card.front).join(" ") : card.back);
-  const spans = mathSpans(answer).map(([start, end]) => {
+  const relations = mathSpans(answer).flatMap(([start, end]) => {
     const source = answer.slice(start, end);
     const width = source.startsWith("$$") ? 2 : 1;
-    return { start, end, latex: source.slice(width, -width).trim() };
+    const latex = source.slice(width, -width).trim();
+    const sides = latex.replace(RELATION, " ");
+    const symbols = new Set(sides.replace(SPACING, " ").match(SYMBOL));
+    return sides !== latex && symbols.size > 1 ? [{ start, end, key: formulaKey(latex) }] : [];
   });
-  const relations = spans.filter(
-    (span) => RELATION.test(span.latex) && new Set(span.latex.replace(SPACING, " ").match(/\\[A-Za-z]+|[A-Za-z]/g)).size > 1,
-  );
+  return { answer, relations };
+}
+
+/** Every formula a card's answer states, alone or among words and other formulas: a key for each. */
+export function answerFormulas(card: Card): string[] {
+  return relationsOf(card).relations.map((formula) => formula.key);
+}
+
+/**
+ * The formula a card's answer is, when the answer is essentially one relation, as the key `answerFormulas` gives it. Null
+ * for an answer in words, such as the name or the use of a formula.
+ */
+export function formulaAnswer(card: Card): string | null {
+  const { answer, relations } = relationsOf(card);
   const [formula] = relations;
   if (!formula || relations.length > 1) return null;
   const after = answer.slice(formula.end);
   const around = `${answer.slice(0, formula.start)} ${LEGEND.test(after) ? "" : after}`.replace(/\$[^$]*\$/g, " ");
   if (saysMore(around, card.front)) return null;
-  return { latex: `$${formula.latex}$`, key: formulaKey(formula.latex) };
+  return formula.key;
 }
