@@ -51,7 +51,8 @@ function codeLines(lines: string[]): boolean[] {
   });
 }
 
-const columns = (text: string) => text.replaceAll("\t", "    ").length;
+/** The width of a text as Markdown counts it, with tab stops every four columns. */
+const columns = (text: string) => [...text].reduce((at, char) => (char === "\t" ? at + 4 - (at % 4) : at + 1), 0);
 const indentOf = (line: string) => columns(/^\s*/.exec(line)![0]);
 
 /** The break after `line` is one that wrapping makes: the next word would have passed the width. */
