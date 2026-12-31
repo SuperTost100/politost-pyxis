@@ -1,7 +1,7 @@
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { FIGURE_IMAGE_MAX } from "../../shared/smart-text";
-import { contrastOnDark, darkFigure, darkPixel, DARK_GROUND } from "./dark-figure";
+import { contrastOnDark, darkFigure, darkPixel, DARK_GROUND, withDarkFigures } from "./dark-figure";
 
 /** A PNG of 8-bit RGB or RGBA with the filter given for every line. */
 function png(width: number, height: number, channels: 3 | 4, pixel: (x: number, y: number) => number[], options: { filter?: number; colour?: number; interlace?: number } = {}) {
@@ -144,10 +144,30 @@ describe("darkFigure", () => {
     expect(darkFigure(png(8, 8, 4, plot).slice(0, 80))).toBeNull();
   });
 
+  it("is null for a picture with more colours than a drawing has, which would hold core up", () => {
+    const colours = (count: number) => png(300, 300, 3, (x, y) => [((y * 300 + x) % count) >> 8, ((y * 300 + x) % count) & 255, 0]);
+    expect(darkFigure(colours(20_000))).not.toBeNull();
+    expect(darkFigure(colours(60_000))).toBeNull();
+  });
+
   it("is null when the result would not fit a stored figure", () => {
     const picture = png(40, 40, 4, plot);
     expect(darkFigure(picture)).not.toBeNull();
     expect(darkFigure(picture, 50)).toBeNull();
     expect(darkFigure(picture)!.length).toBeLessThanOrEqual(FIGURE_IMAGE_MAX);
+  });
+});
+
+describe("withDarkFigures", () => {
+  const light = png(4, 4, 3, () => [255, 255, 255]);
+  it("puts each picture's dark one beside it, keeps one that is there and leaves out one that cannot be made", () => {
+    const paletted = png(4, 4, 3, () => [255, 255, 255], { colour: 3 });
+    expect(withDarkFigures({ "figure-a": light, "figure-b": paletted, "figure-c": light, "figure-c-dark": "kept" })).toEqual({
+      "figure-a": light,
+      "figure-a-dark": darkFigure(light),
+      "figure-b": paletted,
+      "figure-c": light,
+      "figure-c-dark": "kept",
+    });
   });
 });

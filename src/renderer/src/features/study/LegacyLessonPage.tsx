@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import type { RequestOutput } from "@shared/ipc";
 import {
+  darkFigureKey,
   finalRecap,
   parseSmartText,
   smartQuestions,
@@ -134,11 +135,11 @@ export function LegacyLessonPage({
           // A message that was already on its way when this lesson was replaced or left belongs to the lesson that is
           // gone: it must not write over what the new one has just emptied, whose figures can use the same keys.
           if (signal.aborted) return;
-          const data = event as { type?: string; text?: string; passageIds?: string[]; key?: string; image?: string | null };
+          const data = event as { type?: string; text?: string; passageIds?: string[]; key?: string; image?: string | null; dark?: string };
           // A figure of the lesson, drawn while the others are: shown in its place at once.
           if (data.type === "figure" && typeof data.key === "string") {
-            const { key: at, image } = data;
-            setLiveFigures((now) => ({ ...now, [at]: image ?? "" }));
+            const { key: at, image, dark } = data;
+            setLiveFigures((now) => ({ ...now, [at]: image ?? "", ...(dark ? { [darkFigureKey(at)]: dark } : {}) }));
           }
           if (Array.isArray(data.passageIds)) {
             setLivePassages(data.passageIds);
