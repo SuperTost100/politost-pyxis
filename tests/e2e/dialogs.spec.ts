@@ -20,19 +20,26 @@ async function pick(app: ElectronApplication, id: string) {
   expect(found, `menu item ${id}`).toBe(true);
 }
 
-/** The keyframes and length of the animations running on the open dialog, read as it opens. */
-function dialogMotion(page: Page) {
-  return page.evaluate(() =>
-    [...document.querySelectorAll("dialog.px-dialog")].flatMap((node) =>
-      node.getAnimations().map((animation) => {
-        const effect = animation.effect as KeyframeEffect;
-        return {
-          duration: effect.getTiming().duration,
-          moves: effect.getKeyframes().some((frame) => frame.transform !== undefined && frame.transform !== "none"),
-        };
-      }),
-    ),
-  );
+/**
+ * Records the keyframes and length of the animations a dialog opens with, from now on. They are read as the dialog enters
+ * the page: a fade of 120 ms is over before a test on a slow computer can look for it.
+ */
+async function recordDialogMotion(page: Page) {
+  const motion = await page.evaluateHandle(() => {
+    const seen: Array<{ duration: unknown; moves: boolean }> = [];
+    new MutationObserver(() => {
+      for (const node of document.querySelectorAll("dialog.px-dialog[open]"))
+        for (const animation of node.getAnimations()) {
+          const effect = animation.effect as KeyframeEffect;
+          seen.push({
+            duration: effect.getTiming().duration,
+            moves: effect.getKeyframes().some((frame) => frame.transform !== undefined && frame.transform !== "none"),
+          });
+        }
+    }).observe(document, { subtree: true, childList: true, attributeFilter: ["open"] });
+    return seen;
+  });
+  return () => motion.jsonValue();
 }
 
 /** The leave question: its title names it, the sentence describes it, and "Resta qui" has the focus. */
@@ -63,10 +70,11 @@ test("DIALOG-01 the one dialog: focus, Tab, Escape, Annulla, the red button, a m
     await opener.scrollIntoViewIfNeeded();
 
     // A confirmation that deletes grows out of its button, with Annulla focused and never the red button.
+    const grown = await recordDialogMotion(page);
     await opener.click();
     const confirm = page.getByRole("dialog", { name: "Eliminare «Fisica 1»?" });
     await expect(confirm).toBeVisible();
-    expect(await dialogMotion(page)).toContainEqual({ duration: 320, moves: true });
+    expect(await grown()).toContainEqual({ duration: 320, moves: true });
     await expect(confirm).toHaveAccessibleDescription(/^Con l'esame cancelli quello che Pyxis ha preparato/);
     expect(await confirm.evaluate((node) => node.matches(":modal"))).toBe(true);
     const archive = confirm.getByRole("button", { name: "Archivia invece" });
@@ -211,9 +219,10 @@ test("DIALOG-01 the one dialog: focus, Tab, Escape, Annulla, the red button, a m
 
     // Under reduced motion it only fades, in 120 ms.
     await page.emulateMedia({ reducedMotion: "reduce" });
+    const faded = await recordDialogMotion(page);
     await opener.click();
     await expect(confirm).toBeVisible();
-    expect(await dialogMotion(page)).toContainEqual({ duration: 120, moves: false });
+    expect(await faded()).toContainEqual({ duration: 120, moves: false });
     await page.keyboard.press("Escape");
     await expect(confirm).toHaveCount(0);
   } finally {
