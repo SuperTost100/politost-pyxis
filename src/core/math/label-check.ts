@@ -102,7 +102,7 @@ class Label:
             (patch.get_fill() and to_rgba(patch.get_facecolor())[3] > 0.5) or (patch.get_linewidth() > 0 and seen(patch.get_edgecolor())))
         if self.boxed:
             points = np.concatenate([points, corners_of(patch.get_window_extent(recorder))])
-        self.reach = reach(points)
+        self.points, self.reach = points, reach(points)
         self.centre = (points.min(axis=0) + points.max(axis=0)) / 2
         self.size = np.ptp(points, axis=0)
         # The height of a capital letter.
@@ -116,6 +116,7 @@ class Label:
             t.xyann = to.inverted().transform(to.transform(t.xyann) + step)
         else:
             t.set_transform(t.get_transform() + Affine2D().translate(*step))
+        self.points = self.points + step
         self.reach = self.reach + DIRS @ step
         self.centre = self.centre + step
         self.moved = True
@@ -307,18 +308,22 @@ class Check:
         return label.ways["words"]
 
     def room(self, label):
-        """The picture, or the part of it that a clipped label shows in."""
-        text = label.text
-        if not text.get_clip_on():
-            return self.frame
-        box = text.get_clip_box()
-        path, move = text.get_transformed_clip_path_and_affine()
-        parts = ([box] if box is not None else []) + ([path.get_extents(move)] if path is not None else [])
-        return np.min([self.frame, *((b.x1, b.y1, -b.x0, -b.y0) for b in parts)], axis=0)
+        """The picture, or the box in it that a clipped label shows in."""
+        box = label.text.get_clip_box() if label.text.get_clip_on() else None
+        return self.frame if box is None else np.minimum(self.frame, (box.x1, box.y1, -box.x0, -box.y0))
+
+    def corners_inside(self, label, steps):
+        """Which of a label's corners are inside the shape it is clipped to, such as a polar plot's disc, after each step."""
+        path, move = label.text.get_transformed_clip_path_and_affine() if label.text.get_clip_on() else (None, None)
+        points = label.points + steps[:, None]
+        if path is None:
+            return np.ones(points.shape[:2], dtype=bool)
+        return path.transformed(move).contains_points(points.reshape(-1, 2)).reshape(points.shape[:2])
 
     def cut(self, label):
         over = label.reach[[0, K // 4, K // 2, 3 * K // 4]] - self.room(label)
-        return bool((over > 0.5).any() and (over < label.size[[0, 1, 0, 1]]).all())
+        inside = self.corners_inside(label, STEPS[:1])
+        return bool((over > 0.5).any() and (over < label.size[[0, 1, 0, 1]]).all()) or bool(inside.any() and not inside.all())
 
     def place(self, label, scale, lines):
         """The shortest move that frees the label, or None."""
@@ -355,7 +360,7 @@ class Check:
         """Which places keep the label where it shows and clear of all that never moves."""
         label.at = label.reach + REACH
         sides = label.at[:, [0, K // 4, K // 2, 3 * K // 4]]
-        free = (sides <= self.room(label) - EDGE).all(axis=1)
+        free = (sides <= self.room(label) - EDGE).all(axis=1) & self.corners_inside(label, STEPS).all(axis=1)
         air = 0.5 * scale * label.letter
         for words in self.fixed:
             free &= (-words[BACK] - label.at - SIZE @ (2 * air, air)).max(axis=1) >= 0
