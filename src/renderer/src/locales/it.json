@@ -4617,6 +4617,8 @@
     "reviewToday_other": "Ripassa le {{count}} di oggi",
     "todayLine_one": "Oggi ne hai {{count}} da ripassare, {{subjects}}",
     "todayLine_other": "Oggi ne hai {{count}} da ripassare, {{subjects}}",
+    "todayOnly_one": "Oggi ne hai {{count}} da ripassare",
+    "todayOnly_other": "Oggi ne hai {{count}} da ripassare",
     "todaySubjects_one": "in {{count}} materia",
     "todaySubjects_other": "in {{count}} materie",
     "browseAll": "Sfoglia tutte",

@@ -44,7 +44,7 @@ type Request = {
   topic?: string;
   focus?: string;
   count: number;
-  avoid: string[];
+  avoid: Array<{ front: string; back?: string }>;
   passages: Array<{ id: string; text: string; section: string }>;
 };
 
@@ -138,7 +138,7 @@ describe("proposeSubjectCards", () => {
     expect(seen).toHaveLength(1);
     const request = seen[0]!.request;
     expect(request).toMatchObject({ subject: "Fisica 1", topic: "Cinematica", focus: "accelerazione", count: 5 });
-    expect(request.avoid).toEqual(["Che cos'è la velocità?"]);
+    expect(request.avoid).toEqual([{ front: "Che cos'è la velocità?", back: "Spazio su tempo." }]);
     // The topic's passages, the ones that match the focus first, and not the other topic's.
     expect(request.passages.map((passage) => passage.id)).toEqual(["p2", "p1"]);
     expect(request.passages[0]!.section).toBe("Mazzoldi › Capitolo 1");
@@ -156,6 +156,98 @@ describe("proposeSubjectCards", () => {
       model: "test-model",
       repeats: 0,
     });
+  });
+
+  it("does not bring back a formula a saved card has, under another question, but keeps a card that asks about it", async () => {
+    const db = fixture();
+    createCard(db, { subjectId: "phys", front: "Secondo principio della dinamica?", back: "La legge è $F = m a$." });
+    createCard(db, { subjectId: "phys", front: "Legge di Ohm", back: "{{c1::nota}}" });
+    createCard(db, { subjectId: "phys", front: "L'energia cinetica è {{c1::$E_k = \\frac{1}{2} m v^2$}}.", back: "Scalare." });
+    const qa = (front: string, back: string) => ({ kind: "qa", front, back, passageId: "p3" });
+    const { run } = recorded([
+      qa("Come si calcola la forza?", "$F=ma$"),
+      qa("Che relazione lega forza e massa?", "\\(F\\,=\\,ma\\), dove $m$ è la massa e $a$ l'accelerazione."),
+      qa("Formula dell'energia di moto?", "$E_{k}=\\frac12 mv^{2}$"),
+      qa("Come si chiama la legge $F=ma$?", "Secondo principio della dinamica"),
+      qa("A cosa serve $F=ma$?", "A trovare l'accelerazione di un corpo di cui si conoscono le forze, per esempio $F=ma$ su un piano."),
+      qa("Legge di Hooke?", "$F = -kx$"),
+    ]);
+    const result = await proposeSubjectCards(db, { subjectId: "phys", count: 6 }, run);
+    expect(result.cards.map((card) => card.front)).toEqual([
+      "Come si chiama la legge $F=ma$?",
+      "A cosa serve $F=ma$?",
+      "Legge di Hooke?",
+    ]);
+    expect(result.repeats).toBe(3);
+  });
+
+  it("keeps a card that names a saved formula's law, and one whose formula only looks alike without its spaces", async () => {
+    const db = fixture();
+    createCard(db, { subjectId: "phys", front: "Forza?", back: "$F = ma$" });
+    createCard(db, { subjectId: "phys", front: "Onda?", back: "$y = \\sinh x$" });
+    createCard(db, { subjectId: "phys", front: "Somma?", back: "$y=\\alpha x+\\beta z$" });
+    const qa = (front: string, back: string) => ({ kind: "qa", front, back, passageId: "p3" });
+    const { run } = recorded([
+      qa("Quale legge lega forza, massa e accelerazione?", "Secondo principio della dinamica: $F=ma$."),
+      qa("Come vale il secondo principio?", "Il secondo principio vale $F=m a$."),
+      qa("Quanto vale la forza?", "Si ottiene $F=ma$."),
+      qa("Con il modulo?", "$y=\\alpha|x+\\beta|z$"),
+      qa("Che funzione si ottiene?", "$y=\\sin h x$"),
+      qa("E quella iperbolica?", "$y=\\sinh{x}$"),
+    ]);
+    const result = await proposeSubjectCards(db, { subjectId: "phys", count: 6 }, run);
+    expect(result.cards.map((card) => card.front)).toEqual(["Quale legge lega forza, massa e accelerazione?", "Con il modulo?", "Che funzione si ottiene?"]);
+    expect(result.repeats).toBe(3);
+  });
+
+  it("drops a card that is only a formula a saved answer states among words or others, and keeps one that asks about it", async () => {
+    const db = fixture();
+    const save = (front: string, back: string) => createCard(db, { subjectId: "phys", front, back });
+    save("Secondo principio?", "La risultante delle forze è $\\vec F = m \\vec a$, valida nei sistemi inerziali.");
+    save("Energia cinetica?", "$K = \\frac{1}{2} m v^2$, oppure $K = p^2/2m$ con la quantità di moto.");
+    save("La potenza è {{c1::il lavoro nell'unità di tempo, $P = dW/dt$}}.", "Si misura in watt, $W = J/s$.");
+    save("Quando si conserva l'energia?", "Quando $T = 300$, $m \\ge 0$ e le forze sono conservative.");
+    save("Perché un ponte termico pesa?", "Le resistenze sono in parallelo, $1/R = 1/R_1 + 1/R_2$, e la totale è minore della più piccola.");
+    const qa = (front: string, back: string) => ({ kind: "qa", front, back, passageId: "p3" });
+    const { run } = recorded([
+      qa("Che legge lega forza e accelerazione?", "$\\vec F = m\\vec a$"),
+      qa("L'energia cinetica in funzione della quantità di moto?", "$K=p^2/2m$"),
+      qa("Come si combinano due resistenze in parallelo?", "$1/R=1/R_1+1/R_2$"),
+      qa("In quali sistemi vale $\\vec F = m\\vec a$?", "In quelli inerziali: altrove $\\vec F = m\\vec a$ richiede le forze apparenti."),
+      qa("Come varia $K = p^2/2m$ se la massa raddoppia a parità di $p$?", "Si dimezza."),
+    ]);
+    const result = await proposeSubjectCards(db, { subjectId: "phys", count: 5 }, run);
+    expect(result.cards.map((card) => card.front)).toEqual([
+      "In quali sistemi vale $\\vec F = m\\vec a$?",
+      "Come varia $K = p^2/2m$ se la massa raddoppia a parità di $p$?",
+    ]);
+    expect(result.repeats).toBe(3);
+  });
+
+  it("sends the newest saved cards with their backs, cut to a length, and past a total the older ones' fronts alone", async () => {
+    const db = fixture();
+    for (let i = 0; i < 90; i += 1) createCard(db, { subjectId: "phys", front: `Domanda ${i}?`, back: `${i} `.repeat(200) });
+    const { seen, run } = recorded([card("Forza?", "p3")]);
+    await proposeSubjectCards(db, { subjectId: "phys", count: 3 }, run);
+    const { avoid } = seen[0]!.request;
+    expect(avoid.map((row) => row.front)).toEqual(Array.from({ length: 80 }, (_, i) => `Domanda ${89 - i}?`));
+    expect(avoid.map((row) => row.back?.length)).toEqual(Array.from({ length: 80 }, (_, i) => (i < 40 ? 300 : undefined)));
+  });
+
+  it("writes in the language of the material with no exam, and in the exam's with one", async () => {
+    const db = fixture();
+    db.exec(`UPDATE plans SET content_language = 'en' WHERE id = 'mech';
+      INSERT INTO profile(id,content_language,created_at,updated_at) VALUES('me','English',1,1)`);
+    const { seen, run } = recorded([card("Forza?", "p3")]);
+    await proposeSubjectCards(db, { subjectId: "phys", count: 3 }, run);
+    await proposeSubjectCards(db, { subjectId: "phys", planId: "mech", topicId: "dyn", count: 3 }, run);
+    // English material in a subject with an Italian name, for an Italian profile.
+    db.exec(`UPDATE profile SET content_language = 'Italian';
+      UPDATE passages SET text = 'The second law states that the net force on a body is equal to its mass times its acceleration.'`);
+    await proposeSubjectCards(db, { subjectId: "phys", count: 3 }, run);
+    db.exec("UPDATE passages SET text = '$F = ma$'");
+    await proposeSubjectCards(db, { subjectId: "phys", count: 3 }, run);
+    expect(seen.map((call) => /Write all output in (\w+)/.exec(call.system!)![1])).toEqual(["Italian", "English", "English", "Italian"]);
   });
 
   it("reads the whole subject without a topic or a focus, and stores nothing until the student saves", async () => {

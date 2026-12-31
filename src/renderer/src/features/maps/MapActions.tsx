@@ -3,6 +3,7 @@ import { type MenuProps } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MapAddress } from "@shared/concept-map";
+import { spokenText } from "@shared/spoken-math";
 import { useConfirm } from "../../components/Dialog";
 import { invoke } from "../../lib/ipc";
 import { Icon } from "../../components/Icon";
@@ -76,7 +77,7 @@ export function useMapActions(props: {
   function confirmDelete() {
     setFailed(false);
     void confirm({
-      title: t("map.deleteTitle", { title: props.title }),
+      title: t("map.deleteTitle", { title: spokenText(props.title, true) }),
       body: t(props.state.writing ? "map.deleteWritingBody" : "map.deleteBody"),
       confirm: t("map.deleteConfirm"),
       tone: "danger",

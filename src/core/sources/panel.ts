@@ -207,6 +207,7 @@ export function panelSource(db: Database.Database, workspace: string, input: { s
           id: passage.id,
           text: passage.text,
           sectionPath: passage.section_path,
+          ...(typeof locator["heading"] === "string" ? { heading: locator["heading"] } : {}),
           page: typeof locator["page"] === "number" ? locator["page"] : null,
           slide: typeof locator["slide"] === "number" ? locator["slide"] : null,
           chapter: typeof locator["chapter"] === "number" ? locator["chapter"] : null,

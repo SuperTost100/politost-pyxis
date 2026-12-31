@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { lineFormula, mathSpans } from "../../shared/math-delimiters";
+import { end, parseMarkdown, start, walk } from "../../shared/markdown-tree";
 import { codeRanges } from "../../shared/outside-code";
 import { plainTitle } from "../../shared/spoken-math";
 import { visibleText } from "./visible";
@@ -78,6 +79,26 @@ function formulaSpans(message: string): Array<[number, number]> {
     .map((match): [number, number] => [match.index, match.index + match[0].length])
     .filter(([start, end]) => !dollars.some(([from, to]) => start < to && from < end));
   return [...dollars, ...others].sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * A reply without the marks of its bold, italic and struck words, which a one-line result would show as written. The
+ * parser says which marks those are; the ones inside a formula are its own.
+ */
+function withoutEmphasis(text: string): string {
+  if (!/[*_~]/.test(text)) return text;
+  const formulas = formulaSpans(text);
+  const cuts: Array<[number, number]> = [];
+  walk(parseMarkdown(text), (node) => {
+    if (!["strong", "emphasis", "delete"].includes(node.type)) return;
+    const first = node.children?.[0];
+    const last = node.children?.at(-1);
+    if (!first || !last) return;
+    const marks: Array<[number, number]> = [[start(node), start(first)], [end(last), end(node)]];
+    if (!formulas.some(([from, to]) => marks.some(([a, b]) => a < to && from < b))) cuts.push(...marks);
+  });
+  // From the end, so the places of the marks before stay where they were read.
+  return cuts.sort((a, b) => b[0] - a[0]).reduce((out, [from, to]) => out.slice(0, from) + out.slice(to), text);
 }
 
 /**
@@ -189,7 +210,9 @@ export function searchChats(
       const body = () => bodyOf.get(row.id) as string;
       const text = foldedMessage(db, row, body);
       if (!terms.every((term) => text.includes(term))) continue;
-      const shown = visibleText(row.role, body());
+      // The student's own words are shown as typed; only a reply is drawn as Markdown.
+      const read = visibleText(row.role, body());
+      const shown = row.role === "assistant" ? withoutEmphasis(read) : read;
       const at = find(shown, terms);
       if (!at) continue;
       hits.push({ ...hit, snippet: snippetOf(shown, at) });

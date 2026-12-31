@@ -419,6 +419,13 @@ describe("link preview text", () => {
     );
   });
 
+  it("writes a formula as signs, not as its code", () => {
+    expect(linkExcerpt("L'insieme $A = \\{1, 2\\}$ e\n\n$$\n  x^{2}\n$$", 400)).toBe("L'insieme A = {1, 2} e x²");
+    expect(linkExcerpt("La media $\\bar{x} = \\frac{1}{n}\\sum x_i$ e l'area\n\n$$\nA = \\pi r^{2}\n$$", 400)).toBe(
+      "La media x\u0304 = 1/n ∑ xᵢ e l'area A = π r²",
+    );
+  });
+
   it("cuts a single long word where it has to", () => {
     expect(linkExcerpt("a".repeat(50), 10)).toBe(`${"a".repeat(9)}…`);
   });

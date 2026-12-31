@@ -224,6 +224,7 @@ const Reply = memo(function Reply({
         chapter: cite.locator.chapter,
         picture: cite.locator.picture,
         section: cite.label,
+        heading: cite.locator.heading,
         version: cite.version,
       })),
     [row.citations],
@@ -302,7 +303,7 @@ const Reply = memo(function Reply({
       onSuggest={onSuggest}
       onReact={(reaction) => onReact(row.id, reaction)}
     >
-      <MarkdownView checks={row.checks} figures={row.figures} knownPassage={knownPassage} toolBlock={toolBlock} blocks={blocks}>
+      <MarkdownView cut={row.stopped || Boolean(row.error)} checks={row.checks} figures={row.figures} knownPassage={knownPassage} toolBlock={toolBlock} blocks={blocks}>
         {row.body}
       </MarkdownView>
     </ChatMessage>

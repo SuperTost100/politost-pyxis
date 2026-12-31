@@ -137,7 +137,7 @@ export function useSourceView(
   const addHere = useRef<() => void>(undefined);
   const what = book.data
     ? [t("books.bookName"), t("books.chapters", { count: book.data.chapters.length }), t("books.free")].join(" · ")
-    : [listed ? t(`sources.fileKind.${listed.fileKind}`) : null, localizeSection(view?.passage?.sectionPath, t)].filter(Boolean).join(" · ");
+    : [listed ? t(`sources.fileKind.${listed.fileKind}`) : null, localizeSection(view?.passage?.sectionPath, t, view?.passage?.heading)].filter(Boolean).join(" · ");
   const title = view?.title ?? (read.isPending ? "" : t("sources.details"));
   const menuProps: MenuProps = { items: menu?.items ?? [], onClick: ({ key }) => menu?.onSelect(key, () => addHere.current?.()) };
   const itemMenu = useItemMenu({ menu: menuProps, disabled: !menu });
@@ -324,6 +324,9 @@ function SourceBody({
     const target = event.target as HTMLElement;
     // A formula takes the focus only when it scrolls sideways (`reachScrollingFormulas`), and then the arrows scroll it.
     if (target.closest("input, textarea, select, [contenteditable='true'], .px-item-menu, .katex-display")) return;
+    // So does a wide table. A table that fits takes the focus too, and there the arrows still turn the page.
+    const table = target.closest(".px-table-scroll");
+    if (table && table.scrollWidth > table.clientWidth) return;
     const step = pageKey(event.key);
     if (step === null) return;
     // Home and End scroll text; they turn pages only on the paging row.
@@ -415,7 +418,7 @@ function SourceBody({
         ) : (
           <Message reason={body.reason} source={source} problem={addProblem} onAdd={() => void addFile()} />
         )}
-        {showPassage && source.passage ? <CitedPassage text={source.passage.text} section={localizeSection(source.passage.sectionPath, t) ?? null} /> : null}
+        {showPassage && source.passage ? <CitedPassage text={source.passage.text} section={localizeSection(source.passage.sectionPath, t, source.passage.heading) ?? null} /> : null}
       </div>
       {plan.address ? (
         <div className="source-view-foot">

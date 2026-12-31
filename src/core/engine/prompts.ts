@@ -35,6 +35,7 @@ import librarySort from "../../../resources/prompts/library.sort.md?raw";
 import citationPartial from "../../../resources/prompts/partials/citation.md?raw";
 import figuresPartial from "../../../resources/prompts/partials/figures.md?raw";
 import type Database from "better-sqlite3";
+import { textLanguage } from "./text-language";
 
 /** Templates and partials are bundled as raw strings, so there is no runtime file path. */
 const PARTIAL_SOURCES = {
@@ -175,6 +176,23 @@ export function planLanguage(db: Database.Database, planId: string): string {
     .prepare("SELECT content_language FROM plans WHERE id = ?")
     .get(planId) as { content_language: string | null } | undefined;
   return contentLanguage(db, row?.content_language);
+}
+
+/**
+ * The language flashcards are written in: the exam's, or with no exam the material's own. It is told here and named in
+ * the prompt, because a model asked to follow the material follows the subject's name instead. `material` holds the
+ * texts to tell it from, the first that can deciding, and the profile's language is for material too short to tell.
+ */
+export function cardsLanguage(db: Database.Database, planId: string | undefined, material: string[]): string {
+  if (planId) return planLanguage(db, planId);
+  const profile = contentLanguage(db);
+  for (const text of material) {
+    const language = textLanguage(text, profile);
+    if (language === "other")
+      return "the language the course material in the input is written in, whatever language the rest of the input is in";
+    if (language) return language;
+  }
+  return profile;
 }
 
 export function loadTemplate(id: TemplateId): PromptTemplate {

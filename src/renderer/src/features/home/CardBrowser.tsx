@@ -16,6 +16,7 @@ import { ListToolbar, ToolbarSearch } from "../../components/ListToolbar";
 import { invoke } from "../../lib/ipc";
 import { usePlans } from "../../lib/queries";
 import { NewCardDialog } from "../flashcards/NewCardDialog";
+import { subjectCount } from "../flashcards/subjectCount";
 import { readPlacesAhead, whenPlacesRead } from "../flashcards/newCardPlaces";
 import { AnkiDialog } from "./AnkiDialog";
 import { CardEditor, CardTile, type CardActions, type Draft } from "./CardTile";
@@ -531,7 +532,7 @@ export function CardBrowser({
     );
 
   // One line under the title: how many flashcards and of how many subjects, or the exam's own when it is the filter.
-  const named = data?.groups.filter((group) => group.subjectId !== null).length ?? 0;
+  const named = subjectCount(data?.groups ?? []);
   const examTitle =
     planId && planId !== NO_EXAM && !query.trim() && !topicId && status === "all"
       ? (data?.plans.find((plan) => plan.id === planId)?.title ?? requested?.title)

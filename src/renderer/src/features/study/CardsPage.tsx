@@ -5,6 +5,8 @@ import { Download, MessageCircleQuestion, Undo2 } from "lucide-react";
 import "./CardsPage.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { normalizeMathDelimiters } from "@shared/math-delimiters";
+import { spokenText } from "@shared/spoken-math";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { CitationChip } from "../../components/CitationChip";
 import { useConfirm } from "../../components/Dialog";
@@ -34,6 +36,7 @@ import { focusInOpenSurface } from "../../lib/pageKeys";
 import { reviewSeconds } from "@shared/review-time";
 import { cardsLine } from "./barLines";
 import { Working } from "../../components/Working";
+import { localizeSection } from "../../lib/sourcePlaces";
 
 /** The last change the student can take back from the review: a rating, a suspend, or deleting a card Pyxis wrote. */
 type Undoable =
@@ -43,8 +46,8 @@ type Undoable =
 /** Keys for the card's menu, listed in the shortcuts dialog. Space, 1 to 4 and U work on the card itself. */
 const MENU_KEYS = { edit: "e", suspend: "s", delete: "d" } as const;
 
-/** A card's text without its Markdown emphasis, for a screen reader's label. */
-const plainText = (markdown: string) => markdown.replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+/** A card's text without its Markdown emphasis and with its formulas as a screen reader says them, for a label. */
+const plainText = (markdown: string) => spokenText(normalizeMathDelimiters(markdown).replace(/\*\*/g, ""));
 
 export function CardsPage() {
   const { t } = useTranslation();
@@ -571,7 +574,7 @@ export function CardsPage() {
         `${t("cards.front")}: ${front}`,
         `${t("cards.back")}: ${card.back}`,
         passage
-          ? `${t("cards.askSource", { section: passage.sectionPath ?? "" }).trim()}\n${passage.text}`
+          ? `${t("cards.askSource", { section: localizeSection(passage.sectionPath, t, passage.locator.heading) ?? "" }).trim()}\n${passage.text}`
           : "",
       ]
         .filter(Boolean)
@@ -1021,7 +1024,7 @@ export function CardsPage() {
                               })
                             }
                           >
-                            {card.sectionPath}
+                            {localizeSection(card.sectionPath, t, card.heading)}
                           </CitationChip>
                         ) : null}
                         <Button
@@ -1037,7 +1040,7 @@ export function CardsPage() {
                     </>
                   ) : (
                     <>
-                      {card.sectionPath ? <p className="px-card-kicker">{card.sectionPath}</p> : null}
+                      {card.sectionPath ? <p className="px-card-kicker">{localizeSection(card.sectionPath, t, card.heading)}</p> : null}
                       <div className="px-card-front">
                         <MarkdownView>{isCloze(card.front) ? clozeQuestion(card.front) : card.front}</MarkdownView>
                       </div>
