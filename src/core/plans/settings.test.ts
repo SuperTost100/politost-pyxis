@@ -106,6 +106,13 @@ describe("plan footprint of an exam with files", () => {
       INSERT INTO plan_sources(plan_id,source_id) VALUES('p','mine'),('p','only'),('p','copy'),('p','twice'),('p','quotes'),('q','again');
     `);
     expect(planFootprint(db, "p").files).toBe(1);
+    // A file read in a linked folder is in the Library too.
+    db.exec(`
+      INSERT INTO sources(id,kind,title,status,library,created_at,updated_at) VALUES('linked','pdf','Nella cartella','ready',1,1,1);
+      INSERT INTO linked_folders(id,path,mode,created_at) VALUES('f','/libri','root',1);
+      INSERT INTO linked_files(folder_id,rel_path,subfolder,source_id,size,mtime_ms,content_hash) VALUES('f','a.pdf','','linked',1,1,'bb');
+    `);
+    expect(planFootprint(db, "p").files).toBe(0);
     db.close();
   });
 });

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MenuProps } from "antd";
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { numberedBoxes } from "@shared/book-boxes";
@@ -12,16 +12,19 @@ import { bookErrorKey } from "../lib/bookErrors";
 import { invoke } from "../lib/ipc";
 import { useSources } from "../lib/queries";
 import { localizeSection } from "../lib/sourcePlaces";
+import { useAddSharedFile } from "../lib/useAddSharedFile";
 import { fitWideFormulas } from "../lib/wideFormulas";
 import { Button } from "./Button";
+import { HeldText } from "./HeldText";
 import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
 import { MenuButton, menuTakesEscape, useItemMenu } from "./ItemMenu";
 import { LoadError } from "./LoadError";
 import { Logo } from "./Logo";
 import { PdfPasswordDialog } from "./PdfPassword";
+import { ReaderNote } from "./ReaderNote";
 import { SelectionMenu } from "./SelectionMenu";
-import { clampPage, messageText, pageKey, planPanel, type PanelPlan, type PanelReason, type PanelSource } from "./sourcePanel";
+import { clampPage, messageText, pageKey, planPanel, readerNote, type PanelPlan, type PanelReason, type PanelSource } from "./sourcePanel";
 import type { PdfOutcome } from "./PdfSourcePage";
 import "./SourceViewer.css";
 import { outbound } from "../lib/queryClient";
@@ -156,7 +159,8 @@ export function useSourceView(
     )
   ) : (
     <SourceBody
-      key={`${props.openKey ?? 0}:${view.sourceId}:${view.passage?.id ?? ""}`}
+      // Not the passage core names: that changes when the file is read again, and the text being read has to stay.
+      key={`${props.openKey ?? 0}:${view.sourceId}:${location.passageId ?? ""}`}
       location={location}
       source={view}
       bookChapters={book.data?.chapters}
@@ -180,6 +184,7 @@ function bookPanel(id: string, title: string): PanelSource {
     mime: null,
     size: null,
     linked: false,
+    shared: null,
     missing: false,
     changed: false,
     older: false,
@@ -236,6 +241,27 @@ function SourceBody({
   const [scan, setScan] = useState(false);
   const [said, setSaid] = useState("");
   const [openFailed, setOpenFailed] = useState(false);
+  // The file changed under the open panel: its text gave way to its pages, or more of it was read.
+  const shape = `${plan.body.show}:${plan.unit}`;
+  const [drawn, setDrawn] = useState({ shape, count: plan.count });
+  if (drawn.shape !== shape || drawn.count !== plan.count) {
+    setDrawn({ shape, count: plan.count });
+    if (drawn.shape !== shape) setPage(plan.start);
+    setCount(plan.count);
+  }
+  const scroller = useRef<HTMLDivElement>(null);
+  const addShared = useAddSharedFile();
+  const [addProblem, setAddProblem] = useState<string | null>(null);
+  async function addFile() {
+    const result = await addShared(source.sourceId);
+    if (result.outcome === "cancelled") return;
+    setAddProblem(result.outcome === "wrong" ? "shared.review.mismatch" : result.outcome === "failed" ? result.messageKey : null);
+    // The control that asked for the file is gone with the need for it: the focus goes to what is being read.
+    if (result.outcome === "added")
+      requestAnimationFrame(() => {
+        if (!document.activeElement || document.activeElement === document.body) scroller.current?.focus({ preventScroll: true });
+      });
+  }
   const chapters = useQuery({
     queryKey: ["source-chapters", source.sourceId],
     enabled: plan.unit === "chapter" && !bookChapters,
@@ -283,6 +309,7 @@ function SourceBody({
   }
   const problem = pdfProblem === "locked" ? "locked" : pdfProblem === "missing" ? "missing" : null;
   const body = problem ? ({ show: "message", reason: problem } as const) : plan.body;
+  const note = readerNote(source, { ...plan, body });
   const showPassage =
     source.passage !== null &&
     (body.show === "message" ||
@@ -313,11 +340,12 @@ function SourceBody({
       <div className="visually-hidden" aria-live="polite">
         {said}
       </div>
-      <div className="source-view-page" tabIndex={0} aria-label={t("sources.viewer.pageArea")}>
+      <ReaderNote kind={note} passages={source.shared?.passages ?? 0} problem={addProblem} scroller={scroller} onAdd={() => void addFile()} />
+      <div ref={scroller} className="source-view-page" tabIndex={0} aria-label={t("sources.viewer.pageArea")}>
         {openFailed ? <p className="source-view-note is-problem" role="alert">{t("sources.viewer.openFileFailed")}</p> : null}
         {plan.changed && body.show !== "message" ? <p className="source-view-note">{t("sources.viewer.changed")}</p> : null}
         {gone ? <p className="source-view-note">{t("sources.viewer.pageGone", { page: plan.start, count: total })}</p> : null}
-        {plan.reading && body.show !== "message" ? (
+        {plan.reading && body.show !== "message" && !note ? (
           <p className="source-view-note">
             <Logo working decorative size={18} />
             {t("sources.viewer.stillReading")}
@@ -356,7 +384,7 @@ function SourceBody({
         ) : body.show === "text" ? (
           <TextView location={location} source={source} plan={plan} page={page} bookPackage={bookPackage} onClose={onClose} />
         ) : (
-          <Message reason={body.reason} source={source} />
+          <Message reason={body.reason} source={source} problem={addProblem} onAdd={() => void addFile()} />
         )}
         {showPassage && source.passage ? <CitedPassage text={source.passage.text} section={localizeSection(source.passage.sectionPath, t) ?? null} /> : null}
       </div>
@@ -437,15 +465,35 @@ function CitedPassage({ text, section }: { text: string; section: string | null 
 }
 
 /** Why the file can't be shown now, and the way out when there is one. */
-function Message({ reason, source = null }: { reason: PanelReason; source?: PanelSource | null }) {
+function Message({
+  reason,
+  source = null,
+  problem = null,
+  onAdd,
+}: {
+  reason: PanelReason;
+  source?: PanelSource | null;
+  /** Why the file just picked wasn't taken, as a message key. */
+  problem?: string | null;
+  /** Lets the student pick the file a shared exam came without. */
+  onAdd?: () => void;
+}) {
   const { t } = useTranslation();
   const [unlocking, setUnlocking] = useState(false);
   const text = messageText(reason, source);
   return (
     <div className="source-message" role="status">
-      {reason === "reading" ? <Logo working decorative size={44} /> : <Icon name={reason === "locked" ? "lock" : "circle-alert"} size={22} />}
+      {reason === "reading" ? <Logo working decorative size={44} /> : reason === "never-came" ? <Icon name="circle-dashed" size={36} strokeWidth={1.4} /> : <Icon name={reason === "locked" ? "lock" : "circle-alert"} size={22} />}
       <h3 className="source-message-title">{t(text.title)}</h3>
       <p className="source-message-body">{t(text.body)}</p>
+      {reason === "never-came" && onAdd ? (
+        <>
+          {problem ? <p className="source-message-body source-message-problem">{t(problem)}</p> : null}
+          <Button variant="secondary" onClick={onAdd}>
+            {t("sources.sharedFile.add")}
+          </Button>
+        </>
+      ) : null}
       {reason === "locked" && source?.errorJobId ? (
         <>
           <Button variant="secondary" size="sm" onClick={() => setUnlocking(true)}>
@@ -563,7 +611,12 @@ function TextView({
   const rows = useQuery({
     // A book's package is in the key, so a chapter cached from another version is never shown under this one's list.
     queryKey: ["source-panel-text", source.sourceId, plan.unit, page, passageId, location.chapter, location.paragraph, bookPackage],
-    queryFn: async () => {
+    // The file was read again and its passages have new ids: the same place keeps its text until the new one is here.
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === source.sourceId && query.queryKey[2] === plan.unit && query.queryKey[3] === page && query.queryKey[7] === bookPackage
+        ? previous
+        : undefined,
+    queryFn: async (): Promise<Array<{ id: string; text: string; boxes?: string[]; current: boolean; gap?: boolean }>> => {
       // A book not in the Library has no stored text: its chapter is read from the package core holds in memory, the one the
       // chapters were listed from (the preview names it), so a list and the text under it are of the same version.
       if (bookId)
@@ -581,7 +634,7 @@ function TextView({
         paragraph: location.paragraph,
         passageId,
       });
-      return all.map((row) => ({ id: row.id, text: row.text, boxes: row.boxes, current: row.current }));
+      return all.map((row) => ({ id: row.id, text: row.text, boxes: row.boxes, current: row.current, gap: row.gap }));
     },
   });
   // The book was updated while it was open and its old version can no longer be read: the chapters are listed again from the
@@ -598,31 +651,46 @@ function TextView({
     return source.mime === "text/plain" ? keepLines(read) : read;
   }, [rows.data, source.mime]);
   useEffect(() => (holder.current ? fitWideFormulas(holder.current) : undefined), [rows.data, markdownReady]);
+  // Once for each place: the same place read again keeps the scroll the student has (`HeldText`).
+  const landed = useRef<string | null>(null);
+  const place = `${plan.unit}:${page}`;
+  const settled = rows.data !== undefined && !rows.isPlaceholderData;
   useEffect(() => {
+    if (!settled || !markdownReady || landed.current === place) return;
+    landed.current = place;
     const cited = holder.current?.querySelector(".is-current");
     // Centred, a long citation would open past its first words.
     cited?.scrollIntoView({ block: cited.getBoundingClientRect().height > window.innerHeight * 0.6 ? "start" : "center" });
-  }, [rows.data, markdownReady]);
+  }, [settled, place, markdownReady]);
+  // Whether the rows on the page were read while the file was only what the exam cites.
+  const read = useRef({ rows: rows.data, excerpts: source.shared !== null });
+  if (read.current.rows !== rows.data) read.current = { rows: rows.data, excerpts: source.shared !== null };
   const own = plan.body.show === "text" ? plan.body.ownApp : null;
   const sheet = (
-    <div ref={holder} className={`source-paper source-viewer-chapter${plan.unit === "chapter" ? " is-book" : ""}`}>
-      {list.length === 0 && rows.isSuccess ? <p className="source-read-line">{t("sources.viewer.noReadText")}</p> : null}
-      {list.map((row, index) => (
-        <section
-          key={row.id}
-          className={row.current ? "source-viewer-paragraph is-current" : "source-viewer-paragraph"}
-          aria-label={row.current ? t("sources.viewer.cited") : spokenText(topicTitle(row.text, 70)) || undefined}
-        >
-          {markdown ? <markdown.MarkdownView>{plan.unit === "chapter" ? numberedBoxes(row.text, row.boxes) : texts[index]!}</markdown.MarkdownView> : null}
-        </section>
-      ))}
-    </div>
+    <HeldText box={holder} rows={rows.data} place={place} excerpts={read.current.excerpts}>
+      <div ref={holder} className={`source-paper source-viewer-chapter${plan.unit === "chapter" ? " is-book" : ""}`}>
+        {list.length === 0 && rows.isSuccess ? <p className="source-read-line">{t("sources.viewer.noReadText")}</p> : null}
+        {list.map((row, index) => (
+          <Fragment key={row.id}>
+            {/* The file goes on here with text that didn't come. */}
+            {row.gap ? (
+              <div className="source-gap" aria-hidden>
+                <Icon name="ellipsis" size={20} />
+              </div>
+            ) : null}
+            <section
+              className={row.current ? "source-viewer-paragraph is-current" : "source-viewer-paragraph"}
+              aria-label={row.current ? t("sources.viewer.cited") : spokenText(topicTitle(row.text, 70)) || undefined}
+            >
+              {markdown ? <markdown.MarkdownView>{plan.unit === "chapter" ? numberedBoxes(row.text, row.boxes) : texts[index]!}</markdown.MarkdownView> : null}
+            </section>
+          </Fragment>
+        ))}
+      </div>
+    </HeldText>
   );
-  // An exam shared without its files: there is only what the exam cites, or nothing.
-  const notShared = source.kind === "excerpt" && source.original === null;
   return (
     <>
-      {notShared ? <p className="source-view-note">{t("sources.viewer.notShared")}</p> : null}
       {own ? <p className="source-view-note">{t(own === "slides" ? "sources.viewer.ownAppSlides" : "sources.viewer.ownApp")}</p> : null}
       {list.some((row) => row.text.includes(UNREAD_FORMULA)) ? (
         <p className="source-view-note">{t("sources.viewer.unreadFormula", { mark: UNREAD_FORMULA })}</p>
@@ -630,7 +698,7 @@ function TextView({
       {rows.isError ? <LoadError onRetry={() => void rows.refetch()}>{t(changed ? "sources.books.changed" : "sources.viewerFailed")}</LoadError> : null}
       {rows.isPending || !markdownReady ? (
         <PagePlaceholder />
-      ) : (plan.reading || notShared) && rows.isSuccess && list.length === 0 ? null : bookId ? ( // The note above says why there is no text.
+      ) : plan.reading && rows.isSuccess && list.length === 0 ? null : bookId ? ( // The note above says why there is no text.
         // Asking about a selection needs stored passages, which a book not yet added does not have.
         sheet
       ) : (

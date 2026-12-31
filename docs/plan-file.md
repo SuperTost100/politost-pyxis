@@ -83,6 +83,14 @@ The shared-plan screen accepts a local file or an HTTP/HTTPS URL. The main proce
 
 Before writing a shared plan, the import review shows its content counts and missing originals. A lesson in parts counts as one lesson. Each missing original can use a matching library copy, a verified local file, retained excerpts or Skip. Skip removes the original from the source list and keeps its cited quotes readable. Generated quiz questions retain their own provider and model attribution, including quizzes completed with several engines after retries.
 
+## Files that didn't come
+
+A source whose original is not in the file keeps its place in the exam. Core works out how much of it is here each time it is asked (`sharedFiles` in `src/core/sources/shared.ts`) and stores no state for it. The source is `missing` when only the cited passages came, and `partial` while its file is here but its text is not read yet or could not be read. The exam's material, the source panel and its details show that instead of "Pronta".
+
+The import saves what the plan file says about a missing original (SHA-256, byte count, type) in the setting `shared-file:<source id>`. "Aggiungi il file…" (`sources.addShared`) takes only a file with that hash and then reads it as an import does. When no hash is known it takes a file of the same type. The passages the exam already cites keep their IDs. Sharing the exam again passes on what is known of the missing original, so the next student is asked for the right file.
+
+An original that came with the file belongs to the exam and is not listed in the Library. "Aggiungi alla Libreria" (`plans.toLibrary`) lists the same source there, with no copy. If the Library already has a file with the same hash, the exam goes over to that one: its passages become an earlier reading of the Library's file, so every citation still opens the text it was written from.
+
 ## Opening and importing
 
 A plan file reaches the import review in four ways: the shared-plan screen's file picker, a link, a double-click or Open With in the system, and a drop on the window. Installers register the `.pyxis` extension (`fileAssociations` in `electron-builder.yml`). Main receives the file as macOS `open-file` (also before the window exists), as an argument of the first launch on Windows and Linux, or as the arguments of a second launch (`second-instance`). Main keeps only a path whose name ends in `.pyxis` or `.pyxis.json`. When the renderer asks, main follows symbolic links, checks the target again for the name and for a regular file, refuses more than 320 MiB, reads it as UTF-8 and hands over the text. The renderer never names a path. A dropped file is read in the renderer under the same cap. If the student is in onboarding, on a locked page, or has a dialog or unsaved text open, the file waits until they are done.

@@ -37,6 +37,8 @@ import { proposeModules, proposeTree } from "./guided";
 import { withLibraryOriginals } from "./libraryOriginals";
 import { exportPlan, importableWithout, importPlan, PlanFileError } from "./file";
 import { readSharedFiles } from "../sources/jobs";
+import { addToLibrary, keepExamFiles, takeFromLibrary } from "../sources/shared";
+import { sourceError } from "../sources/errors";
 import { queueSyllabusChecks } from "../sources/syllabus";
 import { readProfile } from "../profile/profile";
 import { planMastery, planMasteryBreakdown, planSeries } from "./progress";
@@ -187,6 +189,22 @@ export function planHandlers(
     removeSource(input: { planId: string; sourceId: string }) {
       return recheck(input.planId, removePlanSource(db, input.planId, input.sourceId));
     },
+    /** Lists a file of the exam in the Library, or, when the Library has it already, makes the exam use that one. */
+    toLibrary(input: { planId: string; sourceId: string }) {
+      try {
+        return recheck(input.planId, addToLibrary(db, runner, input));
+      } catch (error) {
+        sourceError(error);
+      }
+    },
+    fromLibrary(input: { planId: string; sourceId: string }) {
+      try {
+        takeFromLibrary(db, input);
+        return { ok: true as const };
+      } catch (error) {
+        sourceError(error);
+      }
+    },
     item(input: { planId: string; itemId: string }) {
       return readPlanItem(db, input.planId, input.itemId);
     },
@@ -202,7 +220,8 @@ export function planHandlers(
     read(input: { planId: string }) {
       return readPlan(db, input.planId);
     },
-    delete(input: { planId: string }) {
+    /** `keepFiles`: the files only this exam has stay, in the Library. Without it they go with the exam. */
+    delete(input: { planId: string; keepFiles?: boolean }) {
       const job = planBuildState(db, input.planId);
       if (job) runner?.cancel(job.jobId);
       const rebuild = rebuildState(db, input.planId);
@@ -220,6 +239,7 @@ export function planHandlers(
         "DELETE FROM jobs WHERE (kind IN ('quiz-build', 'map-build', 'exercise-build') AND json_extract(params_json, '$.input.planId') = ?) OR (kind IN ('simulation-grade', 'simulation-build', 'cards-build', 'gap-drill', 'gap-insight', 'exercise-build', 'quiz-replace', 'lesson-part') AND json_extract(params_json, '$.planId') = ?) OR (kind IN ('quiz-grade', 'quiz-check') AND json_extract(params_json, '$.attemptId') IN (SELECT id FROM attempts WHERE plan_id = ?))",
       ).run(input.planId, input.planId, input.planId);
       const hashes = db.transaction(() => {
+        if (input.keepFiles) keepExamFiles(db, input.planId);
         // What a plan file import brought: hidden copies of the originals, and quotes of skipped ones with no source.
         // Read before the plan's rows go; whatever else still uses one keeps it.
         const cited = `SELECT passage_id FROM topic_passages WHERE topic_id IN (SELECT id FROM topics WHERE plan_id = @plan)

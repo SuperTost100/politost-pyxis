@@ -63,7 +63,7 @@
 .px-source-row-open:hover .px-source-row-title {
   color: var(--primary-text);
 }
-.px-source-row .ant-btn {
+.px-source-row :is(.ant-btn, .px-source-link) {
   position: relative;
   z-index: 1;
 }
@@ -83,4 +83,47 @@
 }
 .px-source-row-status.is-problem {
   color: var(--warning);
+}
+/* A line under the meta line that asks the student to do something, such as picking another file. */
+.px-source-row-warning {
+  color: var(--warning);
+}
+/* An action said in a sentence. */
+.px-source-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary-text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.px-source-link:hover {
+  text-decoration-thickness: 2px;
+}
+.px-source-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.px-source-row-said {
+  display: inline-block;
+}
+.px-source-row-said .px-source-link {
+  margin-left: 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .px-source-row-said {
+    animation: px-source-row-said var(--duration-small) var(--ease-out);
+  }
+}
+@keyframes px-source-row-said {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }

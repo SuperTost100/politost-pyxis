@@ -266,9 +266,11 @@ function useExamCards(plans: Plan[] | undefined): CardActions & {
       // An exam still being built can't be archived, as in its menu.
       const canArchive = !plan.archived && plan.status !== "building";
       void askDelete({ id: plan.id, title: plan.title, canArchive }, {
-        remove: async () => {
+        remove: async (keepFiles) => {
           focus = await change(plan, async () => {
-            await invoke("plans.delete", { planId: plan.id });
+            await invoke("plans.delete", { planId: plan.id, keepFiles });
+            // The files kept are now in the Library.
+            for (const key of ["sources", "subjects"]) void client.invalidateQueries({ queryKey: [key] });
             await client.invalidateQueries({ queryKey: ["plans"] });
           });
         },

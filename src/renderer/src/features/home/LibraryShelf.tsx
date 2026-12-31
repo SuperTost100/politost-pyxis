@@ -30,6 +30,7 @@ import { hideBookRow, useHiddenBookRows } from "../../lib/hiddenBooks";
 import { invoke } from "../../lib/ipc";
 import { kindWords } from "../../lib/kindWords";
 import { refreshSubjects } from "../../lib/refreshSubjects";
+import { shownStatus } from "../../lib/sharedFile";
 import { useSourceNames } from "../../lib/sourceNames";
 import { newCardPath } from "../flashcards/FlashcardsHome";
 import { jobErrorKey } from "../jobs/jobErrors";
@@ -718,8 +719,10 @@ function fileMenu(
 /** What a file's cover or row says about its state: reading, failed, missing, or a note such as a new book version. */
 function useFileState(source: LibrarySource, newVersion: string | undefined) {
   const { t } = useTranslation();
-  const problem = PROBLEM.has(source.status);
-  const working = !problem && source.status !== "ready";
+  // A shared exam's file can be in the Library before all of its text is read.
+  const state = shownStatus(source);
+  const problem = PROBLEM.has(state);
+  const working = !problem && state !== "ready";
   const notes = [
     source.linked?.missing ? t("sources.linked.missing", { folder: source.linked.folder }) : null,
     source.error ? t(jobErrorKey(source.error)) : null,
@@ -727,7 +730,7 @@ function useFileState(source: LibrarySource, newVersion: string | undefined) {
     newVersion !== undefined ? t("books.newVersionNamed", { version: newVersion }) : null,
   ].filter((note): note is string => Boolean(note));
   const status =
-    source.status === "ready" ? null : t(`sources.status.${source.status}`, { defaultValue: source.status });
+    state === "ready" ? null : t(`sources.status.${state}`, { defaultValue: state });
   const locked = Boolean(source.errorJobId && isPdfPasswordError(source.error));
   // The one mark a cover carries, most urgent first; the words under it say the same.
   const mark: Mark | null = working

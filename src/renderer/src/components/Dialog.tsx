@@ -70,7 +70,7 @@ function typedText(dialog: HTMLElement): string[] {
  * only when there is no Annulla (`cancel={false}`).
  *
  * It grows out of `origin` (or what had the focus as it opened) and shrinks back into it. As it opens the focus goes to
- * `initialFocus`, else its first field, else Annulla, never to a destructive button; Tab stays inside; as it closes the
+ * `initialFocus`, else its first field outside the description, else Annulla, never to a destructive button; Tab stays inside; as it closes the
  * focus goes back to `returnFocus`, `origin` or what had it before. Escape, Annulla, the X and a click outside all call
  * `onClose`; none of them does while `busy`, and a click outside does nothing while a text field holds typed text. A menu
  * or list opened inside it closes on Escape first. The body scrolls and the title and buttons stay in view.
@@ -217,7 +217,8 @@ export function Dialog({
     const candidates: Array<{ node: HTMLElement; role: FocusRole }> = [];
     const body = dialog.querySelector(".px-dialog-body");
     for (const field of body?.querySelectorAll<HTMLElement>(FIELDS) ?? [])
-      if (!field.closest(OPENED_INSIDE) && field.checkVisibility()) candidates.push({ node: field, role: "field" });
+      // A box in the text of a question is already answered: the focus on it would let a stray Space change what is lost.
+      if (!field.closest(`${OPENED_INSIDE}, .px-dialog-description`) && field.checkVisibility()) candidates.push({ node: field, role: "field" });
     for (const button of dialog.querySelectorAll<HTMLElement>("[data-dialog-role] button:not([disabled])"))
       candidates.push({ node: button, role: button.closest<HTMLElement>("[data-dialog-role]")!.dataset.dialogRole as FocusRole });
     const target = openingFocus(latest.current.initialFocus?.current ?? null, candidates) ?? dialog;

@@ -30,6 +30,7 @@ import { useGradeScale } from "../../lib/useGradeScale";
 import { decimalSeparator, formatHours, formatMinutes } from "../home/plannerFormat";
 import { CalendarButton } from "../share/CalendarButton";
 import { ExportButton } from "../share/ExportButton";
+import { shownStatus, sourceWords } from "../../lib/sharedFile";
 import { AttachSourcesDialog } from "./AttachSourcesDialog";
 import { setPlanArchived } from "./archivePlan";
 import { useAskDeleteExam } from "./deleteExam";
@@ -233,10 +234,12 @@ export function ExamSettingsPage() {
       navigate(`/plans/${planId}`);
     });
   }
-  function remove() {
+  function remove(keepFiles: boolean) {
     return action(async () => {
-      await invoke("plans.delete", { planId });
+      await invoke("plans.delete", { planId, keepFiles });
       release();
+      // The files kept are now in the Library.
+      for (const key of ["sources", "subjects"]) void client.invalidateQueries({ queryKey: [key] });
       await client.invalidateQueries({ queryKey: ["plans"] });
       navigate("/exams");
     });
@@ -420,25 +423,33 @@ export function ExamSettingsPage() {
           <Group id="sources" title={t("examSettings.sourcesHeading")} help={t("examSettings.sourcesHelp")}>
             {data.sources.length ? (
               <ul className="px-set-sources" aria-labelledby="set-sources">
-                {data.sources.map((source) => (
-                  <li key={source.id}>
-                    {source.kind === "smartbook" ? (
-                      <BookMarked size={18} strokeWidth={1.75} aria-hidden />
-                    ) : (
-                      <FileText size={18} strokeWidth={1.75} aria-hidden />
-                    )}
-                    <div>
-                      <p className="body">{source.title}</p>
-                      <p className="small ink-muted">
-                        {[
-                          t(`sources.kind.${source.kind}`, { defaultValue: source.kind }),
-                          ...names.beyondType(source.id),
-                          t("sources.sectionCount", { count: source.sections }),
-                        ].join(" · ")}
-                      </p>
-                    </div>
-                  </li>
-                ))}
+                {data.sources.map((source) => {
+                  const words = sourceWords(source, t);
+                  const status = shownStatus(source);
+                  return (
+                    <li key={source.id}>
+                      {source.kind === "smartbook" ? (
+                        <BookMarked size={18} strokeWidth={1.75} aria-hidden />
+                      ) : (
+                        <FileText size={18} strokeWidth={1.75} aria-hidden />
+                      )}
+                      <div>
+                        <p className="body">{source.title}</p>
+                        <p className="small ink-muted">
+                          {[
+                            words.kind,
+                            ...names.beyondType(source.id),
+                            words.text,
+                            // Only a shared exam's file has something to say here: the page doesn't show the others' state.
+                            source.shared ? t(`sources.status.${status}`, { defaultValue: status }) : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className="body ink-muted">{t("planOverview.noSources")}</p>
@@ -565,7 +576,7 @@ export function ExamSettingsPage() {
           />
           <AttachSourcesDialog
             planId={planId}
-            attached={data.sources.map((source) => source.id)}
+            attached={data.sources.flatMap((source) => [source.id, ...(source.twinId ? [source.twinId] : [])])}
             open={attachOpen}
             onClose={() => setAttachOpen(false)}
           />

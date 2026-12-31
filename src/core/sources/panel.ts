@@ -5,6 +5,7 @@ import type Database from "better-sqlite3";
 import { blobSize, readBlob } from "../blobs";
 import { latestDocument } from "./documents";
 import { linkedFile, readableLinkedPath } from "./linked-file";
+import { sharedFiles } from "./shared";
 import { readingOrder } from "./smartbook";
 
 /** The most one `sources.readOriginal` call returns. pdf.js asks for 64 KiB chunks; an image comes in a few calls. */
@@ -35,6 +36,8 @@ type Row = {
   kind: string;
   status: string;
   blob_sha: string | null;
+  /** The hash of the file the source has now, also of one read in a linked folder. */
+  file_sha: string | null;
   mime: string | null;
   origin_url: string | null;
   document_id: string | null;
@@ -82,10 +85,16 @@ function locate(db: Database.Database, input: { sourceId?: string; passageId?: s
   return same ? locateCited(db, { passageId: same }) : at;
 }
 
+/** The passage a citation names, in the latest reading of its file when that one has it (`locate`). */
+export function citedNow(db: Database.Database, passageId: string): string {
+  return locate(db, { passageId })?.passageId ?? passageId;
+}
+
 function locateCited(db: Database.Database, input: { sourceId?: string; passageId?: string }): Located | null {
   const row = db
     .prepare(
-      `SELECT s.id, s.title, s.kind, s.status, s.blob_sha, s.mime, s.origin_url, d.id AS document_id, d.tree_json,
+      `SELECT s.id, s.title, s.kind, s.status, s.blob_sha, s.mime, s.origin_url,
+         COALESCE(s.blob_sha, (SELECT content_hash FROM linked_files WHERE source_id = s.id)) AS file_sha, d.id AS document_id, d.tree_json,
          d.version, (SELECT MAX(version) FROM source_documents WHERE source_id = s.id) AS latest,
          NOT EXISTS (SELECT 1 FROM source_documents later WHERE later.source_id = s.id AND later.version > d.version
            AND json_extract(later.tree_json, '$.reread') IS NOT 1) AS same_file
@@ -99,7 +108,7 @@ function locateCited(db: Database.Database, input: { sourceId?: string; passageI
   const current = row.version == null || row.version === row.latest;
   // An older version keeps its own original and kind in its tree; the source's columns hold the current one's.
   // `sourceSha` is what an import records: the hash of the file, checked against its bytes when it came along.
-  const sameFile = current || row.same_file === 1 || (row.blob_sha !== null && (tree.blobSha ?? tree.sourceSha) === row.blob_sha);
+  const sameFile = current || row.same_file === 1 || (row.file_sha !== null && (tree.blobSha ?? tree.sourceSha) === row.file_sha);
   const sha = typeof tree.blobSha === "string" ? tree.blobSha : sameFile ? row.blob_sha : null;
   const kind = typeof tree.kind === "string" ? tree.kind : row.kind;
   return { row, passageId: input.passageId ?? null, kind, sha, current, sameFile };
@@ -182,6 +191,8 @@ export function panelSource(db: Database.Database, workspace: string, input: { s
     size,
     /** The file lives in a linked folder and is read in place; otherwise Pyxis keeps a copy of it. */
     linked: linked !== null,
+    /** The file came with a shared exam, and it or part of its text isn't here. */
+    shared: sharedFiles(db, row.id).get(row.id) ?? null,
     /** The original can't be read: a linked file moved, renamed or deleted, or a stored copy that is gone. */
     missing: linked?.missing === true || (!original && (Boolean(at.sha) || linked !== null)),
     /** The citation comes from an older version than the file now holds, so its page may have moved or gone. */

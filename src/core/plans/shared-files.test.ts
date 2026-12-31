@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { planFileSchema, type PlanFile } from "../../shared/plan-file";
@@ -6,8 +8,9 @@ import { openDatabase } from "../db/connection";
 import { createRunner } from "../jobs/runner";
 import { extractPlain, storeExtracted } from "../sources/documents";
 import { registerSourceJobs, type Extraction } from "../sources/jobs";
+import { addExpectedFile } from "../sources/shared";
 import { panelSource } from "../sources/panel";
-import { chapterPassages, parseSmartbook, smartbookChapters, sourcePassages } from "../sources/smartbook";
+import { chapterPassages, listSources, parseSmartbook, smartbookChapters, sourcePassages } from "../sources/smartbook";
 import { tempDir } from "../test-temp";
 import { exportPlan } from "./file";
 import { planHandlers } from "./handlers";
@@ -37,21 +40,21 @@ function computer(extract: () => Promise<Extraction> = () => Promise.resolve(rea
       bytes: new TextEncoder().encode(bytes),
       extracted,
     }).sourceId;
-  return { db, workspace, library, plans: planHandlers(db, workspace, runner) };
+  return { db, workspace, runner, library, plans: planHandlers(db, workspace, runner) };
 }
 
-/** An exam with one file, whose second passage a lesson and a topic cite, exported without its files. */
-function sharedWithoutFiles(cites = true): PlanFile {
+/** An exam with one file, whose second passage (or the ones named) a lesson and a topic cite, exported without its files. */
+function sharedWithoutFiles(cites: boolean | number[] = true, extracted?: Extraction["document"]): PlanFile {
   const { db, workspace, library } = computer();
-  const source = library("Dispensa");
-  const passage = sourcePassages(db, source)[1]!.id;
+  const source = library("Dispensa", extracted);
+  const passages = db.prepare("SELECT id FROM passages WHERE source_id = ? ORDER BY rowid").pluck().all(source) as string[];
   db.exec(`
     INSERT INTO plans (id,title,status,created_at,updated_at) VALUES ('plan','Fisica','ready',1,1);
     INSERT INTO topics (id,plan_id,title,position,created_at) VALUES ('topic','plan','Moti',0,1);
     INSERT INTO plan_sources (plan_id,source_id) VALUES ('plan','${source}');
     INSERT INTO items (id,plan_id,topic_id,kind,body_json,created_at) VALUES ('lesson','plan','topic','lesson','{"markdown":"Testo [S1]."}',1);
   `);
-  if (cites)
+  for (const passage of cites === true ? [passages[1]!] : cites ? cites.map((index) => passages[index]!) : [])
     db.exec(`
       INSERT INTO topic_passages (topic_id,passage_id) VALUES ('topic','${passage}');
       INSERT INTO item_passages (item_id,passage_id) VALUES ('lesson','${passage}');
@@ -247,5 +250,265 @@ describe("a shared exam's file that comes without its text", () => {
     const { planId } = mine.plans.import(exportPlan(sender.db, "plan", { embed: true, workspace: sender.workspace }));
     await expect.poll(() => jobs(mine), { timeout: 15_000 }).toEqual(["succeeded"]);
     expect(mine.db.prepare("SELECT status FROM sources WHERE id = ?").pluck().get(importedSource(mine, planId))).toBe("needs-ocr");
+  });
+});
+
+/** A file on the student's disk. */
+function onDisk(mine: Computer, text: string, name = "dispensa.txt") {
+  const path = join(mine.workspace, name);
+  writeFileSync(path, text);
+  return path;
+}
+const row = (mine: Computer, planId: string) => mine.plans.read({ planId })!.sources[0]!;
+const idle = (mine: Computer) =>
+  expect.poll(() => jobs(mine).filter((state) => state === "queued" || state === "running"), { timeout: 15_000 }).toEqual([]);
+/** An exam on this computer whose only file came with it, whole, and is not in the Library. */
+function withItsFile(mine: Computer) {
+  const sender = computer();
+  const source = sender.library("Dispensa");
+  const passage = sourcePassages(sender.db, source)[1]!.id;
+  sender.db.exec(`
+    INSERT INTO plans (id,title,status,created_at,updated_at) VALUES ('plan','Fisica','ready',1,1);
+    INSERT INTO topics (id,plan_id,title,position,created_at) VALUES ('topic','plan','Moti',0,1);
+    INSERT INTO plan_sources (plan_id,source_id) VALUES ('plan','${source}');
+    INSERT INTO items (id,plan_id,topic_id,kind,body_json,created_at) VALUES ('lesson','plan','topic','lesson','{"markdown":"Testo [S1]."}',1);
+    INSERT INTO topic_passages (topic_id,passage_id) VALUES ('topic','${passage}');
+    INSERT INTO item_passages (item_id,passage_id) VALUES ('lesson','${passage}');
+  `);
+  const { planId } = mine.plans.import(exportPlan(sender.db, "plan", { embed: true, workspace: sender.workspace }));
+  const own = importedSource(mine, planId);
+  // Questions name the source they were written from in their body.
+  mine.db
+    .prepare("INSERT INTO items (id,plan_id,kind,body_json,created_at) VALUES (?,?,'quiz',?,1)")
+    .run(`quiz-${planId}`, planId, JSON.stringify({ questions: [{ id: "q1", sourceId: own }] }));
+  return { planId, source: own };
+}
+const inSubject = (mine: Computer, planId: string, name: string) => {
+  mine.db.prepare("INSERT INTO subjects (id,name,created_at) VALUES (?,?,1)").run(name, name);
+  mine.db.prepare("UPDATE plans SET subject_id = ? WHERE id = ?").run(name, planId);
+};
+
+describe("a shared exam's file that did not come", () => {
+  it("says so, with how many of its passages are here, while its text stays in use", () => {
+    const mine = computer();
+    const { planId } = mine.plans.import(sharedWithoutFiles());
+    expect(row(mine, planId)).toMatchObject({
+      status: "ready",
+      sections: 1,
+      shared: { state: "missing", passages: 1, reading: null },
+      library: false,
+      onlyHere: false,
+      twinId: null,
+    });
+    const uncited = mine.plans.import(sharedWithoutFiles(false)).planId;
+    expect(row(mine, uncited)).toMatchObject({ sections: 0, shared: { state: "missing", passages: 0 } });
+    expect(panelSource(mine.db, mine.workspace, { sourceId: importedSource(mine, planId) })!.shared).toMatchObject({ state: "missing" });
+    expect(mine.plans.footprint({ planId }).files).toBe(0);
+  });
+
+  it("says where the file goes on between two cited passages, and joins the ones that touch", () => {
+    const paragraph = (n: number, times = 24) => `Paragrafo ${n}. ${"Il lavoro della forza lungo lo spostamento si calcola così. ".repeat(times)}`.trim();
+    const shown = (text: Extraction["document"], cites: number[]) => {
+      const mine = computer();
+      const { planId } = mine.plans.import(sharedWithoutFiles(cites, text));
+      const sourceId = importedSource(mine, planId);
+      return sourcePassages(mine.db, sourceId, undefined, true).map((row) => [row.text.slice(0, 12), Boolean(row.gap)]);
+    };
+    const pages = { ...extractPlain("x", false), pages: [1, 2, 3, 4].map((n) => ({ text: paragraph(n, 5), locator: { page: n }, section: "text" })) };
+    expect(shown(pages, [0, 1, 3])).toEqual([["Paragrafo 1.", false], ["Paragrafo 2.", false], ["Paragrafo 4.", true]]);
+    // One place for the whole text, as in a Word file: only how far apart the passages were read tells.
+    const whole = { ...extractPlain("x", false), pages: [{ text: [1, 2, 3, 4].map((n) => paragraph(n)).join("\n\n"), locator: {}, section: "text" }] };
+    const all = shown(whole, [0, 1, 2, 3]);
+    expect(all).toEqual([["Paragrafo 1.", false]]);
+    expect(shown(whole, [0, 3]).map(([, gap]) => gap)).toEqual([false, true]);
+  });
+
+  it("takes only the file the exam was made from, and reads it as an import does", async () => {
+    const mine = computer();
+    const { planId } = mine.plans.import(sharedWithoutFiles());
+    const sourceId = importedSource(mine, planId);
+    const add = (path: string) => addExpectedFile(mine.db, mine.workspace, mine.runner, { sourceId, path });
+    expect(await add(onDisk(mine, "Un altro testo."))).toEqual({ added: false });
+    // As long as the right one, so only its content tells them apart.
+    expect(await add(onDisk(mine, TEXT.replace("lavoro", "calore")))).toEqual({ added: false });
+    expect(row(mine, planId).shared!.state).toBe("missing");
+    expect(await add(onDisk(mine, TEXT, "un altro nome.txt"))).toEqual({ added: true });
+    expect(row(mine, planId)).toMatchObject({ kind: "text", shared: { state: "partial", passages: 1 }, onlyHere: true });
+    await idle(mine);
+    expect(row(mine, planId)).toMatchObject({ status: "ready", sections: 1, shared: null, onlyHere: true });
+    expect(texts(mine, sourceId)).toEqual(PASSAGES);
+    expect(cited(mine)).toMatchObject([{ text: PASSAGES[1], stale: 0 }]);
+    expect(mine.db.prepare("SELECT COUNT(*) FROM settings WHERE key LIKE 'shared-file:%'").pluck().get()).toBe(0);
+    await expect(add(onDisk(mine, TEXT))).rejects.toThrow("source-missing");
+  });
+
+  it("knows the file of an exam imported before Pyxis kept what it expects", async () => {
+    const mine = computer();
+    const { planId } = mine.plans.import(sharedWithoutFiles());
+    mine.db.exec("DELETE FROM settings WHERE key LIKE 'shared-file:%'");
+    const add = (path: string) => addExpectedFile(mine.db, mine.workspace, mine.runner, { sourceId: importedSource(mine, planId), path });
+    expect(await add(onDisk(mine, "Un altro testo."))).toEqual({ added: false });
+    expect(await add(onDisk(mine, TEXT))).toEqual({ added: true });
+    await idle(mine);
+  });
+
+  it("shows the reading that failed instead of a file that is ready", async () => {
+    const mine = computer(() => Promise.reject(new Error("extraction-failed")));
+    const { planId } = mine.plans.import(located(sharedWithoutFiles()));
+    await expect.poll(() => jobs(mine), { timeout: 15_000 }).toEqual(["failed"]);
+    expect(row(mine, planId)).toMatchObject({ status: "ready", shared: { state: "partial", reading: "failed" } });
+  });
+
+  it("is waiting, then being read, whether the exam cites it or not", async () => {
+    for (const cites of [true, false]) {
+      const mine = computer(() => new Promise(() => {}));
+      const { planId } = mine.plans.import(located(sharedWithoutFiles(cites)));
+      expect(row(mine, planId).shared).toEqual({ state: "partial", passages: cites ? 1 : 0, reading: "queued" });
+      await expect.poll(() => row(mine, planId).shared!.reading, { timeout: 15_000 }).toBe("extracting");
+    }
+  });
+
+  it("is passed on so that the next student can add it", async () => {
+    const mine = computer();
+    const { planId } = mine.plans.import(sharedWithoutFiles(false));
+    const again = planFileSchema.parse(JSON.parse(JSON.stringify(exportPlan(mine.db, planId, { embed: true, workspace: mine.workspace }))));
+    const original = sharedWithoutFiles(false).sources![0]!;
+    expect(again.sources![0]).toMatchObject({ kind: "text", sha: original.sha, bytes: original.bytes, mime: "text/plain" });
+    const next = computer();
+    const copy = next.plans.import(located(again)).planId;
+    await idle(next);
+    expect(texts(next, importedSource(next, copy))).toEqual(PASSAGES);
+  });
+
+  it("can't go into the Library", () => {
+    const mine = computer();
+    const { planId } = mine.plans.import(sharedWithoutFiles());
+    expect(() => mine.plans.toLibrary({ planId, sourceId: importedSource(mine, planId) })).toThrow();
+    expect(listSources(mine.db)).toEqual([]);
+  });
+
+  it("takes what it expected with it when the exam is deleted", () => {
+    const mine = computer();
+    const { planId } = mine.plans.import(sharedWithoutFiles());
+    mine.plans.delete({ planId, keepFiles: true });
+    expect(mine.db.prepare("SELECT (SELECT COUNT(*) FROM sources) + (SELECT COUNT(*) FROM settings WHERE key LIKE 'shared-file:%')").pluck().get()).toBe(0);
+  });
+});
+
+describe("a file only a shared exam has", () => {
+  it("is listed in the Library as the same source, under the exam's subject, and can be taken back", () => {
+    const mine = computer();
+    const { planId, source } = withItsFile(mine);
+    inSubject(mine, planId, "Fisica");
+    const before = { cited: cited(mine), texts: texts(mine, source) };
+    expect(row(mine, planId)).toMatchObject({ library: false, onlyHere: true, twinId: null, shared: null });
+    expect(mine.plans.toLibrary({ planId, sourceId: source })).toEqual({ sourceId: source, already: false, subject: "Fisica" });
+    expect(listSources(mine.db)).toMatchObject([{ id: source, subject: "Fisica", planCount: 1, shared: null }]);
+    expect(row(mine, planId)).toMatchObject({ id: source, library: true, onlyHere: false });
+    expect(mine.plans.footprint({ planId }).files).toBe(0);
+    expect({ cited: cited(mine), texts: texts(mine, source) }).toEqual(before);
+    mine.plans.fromLibrary({ planId, sourceId: source });
+    expect(listSources(mine.db)).toEqual([]);
+    expect(row(mine, planId)).toMatchObject({ library: false, onlyHere: true });
+  });
+
+  it("uses the Library's copy when there is one, with every citation as it was", () => {
+    const mine = computer();
+    const copy = mine.library("La mia dispensa");
+    const { planId, source } = withItsFile(mine);
+    expect(row(mine, planId)).toMatchObject({ library: false, onlyHere: false, twinId: copy });
+    const before = cited(mine);
+    mine.db.prepare("INSERT INTO chats (id,title,scope_json,created_at,updated_at) VALUES ('chat','Domande',?,1,1)").run(
+      JSON.stringify({ planId, sourceIds: [source] }),
+    );
+    expect(mine.plans.toLibrary({ planId, sourceId: source })).toEqual({ sourceId: copy, already: true, subject: null });
+    expect(listSources(mine.db)).toMatchObject([{ id: copy, title: "La mia dispensa", planCount: 1 }]);
+    expect(row(mine, planId)).toMatchObject({ id: copy, library: true, twinId: null });
+    expect(cited(mine)).toEqual(before);
+    expect(texts(mine, copy)).toEqual(PASSAGES);
+    // The citation opens in the Library's text, at the same passage.
+    expect(panelSource(mine.db, mine.workspace, { passageId: before[0]!.id })).toMatchObject({ sourceId: copy, changed: false, older: false, original: "stored" });
+    // Nothing names the exam's own copy any more.
+    expect(mine.db.prepare("SELECT COUNT(*) FROM sources WHERE id = ?").pluck().get(source)).toBe(0);
+    expect(mine.db.prepare("SELECT COUNT(*) FROM items WHERE instr(body_json, ?)").pluck().get(source)).toBe(0);
+    expect(JSON.parse(mine.db.prepare("SELECT scope_json FROM chats").pluck().get() as string)).toEqual({ planId, sourceIds: [copy] });
+    // And the exam can still be passed on and deleted, leaving the Library's file.
+    mine.db.exec("DELETE FROM items WHERE kind = 'quiz'");
+    const next = computer();
+    expect(() => next.plans.import(exportPlan(mine.db, planId, { embed: true, workspace: mine.workspace }))).not.toThrow();
+    mine.db.exec("DELETE FROM chats");
+    mine.plans.delete({ planId });
+    expect(listSources(mine.db)).toMatchObject([{ id: copy, planCount: 0 }]);
+  });
+
+  it("is not merged while the Library is still reading its copy", () => {
+    const mine = computer(() => new Promise(() => {}));
+    const { planId, source } = withItsFile(mine);
+    const copy = mine.library("La mia dispensa");
+    mine.db.prepare("INSERT INTO jobs (id,kind,state,params_json,created_at,updated_at) VALUES ('j','source-import','running',?,1,1)").run(
+      JSON.stringify({ sourceId: copy }),
+    );
+    expect(() => mine.plans.toLibrary({ planId, sourceId: source })).toThrow();
+    expect(row(mine, planId)).toMatchObject({ id: source, twinId: copy });
+    expect(texts(mine, copy)).toEqual(PASSAGES);
+  });
+
+  it("gives up its own reading when the Library already has the file read", async () => {
+    const mine = computer(((_input: unknown, signal: AbortSignal) =>
+      new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)))) as never);
+    const copy = mine.library("La mia dispensa");
+    const { planId } = mine.plans.import(located(sharedWithoutFiles()));
+    await expect.poll(() => jobs(mine), { timeout: 15_000 }).toEqual(["running"]);
+    expect(mine.plans.toLibrary({ planId, sourceId: importedSource(mine, planId) })).toMatchObject({ sourceId: copy, already: true });
+    await expect.poll(() => jobs(mine), { timeout: 15_000 }).toEqual(["cancelled"]);
+    expect(row(mine, planId)).toMatchObject({ id: copy, shared: null });
+  });
+
+  it("is in two exams at once: neither says it has it alone, and the second then uses the first one's", () => {
+    const mine = computer();
+    const one = withItsFile(mine);
+    const two = withItsFile(mine);
+    expect([row(mine, one.planId).onlyHere, row(mine, two.planId).onlyHere]).toEqual([false, false]);
+    mine.plans.toLibrary({ planId: one.planId, sourceId: one.source });
+    expect(row(mine, two.planId)).toMatchObject({ library: false, twinId: one.source });
+    expect(mine.plans.toLibrary({ planId: two.planId, sourceId: two.source })).toMatchObject({ sourceId: one.source, already: true });
+    expect(listSources(mine.db)).toMatchObject([{ id: one.source, planCount: 2 }]);
+  });
+
+  it("stays in the Library when the exam is deleted and the student keeps it, and goes with it otherwise", () => {
+    const mine = computer();
+    const kept = withItsFile(mine);
+    inSubject(mine, kept.planId, "Fisica");
+    mine.plans.delete({ planId: kept.planId, keepFiles: true });
+    expect(listSources(mine.db)).toMatchObject([{ id: kept.source, subject: "Fisica", planCount: 0 }]);
+    expect(texts(mine, kept.source)).toEqual(PASSAGES);
+    expect(panelSource(mine.db, mine.workspace, { sourceId: kept.source })).toMatchObject({ original: "stored" });
+
+    const other = computer();
+    const lost = withItsFile(other);
+    other.plans.delete({ planId: lost.planId });
+    expect(other.db.prepare("SELECT COUNT(*) FROM sources").pluck().get()).toBe(0);
+  });
+
+  it("keeps one of a book's exercises as the Library's own", () => {
+    const mine = computer();
+    const { planId, source } = withItsFile(mine);
+    const copy = mine.library("La mia dispensa");
+    mine.db.exec(`
+      INSERT INTO smartbooks (id,source_id,meta_json,created_at) VALUES ('bs','${source}','{}',1),('bc','${copy}','{}',1);
+      INSERT INTO exercises (id,smartbook_id,prompt,locator_json,created_at) VALUES
+        ('mine-1','bs','Uno','{"chapter":1,"exercise":"1.1","kind":"exercise"}',1),
+        ('mine-9','bs','Nove','{"chapter":1,"exercise":"1.9","kind":"exercise"}',1),
+        ('theirs-1','bc','Uno','{"chapter":1,"exercise":"1.1","kind":"exercise"}',1);
+      INSERT INTO flags (id,target_kind,target_id,created_at) VALUES ('flag','exercise','mine-1',1);
+      UPDATE items SET body_json = json_object('markdown', ':::exercise{id="mine-1"}') WHERE kind = 'lesson';
+    `);
+    mine.plans.toLibrary({ planId, sourceId: source });
+    expect(mine.db.prepare("SELECT id, smartbook_id AS book, json_extract(locator_json,'$.planId') AS plan FROM exercises ORDER BY id").all()).toEqual([
+      { id: "mine-9", book: null, plan: planId },
+      { id: "theirs-1", book: "bc", plan: null },
+    ]);
+    expect(mine.db.prepare("SELECT target_id FROM flags").pluck().get()).toBe("theirs-1");
+    expect(mine.db.prepare("SELECT body_json FROM items WHERE kind = 'lesson'").pluck().get()).toContain("theirs-1");
   });
 });

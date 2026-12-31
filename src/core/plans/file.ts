@@ -22,6 +22,7 @@ import {
 import { MAX_SOURCE_BYTES } from "../../shared/source-types";
 import { hasBlob, putBlob, readBlob, removeBlob } from "../blobs";
 import { sha256 } from "../sources/quality";
+import { expectedFile, rememberExpectedFile } from "../sources/shared";
 import { latestReview } from "../study/cards";
 import { BOOK_VERSION, cacheKey } from "../study/lesson";
 import { keyWording, liveOutline, passageKey } from "../study/parts";
@@ -295,14 +296,18 @@ export function exportPlan(
         blob_sha: string | null;
         mime: string | null;
       }>
-    ).map((source) => ({
-      id: source.id,
-      kind: source.kind,
-      title: source.title,
-      sha: source.blob_sha,
-      bytes: storedFile(options?.workspace ?? "", source.blob_sha)?.bytes ?? 0,
-      mime: source.mime,
-    })),
+    ).map((source) => {
+      // A file that never came here is passed on as the exam brought it, so the next student can add it.
+      const expected = source.kind === "excerpt" ? expectedFile(db, source.id) : null;
+      return {
+        id: source.id,
+        kind: expected?.kind ?? source.kind,
+        title: source.title,
+        sha: source.blob_sha ?? expected?.sha ?? null,
+        bytes: storedFile(options?.workspace ?? "", source.blob_sha)?.bytes ?? expected?.bytes ?? 0,
+        mime: source.mime ?? expected?.mime ?? null,
+      };
+    }),
     ...(options?.progress
       ? {
           progress: (
@@ -1799,6 +1804,9 @@ function importPortablePlan(
         planId,
         sourceIds[i],
       );
+      // The student can add the file later, and passing the exam on tells the next one which file it is.
+      if (!bytes)
+        rememberExpectedFile(db, sourceIds[i]!, { sha: s.sha, kind: s.kind ?? null, bytes: s.bytes, mime: s.mime ?? null });
       const hasExercise = exerciseSources.has(sourceIds[i]!);
       if (hasExercise || s.kind === "smartbook")
         db.prepare(
