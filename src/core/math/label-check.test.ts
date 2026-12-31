@@ -193,6 +193,37 @@ ax.text(2, 0, '3 m', ha='center', va='center', bbox=dict(fc='w', ec='none'))
     expect(draw(plot(code)).images).toHaveLength(1);
   }, 60000);
 
+  it("keeps a clipped label inside the part of the picture it shows in", () => {
+    const code = `
+fig, ax = plt.subplots(); ax.axis('off'); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
+for y, name in ((0.995, 'pressione'), (0.97, 'temperatura')):
+    ax.text(0.5, y, name, ha='center', va='top', clip_on=True)
+`;
+    expect(draw(plot(code)).images).toHaveLength(2);
+    expect(measure().close).toBe(0);
+    expect(
+      python.runPython(
+        "bool(all(t.get_window_extent(fig.canvas.get_renderer()).y1 <= fig.axes[0].bbox.y1 for t in fig.axes[0].texts))",
+      ),
+    ).toBe(true);
+    // One the axes already cut comes back inside them.
+    const cut = `
+fig, ax = plt.subplots(); ax.axis('off'); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
+ax.text(0.5, 0.98, 'pressione', ha='center', va='bottom', clip_on=True)
+`;
+    expect(draw(plot(cut)).images).toHaveLength(2);
+  }, 60000);
+
+  it("leaves a label where it is when it could be read nowhere else", () => {
+    const code = `
+fig, ax = plt.subplots(facecolor='k'); ax.axis('off'); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
+ax.add_patch(plt.Rectangle((0.42, 0.47), 0.16, 0.06, fc='w', ec='none'))
+ax.text(0.5, 0.505, 'massa', ha='center', va='center', color='k'); ax.text(0.5, 0.495, 'forza', ha='center', va='center', color='k')
+`;
+    expect(draw(plot(code)).images).toHaveLength(1);
+    expect(draw(plot(code.replace("facecolor='k'", ""))).images).toHaveLength(2);
+  }, 60000);
+
   it("separates the labels of many layouts, turned, crowded and at the edge, and never makes one worse", () => {
     let fixed = 0;
     for (let seed = 0; seed < 10; seed++) {

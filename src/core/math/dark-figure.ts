@@ -92,6 +92,11 @@ export function darkPixel(r: number, g: number, b: number): [number, number, num
 const SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 /** The most pixels a picture may have to be turned: the sandbox draws far less. */
 const PIXELS_MAX = 8_000_000;
+/**
+ * The most colours it may have. Each takes a few microseconds, on core's own thread, and a drawing has some thousands: only
+ * a photo or a picture made to be slow has more, and it stays as it is.
+ */
+const COLOURS_MAX = 50_000;
 
 function chunk(type: string, data: Buffer): Buffer {
   const head = Buffer.alloc(4);
@@ -190,6 +195,7 @@ export function darkFigure(image: string, max = FIGURE_IMAGE_MAX): string | null
       const key = (pixels[i]! << 16) | (pixels[i + 1]! << 8) | pixels[i + 2]!;
       let turned = seen.get(key);
       if (turned === undefined) {
+        if (seen.size === COLOURS_MAX) return null;
         const [r, g, b] = darkPixel(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!);
         turned = (r << 16) | (g << 8) | b;
         seen.set(key, turned);

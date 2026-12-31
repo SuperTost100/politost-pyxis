@@ -144,6 +144,12 @@ describe("darkFigure", () => {
     expect(darkFigure(png(8, 8, 4, plot).slice(0, 80))).toBeNull();
   });
 
+  it("is null for a picture with more colours than a drawing has, which would hold core up", () => {
+    const colours = (count: number) => png(300, 300, 3, (x, y) => [((y * 300 + x) % count) >> 8, ((y * 300 + x) % count) & 255, 0]);
+    expect(darkFigure(colours(20_000))).not.toBeNull();
+    expect(darkFigure(colours(60_000))).toBeNull();
+  });
+
   it("is null when the result would not fit a stored figure", () => {
     const picture = png(40, 40, 4, plot);
     expect(darkFigure(picture)).not.toBeNull();

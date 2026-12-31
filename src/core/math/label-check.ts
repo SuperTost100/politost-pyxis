@@ -306,8 +306,18 @@ class Check:
             label.ways["words"] = any(self.beside(label, o, 0.5, 0.1)[0] for o in self.near(label)) or any(self.gap(label.reach, f) < -1.5 for f in self.fixed)
         return label.ways["words"]
 
+    def room(self, label):
+        """The picture, or the part of it that a clipped label shows in."""
+        text = label.text
+        if not text.get_clip_on():
+            return self.frame
+        box = text.get_clip_box()
+        path, move = text.get_transformed_clip_path_and_affine()
+        parts = ([box] if box is not None else []) + ([path.get_extents(move)] if path is not None else [])
+        return np.min([self.frame, *((b.x1, b.y1, -b.x0, -b.y0) for b in parts)], axis=0)
+
     def cut(self, label):
-        over = label.reach[[0, K // 4, K // 2, 3 * K // 4]] - self.frame
+        over = label.reach[[0, K // 4, K // 2, 3 * K // 4]] - self.room(label)
         return bool((over > 0.5).any() and (over < label.size[[0, 1, 0, 1]]).all())
 
     def place(self, label, scale, lines):
@@ -324,7 +334,7 @@ class Check:
                     free &= ~self.beside(label, other, scale, scale / 2)
             places = np.flatnonzero(free)
             # Of the nearest places, the first where the letters are as easy to read as they were.
-            label.ways[key] = next((int(i) for i in places[:60] if self.readable(label, STEPS[i])), int(places[0])) if len(places) else None
+            label.ways[key] = next((int(i) for i in places[:60] if self.readable(label, STEPS[i])), None)
         return label.ways[key]
 
     def readable(self, label, step):
@@ -342,10 +352,10 @@ class Check:
                 yield other
 
     def clear_places(self, label, scale, lines):
-        """Which places keep the label inside the picture and clear of all that never moves."""
+        """Which places keep the label where it shows and clear of all that never moves."""
         label.at = label.reach + REACH
         sides = label.at[:, [0, K // 4, K // 2, 3 * K // 4]]
-        free = (sides <= self.frame - EDGE).all(axis=1)
+        free = (sides <= self.room(label) - EDGE).all(axis=1)
         air = 0.5 * scale * label.letter
         for words in self.fixed:
             free &= (-words[BACK] - label.at - SIZE @ (2 * air, air)).max(axis=1) >= 0
