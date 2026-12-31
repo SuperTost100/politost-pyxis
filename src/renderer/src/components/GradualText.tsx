@@ -25,16 +25,19 @@ const PER_PIXEL = 2.5;
 export function GradualText({ rows, book }: { rows: readonly TextRow[]; book: boolean }) {
   const sheet = useRef<HTMLDivElement>(null);
   const reads = useRef(new Map<string, ReadMarkdown>());
+  // Two rows can hold the same words under boxes with other numbers.
+  const keyOf = (row: number) => JSON.stringify([rows[row]!.boxes, rows[row]!.text]);
   const read = (row: number) => {
     const { text, boxes } = rows[row]!;
-    const known = reads.current.get(text);
+    const key = keyOf(row);
+    const known = reads.current.get(key);
     if (known) return known;
     const made = readMarkdown(book ? numberedBoxes(text, boxes) : text);
-    reads.current.set(text, made);
+    reads.current.set(key, made);
     return made;
   };
   const lengths = (row: number) => read(row).pieces.map((piece) => piece.length);
-  const isRead = (row: number) => reads.current.has(rows[row]!.text);
+  const isRead = (row: number) => reads.current.has(keyOf(row));
   const lengthsIfRead = (row: number) => (isRead(row) ? lengths(row) : null);
 
   const [drawn, setDrawn] = useState<Stretch>(() => {

@@ -29,6 +29,10 @@ const BLOCKS: Record<string, string> = {
   "a heading, a rule and a table": `## Titolo\n\n---\n\n| a | b |\n| - | - |\n| 1 | 2 |`,
   "indented code after a list": `- punto\n\n      codice\n\n    ${long(4)}`,
   "a link defined further on": `Vedi [la legge][1].\n\n${long(4)}\n\n[1]: https://example.com`,
+  "a link defined in a quote": `Vedi [r].\n\n${long(4)}\n\n> [r]: https://example.com`,
+  "a code block that opens on its list marker's line": `- ~~~\n  codice\n  ~~~\n\n${long(4)}\n\n~~~\ndentro\n\n# non un titolo\n~~~`,
+  "a paragraph with a line of one non-breaking space": `*${long(4).trim()}\n\u00a0\nancora corsivo*`,
+  "blocks with no blank line between them": `${long(4)}\n## Titolo\n${long(5)}\n- punto\n\n\n    ${long(6)}`,
   "a footnote": `Vedi qui.[^a]\n\n${long(4)}\n\n[^a]: La nota.`,
 };
 
