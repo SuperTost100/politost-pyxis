@@ -236,20 +236,28 @@ test("adding the file from the reader brings its whole text around the paragraph
     const top = () => marked.evaluate((node) => node.getBoundingClientRect().top);
     const before = await top();
     await pick(app, at("disp"));
-    // Where the cited paragraph is each time the window has painted, and how much of the text is drawn when it arrives.
+    // Where the cited paragraph is in each frame as it is painted, and how much of the text is drawn when it arrives. An
+    // intersection entry is made at the end of a frame, after the scroll is set, so it never sees a place that isn't shown.
     await marked.evaluate((node) => {
       const seen = { moved: 0, frames: 0, arrived: 0, stop: false };
       (window as unknown as { seen: typeof seen }).seen = seen;
       const start = node.getBoundingClientRect().top;
-      const cited = document.querySelector(".source-view-page")!;
-      const painted = () => {
-        const now = cited.querySelector(".is-current");
-        seen.moved = Math.max(seen.moved, now ? Math.abs(now.getBoundingClientRect().top - start) : Infinity);
-        seen.frames += 1;
-        if (!seen.arrived && !cited.querySelector(".source-gap")) seen.arrived = cited.querySelector(".source-viewer-chapter")!.textContent!.length;
-        if (!seen.stop) requestAnimationFrame(() => setTimeout(painted));
-      };
-      requestAnimationFrame(() => setTimeout(painted));
+      const scroller = document.querySelector(".source-view-page")!;
+      const next = () =>
+        requestAnimationFrame(() => {
+          const observer = new IntersectionObserver((entries) => {
+            observer.disconnect();
+            const at = entries[0]!;
+            if (at.boundingClientRect.height > 0) {
+              seen.moved = Math.max(seen.moved, Math.abs(at.boundingClientRect.top - start));
+              seen.frames += 1;
+            }
+            if (!seen.arrived && !scroller.querySelector(".source-gap")) seen.arrived = scroller.querySelector(".source-viewer-chapter")!.textContent!.length;
+            if (!seen.stop) next();
+          });
+          observer.observe(scroller.querySelector(".is-current")!);
+        });
+      next();
     });
     await reader(page).getByRole("button", { name: "Aggiungi il file", exact: true }).click();
     await expect(reader(page).locator(".source-fixed-note-line")).toHaveCount(0, { timeout: 30_000 });

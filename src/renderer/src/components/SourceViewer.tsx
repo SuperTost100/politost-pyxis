@@ -252,11 +252,11 @@ function SourceBody({
     const result = await addShared(source.sourceId);
     if (result.outcome === "cancelled") return;
     setAddProblem(result.outcome === "wrong" ? "shared.review.mismatch" : result.outcome === "failed" ? result.messageKey : null);
-    // The control that asked for the file is gone with the need for it: the focus goes to what is being read.
-    if (result.outcome === "added")
-      requestAnimationFrame(() => {
-        if (!document.activeElement || document.activeElement === document.body) scroller.current?.focus({ preventScroll: true });
-      });
+    // The control that asked for the file goes with the need for it, at once or once the source is read again: the focus
+    // goes to what is being read, unless the student has moved it away meanwhile.
+    const at = document.activeElement;
+    if (result.outcome === "added" && (!at || at === document.body || at.closest(".source-fixed-note") || scroller.current?.contains(at)))
+      scroller.current?.focus({ preventScroll: true });
   }
   const chapters = useQuery({
     queryKey: ["source-chapters", source.sourceId],
