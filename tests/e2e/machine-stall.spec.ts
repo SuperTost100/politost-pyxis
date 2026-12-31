@@ -40,6 +40,13 @@ test("A stall of the machine is told from a page that is busy or waits, which st
     const own = Math.min(await lostIn(busy), await lostIn(busy));
     const idle = Math.min(await lostIn(() => wait(1_500)), await lostIn(() => wait(1_500)));
     expect(await lostIn(stopped)).toBeGreaterThan(2_000);
+    // A stall that ends just after a reset belongs to what came before it.
+    const before = async () => {
+      const stall = stopped();
+      await wait(2_600);
+      return lostIn(() => stall);
+    };
+    expect(Math.min(await before(), await before())).toBeLessThan(1_500);
     expect(own).toBeLessThan(1_500);
     expect(idle).toBeLessThan(1_000);
     await stalls.stop();

@@ -14,13 +14,16 @@ export async function watchStalls(page: Page) {
   await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
   const used = async () => ((await cdp.send("Performance.getMetrics")).metrics.find((metric) => metric.name === "TaskDuration")?.value ?? 0) * 1000;
   let lost = 0;
+  let since = performance.now();
   let stopped = false;
   const look = async () => {
     const start = performance.now();
     const before = await used();
     await cdp.send("Runtime.evaluate", { expression: "new Promise((done) => requestAnimationFrame(() => done(0)))", awaitPromise: true });
     const late = performance.now() - start - ((await used()) - before);
-    if (late > STALL_MS) lost += late;
+    // A look already under way at a `reset` counts for what came after it at most.
+    const counted = Math.min(late, performance.now() - since);
+    if (counted > STALL_MS) lost += counted;
   };
   // A look that a page load cuts off says nothing.
   let looking = Promise.resolve();
@@ -35,6 +38,7 @@ export async function watchStalls(page: Page) {
     /** Starts counting from here. */
     reset: () => {
       lost = 0;
+      since = performance.now();
     },
     /** The milliseconds lost since `reset`, with the stall going on now. A page that never draws again counts for none. */
     lost: async () => {
