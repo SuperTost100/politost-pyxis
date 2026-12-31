@@ -9,11 +9,23 @@ export function fileName(path: string): string {
 }
 
 /**
- * The name a student reads for an attached file. The whiteboard's picture is staged under a name of Pyxis's own
- * (`tools.stagePng`), also in chats sent before, so it shows as the board instead.
+ * The name a student reads for an attached file. A picture from the whiteboard, a graph or the clipboard is staged under
+ * a name of Pyxis's own (`tools.stagePng`), so it shows as what it is instead. Before 0.5.0-dev.18 all three were
+ * `pyxis-board-…`, so in an older chat one is only a picture.
  */
 export function shownName(name: string, t: (key: string) => string): string {
-  return /^pyxis-board-\d+-[0-9a-f]{8}\.png$/.test(name) ? `${t("tools.boardFile")}.png` : name;
+  switch (/^pyxis-(whiteboard|graph|pasted|board)-\d+-[0-9a-f]{8}\.png$/.exec(name)?.[1]) {
+    case "whiteboard":
+      return `${t("tools.boardFile")}.png`;
+    case "graph":
+      return `${t("graph.file")}.png`;
+    case "pasted":
+      return t("ask.pastedImage");
+    case "board":
+      return t("ask.attach.photo");
+    default:
+      return name;
+  }
 }
 
 const PNG_PREFIX = "data:image/png;base64,";

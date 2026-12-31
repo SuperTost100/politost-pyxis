@@ -141,11 +141,18 @@ describe("Ask attachments", () => {
   });
 });
 
-describe("the whiteboard's picture", () => {
-  const t = (key: string) => (key === "tools.boardFile" ? "lavagna" : key);
+describe("a picture Pyxis made itself", () => {
+  const names: Record<string, string> = { "tools.boardFile": "lavagna", "graph.file": "grafico", "ask.pastedImage": "Immagine incollata", "ask.attach.photo": "Foto" };
+  const t = (key: string) => names[key] ?? key;
 
-  it("shows under the board's name, not under the name of its staged file, also in an old chat", () => {
-    expect(shownName("pyxis-board-1798700000000-0a1b2c3d.png", t)).toBe("lavagna.png");
+  it("shows under the name of what it is, not under the name of its staged file", () => {
+    expect(shownName("pyxis-whiteboard-1798700000000-0a1b2c3d.png", t)).toBe("lavagna.png");
+    expect(shownName("pyxis-graph-1798700000000-0a1b2c3d.png", t)).toBe("grafico.png");
+    expect(shownName("pyxis-pasted-1798700000000-0a1b2c3d.png", t)).toBe("Immagine incollata");
+  });
+
+  it("is only a picture in a chat sent before, where the three had the same name", () => {
+    expect(shownName("pyxis-board-1798700000000-0a1b2c3d.png", t)).toBe("Foto");
   });
 
   it("leaves every other name as it is", () => {

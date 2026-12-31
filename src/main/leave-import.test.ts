@@ -113,6 +113,29 @@ describe("closing while files are being added", () => {
     expect(leave).not.toHaveBeenCalled();
   });
 
+  it("does not close either when the number had changed before the page went, and asks anew for the next page", async () => {
+    vi.useFakeTimers();
+    try {
+      const question = openQuestions();
+      const guard = new ImportGuard(question.ask);
+      const leave = vi.fn();
+      guard.set(2);
+      guard.holds(leave);
+      guard.set(1);
+      guard.reset();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(leave).not.toHaveBeenCalled();
+      guard.set(3);
+      expect(guard.holds(leave)).toBe(true);
+      expect(question.asked).toEqual([2, 3]);
+      question.answer(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(leave).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("counts the sources left, in both languages, with keeping on as the default", () => {
     expect(leaveImportDialog("it", 1).message).toBe("Pyxis sta ancora aggiungendo una fonte");
     expect(leaveImportDialog("it", 3).message).toBe("Pyxis sta ancora aggiungendo 3 fonti");

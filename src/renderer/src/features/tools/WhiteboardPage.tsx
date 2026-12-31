@@ -19,16 +19,6 @@ import "./WhiteboardPage.css";
 /** The eraser's radius on screen. */
 const ERASER = 18;
 
-/** The strokes core kept, or none when there are none or the file can't be read as strokes. */
-function readStrokes(drawing: string | null): Stroke[] {
-  try {
-    const saved: unknown = JSON.parse(drawing ?? "[]");
-    return Array.isArray(saved) ? (saved as Stroke[]) : [];
-  } catch {
-    return [];
-  }
-}
-
 export function WhiteboardPage() {
   const { t } = useTranslation();
   const { appearance } = useAppState();
@@ -46,8 +36,8 @@ export function WhiteboardPage() {
   });
   const [ready, setReady] = useState(false);
   const [notKept, setNotKept] = useState(false);
-  // Every change goes to core as it is made, so a quit or a crash loses nothing. One save runs at a time, and the
-  // drawing is written out only when its turn comes, not under the pen.
+  // Every change goes to core as it is made, also while an earlier one is being saved, so a quit or a crash loses nothing.
+  // Core saves them in order.
   const saver = useDraftSaver<Stroke[]>(
     async (next) => {
       await invoke("tools.saveBoard", { drawing: next.length ? JSON.stringify(next) : null });
@@ -56,6 +46,10 @@ export function WhiteboardPage() {
     () => setNotKept(true),
     0,
   );
+  const save = (next: Stroke[]) => {
+    saver.schedule(next);
+    void saver.flush(true);
+  };
   const [width, setWidth] = useState(4);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +72,7 @@ export function WhiteboardPage() {
   useEffect(() => () => void (left.current = true), []);
   useEffect(() => {
     if (ready || !kept.data) return;
-    const saved = readStrokes(kept.data.drawing);
+    const saved = JSON.parse(kept.data.drawing ?? "[]") as Stroke[];
     baseline.current = saved;
     setStrokes(saved);
     setReady(true);
@@ -88,7 +82,7 @@ export function WhiteboardPage() {
     body: t("tools.leaveBody"),
     onLeave: () => {
       left.current = true;
-      saver.schedule(baseline.current);
+      save(baseline.current);
       dirty.current = false;
     },
   });
@@ -203,7 +197,7 @@ export function WhiteboardPage() {
   function apply(next: Stroke[]) {
     dirty.current = JSON.stringify(next) !== JSON.stringify(baseline.current);
     setStrokes(next);
-    saver.schedule(next);
+    save(next);
     paint(next);
   }
   function remember(next: Stroke[]) {
@@ -265,7 +259,7 @@ export function WhiteboardPage() {
     left.current = false;
     try {
       if (attach) {
-        const staged = await invoke("tools.stagePng", { dataUrl: url });
+        const staged = await invoke("tools.stagePng", { dataUrl: url, from: "whiteboard" });
         // Left meanwhile: the staged file is not handed on, or the next chat would attach it.
         if (left.current) return;
         sessionStorage.setItem("pyxis-board-file", staged.path);
@@ -437,6 +431,10 @@ export function WhiteboardPage() {
         ) : error ? (
           <div className="px-whiteboard-notice">
             <Notice tone="danger">{t(error)}</Notice>
+          </div>
+        ) : kept.data?.unreadable && strokes.length === 0 ? (
+          <div className="px-whiteboard-notice">
+            <Notice tone="warning">{t("tools.boardLoadFailed")}</Notice>
           </div>
         ) : notKept ? (
           <div className="px-whiteboard-notice">

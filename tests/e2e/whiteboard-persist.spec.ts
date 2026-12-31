@@ -104,7 +104,8 @@ test("a drawing sent to a chat keeps the board's name and stays on the board, an
       location.hash = "/settings";
       await window.pyxis.wipeWorkspace({ backups: false });
       sessionStorage.clear();
-      location.reload();
+      // After this call has answered: a reload under it ends it with an error.
+      setTimeout(() => location.reload(), 0);
     });
     await expect(page.getByRole("button", { name: "Salta" })).toBeVisible();
     await page.getByRole("button", { name: "Salta" }).click();

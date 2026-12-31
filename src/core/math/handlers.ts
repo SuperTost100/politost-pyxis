@@ -3,11 +3,13 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 import { writeFileAtomic } from "../atomic-write";
 import type { Runner } from "../jobs/runner";
 import { checkClaim, type CheckClaim } from "./check";
@@ -28,7 +30,7 @@ const STAGED_MAX_AGE_MS = 60 * 60 * 1000;
 function pruneStaged(dir: string, now = Date.now()): void {
   try {
     const files = readdirSync(dir)
-      .filter((name) => /^pyxis-board-.*\.png$/.test(name))
+      .filter((name) => /^pyxis-(?:whiteboard|graph|pasted|board)-.*\.png$/.test(name))
       .map((name) => ({ name, mtime: statSync(join(dir, name)).mtimeMs }))
       .sort((a, b) => b.mtime - a.mtime);
     files.forEach((file, index) => {
@@ -37,6 +39,17 @@ function pruneStaged(dir: string, now = Date.now()): void {
     });
   } catch {
     /* Directory may not exist yet. */
+  }
+}
+
+const strokesSchema = z.array(z.object({ width: z.number(), points: z.array(z.object({ x: z.number(), y: z.number() })) }));
+
+/** Whether a kept drawing holds strokes the page can draw. */
+function isDrawing(text: string): boolean {
+  try {
+    return strokesSchema.safeParse(JSON.parse(text)).success;
+  } catch {
+    return false;
   }
 }
 
@@ -83,13 +96,19 @@ export function toolHandlers(workspace = "", runner?: Runner) {
   // and a backup neither holds it nor brings an old one back.
   const board = staging ? join(staging, "board.json") : "";
   return {
-    board(): { drawing: string | null } {
+    board(): { drawing: string | null; unreadable?: boolean } {
+      let drawing: string;
       try {
-        return { drawing: board ? readFileSync(board, "utf8") : null };
+        if (!board) return { drawing: null };
+        drawing = readFileSync(board, "utf8");
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return { drawing: null };
         throw error;
       }
+      if (isDrawing(drawing)) return { drawing };
+      // Put aside, or the next stroke would be saved in its place.
+      renameSync(board, join(staging, "board-unreadable.json"));
+      return { drawing: null, unreadable: true };
     },
     saveBoard(input: { drawing: string | null }) {
       if (!board) throw new Error("workspace-missing");
@@ -141,7 +160,7 @@ export function toolHandlers(workspace = "", runner?: Runner) {
     python(input: { code: string }) {
       return runPython(input.code);
     },
-    stagePng(input: { dataUrl: string }) {
+    stagePng(input: { dataUrl: string; from: "whiteboard" | "graph" | "pasted" }) {
       if (!staging) throw new Error("workspace-missing");
       const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(
         input.dataUrl,
@@ -163,7 +182,7 @@ export function toolHandlers(workspace = "", runner?: Runner) {
       pruneStaged(staging);
       const path = join(
         staging,
-        `pyxis-board-${Date.now()}-${randomBytes(4).toString("hex")}.png`,
+        `pyxis-${input.from}-${Date.now()}-${randomBytes(4).toString("hex")}.png`,
       );
       writeFileSync(path, bytes, { mode: 0o600 });
       return { path };

@@ -1180,7 +1180,7 @@ export function AskPage() {
     for (const image of images) {
       try {
         const src = await pastedPng(image);
-        const staged = await invoke("tools.stagePng", { dataUrl: src });
+        const staged = await invoke("tools.stagePng", { dataUrl: src, from: "pasted" });
         await attachPaths([staged.path], { src, alt: t("ask.pastedImage"), name: t("ask.pastedImage") });
       } catch {
         setAttachNote("ask.pasteFailed");

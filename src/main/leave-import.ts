@@ -57,10 +57,15 @@ export class ImportGuard {
       }, ASK_AGAIN_MS);
   }
 
-  /** The page is gone (closed, reloaded or crashed), and what it was adding with it. */
+  /** The page is gone (closed, reloaded or crashed), and what it was adding with it: an open question has no more point. */
   reset(): void {
     this.left = 0;
     this.leaving = false;
+    clearTimeout(this.again);
+    this.again = undefined;
+    const open = this.open;
+    this.open = null;
+    open?.box.abort();
   }
 
   /**
@@ -78,6 +83,8 @@ export class ImportGuard {
       const box = new AbortController();
       this.open = { left: this.left, box };
       const anyway = await this.ask(this.left, box.signal).catch(() => true);
+      // The page it was about is gone.
+      if (this.open?.box !== box) return;
       clearTimeout(this.again);
       this.again = undefined;
       // Taken down by `set`: asked again with the number there is now, or gone with the last file, and the student had
