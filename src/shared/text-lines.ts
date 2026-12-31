@@ -2,8 +2,8 @@
 const NARROWEST_WRAP = 50;
 /** A line that starts a list item, a heading, a quote or a table row, so the break before it is meant. */
 const BLOCK_START = /^\s*(?:[-*+•|>#]|\d+[.)]\s)/;
-/** The marks that open a block of code, and close it. */
-const FENCE = /^\s*(`{3,}(?=[^`]*$)|~{3,})/;
+/** The marks that open a block of code, also as the text of a list item, and close it. */
+const FENCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})/;
 const INDENTED = /^(?: {4}|\t)/;
 
 /**

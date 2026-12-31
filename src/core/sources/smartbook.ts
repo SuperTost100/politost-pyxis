@@ -830,7 +830,6 @@ export function parsedChapter(parsed: ParsedSmartbook, chapter: number): Array<{
 function gapBetween(before: string, after: string, breaks: number | undefined, wide: boolean, plain: boolean): string {
   if (breaks !== undefined) return breaks > 1 ? "\n\n" : breaks === 1 ? "\n" : " ";
   const last = before.slice(before.lastIndexOf("\n") + 1).trimStart();
-  if (last.startsWith("|") && after.startsWith("|")) return /^.*\n[ \t]*\|[ \t]*:?-+/.test(after) ? "\n\n" : "\n";
   if (wide) return [">", "|"].some((mark) => last.startsWith(mark) || after.startsWith(mark)) ? "\n\n" : "\n";
   // The panel keeps the line breaks of a text file, so a long line that was cut at a space must not get one there.
   return plain && !/[.!?:;]$/.test(last) && !/^(?:[-*+•|>#]|\d+[.)])/.test(after) ? " " : "\n";

@@ -347,6 +347,17 @@ it("shows the tables of a Word file whole, apart from each other and from the te
   }
 });
 
+it("tells the rows of a long Word table from the next table, with minus signs in the first column or a header as long as a passage", () => {
+  const t = setup();
+  const cold = ["| Temperatura | Misura |", "| --- | --- |", ...Array.from({ length: 300 }, (_, n) => `| -${n + 1} | una misura presa al freddo ${n} |`)].join("\n");
+  const wide = [`| ${"Prima colonna ".repeat(57).trim()} | ${"Seconda colonna ".repeat(50).trim()} |`, "| --- | --- |", ...Array.from({ length: 300 }, (_, n) => `| ${n} | un valore ${n} |`)].join("\n");
+  const text = [cold, wide].join("\n\n");
+  const ids = storePieces(t, "cold", text);
+  expect(ids.length).toBeGreaterThan(8);
+  const handlers = sourceHandlers(t.db, t.workspace, createRunner(t.db, () => {}));
+  expect(handlers.chapter({ sourceId: "cold", chapter: 0 }).map((row) => row.text).join("\n\n")).toBe(text);
+});
+
 it("adds no line break to a text file where a long line was stored in pieces, and keeps the ones it has", () => {
   const t = setup();
   const line = Array.from({ length: 500 }, (_, n) => `parola${n}`).join(" ");

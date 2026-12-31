@@ -52,6 +52,14 @@ it("leaves code as it is written", () => {
   ]);
 });
 
+it("leaves code inside a list as it is written", () => {
+  for (const mark of ["-", "*", "3.", "- 1)"]) {
+    const pad = " ".repeat(mark.length + 1);
+    const file = `${mark} \`\`\`python\n${pad}total = a + \\\n${pad}    b\n${pad}\`\`\`\ndopo\ne ancora`;
+    expect(keepLines([file]), mark).toEqual([file.replace("\ndopo\n", "\ndopo  \n")]);
+  }
+});
+
 it("does not take the width of prose from its code", () => {
   const code = `\`\`\`\n${Array.from({ length: 40 }, () => "const totale = primo + secondo + terzo + quarto + quinto + sesto + settimo + ottavo + nono;").join("\n")}\n\`\`\``;
   const file = wrap(prose, 72);
