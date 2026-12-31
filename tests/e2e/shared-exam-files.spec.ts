@@ -349,6 +349,18 @@ test("a file only the exam has goes into the Library from its menu and its detai
     await page.keyboard.press("Enter");
     await expect(details.getByRole("button", { name: "Aggiungi alla Libreria" })).toBeFocused();
     await expect.poll(() => inLibrary(page)).toEqual(["Dispensa di meccanica"]);
+    // The focus follows on a slow computer too, where the button and the note are drawn later.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 12 });
+    for (let round = 0; round < 3; round += 1) {
+      await page.keyboard.press("Enter");
+      await expect(details.getByRole("button", { name: "Annulla" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(details.getByRole("button", { name: "Aggiungi alla Libreria" })).toBeFocused();
+    }
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+    await cdp.detach();
+    await expect.poll(() => inLibrary(page)).toEqual(["Dispensa di meccanica"]);
     await details.getByRole("button", { name: "Chiudi" }).click();
 
     // The Library has these notes already: the exam goes on with that copy, and there is no second one.

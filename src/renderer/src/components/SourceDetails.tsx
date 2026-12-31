@@ -256,6 +256,7 @@ export function SourceDetails({
   const [said, setSaid] = useState<{ kind: LibraryNoteKind; subject: string | null } | null>(null);
   const libraryButton = useRef<HTMLButtonElement>(null);
   const libraryNote = useRef<HTMLParagraphElement>(null);
+  const [focusNext, setFocusNext] = useState<"note" | "button" | null>(null);
   const moving = useRef(false);
   // Run once the panel has closed and focus is back on the row: opening the viewer, so its own close returns there.
   const afterClose = useRef<(() => void) | null>(null);
@@ -274,6 +275,7 @@ export function SourceDetails({
       setAdded(null);
       setAddError(null);
       setSaid(null);
+      setFocusNext(null);
     }
   }
 
@@ -354,6 +356,13 @@ export function SourceDetails({
 
   const inLibrary = listed !== undefined || (source as SourceSummary | undefined)?.library === true;
   const missing = source?.shared?.state === "missing";
+  // Waits for what takes the focus to be drawn, which on a slow computer is not the next frame.
+  useEffect(() => {
+    const target = focusNext === "button" ? libraryButton.current : focusNext && (libraryNote.current?.querySelector("button") ?? libraryNote.current);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    setFocusNext(null);
+  });
   /** Puts the file into the Library, or takes it out again. The focus follows: to "Annulla", and back to the button. */
   async function setInLibrary(inside: boolean): Promise<void> {
     if (!id || moving.current) return;
@@ -369,12 +378,12 @@ export function SourceDetails({
           setOpenedAs(`${result.sourceId}:${startRename}`);
           onOpen(result.sourceId);
         }
-        requestAnimationFrame(() => (libraryNote.current?.querySelector("button") ?? libraryNote.current)?.focus({ preventScroll: true }));
+        setFocusNext("note");
       } else {
         await examLibrary.take(id);
         setSaid(null);
         await examLibrary.refresh();
-        requestAnimationFrame(() => libraryButton.current?.focus({ preventScroll: true }));
+        setFocusNext("button");
       }
     } catch (err) {
       setAddError(messageKeyOf(err));
