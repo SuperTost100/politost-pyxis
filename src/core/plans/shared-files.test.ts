@@ -8,10 +8,13 @@ import { openDatabase } from "../db/connection";
 import { createRunner } from "../jobs/runner";
 import { extractPlain, storeExtracted } from "../sources/documents";
 import { registerSourceJobs, type Extraction } from "../sources/jobs";
-import { addExpectedFile } from "../sources/shared";
+import { sourceHandlers } from "../sources/handlers";
+import { sha256 } from "../sources/quality";
+import { addExpectedFile, rememberExpectedFile, type ExpectedFile } from "../sources/shared";
 import { panelSource } from "../sources/panel";
 import { chapterPassages, listSources, parseSmartbook, smartbookChapters, sourcePassages } from "../sources/smartbook";
 import { tempDir } from "../test-temp";
+import { topicExercises } from "../study/exercises";
 import { exportPlan } from "./file";
 import { planHandlers } from "./handlers";
 
@@ -352,6 +355,42 @@ describe("a shared exam's file that did not come", () => {
     await idle(mine);
   });
 
+  /** An exam whose file didn't come and that nothing cites, with only this known of the file. */
+  function expecting(file: Partial<ExpectedFile>, extract?: () => Promise<Extraction>) {
+    const mine = computer(extract);
+    const { planId } = mine.plans.import(sharedWithoutFiles(false));
+    const sourceId = importedSource(mine, planId);
+    rememberExpectedFile(mine.db, sourceId, { sha: null, kind: null, bytes: 0, mime: null, ...file });
+    return { mine, planId, add: (path: string) => sourceHandlers(mine.db, mine.workspace, mine.runner).addShared({ sourceId, path }) };
+  }
+
+  it("says a photo is the wrong file before it asks for what reads photos", async () => {
+    const { mine, planId, add } = expecting({ kind: "pdf", mime: "application/pdf" });
+    expect(await add(onDisk(mine, "foto", "foto.png"))).toEqual({ added: false });
+    const photo = expecting({ kind: "image", mime: "image/png", sha: sha256(new TextEncoder().encode("foto")) });
+    await expect(photo.add(onDisk(photo.mine, "foto", "foto.png"))).rejects.toMatchObject({ messageKey: "sources.ocrDataMissing" });
+    expect([row(mine, planId).shared!.state, row(photo.mine, photo.planId).shared!.state]).toEqual(["missing", "missing"]);
+  });
+
+  it("tells the type from the kind when the exam gives no type Pyxis reads", async () => {
+    for (const mime of [null, "application/octet-stream"]) {
+      const { mine, planId, add } = expecting({ kind: "pdf", mime }, () => new Promise(() => {}));
+      expect(await add(onDisk(mine, TEXT))).toEqual({ added: false });
+      expect(row(mine, planId).shared!.state).toBe("missing");
+      expect(await add(onDisk(mine, TEXT, "dispensa.pdf"))).toEqual({ added: true });
+      expect(row(mine, planId)).toMatchObject({ kind: "pdf", shared: { state: "partial", reading: expect.stringMatching(/^(queued|extracting)$/) } });
+    }
+  });
+
+  it("reads the very file even when the exam gives a type Pyxis doesn't read", async () => {
+    const sha = sha256(new TextEncoder().encode(TEXT));
+    const { mine, planId, add } = expecting({ kind: "text", mime: "application/octet-stream", sha });
+    expect(await add(onDisk(mine, TEXT))).toEqual({ added: true });
+    await idle(mine);
+    expect(jobs(mine)).toEqual(["succeeded"]);
+    expect(texts(mine, importedSource(mine, planId))).toEqual(PASSAGES);
+  });
+
   it("shows the reading that failed instead of a file that is ready", async () => {
     const mine = computer(() => Promise.reject(new Error("extraction-failed")));
     const { planId } = mine.plans.import(located(sharedWithoutFiles()));
@@ -510,6 +549,79 @@ describe("a file only a shared exam has", () => {
     ]);
     expect(mine.db.prepare("SELECT target_id FROM flags").pluck().get()).toBe("theirs-1");
     expect(mine.db.prepare("SELECT body_json FROM items WHERE kind = 'lesson'").pluck().get()).toContain("theirs-1");
+  });
+
+  it("still offers in Practice an exercise the Library's book doesn't have, also once the exam is passed on", () => {
+    const mine = computer();
+    const { planId, source } = withItsFile(mine);
+    const copy = mine.library("La mia dispensa");
+    const other = mine.library("Un altro libro", read("Altro").document!, "Altro");
+    const topic = mine.db.prepare("SELECT id FROM topics WHERE plan_id = ?").pluck().get(planId) as string;
+    const [elsewhere] = mine.db.prepare("SELECT id FROM passages WHERE source_id = ?").pluck().all(other) as string[];
+    // Another book of the exam has a chapter 1 too, for another topic.
+    mine.db.exec(`
+      INSERT INTO topics (id,plan_id,title,position,created_at) VALUES ('altro','${planId}','Altro',1,1);
+      INSERT INTO plan_sources (plan_id,source_id) VALUES ('${planId}','${other}');
+      INSERT INTO topic_passages (topic_id,passage_id) VALUES ('altro','${elsewhere}');
+      UPDATE passages SET locator_json = json_set(COALESCE(locator_json, '{}'), '$.chapter', 1);
+      INSERT INTO smartbooks (id,source_id,meta_json,created_at) VALUES ('bs','${source}','{}',1),('bc','${copy}','{}',1),('bo','${other}','{}',1);
+      INSERT INTO exercises (id,smartbook_id,prompt,locator_json,created_at) VALUES
+        ('mine-9','bs','Nove','{"chapter":1,"exercise":"1.9","kind":"exercise"}',1);
+    `);
+    const before = topicExercises(mine.db, topic);
+    expect(before).toMatchObject([{ id: "mine-9", passageId: expect.any(String) }]);
+    mine.plans.toLibrary({ planId, sourceId: source });
+    expect(topicExercises(mine.db, topic)).toEqual(before);
+    expect(topicExercises(mine.db, "altro")).toEqual([]);
+    mine.db.exec("DELETE FROM items WHERE kind = 'quiz'");
+    const next = computer();
+    const again = next.plans.import(exportPlan(mine.db, planId, { embed: true, workspace: mine.workspace })).planId;
+    const offered = (title: string) =>
+      topicExercises(next.db, next.db.prepare("SELECT id FROM topics WHERE plan_id = ? AND title = ?").pluck().get(again, title) as string);
+    expect(offered("Moti")).toMatchObject([{ prompt: "Nove" }]);
+    expect(offered("Altro")).toEqual([]);
+    // The exam keeps the passages it uses of a book that is gone, and the exercise with them.
+    mine.db.exec(`SAVEPOINT gone; UPDATE passages SET source_id = NULL WHERE source_id = '${copy}'`);
+    expect(topicExercises(mine.db, topic)).toEqual(before);
+    mine.db.exec("ROLLBACK TO gone; RELEASE gone");
+    // Once the book is out of the exam, passing the exam on doesn't bring it back.
+    mine.plans.removeSource({ planId, sourceId: copy });
+    mine.db.exec("DELETE FROM items");
+    const file = exportPlan(mine.db, planId, { embed: true, workspace: mine.workspace });
+    expect(file.sources!.map((one) => one.id)).toEqual([other]);
+    expect(() => computer().plans.import(file)).not.toThrow();
+  });
+
+  it("is listed next to the Library's copy when the exam uses one as material and one as a past exam, so both stay", () => {
+    const paper = JSON.stringify({ v: 1, title: "Appello", minutes: null, totalPoints: null, questions: [{ id: "q", text: "Uno?" }] });
+    // [the exam's own copy, the Library's]
+    for (const [own, theirs] of [["material", "past_paper"], ["past_paper", "material"], ["past_paper", "past_paper"]] as const) {
+      const mine = computer();
+      const { planId, source } = withItsFile(mine);
+      const copy = mine.library("La mia dispensa");
+      mine.db.prepare("INSERT INTO plan_sources (plan_id,source_id) VALUES (?,?)").run(planId, copy);
+      const set = mine.db.prepare("UPDATE plan_sources SET role = ?, paper_json = ? WHERE source_id = ?");
+      set.run(own, own === "past_paper" ? paper : null, source);
+      set.run(theirs, theirs === "past_paper" ? paper : null, copy);
+      const links = () => mine.db.prepare("SELECT * FROM plan_sources ORDER BY source_id").all();
+      const before = links();
+      expect(mine.plans.toLibrary({ planId, sourceId: source })).toMatchObject({ sourceId: source, already: false });
+      expect(links()).toEqual(before);
+      expect(listSources(mine.db).map((one) => one.id).sort()).toEqual([source, copy].sort());
+      mine.plans.fromLibrary({ planId, sourceId: source });
+      expect(listSources(mine.db)).toMatchObject([{ id: copy }]);
+    }
+  });
+
+  it("becomes one row when the exam already uses both copies as material", () => {
+    const mine = computer();
+    const { planId, source } = withItsFile(mine);
+    const copy = mine.library("La mia dispensa");
+    mine.db.prepare("INSERT INTO plan_sources (plan_id,source_id) VALUES (?,?)").run(planId, copy);
+    const before = cited(mine);
+    expect(mine.plans.toLibrary({ planId, sourceId: source })).toMatchObject({ sourceId: copy, already: true });
+    expect(mine.plans.read({ planId })!.sources.map((one) => one.id)).toEqual([copy]);
+    expect(cited(mine)).toEqual(before);
   });
 
   /** The exam's book and the Library's, with the same exercise under two ids. */

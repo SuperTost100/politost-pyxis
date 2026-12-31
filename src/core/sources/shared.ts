@@ -2,13 +2,14 @@ import { readFile, stat } from "node:fs/promises";
 import { extname } from "node:path";
 import type Database from "better-sqlite3";
 import type { SharedFile } from "../../shared/shared-file";
-import { isImageExt, maxSourceBytes } from "../../shared/source-types";
+import { isImageExt, maxSourceBytes, SOURCE_EXTENSIONS } from "../../shared/source-types";
 import { putBlob } from "../blobs";
 import type { Runner } from "../jobs/runner";
 import { putSetting } from "../settings";
 import { kindFor, latestDocument, mimeFor } from "./documents";
 import { imageMime } from "./heic";
-import { hasUnfinishedJob, readSharedFiles } from "./jobs";
+import { assertLocalOcrReady, hasUnfinishedJob, readSharedFiles } from "./jobs";
+import { extForMime } from "./manage";
 import { existingSourceFor, sha256 } from "./quality";
 
 const BOOK_MIME = "application/vnd.politost.ptsb";
@@ -136,7 +137,9 @@ function examSource(db: Database.Database, planId: string, sourceId: string) {
 /**
  * Lists an exam's file in the Library, under the exam's subject. It is the same source, so nothing is copied and nothing
  * the exam uses changes. When the Library already has the file, the exam goes on with that copy instead (`already`), and
- * its own is given up. Errors: `source-missing`, `source-file-missing` (the file never came), `library-busy`.
+ * its own is given up. Except when one of the two is a past exam there: the exam has one row per source, with one role, so
+ * its own copy is listed next to the Library's and both stay. Errors: `source-missing`, `source-file-missing` (the file
+ * never came), `library-busy`.
  */
 export function addToLibrary(
   db: Database.Database,
@@ -146,7 +149,8 @@ export function addToLibrary(
   return db.transaction(() => {
     const source = examSource(db, input.planId, input.sourceId);
     if (!source.sha) throw new Error("source-file-missing");
-    const twin = source.library ? null : existingSourceFor(db, source.sha, { library: true });
+    const copy = source.library ? null : existingSourceFor(db, source.sha, { library: true });
+    const twin = copy && !rolesClash(db, source.id, copy) ? copy : null;
     if (twin) mergeSources(db, runner, source.id, twin, input.planId);
     else listInLibrary(db, input.planId, source.id);
     const sourceId = twin ?? source.id;
@@ -156,6 +160,21 @@ export function addToLibrary(
       .get(sourceId) as string | undefined;
     return { sourceId, already: twin !== null || source.library === 1, subject: subject ?? null };
   })();
+}
+
+/**
+ * Whether an exam uses both sources and one of them as a past exam. Joining them would drop a row that holds more than
+ * the link: the file's place in the study material, or the questions read from the paper.
+ */
+function rolesClash(db: Database.Database, a: string, b: string): boolean {
+  return (
+    db
+      .prepare(
+        `SELECT 1 FROM plan_sources x JOIN plan_sources y ON y.plan_id = x.plan_id
+         WHERE x.source_id = ? AND y.source_id = ? AND 'past_paper' IN (x.role, y.role) LIMIT 1`,
+      )
+      .get(a, b) !== undefined
+  );
 }
 
 function listInLibrary(db: Database.Database, planId: string, sourceId: string): void {
@@ -266,7 +285,8 @@ function mergeSources(db: Database.Database, runner: Runner | undefined, from: s
 
 /**
  * Gives the exercises the exam's copy of a book has to the Library's book: each is the Library's exercise with the same
- * number, and one that book doesn't have stays with the exam. Returns the ids that changed.
+ * number, and one that book doesn't have stays with the exam, next to the book's passages (`bookSourceId`, see
+ * `topicExercises`). Returns the ids that changed.
  */
 function mergeBook(db: Database.Database, from: string, to: string, planId: string): Array<[string, string]> {
   const exercises = db.prepare(
@@ -278,14 +298,14 @@ function mergeBook(db: Database.Database, from: string, to: string, planId: stri
     if (row.key) theirs.set(row.key, [...(theirs.get(row.key) ?? []), row.id]);
   const renamed: Array<[string, string]> = [];
   const keep = db.prepare(
-    `UPDATE exercises SET smartbook_id = NULL, locator_json = json_set(COALESCE(locator_json, '{}'), '$.planId', ?) WHERE id = ?`,
+    `UPDATE exercises SET smartbook_id = NULL, locator_json = json_set(COALESCE(locator_json, '{}'), '$.planId', ?, '$.bookSourceId', ?) WHERE id = ?`,
   );
   const flag = db.prepare(`UPDATE flags SET target_id = ? WHERE target_kind = 'exercise' AND target_id = ?`);
   const drop = db.prepare(`DELETE FROM exercises WHERE id = ?`);
   for (const row of exercises.all(from) as Array<{ id: string; key: string | null }>) {
     const same = row.key ? theirs.get(row.key)?.shift() : undefined;
     if (!same) {
-      keep.run(planId, row.id);
+      keep.run(planId, to, row.id);
       continue;
     }
     flag.run(same, row.id);
@@ -297,11 +317,20 @@ function mergeBook(db: Database.Database, from: string, to: string, planId: stri
 
 const mimeOf = (ext: string) => (ext === ".ptsb" ? BOOK_MIME : isImageExt(ext) ? imageMime(ext) : mimeFor(ext));
 const kindOf = (ext: string) => (ext === ".ptsb" ? "smartbook" : isImageExt(ext) ? "image" : kindFor(ext));
+/** The kinds a file's extension tells. A saved page's, or one another version wrote, says nothing about its file. */
+const FILE_KINDS = new Set<string | null>(SOURCE_EXTENSIONS.map((ext) => kindOf(`.${ext}`)));
+
+/** The type an exam gives for a file, or null when it gives none that Pyxis reads. */
+function expectedMime({ kind, mime }: ExpectedFile): string | null {
+  if (kind === "smartbook" || mime === BOOK_MIME) return BOOK_MIME;
+  return extForMime(mime) ? mime : null;
+}
 
 /**
  * Gives a shared exam the file it came without, picked by the student, and starts reading it as an import does. Only the
  * file the exam was made from is taken (`added: false` for another), or, when nothing says which one that was, a file of
- * the same type: nothing cites it then. Errors: `source-missing`, `source-too-big`.
+ * the same type: nothing cites it then. Errors: `source-missing`, `source-too-big`, and `ocr-data-*` for a photo that
+ * nothing here can read yet.
  */
 export async function addExpectedFile(
   db: Database.Database,
@@ -316,14 +345,19 @@ export async function addExpectedFile(
   if (size > maxSourceBytes(ext)) throw new Error("source-too-big");
   const expected = expectedFile(db, input.sourceId);
   if (expected.bytes && size !== expected.bytes) return { added: false };
-  const mime = expected.mime ?? mimeOf(ext);
+  const known = expectedMime(expected);
+  const sameType = known ? mimeOf(ext) === known : !FILE_KINDS.has(expected.kind) || kindOf(ext) === expected.kind;
   const bytes = new Uint8Array(await readFile(input.path));
   const sha = sha256(bytes);
-  if (expected.sha ? sha !== expected.sha : mimeOf(ext) !== mime || (expected.kind === "smartbook" && ext !== ".ptsb"))
-    return { added: false };
+  // The very file is right under any name, unless only its name can tell how to read it.
+  if (expected.sha ? sha !== expected.sha || (!known && !sameType) : !sameType) return { added: false };
+  // Always a type with a reader, or the file would stop being missing with nothing to read it.
+  const mime = known ?? mimeOf(ext);
+  const readAs = mime === BOOK_MIME ? ".ptsb" : extForMime(mime)!;
+  await assertLocalOcrReady(db, workspace, readAs);
   // The first pick of two at once has already given the file.
   if (!missing()) return { added: true };
-  const kind = expected.kind && expected.kind !== "excerpt" ? expected.kind : kindOf(ext);
+  const kind = mime !== BOOK_MIME && expected.kind && expected.kind !== "excerpt" ? expected.kind : kindOf(readAs);
   putBlob(workspace, bytes, mime, ext.slice(1) || "bin");
   db.transaction(() => {
     db.prepare(`UPDATE sources SET blob_sha = ?, mime = ?, kind = ?, updated_at = ? WHERE id = ?`).run(

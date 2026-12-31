@@ -883,7 +883,6 @@ export function sourceHandlers(
     /** Adds the file a shared exam came without. `added: false` when it is not the one the exam was made from. */
     async addShared(input: { sourceId: string; path: string }) {
       try {
-        await assertLocalOcrReady(db, workspace, extname(input.path).toLowerCase());
         return await addExpectedFile(db, workspace, runner, input);
       } catch (err) {
         sourceError(err);
