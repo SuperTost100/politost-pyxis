@@ -35,7 +35,7 @@ function proseWords(text: string): string[] {
   return (
     prose
       .join(" ")
-      .replace(/\$\$[\s\S]+?\$\$|\$[^\n$]*\$|<[^<>]*>/g, " ")
+      .replace(/\$\$[\s\S]+?\$\$|(?<!\\)\$[^\n$]*(?<!\\)\$|<[^<>]*>/g, " ")
       .replace(/\\[A-Za-z]+|\bhttps?:\S+/g, " ")
       .normalize("NFC")
       .toLowerCase()

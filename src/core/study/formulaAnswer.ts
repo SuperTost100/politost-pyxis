@@ -6,10 +6,15 @@ import { clozeTerms, isCloze } from "./cloze";
 const RELATION = /[=<>≤≥≈≠∝≡]|\\(?:leq?|geq?|neq?|approx|propto|equiv|sim|simeq|ll|gg|to|rightarrow|Rightarrow|iff)(?![A-Za-z])/g;
 /** A symbol with its subscript, so the resistances of $1/R = 1/R_1 + 1/R_2$ are three. */
 const SYMBOL = /(?:\\[A-Za-z]+|[A-Za-z])(?:_(?:\{[^{}]*\}|\w))?/g;
-/** A legend after the formula, which names its symbols and asks nothing else. */
-const LEGEND = /^[\s.,;:(]*(?:dove|con|in cui|where|with|in which)(?![\p{L}])/iu;
-/** Words that say a formula follows and nothing about it, as in "Vale la relazione …". Shorter ones never count. */
+/**
+ * A legend after the formula, which names its symbols: "dove $m$ è la massa". The word alone can also open a condition,
+ * as in "con validità limitata ai sistemi inerziali", so a symbol has to follow. "è", "e", "i" and "o" are words there.
+ */
+const LEGEND = /^[\s.,;:(]*(?:[Dd]ove|[Cc]on|[Ii]n cui|[Ww]here|[Ww]ith|[Ii]n which)\s+(?:\$|(?![eio]\s)[A-Za-z\p{Script=Greek}](?!\p{L}))/u;
+/** Words that say a formula follows and nothing about it, as in "Vale la relazione …". Shorter ones count only as names. */
 const PLAIN_WORDS = /^(?:vale|ottiene|abbiamo|scrive|legge|formula|relazione|equazione|risulta|quindi|holds|equation|relation|given|that|have|obtain)$/;
+/** A short name within a sentence, such as the "Ohm" of "Legge di Ohm". */
+const SHORT_NAME = /(?<=\p{L}['’\s]\s*)\p{Lu}\p{L}{1,2}(?!\p{L})/gu;
 /** Spacing, which does not make another formula. */
 const SPACING = /\\(?:left|right|quad|qquad)(?![A-Za-z])|\\[,;:! ]|~|\s+/g;
 
@@ -19,7 +24,8 @@ const SPACING = /\\(?:left|right|quad|qquad)(?![A-Za-z])|\\[,;:! ]|~|\s+/g;
  */
 function saysMore(around: string, front: string): boolean {
   const asked = foldText(front);
-  return (foldText(around).match(/\p{L}{4,}/gu) ?? []).some((word) => !PLAIN_WORDS.test(word) && !asked.includes(word));
+  const words = [...(foldText(around).match(/\p{L}{4,}/gu) ?? []), ...(around.match(SHORT_NAME) ?? []).map(foldText)];
+  return words.some((word) => !PLAIN_WORDS.test(word) && !asked.includes(word));
 }
 
 /** Stands where a command ends before a letter. No formula has it. */
