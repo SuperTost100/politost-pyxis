@@ -23,11 +23,14 @@ let printed = "";
 function draw(program: string) {
   images = [];
   printed = "";
-  python.runPython("plt.show = _pyxis_show\nplt.close('all')\nmatplotlib.rcdefaults()\nmatplotlib.use('Agg')");
+  python.runPython(
+    "plt.show = _pyxis_show\nplt.close('all')\nmatplotlib.rcdefaults()\nmatplotlib.use('Agg')",
+  );
   python.runPython(program);
   return { images, printed };
 }
-const plot = (code: string) => figureProgram({ caption: "", code, figureKind: "plot" });
+const plot = (code: string) =>
+  figureProgram({ caption: "", code, figureKind: "plot" });
 const without = (program: string) => program.replace(`${labelCheck}\n`, "");
 
 /**
@@ -60,7 +63,9 @@ def measure(fig):
     return [close, cut]
 `;
 const measure = () => {
-  const value = python.runPython("measure(fig)") as { toJs: () => [number, number] };
+  const value = python.runPython("measure(fig)") as {
+    toJs: () => [number, number];
+  };
   const [close, cut] = value.toJs();
   return { close, cut };
 };
@@ -88,19 +93,27 @@ ax.plot(x, np.sin(x)); ax.text(3.6, 0.5, 'seno'); ax.set_xlabel('t (s)'); ax.set
 
 describe.skipIf(!available)("the label check of a drawing", () => {
   beforeAll(async () => {
-    (globalThis as { require?: NodeJS.Require }).require = createRequire(import.meta.url);
+    (globalThis as { require?: NodeJS.Require }).require = createRequire(
+      import.meta.url,
+    );
     vm.runInThisContext(readFileSync(join(pack, "pyodide.js"), "utf8"), {
       filename: "pyodide.js",
       importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER,
     });
     python = await (
-      globalThis as unknown as { loadPyodide: (options: { indexURL: string }) => Promise<Python> }
+      globalThis as unknown as {
+        loadPyodide: (options: { indexURL: string }) => Promise<Python>;
+      }
     ).loadPyodide({ indexURL: pack + "/" });
     await python.loadPackage(["numpy", "matplotlib"]);
-    python.registerJsModule("_pyxis_output", { image: (image: string) => images.push(image) });
+    python.registerJsModule("_pyxis_output", {
+      image: (image: string) => images.push(image),
+    });
     python.setStdout({ batched: (text) => (printed += text) });
     // The worker's own set-up, so the picture is saved as it saves it.
-    const setup = /python\.runPython\(`([^`]+)`\)/.exec(readFileSync("src/sandbox/python-worker.js", "utf8"))![1]!;
+    const setup = /python\.runPython\(`([^`]+)`\)/.exec(
+      readFileSync("src/sandbox/python-worker.js", "utf8"),
+    )![1]!;
     python.runPython(setup.replaceAll("\\n", "\n"));
     python.runPython(MEASURE);
     // The check's own time limit would make these depend on how busy the machine is, so its clock stands still.
@@ -129,7 +142,9 @@ describe.skipIf(!available)("the label check of a drawing", () => {
     const before = draw(without(plot(plane))).images;
     const broken = draw(plot(`${plane}\nfig.set_dpi = None`));
     expect(broken.images).toEqual(before);
-    python.runPython("import itertools, time\n_clock = time.perf_counter\n_seconds = itertools.count(0, 3)\ntime.perf_counter = lambda: next(_seconds)");
+    python.runPython(
+      "import itertools, time\n_clock = time.perf_counter\n_seconds = itertools.count(0, 3)\ntime.perf_counter = lambda: next(_seconds)",
+    );
     try {
       expect(draw(plot(plane)).images).toEqual(before);
     } finally {
@@ -159,7 +174,11 @@ label = ax.text2D(*fig.transFigure.inverted().transform((box.x0, box.y0)), 'quot
 
   it("hands over the first figure alone when the code shows several itself", () => {
     const one = draw(plot(quiet)).images;
-    const several = draw(plot(`${quiet}\nplt.show()\nplt.plot([1, 2])\nplt.show()\nplt.plot([2, 1])`));
+    const several = draw(
+      plot(
+        `${quiet}\nplt.show()\nplt.plot([1, 2])\nplt.show()\nplt.plot([2, 1])`,
+      ),
+    );
     expect(several.images).toEqual(one);
   }, 60000);
 
