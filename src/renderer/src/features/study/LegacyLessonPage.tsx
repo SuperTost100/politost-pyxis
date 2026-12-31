@@ -462,6 +462,8 @@ export function LegacyLessonPage({
           {/* What the notice says and its tone come from one kind, so a text for one cannot be drawn as another. */}
           {(() => {
             const kind = data?.fallback ? "fallback" : cancelled ? "cancelled" : "failed";
+            // With no passages there is no source text on the page, so the note does not say there is.
+            const note = t(data?.passageIds.length ? "lesson.sourceFallback" : "lesson.notWritten");
             return (
               <Notice
                 tone={{ fallback: "warning", cancelled: "info", failed: "danger" }[kind] as "warning" | "info" | "danger"}
@@ -476,8 +478,8 @@ export function LegacyLessonPage({
               >
                 {kind === "fallback"
                   ? fallbackError
-                    ? `${t("lesson.sourceFallback")} ${fallbackError.text}`
-                    : t("lesson.sourceFallback")
+                    ? `${note} ${fallbackError.text}`
+                    : note
                   : t(kind === "cancelled" ? "lesson.cancelled" : "lesson.failed")}
               </Notice>
             );

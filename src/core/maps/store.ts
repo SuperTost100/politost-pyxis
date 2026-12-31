@@ -24,7 +24,10 @@ export type StoredMap = {
   /** What the student asked for when they had this map built. It lives in the map's JSON, so it needs no column. */
   instruction?: string;
 };
-type Collection = { version: 1; maps: StoredMap[] };
+/** `exam` marks the row of a whole exam's maps: a topic's row whose topic was deleted has no topic either. */
+type Collection = { version: 1; exam?: true; maps: StoredMap[] };
+/** The exam's own row, among the rows of its plan that have no topic. */
+export const EXAM_MAPS_ROW = "topic_id IS NULL AND json_extract(graph_json, '$.exam') = 1";
 /** The scope's maps and the ID of the row that holds them (null before the first map), in one read. */
 function collectionRow(
   db: Database.Database,
@@ -36,19 +39,22 @@ function collectionRow(
       ? db
           .prepare("SELECT id, graph_json, grounding FROM maps WHERE plan_id = ? AND topic_id = ?")
           .get(scope.planId, scope.topicId)
-      : db
-          .prepare(
-            "SELECT id, graph_json, grounding FROM maps WHERE subject_id = ? AND plan_id IS NULL AND topic_id IS NULL",
-          )
-          .get(scope.subjectId)
+      : "planId" in scope
+        ? db.prepare(`SELECT id, graph_json, grounding FROM maps WHERE plan_id = ? AND ${EXAM_MAPS_ROW}`).get(scope.planId)
+        : db
+            .prepare(
+              "SELECT id, graph_json, grounding FROM maps WHERE subject_id = ? AND plan_id IS NULL AND topic_id IS NULL",
+            )
+            .get(scope.subjectId)
   ) as { id: string; graph_json: string; grounding: string } | undefined;
-  if (!row) return { rowId: null, value: { version: 1, maps: [] } };
+  if (!row)
+    return { rowId: null, value: { version: 1, ...("planId" in scope && !isTopicScope(scope) ? { exam: true } : {}), maps: [] } };
   return { rowId: row.id, value: parseCollection(row) };
 }
 function collection(db: Database.Database, scope: MapScope): Collection {
   return collectionRow(db, scope).value;
 }
-/** The maps one topic's or subject's row holds. Rows saved before collections hold one bare graph. */
+/** The maps one topic's, exam's or subject's row holds. Rows saved before collections hold one bare graph. */
 export function parseCollection(row: {
   id: string;
   graph_json: string;
@@ -98,7 +104,7 @@ export function storeMap(
     save(db, scope, rowId, value, map.grounding, map.prompt);
   })();
 }
-/** Writes the scope's row. A topic row takes its exam's subject from the database's trigger. */
+/** Writes the scope's row. A topic's or an exam's row takes its exam's subject from the database's trigger. */
 function save(
   db: Database.Database,
   scope: MapScope,
@@ -122,8 +128,8 @@ function save(
       "INSERT INTO maps (id, subject_id, plan_id, topic_id, graph_json, grounding, prompt_template, prompt_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(
       uuidv7(),
-      isTopicScope(scope) ? null : scope.subjectId,
-      isTopicScope(scope) ? scope.planId : null,
+      "subjectId" in scope ? scope.subjectId : null,
+      "planId" in scope ? scope.planId : null,
       isTopicScope(scope) ? scope.topicId : null,
       JSON.stringify(value),
       grounding ?? "sources",
@@ -181,7 +187,7 @@ export function openMap(
 ): ConceptGraph {
   const existing = readStoredMap(db, scope, mapId);
   if (existing) return existing.graph;
-  // A subject has no offline outline: its map page offers to build the map instead.
+  // A subject or an exam has no offline outline: its map page offers to build the map instead.
   if (!isTopicScope(scope)) throw new Error("map-missing");
   const { planId, topicId } = scope;
   // Legacy callers get an offline outline. The map UI uses explicit model generation.

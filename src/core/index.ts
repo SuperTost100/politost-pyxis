@@ -51,6 +51,7 @@ import { reminderSummary } from "./plans/reminder";
 import { fileToOpen } from "./sources/panel";
 import { readProfile } from "./profile/profile";
 import { watchProcessErrors } from "./process-errors";
+import { reportToolProcesses } from "./tool-processes";
 
 setSourceWorkerDirectory(import.meta.dirname);
 addInstallDirsToPath();
@@ -101,6 +102,7 @@ if (!parent) {
   // Main decides, by the crash-report switch, whether an error is reported; these only carry it there. A message posted
   // while the process is ending still arrives.
   watchProcessErrors("pyxis-core", (fields) => port.postMessage({ type: "js-error", ...fields }));
+  reportToolProcesses((message) => port.postMessage(message));
   let booted = false;
   let jobRunner: ReturnType<typeof createRunner> | undefined;
   let developmentSeam = false;

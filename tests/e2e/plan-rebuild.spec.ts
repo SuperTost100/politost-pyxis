@@ -124,7 +124,7 @@ test("PLAN-10 to PLAN-12 guided flow builds an editable draft plan whose general
       planId,
     );
     expect(file.topics.map((t) => t.grounding)).toEqual(["general", "general"]);
-    expect(file.educationLevel).toBeTruthy();
+    expect(file.educationLevel).toBeUndefined();
     const imported = await page.evaluate(
       (f) => window.pyxis.invoke("plans.import", f),
       file,

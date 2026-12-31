@@ -53,6 +53,7 @@ import { fuseRanks, hitOf, queryEmbedder, retrieveWithModel, topicWords, type Pa
 import { lastPageReader, readingOrder } from "../sources/smartbook";
 import { commitStaged, recognisePhoto, savedImages, stagePhoto, type PreparedFiles, type SkippedImage, type StagedBlob } from "./attach";
 import type { HeldFiles, TakenFiles } from "./held-files";
+import { forgetUnfinished, keepAnsweringAgain, keepReply, unfinishedChats, type ReplyKeeper } from "./unfinished";
 import { chatListedSources, deleteHiddenSources, removeUnreferencedBlobs } from "./delete";
 import { latestDocument } from "../sources/documents";
 import { contentLanguage, planLanguage, promptProvenance } from "../engine/prompts";
@@ -981,6 +982,8 @@ const generating = new Set<string>();
 const unfinished = new Map<string, () => AskResult | null>();
 /** For each chat whose question is answered again or continued, what puts the result in the earlier reply's place. */
 const settling = new Map<string, (result: AskResult | null) => void>();
+/** For each chat being answered, what ends the copy kept for a crash (`unfinished.ts`): the reply is saved, or given up. */
+const forgetting = new Map<string, () => void>();
 
 /**
  * Core is about to exit: every reply being written is saved with what has arrived, as Stop does, so the student finds it
@@ -998,9 +1001,53 @@ export function keepUnfinishedReplies(): void {
   for (const chatId of generating) {
     const result = attempt(() => unfinished.get(chatId)?.()) ?? null;
     attempt(() => settling.get(chatId)?.(result));
+    attempt(() => forgetting.get(chatId)?.());
     unfinished.delete(chatId);
     settling.delete(chatId);
+    forgetting.delete(chatId);
   }
+}
+
+/** A reply being written, as `unfinished.ts` keeps it: its text and all that saving it as a stopped reply takes. */
+type KeptReply = { text: string; meta: Omit<StoppedReply, "within"> & { within: string[] | null }; carried?: Record<string, string> };
+
+/**
+ * Core starts after a crash: every reply it was writing is saved with the text kept for it, as a quit would have done, so
+ * the chat has it with Continue. A question that was being answered again keeps its earlier answer. Runs before the
+ * tools' results are looked at, since what no reply names is removed there.
+ */
+export function recoverUnfinishedReplies(db: Database.Database): void {
+  const notRecovered = (err: unknown) =>
+    console.error("pyxis-core: unfinished reply not recovered", err instanceof Error ? err.message : "unknown");
+  for (const { chatId, reply, again } of unfinishedChats<KeptReply, AnsweredAgain>(db)) {
+    try {
+      db.transaction(() => {
+        if (!db.prepare(`SELECT 1 FROM chats WHERE id = ?`).get(chatId)) return;
+        let result: AskResult | null = null;
+        try {
+          // A transaction of its own: a reply that is refused (an exam is under way) must not take the earlier one along.
+          result = reply ? db.transaction(() => recoverReply(db, chatId, reply))() : null;
+        } catch (err) {
+          notRecovered(err);
+        }
+        // The new answer had already taken the earlier one's place.
+        if (!again || (again.earlier && !db.prepare(`SELECT 1 FROM messages WHERE id = ?`).get(again.earlier))) return;
+        if (result) settleAgain(db, chatId, again, result);
+        else keepEarlier(db, chatId, again);
+      })();
+    } catch (err) {
+      notRecovered(err);
+    }
+    forgetUnfinished(db, chatId);
+  }
+}
+
+function recoverReply(db: Database.Database, chatId: string, { text, meta, carried }: KeptReply): AskResult {
+  // The crash came after the reply was saved and before its copy went.
+  const saved = readChat(db, chatId).find((message) => message.id === meta.messageId);
+  if (saved) return { chatId, covered: true, message: saved };
+  requireTutorAvailable(db);
+  return finishReply(db, chatId, text, { ...meta, within: meta.within && new Set(meta.within) }, undefined, carried);
 }
 
 function requireIdle(chatId: string | undefined) {
@@ -1160,6 +1207,11 @@ export async function askTurn(
     input.signal?.removeEventListener("abort", stopChecks);
     generating.delete(chat.id);
     unfinished.delete(chat.id);
+    // A question answered again still has to put its answer in the earlier one's place: `regenerateTurn` lets its copy go.
+    if (!settling.has(chat.id)) {
+      forgetting.get(chat.id)?.();
+      forgetting.delete(chat.id);
+    }
   }
 }
 
@@ -1709,6 +1761,7 @@ async function answer(
   // The engine answering, which differs from the selection when an automatic one was out and another took over.
   let answering: { provider: string; model: string; effort?: string } = selection;
   let streamed = resume;
+  let keeper: ReplyKeeper | undefined;
   let result;
   // Pyxis's tools (src/core/tools). A call takes its place in the reply where the model made it: `raw` is the text this
   // attempt streamed, and each mark is an offset into it. A mark appears when the engine reports the call starting, or
@@ -1731,6 +1784,7 @@ async function answer(
     );
   const tell = () => {
     streamed = resume + withTools(raw, false);
+    keeper?.changed();
     input.onDelta?.((resume + withTools(raw, true)).replace(/<followups>[\s\S]*$/, "").trim());
   };
   // A server that cannot start leaves the turn without tools, as on an engine that takes none.
@@ -1846,6 +1900,26 @@ async function answer(
       ? await savedImages(db, input.workspace, chatId, input.signal)
       : null;
   const skippedImages = saved?.skipped.length ? { skippedImages: saved.skipped } : {};
+  /** All that saving the reply as it is now takes, besides its text. */
+  const stoppedAs = (error: string | null): StoppedReply => ({
+    messageId,
+    provider: answering.provider,
+    model: answering.model,
+    selected,
+    attached: ownSource,
+    widened: widened || Boolean(input.resumeFrom?.widened),
+    within,
+    searched,
+    template,
+    citations,
+    stopped: true,
+    error,
+    results: readResults(),
+    aside: aside(),
+    asked,
+    replacing: Boolean(replacing && !input.resumeFrom),
+    now,
+  });
   /** What arrived, saved as a reply that stopped early: marked stopped, or with the failure, and offering Continue. */
   const stopReply = (
     text: string,
@@ -1854,43 +1928,26 @@ async function answer(
     /** The model finished the reply before it was stopped (while its figures were drawn). */
     completed = false,
   ) => {
-    const reply = {
-    ...finishReply(
-      db,
-      chatId,
-      text,
-      {
-        messageId,
-        provider: answering.provider,
-        model: answering.model,
-        selected,
-        attached: ownSource,
-        widened: widened || Boolean(input.resumeFrom?.widened),
-        within,
-        searched,
-        template,
-        citations,
-        stopped: true,
-        error,
-        results: readResults(),
-        aside: aside(),
-        asked,
-        replacing: Boolean(replacing && !input.resumeFrom),
-        now,
-      },
-      drawn,
-      input.resumeFrom?.figures,
-    ),
-    ...skippedImages,
-    };
+    const reply = { ...finishReply(db, chatId, text, stoppedAs(error), drawn, input.resumeFrom?.figures), ...skippedImages };
     // A stopped reply that the model completed and that stays on screen (not a regenerated replacement, which is
     // dropped) is what the student sees, and its session holds it whole.
     if (completed && !(replacing && !input.resumeFrom)) keepSession(db, chatId, answering.provider, messageId);
     return reply;
   };
+  const arrived = () => streamed.trim() !== "" && streamed !== resume;
   unfinished.set(chatId, () => {
     requireTutorAvailable(db);
-    return streamed.trim() !== "" && streamed !== resume ? stopReply(streamed, null) : null;
+    return arrived() ? stopReply(streamed, null) : null;
+  });
+  const writing = keepReply(db, chatId, (): KeptReply | null =>
+    arrived()
+      ? { text: streamed, meta: { ...stoppedAs(null), within: within && [...within] }, carried: input.resumeFrom?.figures }
+      : null,
+  );
+  keeper = writing;
+  forgetting.set(chatId, () => {
+    writing.stop();
+    forgetUnfinished(db, chatId);
   });
   // From here no open session of the chat can be trusted to hold the conversation until one completes this turn.
   markOutOfStep(db, chatId);
@@ -2005,8 +2062,7 @@ async function answer(
     // What arrived is kept when the student stops, and when the engine fails mid-answer (a dropped connection, a usage
     // limit), as a reply marked with the failure that offers Continue. A regenerated reply that fails keeps the earlier
     // one instead, and a Continue that added nothing leaves the reply as it was.
-    const kept = streamed.trim() !== "" && streamed !== resume;
-    if (kept && (aborted || !replacing || resume))
+    if (arrived() && (aborted || !replacing || resume))
       return stopReply(streamed, aborted ? null : toIpcError(err).messageKey);
     throw err;
   } finally {
@@ -2028,6 +2084,10 @@ async function answer(
   if (!resume && replyText.trim().startsWith("NOT_COVERED")) {
     return { chatId, covered: false, message: null };
   }
+  // Core may end while the figures are drawn, so what is kept for that is now the whole answer. An engine can also give it
+  // at the end without having streamed any of it.
+  streamed = resume + replyText;
+  writing.changed();
   const parsed = splitFollowups(resume + replyText);
   if (profile?.followups === false) parsed.followups = [];
   // A figure that fails is left out. The math check runs after the reply is saved (startChecks), on the final text.
@@ -2130,7 +2190,7 @@ function finishReply(
   db: Database.Database,
   chatId: string,
   text: string,
-  meta: Omit<SavedReply, "figures">,
+  meta: StoppedReply,
   /** The text with the figures that were drawn before the stop and their pictures, when the stop came while they were. */
   drawn?: { markdown: string; figures: Record<string, string> },
   /** The pictures a continued reply had saved: its figure blocks that have one stay, with their pictures. */
@@ -2193,6 +2253,8 @@ type SavedReply = {
   replacing?: boolean;
   now: number;
 };
+
+type StoppedReply = Omit<SavedReply, "figures">;
 
 /**
  * Stores an assistant reply with the passages it cites, and returns its view. A stopped reply also records every passage
@@ -2339,72 +2401,103 @@ export async function regenerateTurn(
   // new answer runs, so the new answer's cards are not taken for duplicates of them. A Continue keeps the reply.
   // A sub-call to the stronger model made nothing: it goes with the earlier answer, and never names the new one's model.
   const replaced = last?.role === "assistant" && !resumeFrom ? madeResultIds(db, input.chatId, toolBlockIds(last.body)) : [];
-  const taken = takeBackToolResults(db, input.chatId, replaced);
-  // The tool's session was told this question is answered again and the earlier answer discarded. When the new answer
-  // fails or is stopped, the earlier one stays on screen: the session holds the conversation only up to the message before
-  // that question's earlier replies, so the next message replays the question and the answer the student sees. Its cards
-  // come back, and whatever the discarded answer's tools made goes.
-  const keepsEarlier = () => {
-    if (last?.role === "assistant" && !resumeFrom) rewindSession(db, input.chatId, user.id);
-    restoreToolResults(db, input.chatId, taken);
-    dropStrayToolResults(db, input.chatId);
-  };
-  /** Puts the new reply in the earlier one's place. False when the earlier one stays, because the new one was stopped. */
-  const settle = (result: AskResult): boolean => {
-    // A continued reply stopped again is still longer than before, so it replaces the earlier one like a finished reply.
-    if (result.message?.stopped && last?.role === "assistant" && !resumeFrom) {
-      db.prepare("DELETE FROM messages WHERE id = ? AND chat_id = ?").run(result.message.id, input.chatId);
-      keepsEarlier();
-      return false;
-    }
-    // A regenerate that ends with no reply (NOT_COVERED) keeps the earlier answer on screen too.
-    if (!result.message) keepsEarlier();
-    if (result.message && last?.role === "assistant") {
-      // The new answer stays: a proposal in it now closes the older ones still waiting, as a new reply's does.
-      expireOlderProposals(db, input.chatId, toolBlockIds(result.message.body));
-      // A Continue keeps the reply, so the answers the student gave to its practice questions stay with it.
-      if (resumeFrom) carryAnswers(db, last.id, result.message.id, result.message.body);
-      db.prepare(`DELETE FROM messages WHERE id = ? AND chat_id = ?`).run(
-        last.id,
-        input.chatId,
-      );
-      // The earlier answer's cards stay out of the deck. When the new answer made none, the line that says so, with
-      // «Ripristina», heads the new answer, so the student can still bring them back. Otherwise the new answer's own result
-      // stands in its place, and the earlier record goes with the earlier answer.
-      // A proposal the student decided on was their own act, so its line heads the new answer in any case; one still
-      // pending was withdrawn with the earlier answer and goes with it.
-      const noBlocks = madeResultIds(db, input.chatId, toolBlockIds(result.message.body)).length === 0;
-      const carried = replaced.filter((id) => decidedProposal(db, input.chatId, id) || (noBlocks && !proposalRow(db, input.chatId, id)));
-      if (carried.length > 0) {
-        const lead = carried.map((id) => `\`\`\`pyxis-tool\n${id}\n\`\`\`\n\n`).join("");
-        db.prepare(`UPDATE messages SET body = ? || body WHERE id = ? AND chat_id = ?`).run(lead, result.message.id, input.chatId);
-        // Only moved to the new answer: a decision the student made never closes another card.
-        linkToolResults(db, input.chatId, result.message.id, carried, { expire: false });
-        const body = `${lead}${result.message.body}`;
-        result.message = { ...result.message, body, ...toolsOf(db, input.chatId, body) };
-      }
-      dropStrayToolResults(db, input.chatId);
-    }
-    return true;
-  };
+  // A crash while the new answer is written must still give the earlier one its cards back, so they leave together with the
+  // record of it.
+  const again = db.transaction((): AnsweredAgain => {
+    const value = {
+      questionId: user.id,
+      earlier: last?.role === "assistant" ? last.id : null,
+      continued: Boolean(resumeFrom),
+      replaced,
+      taken: takeBackToolResults(db, input.chatId, replaced),
+    };
+    keepAnsweringAgain(db, input.chatId, value);
+    return value;
+  })();
+  forgetting.set(input.chatId, () => forgetUnfinished(db, input.chatId));
   settling.set(input.chatId, (result) => {
-    if (result) settle(result);
-    else keepsEarlier();
+    if (result) settleAgain(db, input.chatId, again, result);
+    else keepEarlier(db, input.chatId, again);
   });
-  const result = await askTurn(
-    db,
-    { ...rest, text: user.body, resumeFrom },
-    last?.role === "assistant"
-      ? { assistantId: last.id, userId: user.id }
-      : undefined,
-  )
-    .catch((err: unknown) => {
-      keepsEarlier();
+  try {
+    const result = await askTurn(
+      db,
+      { ...rest, text: user.body, resumeFrom },
+      last?.role === "assistant"
+        ? { assistantId: last.id, userId: user.id }
+        : undefined,
+    ).catch((err: unknown) => {
+      keepEarlier(db, input.chatId, again);
       throw err;
-    })
-    .finally(() => settling.delete(input.chatId));
-  if (!settle(result)) throw new DOMException("Aborted", "AbortError");
-  return result;
+    });
+    if (!settleAgain(db, input.chatId, again, result)) throw new DOMException("Aborted", "AbortError");
+    return result;
+  } finally {
+    settling.delete(input.chatId);
+    forgetting.get(input.chatId)?.();
+    forgetting.delete(input.chatId);
+  }
+}
+
+/** A question being answered again, or a cut reply being continued: what its end needs to know of the earlier reply. */
+type AnsweredAgain = {
+  questionId: string;
+  /** The reply that ends the chat, which the new one replaces. Null when the question had none. */
+  earlier: string | null;
+  /** The new reply goes on from the earlier one, which was cut short. */
+  continued: boolean;
+  /** What the earlier answer's tools made, and which of it was taken back before the new answer ran. */
+  replaced: string[];
+  taken: string[];
+};
+
+/**
+ * The earlier answer stays on screen, because the new one failed or was stopped. The tool's session was told this
+ * question is answered again and the earlier answer discarded, so it holds the conversation only up to the message before
+ * that question's earlier replies, and the next message replays the question and the answer the student sees. Its cards
+ * come back, and whatever the discarded answer's tools made goes.
+ */
+function keepEarlier(db: Database.Database, chatId: string, again: AnsweredAgain): void {
+  if (again.earlier && !again.continued) rewindSession(db, chatId, again.questionId);
+  restoreToolResults(db, chatId, again.taken);
+  dropStrayToolResults(db, chatId);
+}
+
+/** Puts the new reply in the earlier one's place. False when the earlier one stays, because the new one was stopped. */
+function settleAgain(db: Database.Database, chatId: string, again: AnsweredAgain, result: AskResult): boolean {
+  const { earlier, continued, replaced } = again;
+  // A continued reply stopped again is still longer than before, so it replaces the earlier one like a finished reply.
+  if (result.message?.stopped && earlier && !continued) {
+    db.prepare("DELETE FROM messages WHERE id = ? AND chat_id = ?").run(result.message.id, chatId);
+    keepEarlier(db, chatId, again);
+    return false;
+  }
+  // A regenerate that ends with no reply (NOT_COVERED) keeps the earlier answer on screen too.
+  if (!result.message) keepEarlier(db, chatId, again);
+  if (result.message && earlier) {
+    // The new answer stays: a proposal in it now closes the older ones still waiting, as a new reply's does.
+    expireOlderProposals(db, chatId, toolBlockIds(result.message.body));
+    // A Continue keeps the reply, so the answers the student gave to its practice questions stay with it.
+    if (continued) carryAnswers(db, earlier, result.message.id, result.message.body);
+    db.prepare(`DELETE FROM messages WHERE id = ? AND chat_id = ?`).run(earlier, chatId);
+    // The earlier answer's cards stay out of the deck. When the new answer made none, the line that says so, with
+    // «Ripristina», heads the new answer, so the student can still bring them back. Otherwise the new answer's own result
+    // stands in its place, and the earlier record goes with the earlier answer.
+    // A proposal the student decided on was their own act, so its line heads the new answer in any case; one still
+    // pending was withdrawn with the earlier answer and goes with it.
+    const noBlocks = madeResultIds(db, chatId, toolBlockIds(result.message.body)).length === 0;
+    const carried = replaced.filter((id) => decidedProposal(db, chatId, id) || (noBlocks && !proposalRow(db, chatId, id)));
+    if (carried.length > 0) {
+      const lead = carried.map((id) => `\`\`\`pyxis-tool\n${id}\n\`\`\`\n\n`).join("");
+      db.prepare(`UPDATE messages SET body = ? || body WHERE id = ? AND chat_id = ?`).run(lead, result.message.id, chatId);
+      // Only moved to the new answer: a decision the student made never closes another card.
+      linkToolResults(db, chatId, result.message.id, carried, { expire: false });
+      const body = `${lead}${result.message.body}`;
+      result.message = { ...result.message, body, ...toolsOf(db, chatId, body) };
+    }
+    dropStrayToolResults(db, chatId);
+  }
+  return true;
 }
 
 export function rateMessage(

@@ -389,7 +389,7 @@ const rows: Row[] = [
     focus: /^Tutto il materiale/,
   },
   {
-    page: "/plans/:planId/map/:topicId",
+    page: "/plans/:planId/map/:topicId?",
     how: "a map from a lesson's menu",
     reach: async (walk) => {
       await rows[0]!.reach(walk);
@@ -402,6 +402,48 @@ const rows: Row[] = [
     leadsTo: `${exam}/lesson/t-fun`,
     // The menu item that opened the map is gone with its menu: the part's heading takes the focus.
     focus: "Intorni e distanza",
+  },
+  {
+    page: "/plans/:planId/map/:topicId?",
+    how: "the whole exam's map from the exam's Mappe",
+    reach: async (walk) => {
+      // The exam has a map of its own only while this row is walked, so the other rows find its Mappe as they were.
+      withWorkspace((db) => {
+        const root = { id: "n-exam", label: "Tutta l'analisi", parent: null, x: 0, y: 0, pinned: false, sources: ["ps-1"] };
+        const entry = {
+          id: "m-exam-entry",
+          title: "Tutta l'analisi",
+          passageIds: ["ps-1"],
+          graph: { layout: "tree", nodes: [root], edges: [], undo: null },
+        };
+        db.prepare("INSERT OR IGNORE INTO maps(id,plan_id,graph_json,grounding,created_at) VALUES('m-exam','p-an2',?,'sources',1)").run(
+          JSON.stringify({ version: 1, exam: true, maps: [entry] }),
+        );
+      });
+      await fromExam(async (page) => {
+        await side(page).getByRole("link", { name: /Tutto l'esame/ }).click();
+        await expect(page.getByRole("heading", { level: 1, name: "Tutta l'analisi" })).toBeVisible();
+      })(walk);
+    },
+    label: EXAM,
+    lit: "Esami",
+    leadsTo: exam,
+    focus: /Tutto l'esame/,
+    cleanup: () => withWorkspace((db) => db.exec("DELETE FROM maps WHERE id = 'm-exam'")),
+  },
+  {
+    page: "/plans/:planId/map/:topicId?",
+    how: "the whole exam's map with nothing behind it",
+    reach: async (walk) => {
+      await first(`${exam}/map`)(walk);
+      // The way back names the exam's subject once the page knows the exam, which its title then shows.
+      await expect(walk.page.getByRole("heading", { level: 1, name: EXAM })).toBeVisible();
+    },
+    label: "Mappe",
+    lit: "Mappe",
+    parent: true,
+    leadsTo: "/maps?subject=s-an",
+    focus: "Analisi",
   },
   {
     page: "/maps/:subjectId/:topicId?",
