@@ -2933,6 +2933,9 @@
   },
   "errors": {
     "coreRestarted": "The internal engine restarted",
+    "corePaused": "This stopped because Pyxis was working on your data. Try again.",
+    "pausedForBackup": "Saving a copy of your data. This page continues as soon as it's done.",
+    "pausedForData": "Working on your data. This page continues as soon as it's done.",
     "retry": "Retry",
     "internal": "Something went wrong",
     "fileAccessDenied": "Choose this file or folder using the file picker before opening it.",
