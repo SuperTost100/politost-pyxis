@@ -9,12 +9,12 @@ const SYMBOL = /(?:\\[A-Za-z]+|[A-Za-z])(?:_(?:\{[^{}]*\}|\w))?/g;
 /** A symbol as a legend writes it: "$m$", or bare, as "F" or "x_0". */
 const NAMED = String.raw`(?:\$[^$]+\$|[A-Za-z\p{Script=Greek}](?:_?\d+|_[A-Za-z])?(?!\p{L}))`;
 /**
- * A legend after the formula, which says what its symbols are: "dove $m$ è la massa". The article tells it from a
- * condition on a symbol, "con $m$ costante", and from words that look like one, "dove i sistemi sono inerziali".
+ * A legend after the formula, which says what its symbols are: "dove $m$ è la massa". The definite article tells it
+ * from a condition on a symbol, "con $m$ costante" or "dove $m$ è una costante", and from words that look like one, "dove i sistemi sono inerziali".
  */
 const LEGEND = new RegExp(
   String.raw`^[\s.,;:(]*(?:[Dd]ove|[Cc]on|[Ii]n cui|[Ww]here|[Ww]ith|[Ii]n which)\s+${NAMED}(?:(?:\s*,\s*|\s+(?:e|ed|and)\s+)${NAMED})*` +
-    String.raw`\s*(?:(?:è|sono|indica|rappresenta|is|are|denotes|represents)\s+|[=:]\s*)?(?:(?:il|lo|la|i|gli|le|un|uno|una|the|a|an)\s|(?:l|un)['’])`,
+    String.raw`\s*(?:(?:è|sono|indica|rappresenta|is|are|denotes|represents)\s+|[=:]\s*)?(?:(?:il|lo|la|i|gli|le|the)\s|l['’])`,
   "u",
 );
 /** Words that say a formula follows and nothing about it, as in "Vale la relazione …". Shorter ones count only as names. */

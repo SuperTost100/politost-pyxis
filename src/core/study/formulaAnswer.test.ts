@@ -35,6 +35,8 @@ describe("formulaAnswer", () => {
       "$F=ma$. With $m$ constant.",
       "$F=ma$, con $m$ costante",
       "$F=ma$, dove $m$ è costante",
+      "$F=ma$, dove i è una costante positiva",
+      "$F=ma$, where $m$ is a constant",
     ])
       expect(isFormula("In quali casi vale il secondo principio?", back), back).toBe(false);
   });
