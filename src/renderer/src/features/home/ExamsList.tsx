@@ -282,6 +282,7 @@ function useExamCards(plans: Plan[] | undefined): CardActions & {
         key={shared.id}
         planId={shared.id}
         kind="plan"
+        title={t("examPage.share")}
         open={shared.open}
         onOpenChange={(open) => setShared((current) => current && { ...current, open })}
       />

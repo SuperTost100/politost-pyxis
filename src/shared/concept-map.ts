@@ -85,8 +85,9 @@ export type MapSummary = z.infer<typeof mapSummarySchema>;
 export const MAP_SHAPE = { branches: 6, leaves: 4 } as const;
 
 /**
- * Which maps a request is about: a topic of an exam (`topicId`, with its `planId` or without it), or a whole subject
- * (`subjectId` alone). A topic also names its subject, which core ignores, since the topic's exam decides it.
+ * Which maps a request is about: a topic of an exam (`topicId`, with its `planId` or without it), a whole exam
+ * (`planId` alone) or a whole subject (`subjectId` alone). A topic also names its subject, which core ignores, since
+ * the topic's exam decides it.
  */
 const mapAddressBase = z.object({
   subjectId: id.optional(),
@@ -95,19 +96,19 @@ const mapAddressBase = z.object({
 });
 type AddressFields = z.infer<typeof mapAddressBase>;
 const namesMaps = (value: AddressFields) =>
-  Boolean(value.topicId) || (Boolean(value.subjectId) && !value.planId);
-/** A map request's input: the address and the request's own fields, checked to name a topic or a subject alone. */
+  Boolean(value.topicId) || Boolean(value.subjectId) !== Boolean(value.planId);
+/** A map request's input: the address and the request's own fields, checked to name a topic, an exam or a subject. */
 export function mapAddressInput<T extends z.ZodRawShape>(fields: T) {
   return mapAddressBase
     .extend(fields)
     .refine((value) => namesMaps(value as AddressFields), {
-      message: "A map needs a topic, or a subject without an exam",
+      message: "A map needs a topic, or one of an exam or a subject",
     });
 }
 export const mapAddressSchema = mapAddressInput({});
 export type MapAddress = z.infer<typeof mapAddressSchema>;
 
-/** A map in the Maps section, with its subject, and the exam and topic of a topic map (null for a whole subject's). */
+/** A map in the Maps section, with its subject, exam and topic. An exam's map has no topic, a subject's no exam either. */
 export const mapEntrySchema = z.object({
   id,
   title: z.string(),

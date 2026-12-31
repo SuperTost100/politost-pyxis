@@ -528,6 +528,37 @@ test("a topic of one part has no column and no planning call, and a part without
   }
 });
 
+// Both lesson pages show the book's text when no lesson can be written: the one in parts when no AI tool is set up,
+// and the older one, which the developer's agent lesson still opens, when the tool fails.
+for (const [reader, env, replies, connected] of [
+  ["parts", {}, [], false],
+  ["older", { PYXIS_AGENT_LESSON: "1" }, [{ fail: "Il motore non ha risposto." }], true],
+] as const) {
+  test(`with no passages to read, the ${reader} lesson page does not claim the sources' text is being read`, async () => {
+    test.setTimeout(120_000);
+    const { page, db, close } = await start([...replies], [{ id: "t-vuoto", title: "Argomento senza passaggi", passages: [] }], env);
+    try {
+      if (!connected) {
+        const write = db();
+        write.exec("DELETE FROM feature_engines");
+        write.close();
+      }
+      await open(page, "t-vuoto");
+      await expect(page.getByText("Non è stato possibile scrivere la lezione.", { exact: false })).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText("Stai leggendo il testo delle fonti", { exact: false })).toHaveCount(0);
+      for (const theme of ["dark", "light"] as const) {
+        await page.evaluate((value) => window.pyxis.setAppearance(value), theme);
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await animationsSettled(page);
+        await saveShot(page, `lesson-parts/no-passages-${reader}-${theme}.png`);
+      }
+      await expectNoAxeViolations(page);
+    } finally {
+      await close();
+    }
+  });
+}
+
 test("leaving a lesson before core has chosen its part does not pull the student back to it", async () => {
   test.setTimeout(120_000);
   // The read that chooses the part takes 4 seconds, so the student leaves before it is back.

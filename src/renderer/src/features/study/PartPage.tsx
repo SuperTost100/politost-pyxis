@@ -494,6 +494,8 @@ export function PartPage({
           ? t("lesson.recapFailed")
           : t("lesson.partFailed", { n: data.position });
   const bookError = lesson?.fallbackReason ? describeEngineError(lesson.fallbackReason, lesson.fallbackProvider) : undefined;
+  // With no passages there is no source text on the page, so the note does not say there is.
+  const bookNote = t(passageCount ? "lesson.sourceFallback" : "lesson.notWritten");
 
   return (
     <ReaderLayout
@@ -570,7 +572,7 @@ export function PartPage({
               action={{ label: t("lesson.partRetry"), onClick: () => retry.mutate() }}
               secondary={bookError?.action ?? { label: t("settings.enginesTitle"), onClick: () => navigate("/settings/engines") }}
             >
-              {bookError ? `${t("lesson.sourceFallback")} ${bookError.text}` : t("lesson.sourceFallback")}
+              {bookError ? `${bookNote} ${bookError.text}` : bookNote}
             </Notice>
           </div>
         ) : null}

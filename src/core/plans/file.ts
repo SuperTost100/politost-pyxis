@@ -1,4 +1,4 @@
-import { planEducation, snapshotPlanEducation } from "./education";
+import { snapshotPlanEducation } from "./education";
 import { markPlanImported } from "./views";
 import { readSessions, saveSessions, syncExamDates } from "./sessions";
 import type Database from "better-sqlite3";
@@ -23,11 +23,11 @@ import { MAX_SOURCE_BYTES } from "../../shared/source-types";
 import { hasBlob, putBlob, readBlob, removeBlob } from "../blobs";
 import { sha256 } from "../sources/quality";
 import { latestReview } from "../study/cards";
-import { cacheKey } from "../study/lesson";
+import { BOOK_VERSION, cacheKey } from "../study/lesson";
 import { keyWording, liveOutline, passageKey } from "../study/parts";
 import { partTextSql } from "../study/partText";
 import { validateGraph, type ConceptGraph } from "../maps/graph";
-import { parseCollection, type StoredMap } from "../maps/store";
+import { EXAM_MAPS_ROW, parseCollection, type StoredMap } from "../maps/store";
 import { figureImages } from "../../shared/smart-text";
 
 export type { PlanFile };
@@ -193,7 +193,6 @@ export function exportPlan(
     state_json: string | null;
     reviewed_at: number | null;
   }>;
-  const education = planEducation(db, planId);
   const content = exportContent(db, planId, index, options?.progress === true);
   // exportGapState keeps the order of `items`, so these positions hold in the finished file.
   const itemIndex = new Map((content.items ?? []).map((item, i) => [item.id, i]));
@@ -280,7 +279,6 @@ export function exportPlan(
       plan.style === "decide"
         ? plan.style
         : "decide",
-    ...(education ? { educationLevel: education } : {}),
     sources: (
       db
         .prepare(
@@ -874,6 +872,26 @@ function filedReview(
   };
 }
 
+/**
+ * The key of a lesson in a file, and of its copy once imported, from the version the lesson's own key names. Book text
+ * is found again under the book's version. Every other lesson gets its own key, so that the newest of several is the one
+ * that opens.
+ */
+function fileLessonKey(itemId: string, scopeId: string, passageIds: string[], ownKey: string | undefined): string {
+  let version: unknown;
+  try {
+    version = (JSON.parse(ownKey ?? "null") as { promptVersion?: unknown } | null)?.promptVersion;
+  } catch {
+    // A key from before keys were JSON names no version.
+  }
+  const promptVersion = version === BOOK_VERSION ? BOOK_VERSION : `plan-file|${itemId}`;
+  return cacheKey({ kind: "lesson", scopeId, passageIds, promptVersion });
+}
+
+/**
+ * An item body without what belongs to the student who made it: their answers, their running jobs, and a lesson's
+ * cache key, which names their wording, level, school and course.
+ */
 function cleanContent(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(cleanContent);
   if (!value || typeof value !== "object") return value;
@@ -892,6 +910,7 @@ function cleanContent(value: unknown): unknown {
             "submittedAt",
             "jobId",
             "picked",
+            "cacheKey",
           ].includes(key),
       )
       .map(([key, item]) => [key, cleanContent(item)]),
@@ -975,12 +994,13 @@ function exportLessons(
 }
 
 /**
- * The maps that belong to the exam: those of its topics, and of the maps made for its whole subject the ones made
- * from the exam's study material alone. What a map says comes from all it cites, so one that also cites another exam's
- * material, or a file the exam does not use, would show it to whoever gets the file. One with no sources goes when the
- * subject has no other exam it could be about. An imported exam has no subject, so a subject's map travels on the topic
- * that shares most of its passages (the first active topic when none does): the imported exam shows it there, in an older
- * app too. What the student asked for when the map was made stays out.
+ * The maps that belong to the exam: those of its topics, its own, and of the maps made for its whole subject the ones
+ * made from the exam's study material alone. What a map says comes from all it cites, so a subject's map that also cites
+ * another exam's material, or a file the exam does not use, would show it to whoever gets the file. One with no sources
+ * goes when the subject has no other exam it could be about. An imported exam has no subject, so a subject's map becomes
+ * the exam's own (`wholeExam`). In the file the exam's maps travel on the topic that shares most of their passages (the
+ * first when none does), where an older app shows them: an active topic, or a set-aside one when no other is left. What
+ * the student asked for when a map was made stays out.
  */
 function exportMaps(
   db: Database.Database,
@@ -1024,6 +1044,9 @@ function exportMaps(
     if (topic === undefined) return [];
     return [{ id: row.id, topic, entries: parseCollection(row).maps.map(entry) }];
   });
+  const exam = db
+    .prepare(`SELECT id,topic_id,graph_json,grounding FROM maps WHERE plan_id=? AND ${EXAM_MAPS_ROW}`)
+    .get(planId) as Row | undefined;
   const subject = db
     .prepare(
       `SELECT m.id,m.topic_id,m.graph_json,m.grounding,
@@ -1031,25 +1054,38 @@ function exportMaps(
        FROM plans p JOIN maps m ON m.subject_id=p.subject_id AND m.plan_id IS NULL AND m.topic_id IS NULL WHERE p.id=?`,
     )
     .get(planId) as (Row & { shared: number }) | undefined;
-  if (!subject) return maps;
-  const topics = (
-    db.prepare("SELECT id FROM topics WHERE plan_id=? AND archived_at IS NULL ORDER BY position,id").pluck().all(planId) as string[]
-  ).map((id) => ({
+  const topics = db
+    .prepare("SELECT id, archived_at IS NOT NULL AS aside FROM topics WHERE plan_id=? ORDER BY position,id")
+    .all(planId) as Array<{ id: string; aside: number }>;
+  const active = topics.filter((topic) => !topic.aside);
+  const hosts = (active.length ? active : topics).map(({ id }) => ({
     index: topicIndex.get(id)!,
     passages: new Set(db.prepare("SELECT passage_id FROM topic_passages WHERE topic_id=?").pluck().all(id) as string[]),
   }));
-  if (!topics.length) return maps;
-  for (const map of parseCollection(subject).maps) {
-    const { nodes, undo, redo } = map.graph;
-    const drawn = [...nodes, ...(undo?.nodes ?? []), ...(redo?.nodes ?? [])];
-    const cited = new Set([...map.passageIds, ...drawn.flatMap((node) => node.sources ?? [])].filter(exists));
-    if (![...cited].every(ofExam) || (subject.shared && cited.size === 0)) continue;
-    const shared = topics.map((topic) => [...cited].filter((id) => topic.passages.has(id)).length);
-    const topic = topics[shared.indexOf(Math.max(...shared))]!.index;
+  const citedBy = ({ passageIds, graph }: StoredMap) => {
+    const drawn = [...graph.nodes, ...(graph.undo?.nodes ?? []), ...(graph.redo?.nodes ?? [])];
+    return [...new Set([...passageIds, ...drawn.flatMap((node) => node.sources ?? [])].filter(exists))];
+  };
+  // The exam's own maps go as its topics' do, whatever files it has now.
+  const whole = [
+    ...(exam ? parseCollection(exam).maps : []),
+    ...(subject
+      ? parseCollection(subject).maps.filter((map) => {
+          const cited = citedBy(map);
+          return cited.every(ofExam) && (subject.shared !== 1 || cited.length > 0);
+        })
+      : []),
+  ];
+  for (const map of whole) {
+    const cited = citedBy(map);
+    const shared = hosts.map((host) => cited.filter((id) => host.passages.has(id)).length);
+    // Null for an exam with no topic at all: the importer reads the mark, not the place.
+    const topic = hosts[shared.indexOf(Math.max(...shared))]?.index ?? null;
     // A topic keeps all its maps in one row, the only one its page reads.
     const row = maps.find((one) => one.topic === topic);
-    if (row) row.entries.push(entry(map));
-    else maps.push({ id: uuidv7(), topic, entries: [entry(map)] });
+    const own = { ...entry(map), wholeExam: true as const };
+    if (row) row.entries.push(own);
+    else maps.push({ id: uuidv7(), topic, entries: [own] });
   }
   return maps;
 }
@@ -1085,13 +1121,6 @@ function exportContent(
     if (typeof value === "string") {
       for (const match of value.matchAll(/:::exercise\{[^}\n]*\bid="(.*?)"/g))
         citedIds.add(match[1]!);
-    }
-    if (typeof value === "string" && key === "cacheKey") {
-      try {
-        citations(JSON.parse(value));
-      } catch {
-        /* Old non-JSON cache keys have no passage references. */
-      }
     }
   }
   for (const row of db
@@ -1165,10 +1194,8 @@ function exportContent(
         )
         .all(row.id) as { id: string }[]
     ).map((p) => p.id);
-    let body = portableQuestionIds(
-      row.id,
-      cleanContent(JSON.parse(row.body_json)),
-    );
+    const stored = JSON.parse(row.body_json) as { cacheKey?: string };
+    let body = portableQuestionIds(row.id, cleanContent(stored));
     // Write the prose citation order from the linked passages, before import assigns fresh passage IDs. An older body
     // may have no order, an empty one or a repeated passage; the file always names each linked passage once.
     if ((row.kind === "lesson" || row.kind === "intro") && body && typeof body === "object" && !Array.isArray(body)) {
@@ -1179,6 +1206,8 @@ function exportContent(
           Array.isArray(ordered) ? ordered.filter((id): id is string => typeof id === "string") : undefined,
           passageIds,
         ),
+        // An older app finds a lesson by its key and the passages in it, so the file has one that says nothing else.
+        ...(row.kind === "lesson" ? { cacheKey: fileLessonKey(row.id, row.topic_id ?? planId, passageIds, stored.cacheKey) } : {}),
       };
     }
     return {
@@ -1362,15 +1391,6 @@ function importPortablePlan(
           .map(([k, item]) => [k, remap(item, k)]),
       );
     if (typeof value === "string") {
-      if (key === "cacheKey") {
-        let cache: unknown;
-        try {
-          cache = JSON.parse(value);
-        } catch {
-          throw new PlanFileError("bad-body");
-        }
-        return JSON.stringify(remap(cache));
-      }
       if (key === "id" || key === "nodeId") return ids.get(value) ?? value;
       if (REFERENCE_KEYS.includes(key)) return ref(value);
       return value.replace(
@@ -1380,6 +1400,22 @@ function importPortablePlan(
       );
     }
     return value;
+  }
+  // A saved lesson is found by its cache key, so an imported one gets a key of its own. A file from an older version
+  // carries the sender's: only the passages it names are read from it, and none of it is stored.
+  function lessonKey(item: NonNullable<PlanFile["items"]>[number], scopeId: string, linked: string[]): string {
+    const carried = (item.body as { cacheKey?: string }).cacheKey;
+    let passageIds = linked;
+    if (carried !== undefined) {
+      let named: unknown;
+      try {
+        named = (JSON.parse(carried) as { passageIds?: unknown } | null)?.passageIds;
+      } catch {
+        throw new PlanFileError("bad-body");
+      }
+      if (Array.isArray(named)) passageIds = named.map((id: unknown) => ref(String(id))!);
+    }
+    return fileLessonKey(ref(item.id)!, scopeId, passageIds, carried);
   }
   const mapGraph = (graph: ConceptGraph) => {
     validateGraph(graph);
@@ -1520,7 +1556,9 @@ function importPortablePlan(
     // An older file may carry an empty or repeated citation order; the order names each linked passage once.
     if ((i.kind === "lesson" || i.kind === "intro") && Array.isArray((body as { passageIds?: unknown }).passageIds))
       body = { ...(body as object), passageIds: citationOrder((body as { passageIds: string[] }).passageIds, passageIds) };
-    return { ...i, topicId: topicRef(topicIds, i.topic), body, passageIds };
+    const topicId = topicRef(topicIds, i.topic);
+    if (i.kind === "lesson") body = { ...(body as object), cacheKey: lessonKey(i, topicId ?? planId, passageIds) };
+    return { ...i, topicId, body, passageIds };
   });
   const lessons = (file.lessons ?? []).map((lesson, l) => {
     const topicId = topicRef(topicIds, lesson.topic)!;
@@ -1996,20 +2034,23 @@ function importPortablePlan(
         );
       }
     });
-    maps.forEach((m, i) =>
-      db
-        .prepare(
-          "INSERT INTO maps(id,plan_id,topic_id,graph_json,grounding,created_at) VALUES(?,?,?,?,?,?)",
-        )
-        .run(
-          mapIds[i],
-          planId,
-          m.topicId,
-          JSON.stringify({ version: 1, maps: m.entries }),
-          m.entries.some((e) => e.passageIds.length) ? "sources" : "general",
-          now,
-        ),
-    );
+    // The exam's own maps share one row, without a topic; each topic keeps the rest of its own.
+    const rows = [
+      ...maps.map((m, i) => ({ id: mapIds[i]!, topicId: m.topicId, exam: false, entries: m.entries.filter((e) => !e.wholeExam) })),
+      { id: uuidv7(now + sequence++), topicId: null, exam: true, entries: maps.flatMap((m) => m.entries.filter((e) => e.wholeExam)) },
+    ];
+    for (const row of rows) {
+      if (!row.entries.length) continue;
+      const entries = row.entries.map(({ wholeExam: _placed, ...entry }) => entry);
+      db.prepare("INSERT INTO maps(id,plan_id,topic_id,graph_json,grounding,created_at) VALUES(?,?,?,?,?,?)").run(
+        row.id,
+        planId,
+        row.topicId,
+        JSON.stringify({ version: 1, ...(row.exam ? { exam: true } : {}), maps: entries }),
+        entries.some((e) => e.passageIds.length) ? "sources" : "general",
+        now,
+      );
+    }
     progress.forEach((event) =>
       db
         .prepare(
