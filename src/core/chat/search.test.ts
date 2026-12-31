@@ -91,6 +91,13 @@ describe("searchChats", () => {
     expect(inside.text.slice(inside.start, inside.end)).toBe("$E_k = \\frac{1}{2}mv^2$");
   });
 
+  it("cuts no sign of a formula where an italic run closes inside it", () => {
+    const { db, chat, message } = setup();
+    chat("a", "x", 1);
+    message("a", "assistant", "*Nota: \\(a*b\\)*.");
+    expect(searchChats(db, "Nota")[0]!.snippet!.text).toContain("$a*b$");
+  });
+
   it("shows bold and italic words without their marks, and leaves a formula's signs", () => {
     const { db, chat, message } = setup();
     chat("a", "x", 1);

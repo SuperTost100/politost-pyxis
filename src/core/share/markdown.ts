@@ -172,7 +172,7 @@ export function exportPlace(
     return language === "it" ? `immagine ${locator.picture}` : `picture ${locator.picture}`;
   }
   const picture = /^picture (\d+)$/i.exec(section);
-  if (picture) return language === "it" ? `immagine ${picture[1]}` : `picture ${picture[1]}`;
+  if (picture && locator?.heading?.trim() !== section) return language === "it" ? `immagine ${picture[1]}` : `picture ${picture[1]}`;
   if (isPlaceholderSection(section, locator?.heading)) return language === "it" ? "tutto il testo" : "whole text";
   return section;
 }

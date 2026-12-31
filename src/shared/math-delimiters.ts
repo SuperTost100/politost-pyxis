@@ -595,7 +595,7 @@ export function holdOpenMath(input: string, hide = false): string {
   if (leaf.type === "code" || !leaf.position || end(leaf) < text.trimEnd().length) return input;
   const hold = (at: number, display: boolean, size: number) => {
     const lead = input.slice(0, fixed.back(at));
-    if (hide) return lead.replace(/(?:^|\n)[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]*)?$/, "").trimEnd();
+    if (hide) return lead.replace(/(?:^|\n)[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t][ \t>]*)*$/, "").trimEnd();
     const own = /(?:^|\n)[ \t>]*$/.test(lead);
     return `${lead}${display && !own ? "\n\n" : ""}[…](pyxis-math:${display ? "display" : "inline"}:${Math.min(size, 120)})`;
   };

@@ -248,6 +248,8 @@ describe("the section of text under no heading", () => {
   it("keeps the name of a heading that says so", () => {
     expect(listedPlaceText(it_, listed({ section: "text", heading: "text" }))).toBe("text");
     expect(localizeSection("text", it_, "text")).toBe("text");
+    expect(listedPlaceText(it_, listed({ section: "text ", heading: "text " }))).toBe("text");
+    expect(localizeSection("picture 1", it_, "picture 1")).toBe("picture 1");
     // The two are two places of one source.
     const places = sourceGroups(
       [

@@ -101,6 +101,8 @@ describe("an answer stopped in the middle of a formula", () => {
     expect(stopped("La legge è:\n\n$$\nm\\ddot{x} + b\\dot{")).toBe("La legge è:");
     expect(stopped("- primo\n- $x^{2} + ")).toBe("- primo");
     expect(stopped("Testo\n- $x^{2} + ")).toBe("Testo");
+    expect(stopped("Testo\n\n- > $x^{2} + ")).toBe("Testo");
+    expect(stopped("Testo\n\n- 1. $x^{2} + ")).toBe("Testo");
     expect(stopped("> Vale\n> $$\n> x +")).toBe("> Vale");
   });
 

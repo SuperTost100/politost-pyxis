@@ -85,7 +85,7 @@ export function sourceDetails(db: Database.Database, sourceId: string): SourceDe
          MIN(json_extract(locator_json, '$.page')) AS firstPage,
          MAX(json_extract(locator_json, '$.page')) AS lastPage,
          MIN(json_extract(locator_json, '$.chapter')) AS chapter,
-         MAX(json_extract(locator_json, '$.heading')) AS heading
+         MAX(CASE WHEN n = 1 THEN json_extract(locator_json, '$.heading') END) AS heading
        FROM ranked GROUP BY section_path`,
     )
     .all(source.documentId) as Array<{

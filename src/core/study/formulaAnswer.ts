@@ -1,3 +1,4 @@
+import { foldText } from "../../shared/fold-text";
 import { mathSpans, normalizeMathDelimiters } from "../../shared/math-delimiters";
 import { clozeTerms, isCloze } from "./cloze";
 
@@ -5,10 +6,29 @@ import { clozeTerms, isCloze } from "./cloze";
 const RELATION = /[=<>≤≥≈≠∝≡]|\\(?:leq?|geq?|neq?|approx|propto|equiv|sim|simeq|ll|gg|to|rightarrow|Rightarrow|iff)(?![A-Za-z])/;
 /** A legend after the formula, which names its symbols and asks nothing else. */
 const LEGEND = /^[\s.,;:(]*(?:dove|con|in cui|where|with|in which)(?![\p{L}])/iu;
-/** The words an answer may say around its formula and still be that formula, as in "La legge è …". */
-const WORDS_AROUND = 5;
+/** Words that say a formula follows and nothing about it, as in "Vale la relazione …". Shorter ones never count. */
+const PLAIN_WORDS = /^(?:vale|legge|formula|relazione|equazione|risulta|quindi|holds|equation|relation|given|that)$/;
 /** Spacing, which does not make another formula. */
 const SPACING = /\\(?:left|right|quad|qquad)(?![A-Za-z])|\\[,;:! ]|~|\s+/g;
+
+/**
+ * Whether the words around the formula answer something themselves: one that the question does not say already, such as
+ * the name of a law, makes the formula a note to it.
+ */
+function saysMore(around: string, front: string): boolean {
+  const asked = foldText(front);
+  return (foldText(around).match(/\p{L}{4,}/gu) ?? []).some((word) => !PLAIN_WORDS.test(word) && !asked.includes(word));
+}
+
+/** A formula with its spacing and the braces around single characters taken out, but never the end of a command. */
+function formulaKey(latex: string): string {
+  return latex
+    .replace(SPACING, " ")
+    .replace(/\{([A-Za-z0-9])\}/g, " $1 ")
+    .replace(/(\\[A-Za-z]+)\s+(?=[A-Za-z])/g, "$1|")
+    .replace(/\s+/g, "")
+    .replace(/[.,;]+$/, "");
+}
 
 /**
  * The formula a card's answer is, when the answer is essentially one relation: its LaTeX as written, and `key`, the same
@@ -29,10 +49,6 @@ export function formulaAnswer(card: { front: string; back: string }): { latex: s
   if (!formula || relations.length > 1) return null;
   const after = answer.slice(formula.end);
   const around = `${answer.slice(0, formula.start)} ${LEGEND.test(after) ? "" : after}`.replace(/\$[^$]*\$/g, " ");
-  if ((around.match(/\p{L}{2,}/gu)?.length ?? 0) > WORDS_AROUND) return null;
-  const key = formula.latex
-    .replace(SPACING, "")
-    .replace(/\{([A-Za-z0-9])\}/g, "$1")
-    .replace(/[.,;]+$/, "");
-  return { latex: `$${formula.latex}$`, key };
+  if (saysMore(around, card.front)) return null;
+  return { latex: `$${formula.latex}$`, key: formulaKey(formula.latex) };
 }

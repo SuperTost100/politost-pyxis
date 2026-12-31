@@ -46,6 +46,12 @@ describe("spokenText", () => {
     expect(spokenText("$A\\,m\\ldots ^3$")).toBe("A m …^3");
   });
 
+  it("keeps the braces of a set and the dollar signs of a price range", () => {
+    expect(spokenText("$A=\\{x_{0}, \\frac{1}{2}\\}$", true)).toBe("A={x₀, 1/2}");
+    expect(spokenText("$\\left\\{1,2\\right\\}$")).toBe("{1,2}");
+    expect(spokenText("Budget $10-$20", true)).toBe("Budget $10-$20");
+  });
+
   it("leaves no backslash or brace behind", () => {
     expect(spokenText("$\\operatorname{rot}\\mathbf{B}_{\\perp}$")).not.toMatch(/[\\{}]/);
   });

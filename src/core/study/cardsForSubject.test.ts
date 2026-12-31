@@ -183,28 +183,20 @@ describe("proposeSubjectCards", () => {
     expect(result.repeats).toBe(3);
   });
 
-  it("does not bring back a formula a saved card has, under another question, but keeps a card that asks about it", async () => {
+  it("keeps a card that names a saved formula's law, and one whose formula only looks alike without its spaces", async () => {
     const db = fixture();
-    createCard(db, { subjectId: "phys", front: "Secondo principio della dinamica?", back: "La legge è $F = m a$." });
-    createCard(db, { subjectId: "phys", front: "Legge di Ohm", back: "Vedi il circuito." });
-    createCard(db, { subjectId: "phys", front: "L'energia cinetica è {{c1::$E_k = \\frac{1}{2} m v^2$}}.", back: "Scalare." });
+    createCard(db, { subjectId: "phys", front: "Forza?", back: "$F = ma$" });
+    createCard(db, { subjectId: "phys", front: "Onda?", back: "$y = \\sinh x$" });
     const qa = (front: string, back: string) => ({ kind: "qa", front, back, passageId: "p3" });
-    const { seen, run } = recorded([
-      qa("Come si calcola la forza?", "$F=ma$"),
-      qa("Che relazione lega forza e massa?", "\\(F\\,=\\,ma\\), dove $m$ è la massa e $a$ l'accelerazione del corpo."),
-      qa("Formula dell'energia di moto?", "$E_{k}=\\frac{1}{2} mv^{2}$"),
-      qa("Come si chiama la legge $F=ma$?", "Secondo principio della dinamica"),
-      qa("A cosa serve la legge?", "A trovare l'accelerazione di un corpo di cui si conoscono le forze, come con $F=ma$."),
-      qa("Legge di Hooke?", "$F = -kx$"),
+    const { run } = recorded([
+      qa("Quale legge lega forza, massa e accelerazione?", "Secondo principio della dinamica: $F=ma$."),
+      qa("Come vale il secondo principio?", "Il secondo principio vale $F=m a$."),
+      qa("Che funzione si ottiene?", "$y=\\sin h x$"),
+      qa("E quella iperbolica?", "$y=\\sinh{x}$"),
     ]);
-    const result = await proposeSubjectCards(db, { subjectId: "phys", count: 6 }, run);
-    expect(seen[0]!.request.avoidFormulas).toEqual(["$E_k = \\frac{1}{2} m v^2$", "$F = m a$"]);
-    expect(result.cards.map((card) => card.front)).toEqual([
-      "Come si chiama la legge $F=ma$?",
-      "A cosa serve la legge?",
-      "Legge di Hooke?",
-    ]);
-    expect(result.repeats).toBe(3);
+    const result = await proposeSubjectCards(db, { subjectId: "phys", count: 4 }, run);
+    expect(result.cards.map((card) => card.front)).toEqual(["Quale legge lega forza, massa e accelerazione?", "Che funzione si ottiene?"]);
+    expect(result.repeats).toBe(2);
   });
 
   it("writes in the language of the material with no exam, and in the exam's with one", async () => {

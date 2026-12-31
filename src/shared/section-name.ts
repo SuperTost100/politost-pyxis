@@ -6,5 +6,5 @@ export const NO_HEADING_SECTION = "text";
  * says "text" is also in the passage's locator, so it keeps its name.
  */
 export function isPlaceholderSection(section: string | null | undefined, heading?: string | null): boolean {
-  return section === NO_HEADING_SECTION && heading !== NO_HEADING_SECTION;
+  return section?.trim() === NO_HEADING_SECTION && heading?.trim() !== NO_HEADING_SECTION;
 }

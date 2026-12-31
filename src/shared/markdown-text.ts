@@ -48,7 +48,7 @@ export function readerParts(markdown: string): ReaderPart[] {
  */
 export function readerText(markdown: string, sourceChars: number): string {
   return readerParts(bookBoxes(markdown.slice(0, sourceChars)))
-    .map((part) => (part.kind === "text" ? part.text : spokenText(`$${part.latex.replace(/\s+/g, " ")}$`, true)))
+    .map((part) => (part.kind === "text" ? part.text : spokenText(`$${part.latex.replace(/\s+/g, " ").trim()}$`, true)))
     .join("")
     .replace(/\s+/g, " ")
     .trim();

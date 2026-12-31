@@ -262,6 +262,9 @@ describe("markdown export", () => {
     }
     db.prepare(`UPDATE passages SET locator_json = '{"heading":"text"}'`).run();
     expect(exportCardsCsv(db, { planId: "it" }).csv).toContain("Fonte: text");
+    // So does a heading that reads like a picture's place.
+    db.prepare(`UPDATE passages SET section_path = 'picture 1', locator_json = '{"heading":"picture 1"}'`).run();
+    expect(exportCardsCsv(db, { planId: "it" }).csv).toContain("Fonte: picture 1");
     expect(lessonMarkdown("Moti", "Testo", ["1. Moti"], exportLabels.it)).toContain("## Fonti\n\n- 1. Moti");
     // The text carries no citation marks: the list at the end names the sources. Code keeps its brackets.
     expect(lessonMarkdown("Moti", "Vale $v = at$ [P1], come a p. 3 [P2; P3].\n\n`a[P1]`", ["1. Moti"])).toBe(

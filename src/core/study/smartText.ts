@@ -267,7 +267,7 @@ export function smartSources(db: Database.Database, passageIds: string[]) {
             : locator.picture != null
               ? { picture: locator.picture }
               : row.section_path
-                ? { section: row.section_path.slice(0, 120), ...(locator.heading ? { heading: locator.heading.slice(0, 120) } : {}) }
+                ? { section: row.section_path.slice(0, 120), ...(typeof locator.heading === "string" ? { heading: locator.heading.slice(0, 120) } : {}) }
                 : {};
     const source = sources.get(row.source_id) ?? {
       sourceId: row.source_id,

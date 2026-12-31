@@ -124,7 +124,7 @@ export function localizeSection(section: string | null | undefined, t: Translate
   if (!section) return section;
   if (isPlaceholderSection(section, heading)) return t("sources.panel.wholeText");
   const picture = PICTURE_SECTION.exec(section.trim());
-  return picture ? t("sourcesRow.place.picture", { n: Number(picture[1]) }) : section;
+  return picture && heading?.trim() !== section.trim() ? t("sourcesRow.place.picture", { n: Number(picture[1]) }) : section;
 }
 
 /**

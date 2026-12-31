@@ -91,10 +91,11 @@ function withoutEmphasis(text: string): string {
   const cuts: Array<[number, number]> = [];
   walk(parseMarkdown(text), (node) => {
     if (!["strong", "emphasis", "delete"].includes(node.type)) return;
-    if (formulas.some(([from, to]) => start(node) >= from && start(node) < to)) return;
     const first = node.children?.[0];
     const last = node.children?.at(-1);
-    if (first && last) cuts.push([start(node), start(first)], [end(last), end(node)]);
+    if (!first || !last) return;
+    const marks: Array<[number, number]> = [[start(node), start(first)], [end(last), end(node)]];
+    if (!formulas.some(([from, to]) => marks.some(([a, b]) => a < to && from < b))) cuts.push(...marks);
   });
   // From the end, so the places of the marks before stay where they were read.
   return cuts.sort((a, b) => b[0] - a[0]).reduce((out, [from, to]) => out.slice(0, from) + out.slice(to), text);
