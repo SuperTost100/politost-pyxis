@@ -76,7 +76,7 @@ export function seedPlan(db: DatabaseSync, plan: SeedPlan) {
 export type SeedSource = {
   id: string;
   title: string;
-  /** "excerpt" unless given. */
+  /** "text" unless given: only the import of a shared exam makes an "excerpt", for a file that did not come. */
   kind?: string;
   status?: string;
   /** The subject it was imported with, or the linked folder's subject; none unless given. */
@@ -95,7 +95,7 @@ export type SeedSource = {
 
 /** A source, its document and its passages. Status "ready" and timestamps 1. */
 export function seedSource(db: DatabaseSync, source: SeedSource) {
-  const kind = source.kind ?? "excerpt";
+  const kind = source.kind ?? "text";
   insert(db, "sources", {
     id: source.id,
     subject_id: source.subjectId,
