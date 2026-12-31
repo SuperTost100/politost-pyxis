@@ -12,6 +12,7 @@ import {
   fitViewport,
   foldBelow,
   layForm,
+  levelsOf,
   limitsOf,
   openingOf,
   outOfView,
@@ -114,6 +115,10 @@ describe("a map in the window it opens in", () => {
       for (const radial of [false, true]) {
         const plain = measure({ tight: false });
         const { collapsed } = openingOf(nodes, plain, size, radial, { links, measure });
+        // A level closes only when no form shows it at a readable size.
+        const open = levelsOf(nodes, collapsed).shown;
+        if (open < levels)
+          expect(arrange(nodes, foldBelow(nodes, open + 1), measure, size, { radial, links }).fit, `${branches} branches`).toBeLessThan(MIN_READ_ZOOM);
         // As it opens, and with its first branch opened too.
         for (const folded of [collapsed, new Set([...collapsed].filter((id) => id !== "r.0"))]) {
           const at = `${branches} branches${radial ? ", radial" : ""}`;

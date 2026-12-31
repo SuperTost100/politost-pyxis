@@ -436,10 +436,10 @@ export function arrange<T extends Placed>(
 }
 
 /**
- * How a map opens: whole when it fits at MIN_READ_ZOOM or more, in the roomy layout or else in the tight one. Otherwise
- * its deepest levels close, one at a time, until the rest fits. The first level always shows, in the form that shows most
- * of it (see `arrange`), also when it does not fit (`startViewport` then starts the map at its first concept). A level
- * with a concept not measured yet is not considered.
+ * How a map opens: whole when it reads at MIN_READ_ZOOM or more in one of its forms (see `arrange`). Otherwise its
+ * deepest levels close, one at a time, until the rest does. The first level always shows, in the form that shows most of
+ * it, also when it does not fit (`startViewport` then starts the map at its first concept). A level with a concept not
+ * measured yet is not considered.
  */
 export function openingOf(
   nodes: Placed[],
@@ -449,17 +449,13 @@ export function openingOf(
   { links, measure = () => sizes }: { links?: readonly MapLink[]; measure?: Measure } = {},
 ): MapForm & { collapsed: Set<string> } {
   const options = { radial, links };
-  const { total } = levelsOf(nodes, new Set());
-  const fits = (collapsed: Set<string>, tight: boolean) => {
-    const { placing, fit } = layForm(nodes, collapsed, () => sizes, size, { tight }, options);
-    return placing.shown.every((node) => sizes.has(node.id)) && fit >= MIN_READ_ZOOM;
-  };
-  if (!nodes.length || fits(new Set(), false)) return { collapsed: new Set(), tight: false };
-  let level = total;
-  while (level > 1 && !fits(foldBelow(nodes, level), true)) level--;
-  const collapsed = foldBelow(nodes, Math.max(1, level));
-  // A map of one level has nothing folded and was found too big for the roomy layout above.
-  return { collapsed, ...arrange(nodes, collapsed, measure, size, options).form };
+  if (!nodes.length) return { collapsed: new Set(), tight: false };
+  for (let level = Math.max(1, levelsOf(nodes, new Set()).total); ; level--) {
+    const collapsed = foldBelow(nodes, level);
+    if (level > 1 && visibleNodes(nodes, collapsed).shown.some((node) => !sizes.has(node.id))) continue;
+    const { form, fit } = arrange(nodes, collapsed, measure, size, options);
+    if (level === 1 || fit >= MIN_READ_ZOOM) return { collapsed, ...form };
+  }
 }
 
 /**

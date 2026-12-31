@@ -1203,7 +1203,8 @@ export function MapPage() {
     foldedByHand.current = false;
     moveTo.current = whole ? "whole" : "start";
     // The form follows once the concepts it shows are on the page.
-    const collapsed = whole ? new Set<string>() : openingOf(graph.nodes, measurer()({ tight }), size, radial, { links }).collapsed;
+    const measure = measurer();
+    const collapsed = whole ? new Set<string>() : openingOf(graph.nodes, measure({ tight }), size, radial, { links, measure }).collapsed;
     setFold({ mapId: activeId, ids: collapsed });
     setOpening((now) => ({ ...now, whole }));
   }

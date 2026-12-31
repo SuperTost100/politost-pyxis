@@ -851,7 +851,15 @@ test("MAP-14 a map opens whole and centred at every window size, says how many l
       })
       .toBeLessThan(2);
     expect(await outOfSight(page)).toEqual([]);
-    // Made wider, its concepts grow with the window, and the view fits them at the width they have now.
+    // Labels cut short by a narrow window close no level, as long as the column under the root reads whole.
+    await open("labels");
+    await expect(nodes).toHaveCount(labels.nodes.length);
+    await expect(line).toHaveCount(0);
+    expect(await outOfSight(page)).toEqual([]);
+    expect(await viewZoom(page)).toBeGreaterThanOrEqual(0.85 - 1e-3);
+    await saveShot(page, "maps-opening/labels-640x640.png");
+    // A low window closes one. Made larger, its concepts grow with it, and the view fits them at the width they have now.
+    await page.setViewportSize({ width: 640, height: 520 });
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await open("labels");
     await expect(line).toHaveText(/^Mostro 1 livello su 2/);
@@ -1063,7 +1071,9 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
     await openAll(page);
     await page.getByRole("button", { name: "Adatta la mappa" }).click();
     await mapAtRest(page);
-    const reach = await page.locator(".px-cross-edge path.react-flow__edge-path").evaluateAll((paths) => {
+    const crossLinks = page.locator(".px-cross-edge path.react-flow__edge-path");
+    await expect(crossLinks).toHaveCount(2);
+    const reach = await crossLinks.evaluateAll((paths) => {
       const canvas = document.querySelector(".px-map-canvas")!.getBoundingClientRect();
       return Math.max(...paths.map((path) => path.getBoundingClientRect().right)) - canvas.right;
     });
