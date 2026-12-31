@@ -533,7 +533,8 @@ export class MathEditor {
 
   private speak(latex: string): string {
     const label = this.options.formulaLabel();
-    const spoken = latex.trim() ? spokenText(`$${latex}$`, true) : "";
+    // Between double dollars, because a formula between single ones ends with its line.
+    const spoken = latex.trim() ? spokenText(`$$${latex}$$`, true) : "";
     return spoken ? `${label}: ${spoken}` : label;
   }
 
