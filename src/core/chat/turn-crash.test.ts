@@ -208,6 +208,43 @@ describe("a crash of core while an answer is written (#666)", () => {
     expect(readChat(db, chatId).map((message) => message.body)).toEqual(["Ciao", "Ciao di nuovo!", "E la forza?", "Allora, la forza"]);
   });
 
+  it("keeps a finished answer that came all at once, when core ends while its figure is drawn", async () => {
+    const { db, crash } = setup();
+    let drawing: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => (drawing = resolve));
+    const figure = "```pyxis-figure\n" + JSON.stringify({ kind: "plot", caption: "Parabola", code: "plt.plot([1, 4, 9])" }) + "\n```";
+    void askTurn(db, {
+      text: "Disegna la parabola",
+      python: () => {
+        drawing();
+        return new Promise(() => undefined);
+      },
+      run: async () => reply(`Ecco la parabola.\n\n${figure}\n\nHa il vertice in zero.`),
+    });
+    await started;
+    await kept();
+    const next = crash();
+    const chatId = next.prepare("SELECT id FROM chats").pluck().get() as string;
+    const answer = readChat(next, chatId).find((message) => message.role === "assistant");
+    expect(answer).toMatchObject({ stopped: true });
+    expect(answer!.body).toContain("Ecco la parabola.");
+    expect(answer!.body).toContain("Ha il vertice in zero.");
+  });
+
+  it("leaves the earlier answer's cards in the deck when what a crash needs cannot be written", async () => {
+    const { db } = setup();
+    const { chatId } = await askTurn(db, {
+      text: "Fammi una flashcard di Fisica 1",
+      run: async (input) => {
+        await createCards(input, [{ front: "Secondo principio?", back: "F = ma" }]);
+        return reply("Ecco.");
+      },
+    });
+    db.exec("CREATE TRIGGER full BEFORE INSERT ON settings WHEN new.key LIKE 'chat-answering-again:%' BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    await expect(regenerateTurn(db, { chatId, run: async () => reply("Nuova.") })).rejects.toThrow("disk full");
+    expect(cardsInDeck(db)).toBe(1);
+  });
+
   it("does not bring back a reply whose chat was deleted", async () => {
     const { db, crash } = setup();
     const half = unfinished(["Il lavoro"]);

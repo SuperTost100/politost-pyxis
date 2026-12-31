@@ -2084,6 +2084,10 @@ async function answer(
   if (!resume && replyText.trim().startsWith("NOT_COVERED")) {
     return { chatId, covered: false, message: null };
   }
+  // Core may end while the figures are drawn, so what is kept for that is now the whole answer. An engine can also give it
+  // at the end without having streamed any of it.
+  streamed = resume + replyText;
+  writing.changed();
   const parsed = splitFollowups(resume + replyText);
   if (profile?.followups === false) parsed.followups = [];
   // A figure that fails is left out. The math check runs after the reply is saved (startChecks), on the final text.
@@ -2397,16 +2401,19 @@ export async function regenerateTurn(
   // new answer runs, so the new answer's cards are not taken for duplicates of them. A Continue keeps the reply.
   // A sub-call to the stronger model made nothing: it goes with the earlier answer, and never names the new one's model.
   const replaced = last?.role === "assistant" && !resumeFrom ? madeResultIds(db, input.chatId, toolBlockIds(last.body)) : [];
-  const taken = takeBackToolResults(db, input.chatId, replaced);
-  const again: AnsweredAgain = {
-    questionId: user.id,
-    earlier: last?.role === "assistant" ? last.id : null,
-    continued: Boolean(resumeFrom),
-    replaced,
-    taken,
-  };
-  // A crash while the new answer is written must still give the earlier one its cards back.
-  keepAnsweringAgain(db, input.chatId, again);
+  // A crash while the new answer is written must still give the earlier one its cards back, so they leave together with the
+  // record of it.
+  const again = db.transaction((): AnsweredAgain => {
+    const value = {
+      questionId: user.id,
+      earlier: last?.role === "assistant" ? last.id : null,
+      continued: Boolean(resumeFrom),
+      replaced,
+      taken: takeBackToolResults(db, input.chatId, replaced),
+    };
+    keepAnsweringAgain(db, input.chatId, value);
+    return value;
+  })();
   forgetting.set(input.chatId, () => forgetUnfinished(db, input.chatId));
   settling.set(input.chatId, (result) => {
     if (result) settleAgain(db, input.chatId, again, result);
