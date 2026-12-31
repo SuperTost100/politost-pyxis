@@ -6,11 +6,17 @@ import { clozeTerms, isCloze } from "./cloze";
 const RELATION = /[=<>≤≥≈≠∝≡]|\\(?:leq?|geq?|neq?|approx|propto|equiv|sim|simeq|ll|gg|to|rightarrow|Rightarrow|iff)(?![A-Za-z])/g;
 /** A symbol with its subscript, so the resistances of $1/R = 1/R_1 + 1/R_2$ are three. */
 const SYMBOL = /(?:\\[A-Za-z]+|[A-Za-z])(?:_(?:\{[^{}]*\}|\w))?/g;
+/** A symbol as a legend writes it: "$m$", or bare, as "F" or "x_0". */
+const NAMED = String.raw`(?:\$[^$]+\$|[A-Za-z\p{Script=Greek}](?:_?\d+|_[A-Za-z])?(?!\p{L}))`;
 /**
- * A legend after the formula, which names its symbols: "dove $m$ è la massa". The word alone can also open a condition,
- * as in "con validità limitata ai sistemi inerziali", so a symbol has to follow. "è", "e", "i" and "o" are words there.
+ * A legend after the formula, which says what its symbols are: "dove $m$ è la massa". The article tells it from a
+ * condition on a symbol, "con $m$ costante", and from words that look like one, "dove i sistemi sono inerziali".
  */
-const LEGEND = /^[\s.,;:(]*(?:[Dd]ove|[Cc]on|[Ii]n cui|[Ww]here|[Ww]ith|[Ii]n which)\s+(?:\$|(?![eio]\s)[A-Za-z\p{Script=Greek}](?!\p{L}))/u;
+const LEGEND = new RegExp(
+  String.raw`^[\s.,;:(]*(?:[Dd]ove|[Cc]on|[Ii]n cui|[Ww]here|[Ww]ith|[Ii]n which)\s+${NAMED}(?:(?:\s*,\s*|\s+(?:e|ed|and)\s+)${NAMED})*` +
+    String.raw`\s*(?:(?:è|sono|indica|rappresenta|is|are|denotes|represents)\s+|[=:]\s*)?(?:(?:il|lo|la|i|gli|le|un|uno|una|the|a|an)\s|(?:l|un)['’])`,
+  "u",
+);
 /** Words that say a formula follows and nothing about it, as in "Vale la relazione …". Shorter ones count only as names. */
 const PLAIN_WORDS = /^(?:vale|ottiene|abbiamo|scrive|legge|formula|relazione|equazione|risulta|quindi|holds|equation|relation|given|that|have|obtain)$/;
 /** A short name within a sentence, such as the "Ohm" of "Legge di Ohm". */

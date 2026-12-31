@@ -12,6 +12,9 @@ describe("formulaAnswer", () => {
       "$F=ma$ (dove F è la forza)",
       "$F=ma$, with $m$ the mass",
       "$F=ma$. Dove a è l'accelerazione.",
+      "$V=Ri$, dove i è la corrente",
+      "$F=ma$, dove $F$ e $a$ sono la forza e l'accelerazione",
+      "$x=x_0+vt$, where x_0 is the starting point",
     ])
       expect(isFormula("Secondo principio?", back), back).toBe(true);
   });
@@ -29,6 +32,9 @@ describe("formulaAnswer", () => {
       "$F=ma$, dove i sistemi sono inerziali",
       "$F=ma$, in cui è costante la massa",
       "$F=ma$, where the frame is inertial",
+      "$F=ma$. With $m$ constant.",
+      "$F=ma$, con $m$ costante",
+      "$F=ma$, dove $m$ è costante",
     ])
       expect(isFormula("In quali casi vale il secondo principio?", back), back).toBe(false);
   });

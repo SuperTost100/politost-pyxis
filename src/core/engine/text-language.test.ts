@@ -84,6 +84,10 @@ describe("the language of a text", () => {
     expect(textLanguage("\\$5 is the price of the item and it is less than \\$10", "Italian")).toBe("English");
   });
 
+  it("takes out a formula that follows an escaped backslash", () => {
+    expect(textLanguage("\\\\\\\\$\\text{the sum of the parts is the whole}$", "Italian")).toBeNull();
+  });
+
   it("reads the few words around many formulas", () => {
     const formulas = Array.from({ length: 30 }, (_, i) => `$$x_{${i}} = \\sin(\\text{the angle of the arc})$$`).join("\n\n");
     expect(textLanguage(`${formulas}\n\nLa soluzione è una somma di seni.`, "English")).toBe("Italian");

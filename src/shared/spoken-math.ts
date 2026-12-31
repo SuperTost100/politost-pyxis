@@ -111,7 +111,7 @@ export function spokenText(input: string, glyphs = false): string {
   for (const [start, end] of mathSpans(markdown)) {
     const raw = markdown.slice(start, end);
     // The first price of a range or a list, "$10-$20", is no formula. "$2+$3" is one, with a digit after it.
-    if (/^\$\d[\d.,\s]*[-–—/:;~]?\$$/.test(raw) && /\d/.test(markdown[end] ?? "")) continue;
+    if (/^\$\d[\d.,\s]*[-–—/:;~&]?\$$/.test(raw) && /\d/.test(markdown[end] ?? "")) continue;
     out += markdown.slice(at, start) + spokenFormula(raw.startsWith("$$") ? raw.slice(2, -2) : raw.slice(1, -1), glyphs);
     at = end;
   }

@@ -51,6 +51,7 @@ describe("spokenText", () => {
     expect(spokenText("$\\left\\{1,2\\right\\}$")).toBe("{1,2}");
     expect(spokenText("Budget $10-$20", true)).toBe("Budget $10-$20");
     expect(spokenText("Budget $10–$20 o $5/$8", true)).toBe("Budget $10–$20 o $5/$8");
+    expect(spokenText("Budget $10&$20", true)).toBe("Budget $10&$20");
     expect(spokenText("Termine $2+$3", true)).toBe("Termine 2+3");
     expect(spokenText("Termine $\\alpha$2", true)).toBe("Termine α2");
     expect(spokenText("Termine $2\\alpha$2", true)).toBe("Termine 2 α2");
