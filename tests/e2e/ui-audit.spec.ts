@@ -28,7 +28,7 @@ import { imageOnlyPdf } from "./scanned-pdf-fixture";
 import { docx } from "./source-panel-fixture";
 import { manyPagePdf } from "../../src/core/sources/test-pdf";
 import { launchPyxis } from "./app-under-test";
-import { watchStalls } from "./machine-stall";
+import { timeLimitOf, watchStalls } from "./machine-stall";
 import { packServer } from "./pack-server";
 import { AuditRecord } from "./audit-record";
 import { BOXES_CHAPTER, BOXES_REPLY, makeBook } from "./book";
@@ -6488,7 +6488,7 @@ async function walk(slice: typeof auditRoutes) {
             const key = `${name}-${language}-${theme}-${width}${process.env.PYXIS_UI_LARGE ? "-large" : ""}`;
             const before = pageErrors.length;
             auditNow = key;
-            stalls.reset();
+            await stalls.reset();
             let stalled = 0;
             try {
               await resetPacks(page, name);
@@ -6714,8 +6714,10 @@ async function walk(slice: typeof auditRoutes) {
                 );
             } catch (error) {
               // The limits are the app's. A state that ran out of time is walked again, twice at most, when the machine
-              // stood still for half of a click's 7 seconds. One whose page was busy or waited fails as it is.
-              const lost = /timeout/i.test(String(error)) ? await stalls.lost() : 0;
+              // stood still for half of a click's 7 seconds while the step that failed was waiting. One whose page was busy,
+              // waited or reported an error fails as it is.
+              const limit = timeLimitOf(error);
+              const lost = limit && pageErrors.length === before ? await stalls.lost(limit) : 0;
               if (lost >= 3_500 && again < 2) stalled = lost;
               else {
                 failures.push(`${key}: ${String(error).slice(0, 900)}`);
