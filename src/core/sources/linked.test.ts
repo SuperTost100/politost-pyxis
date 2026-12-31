@@ -660,11 +660,14 @@ function bulk(options: { db?: ReturnType<typeof openDatabase>; paused?: boolean;
     count(`SELECT COUNT(*) FROM jobs WHERE kind = 'source-import' AND state IN ('queued', 'running')`);
   // Waits for the work itself: the look, then every recorded file handed to the queue and read. A slow runner reads
   // 5,000 files in about a minute, so no time limit of its own: only the test's timeout, which a reading that never
-  // ends still runs into. When the test that made this ends, by its timeout too, every wait of it stops, so nothing
-  // of a failed test keeps polling under the tests that follow.
+  // ends still runs into. When the test that made this ends, by its timeout or a failed assertion too, every wait of
+  // it stops, and so does the work behind it: left running, a failed test's files would slow the tests that follow.
+  // With the database closed the queue and the runner do nothing more, and a walk fails at its next batch.
   let ended = false;
   onTestFinished(() => {
     ended = true;
+    closeLinkedWatches();
+    db.close();
   });
   const settled = async () => {
     await linked.idle();
@@ -680,33 +683,36 @@ describe("a large linked folder", () => {
   it("reads 5,000 files with no cap, keeps core free while it walks, and queues them a window at a time", async () => {
     const root = bigTree(5_000);
     const app = bulk({ engine: false, listAfterMs: 0 });
-    // A timer that should fire every few milliseconds: a walk that held the event loop would leave a long gap.
-    let last = performance.now();
-    let longest = 0;
-    let ticks = 0;
-    const timer = setInterval(() => {
-      const now = performance.now();
-      longest = Math.max(longest, now - last);
-      last = now;
-      ticks += 1;
-    }, 2);
+    // The most files the walk records between two turns of the event loop. It hands them over 256 at a time and has to
+    // let the loop go between two batches. Counting them, unlike timing the gaps, gives the same result on any computer.
+    const lastRow = app.db.prepare(`SELECT COALESCE(MAX(rowid), 0) FROM linked_files`).pluck();
+    let seen = 0;
+    let most = 0;
+    const sample = () => {
+      const rows = lastRow.get() as number;
+      most = Math.max(most, rows - seen);
+      seen = rows;
+    };
+    let probe: ReturnType<typeof setImmediate>;
+    const eachTurn = () => {
+      sample();
+      probe = setImmediate(eachTurn);
+    };
+    eachTurn();
+    onTestFinished(() => clearImmediate(probe));
     const started = performance.now();
-    let folderId = "";
-    try {
-      const [folder] = await app.linked.link({ paths: [root], mode: "root" });
-      expect(folder!.subjects).toHaveLength(10);
-      folderId = folder!.id;
-      await app.linked.idle();
-      const walked = performance.now() - started;
-      expect(app.count(`SELECT COUNT(*) FROM linked_files`)).toBe(5_000);
-      console.info(`linked folder: 5,000 files walked and recorded in ${Math.round(walked)} ms, longest event-loop gap ${Math.round(longest)} ms over ${ticks} ticks`);
-      expect(ticks).toBeGreaterThan(10);
-      expect(longest).toBeLessThan(250);
-      await app.settled();
-      console.info(`linked folder: 5,000 files queued and read in ${Math.round(performance.now() - started)} ms`);
-    } finally {
-      clearInterval(timer);
-    }
+    const [folder] = await app.linked.link({ paths: [root], mode: "root" });
+    expect(folder!.subjects).toHaveLength(10);
+    const folderId = folder!.id;
+    await app.linked.idle();
+    // A walk that never let go can be over before the probe's next turn, so the count is taken here too.
+    sample();
+    clearImmediate(probe!);
+    console.info(`linked folder: 5,000 files walked and recorded in ${Math.round(performance.now() - started)} ms`);
+    expect(app.count(`SELECT COUNT(*) FROM linked_files`)).toBe(5_000);
+    expect(most).toBeLessThanOrEqual(256);
+    await app.settled();
+    console.info(`linked folder: 5,000 files queued and read in ${Math.round(performance.now() - started)} ms`);
     // Every file was read, once, and never more than the window waited in the queue at the same time.
     expect(app.count(`SELECT COUNT(*) FROM sources WHERE status = 'ready'`)).toBe(5_000);
     expect(app.count(`SELECT COUNT(*) FROM linked_files WHERE source_id IS NULL`)).toBe(0);
