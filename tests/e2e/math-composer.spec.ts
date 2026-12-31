@@ -216,6 +216,11 @@ test("Ask composer: a formula pasted over two lines has a readable name", async 
     await page.evaluate(() => navigator.clipboard.writeText("$$x+\n\\frac{1}{2}$$"));
     await page.keyboard.press("ControlOrMeta+v");
     await expect(box.locator(".px-mathchip")).toHaveAttribute("aria-label", "Formula: x+ 1/2");
+    // What the student wrote is read as it is: "\ne" is a sign here, not a line break and an "e" as it can be in an answer.
+    await page.evaluate(() => navigator.clipboard.writeText("$\\ne_{p}$"));
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(box.locator(".px-mathchip")).toHaveCount(2);
+    await expect(box.locator(".px-mathchip").nth(1)).toHaveAttribute("aria-label", "Formula: ≠ₚ");
   } finally {
     await app.close();
     removeTestFolder(userData);

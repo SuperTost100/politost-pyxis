@@ -1,6 +1,6 @@
 import katex from "katex";
 import type { MathfieldElement } from "mathlive";
-import { spokenText } from "@shared/spoken-math";
+import { spokenFormula } from "@shared/spoken-math";
 import { loadMathLive, mathLive } from "./loadMathLive";
 import { cleanLatex, parseMathText, serializeMathText, type MathSegment } from "./mathString";
 import { replayKeys } from "./replayKeys";
@@ -533,8 +533,7 @@ export class MathEditor {
 
   private speak(latex: string): string {
     const label = this.options.formulaLabel();
-    // Between double dollars, because a formula between single ones ends with its line.
-    const spoken = latex.trim() ? spokenText(`$$${latex}$$`, true) : "";
+    const spoken = spokenFormula(latex, true);
     return spoken ? `${label}: ${spoken}` : label;
   }
 
