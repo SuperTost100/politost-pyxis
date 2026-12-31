@@ -23,7 +23,7 @@ import { revokeChatTools, setTools } from "../tools/server";
 import type { ToolResultView } from "../../shared/ipc";
 import type { FigureEvent } from "../math/figures";
 import { logChatTurn } from "../debug/events";
-import { askTurn, chatContext, chatPickedSources, chatPlan, chatSubject, chatSubjectBy, chatTitle, clearChatContext, deleteChat, heldSources, listChats, rateMessage, removeEmptyChat, removeEmptyChats, readChat, regenerateTurn, renameChat, seedChat, setChatSubject } from "./turn";
+import { askTurn, chatContext, chatPickedSources, chatPlan, chatSubject, chatSubjectBy, chatTitle, clearChatContext, deleteChat, heldSources, listChats, rateMessage, removeEmptyChat, removeEmptyChats, readChat, recoverUnfinishedReplies, regenerateTurn, renameChat, seedChat, setChatSubject } from "./turn";
 
 /**
  * Recorded reply for tests. With a delay it waits, then streams the words, so the thinking and streaming states can be
@@ -203,6 +203,8 @@ export function chatHandlers(
   // The tools the model answering a chat may call (src/core/tools). A map or a quiz a restart cut off goes on.
   setToolRunner(files?.runner);
   setTools(chatToolList(db, files !== undefined));
+  // A reply a crash cut off is saved with the text kept for it, first of all: what no reply names is removed next.
+  recoverUnfinishedReplies(db);
   startToolResults(db);
   // Files attached before the last quit and never sent have nothing left to send them.
   held?.sweep();

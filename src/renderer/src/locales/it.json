@@ -2933,6 +2933,9 @@
   },
   "errors": {
     "coreRestarted": "Il motore interno si è riavviato",
+    "corePaused": "Questa operazione si è interrotta perché Pyxis stava lavorando sui tuoi dati. Riprova.",
+    "pausedForBackup": "Sto salvando una copia dei tuoi dati. Questa pagina riprende appena ho finito.",
+    "pausedForData": "Sto lavorando sui tuoi dati. Questa pagina riprende appena ho finito.",
     "retry": "Riprova",
     "internal": "Qualcosa non ha funzionato",
     "fileAccessDenied": "Seleziona questo file o questa cartella dal selettore prima di aprirli.",
