@@ -81,6 +81,7 @@ const dueCardSchema = z.object({
   back: z.string(),
   topicId: z.string().nullable(),
   sectionPath: z.string().nullable(),
+  heading: z.string().optional(),
   passageId: z.string().nullable(),
   sourceId: z.string().nullable(),
   chapter: z.number().nullable(),
@@ -112,6 +113,8 @@ const locatorSchema = z.object({
   slide: z.number().optional(),
   /** A picture of a Word file or deck that OCR read: its number among the file's pictures. */
   picture: z.number().optional(),
+  /** The heading of the passage in a text or Word file. */
+  heading: z.string().optional(),
 });
 
 /** The boxes of a free book's paragraph by name and number ("Teorema 2.4"), which its text leaves out: `numberedBoxes`. */
@@ -459,6 +462,7 @@ const engineSelection = z.object({
 export const ATTACHMENT_ERRORS = [
   "password",
   "unreadable",
+  "read-timeout",
   "empty",
   "too-large",
   "picture-too-large",
@@ -785,6 +789,7 @@ const LessonSources = z.array(
         chapter: z.number().optional(),
         picture: z.number().optional(),
         section: z.string().optional(),
+        heading: z.string().optional(),
         /** The version of the file the passage was read from. */
         version: z.number().optional(),
       }),
@@ -2295,8 +2300,18 @@ export const requests = {
       truncated: z.boolean(),
     }),
   },
+  // The strokes on the whiteboard as the page wrote them (JSON), or null for an empty board. `unreadable`: a drawing was
+  // kept but can't be read, and is now aside.
+  "tools.board": {
+    input: z.object({}),
+    output: z.object({ drawing: z.string().nullable(), unreadable: z.boolean().optional() }),
+  },
+  "tools.saveBoard": {
+    input: z.object({ drawing: z.string().max(64_000_000).nullable() }),
+    output: z.object({}),
+  },
   "tools.stagePng": {
-    input: z.object({ dataUrl: z.string().max(4_000_000) }),
+    input: z.object({ dataUrl: z.string().max(4_000_000), from: z.enum(["whiteboard", "graph", "pasted"]) }),
     output: z.object({ path: z.string() }),
   },
   "maps.list": {
@@ -3380,7 +3395,8 @@ export const requests = {
    */
   "sources.importLost": {
     input: z.object({ file: z.string() }),
-    output: z.object({ sourceId: z.string(), existing: z.boolean() }).nullable(),
+    // `jobId`: the reading of a file that went in now, so a stop that came meanwhile can stop it too.
+    output: z.object({ sourceId: z.string(), existing: z.boolean(), jobId: z.string().optional() }).nullable(),
   },
   /** Chooses the subjects of files the Library just added, as one background job. Null when none is left to sort. */
   "sources.sortSubjects": {
@@ -3403,7 +3419,7 @@ export const requests = {
         sourceId: z.string(),
         text: z.string(),
         sectionPath: z.string().nullable(),
-        locator: locatorSchema.pick({ chapter: true, paragraph: true }),
+        locator: locatorSchema.pick({ chapter: true, paragraph: true, heading: true }),
       }),
     ),
   },
@@ -3434,6 +3450,7 @@ export const requests = {
         bySection: z.array(
           z.object({
             section: z.string(),
+            heading: z.string().optional(),
             count: z.number().int().nonnegative(),
             passageId: z.string(),
             chapter: z.number().optional(),
@@ -4178,6 +4195,7 @@ export const requests = {
             id: z.string(),
             text: z.string(),
             sectionPath: z.string().nullable(),
+            heading: z.string().optional(),
             page: z.number().nullable(),
             slide: z.number().nullable(),
             chapter: z.number().nullable(),

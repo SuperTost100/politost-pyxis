@@ -29,6 +29,7 @@ import {
   assertLocalOcrReady,
   markInterruptedImports,
   registerSourceJobs,
+  type Extraction,
   sourceTitle,
   importGroup,
   unlockPdfImport,
@@ -38,6 +39,7 @@ import { PASTE_MIN } from "./paste";
 import { listImportable, MAX_FOLDER_FILES } from "./folder";
 import { checkLinkPath, linkedFolders } from "./linked";
 import { linkedFile } from "./linked-file";
+import { readOldSharedFiles, rereadOldFiles } from "./reread";
 import { panelPage, panelSource, readOriginal } from "./panel";
 import { markForSorting, moveSource, registerLibrarySort, sortEnded, sortingNow, sortView, startLibrarySort } from "./library-subjects";
 import { watchFolder } from "./linked-watch";
@@ -150,6 +152,8 @@ export function sourceHandlers(
     watch?: typeof watchFolder | null;
     /** Tells the window the Library changed without a job, as when a linked file went missing. */
     onChange?: () => void;
+    /** How long after the start what earlier versions left unread is read, in ms. */
+    rereadDelay?: number;
   } = {},
 ) {
   const modelDir = join(workspace, "models", "e5");
@@ -207,7 +211,7 @@ export function sourceHandlers(
   });
   runner.register("source-index", {
     jobClass: "local",
-    unlisted: isHeldReading,
+    unlisted: (params) => isHeldReading(params) || (params as { unasked?: unknown } | null)?.unasked === true,
     title: (params) => sourceTitle(db, params),
     group: (params) => importGroup(db, params),
     steps: [
@@ -287,6 +291,25 @@ export function sourceHandlers(
   setImmediate(() => {
     if (db.open) void linked.start();
   });
+  // What earlier versions left unread is read once the start is over, so it doesn't slow it down.
+  const readWhatWasLeft = async () => {
+    if (!db.open) return;
+    readOldSharedFiles(db, workspace, runner);
+    await rereadOldFiles({
+      db,
+      workspace,
+      read: ({ path, ext }) => work<Extraction>("extract-worker", { path, ext, tess }),
+      hash: hashInWorker,
+      onRead: (sourceId) => {
+        if (embeddingConsent(db) && embeddingReady(modelDir)) runner.start("source-index", { sourceId, unasked: true });
+        linkOptions.onChange?.();
+      },
+    });
+  };
+  setTimeout(() => {
+    // The next start tries again, so a full disk now costs the student nothing.
+    readWhatWasLeft().catch((error: unknown) => console.error("pyxis: files from an earlier version were not read again", error));
+  }, linkOptions.rereadDelay ?? 20_000).unref();
   // A download cancelled because consent was withdrawn can still say running while its cancel unwinds. Agreeing again
   // in that moment must start a new download instead of joining the one that is stopping.
   const withdrawn = new Set<string>();
@@ -322,10 +345,7 @@ export function sourceHandlers(
       )
       .get(catalogId) as { id: string; title: string; version: string | null; sha: string | null } | undefined;
   /** The source holding this exact package once its read is over, so a reader of the book needs no package at all. */
-  const storedBook = (book: CatalogBook): string | null => {
-    const id = existingSourceFor(db, book.sha256);
-    return id && db.prepare(`SELECT 1 FROM sources WHERE id = ? AND status = 'ready'`).get(id) ? id : null;
-  };
+  const storedBook = (book: CatalogBook): string | null => existingSourceFor(db, book.sha256, { ready: true });
   // The book being read before it is added, in memory only.
   const reading = createBookReading();
   /**
@@ -345,8 +365,8 @@ export function sourceHandlers(
     if (held && (!listed || held.sha === listed)) return { from: "held" as const, parsed: held.parsed, sha: held.sha };
     const book = await catalogBook(id, signal);
     if (listed && book.sha256 !== listed) {
-      const kept = existingSourceFor(db, listed);
-      if (kept && db.prepare(`SELECT 1 FROM sources WHERE id = ? AND status = 'ready'`).get(kept)) return { from: "stored" as const, sourceId: kept, book };
+      const kept = existingSourceFor(db, listed, { ready: true });
+      if (kept) return { from: "stored" as const, sourceId: kept, book };
       throw new Error("books-changed");
     }
     const stored = storedBook(book);
@@ -661,7 +681,8 @@ export function sourceHandlers(
         return { sourceId, existing: true as const };
       }
       const added = await this.importFile({ ...input, batch: lost.batch, sort: lost.sort });
-      return { sourceId: added.sourceId, existing: "existing" in added };
+      if ("existing" in added) return { sourceId: added.sourceId, existing: true };
+      return { sourceId: added.sourceId, existing: false, jobId: added.jobId };
     },
     paste(input: { title: string; text: string; sort?: boolean }) {
       try {

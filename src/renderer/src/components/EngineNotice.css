@@ -3,9 +3,29 @@
   margin: 0;
   font: 600 15px/22px var(--font-sans);
 }
-.engine-notice-list {
+.engine-notice-body {
+  margin-block: 14px;
+  color: var(--ink);
+}
+.engine-notice-body > p {
   margin: 0;
-  padding-inline-start: var(--space-5);
+}
+.engine-notice-body > .engine-notice-list ~ p {
+  margin-top: 6px;
+}
+.engine-notice-what {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 3px;
+  color: var(--ink);
+}
+.engine-notice-list {
+  margin: 10px 0 0;
+  padding: 0;
   display: grid;
   gap: var(--space-1);
+  list-style: none;
+  font-weight: 600;
+  color: var(--ink);
 }

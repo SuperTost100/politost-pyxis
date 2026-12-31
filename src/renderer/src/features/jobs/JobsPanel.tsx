@@ -15,6 +15,7 @@ import { IconButton } from "../../components/IconButton";
 import { Logo } from "../../components/Logo";
 import { useEngineError } from "../../lib/engineError";
 import { invoke } from "../../lib/ipc";
+import { stopImports } from "../../lib/importStops";
 import { limitBack } from "../../lib/toolOrder";
 import {
   finishedLabelKey,
@@ -682,16 +683,20 @@ export const JobsPanel = forwardRef<
       void client.invalidateQueries({ queryKey: ["jobs-finished"] });
     });
   };
-  const act: Act = (request, jobs) =>
+  const act: Act = (request, jobs) => {
+    // Stopping the reading of an import's files stops the ones still to be added too.
+    if (request === "jobs.cancel") stopImports(jobs);
     settle(
       request === "jobs.resumeAll"
         ? invoke(request, { jobIds: jobs.map((job) => job.id) })
         : Promise.all(jobs.map((job) => invoke(request, { jobId: job.id }))),
     );
+  };
   const { problems, runningItems, finishedItems, finished, running, waiting } = groups;
   const stoppable = running.some((job) => !job.inPage);
   // Stopping everything asks nothing: what stopped waits under "Needs you" with Resume.
   const stopAll = () => {
+    stopImports();
     void invoke("jobs.stopAll", {}).catch(() => {
       void message.error(t("jobs.actionFailed"));
       void client.invalidateQueries({ queryKey: ["jobs"] });

@@ -1,0 +1,141 @@
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { launchPyxis } from "./app-under-test";
+import { removeTestFolder } from "./cleanup";
+import { fromChiediToExams, toLibrary } from "./doors";
+import { saveShot } from "./shots";
+
+/** Drops the files on the Library page as the file manager does: real files, through the page's own handlers. */
+async function drop(page: Page, paths: string[]) {
+  await page.evaluate(() => {
+    const probe = document.createElement("input");
+    probe.type = "file";
+    probe.id = "drop-probe";
+    probe.multiple = true;
+    document.body.append(probe);
+  });
+  await page.setInputFiles("#drop-probe", paths);
+  await page.evaluate(() => {
+    const probe = document.querySelector<HTMLInputElement>("#drop-probe")!;
+    const transfer = new DataTransfer();
+    for (const file of Array.from(probe.files ?? [])) transfer.items.add(file);
+    probe.remove();
+    const target = document.querySelector(".px-library-head")!;
+    for (const type of ["dragenter", "dragover", "drop"])
+      target.dispatchEvent(new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }));
+  });
+}
+
+const titles = async (page: Page) =>
+  (await page.evaluate(() => window.pyxis.invoke("sources.list", {}))).map((row) => row.title).sort();
+
+/**
+ * Starts Pyxis with every file held until `letIn` lets the next one in, and no reading allowed to run, so the readings
+ * of the files already in stay in Attività.
+ */
+async function setUp(names: string[]) {
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-import-stop-"));
+  const paths = names.map((name) => {
+    const path = join(userData, `${name}.txt`);
+    writeFileSync(path, `Appunti di ${name}. Una serie geometrica converge quando la ragione è minore di uno in modulo.\n`);
+    return path;
+  });
+  const gate = join(userData, "next-file");
+  const app = await launchPyxis({
+    userData,
+    env: { PYXIS_E2E_FILE: undefined, PYXIS_E2E_LOCAL_JOBS: "0", PYXIS_E2E_READ_DELAY: `sources.preview=each:${gate}` },
+  });
+  const page = await app.firstWindow();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", { name: "Salta" }).click();
+  await fromChiediToExams(page);
+  await toLibrary(page);
+  const release = () => writeFileSync(gate, "");
+  const letIn = async (expected: string[]) => {
+    release();
+    await expect.poll(() => titles(page), { timeout: 30000 }).toEqual(expected);
+  };
+  return { userData, paths, app, page, release, letIn };
+}
+
+/** Closes Pyxis also when a failing test left files still to add, which would otherwise wait on the question forever. */
+async function close(app: ElectronApplication) {
+  await app.evaluate(({ dialog }) => {
+    const closeAnyway = { response: 1, checkboxChecked: false };
+    dialog.showMessageBox = (async () => closeAnyway) as typeof dialog.showMessageBox;
+    // A question still open is answered too.
+    for (const answer of (globalThis as unknown as { open?: Array<(value: typeof closeAnyway) => void> }).open ?? [])
+      answer(closeAnyway);
+  });
+  await app.close();
+}
+
+test("stopping an import in Attività stops the files still to be added, keeps the ones in and says so", async () => {
+  test.setTimeout(120000);
+  const { userData, paths, app, page, release, letIn } = await setUp(["limiti", "serie", "derivate", "integrali"]);
+  try {
+    await drop(page, paths);
+    await letIn(["limiti"]);
+    await letIn(["limiti", "serie"]);
+    await page.getByRole("dialog").getByRole("button", { name: "Chiudi", exact: true }).last().click();
+    await expect(page.getByRole("dialog")).not.toBeVisible();
+    await page.locator(".px-jobs-button").click();
+    await page.locator(".px-jobs").getByRole("button", { name: /^Ferma:/ }).click();
+    // The file being looked at is let go, and nothing after it starts.
+    release();
+    await expect(page.getByText("Importazione fermata: 2 file non sono stati aggiunti.")).toBeVisible();
+    await saveShot(page, "import-stopped.png");
+    release();
+    release();
+    await page.waitForTimeout(1500);
+    expect(await titles(page)).toEqual(["limiti", "serie"]);
+    // The student stopped it, so nothing of it is offered again, at this start or the next.
+    expect(await page.evaluate(() => window.pyxis.invoke("sources.lostImports", {}))).toEqual([]);
+    const states = (await page.evaluate(() => window.pyxis.invoke("jobs.list", {}))).map((job) => job.state);
+    expect(states).toEqual(["cancelled", "cancelled"]);
+  } finally {
+    await close(app);
+    removeTestFolder(userData);
+  }
+});
+
+test("the question asked at closing follows the files left, and Pyxis closes when none are", async () => {
+  test.setTimeout(120000);
+  const { userData, paths, app, page, release, letIn } = await setUp(["limiti", "serie", "derivate", "integrali"]);
+  let closed = false;
+  app.on("close", () => {
+    closed = true;
+  });
+  try {
+    await drop(page, paths);
+    await letIn(["limiti"]);
+    // The system's dialog stays open until it is answered or taken down.
+    await app.evaluate(({ app, dialog }) => {
+      const asked: string[] = [];
+      const open: Array<(value: { response: number; checkboxChecked: boolean }) => void> = [];
+      Object.assign(globalThis, { asked, open });
+      dialog.showMessageBox = ((...args: unknown[]) => {
+        const options = args.at(-1) as { message: string; signal?: AbortSignal };
+        asked.push(options.message);
+        return new Promise((resolve) => {
+          open.push(resolve);
+          options.signal?.addEventListener("abort", () => resolve({ response: 0, checkboxChecked: false }));
+        });
+      }) as typeof dialog.showMessageBox;
+      app.quit();
+    });
+    const asked = () => app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked.at(-1));
+    await expect.poll(asked).toBe("Pyxis sta ancora aggiungendo 3 fonti");
+    await letIn(["limiti", "serie"]);
+    await expect.poll(asked).toBe("Pyxis sta ancora aggiungendo 2 fonti");
+    await letIn(["derivate", "limiti", "serie"]);
+    await expect.poll(asked).toBe("Pyxis sta ancora aggiungendo una fonte");
+    release();
+    await expect.poll(() => closed, { timeout: 20000 }).toBe(true);
+  } finally {
+    if (!closed) await close(app);
+    removeTestFolder(userData);
+  }
+});

@@ -20,6 +20,7 @@ import {
 import { darkFigure } from "./dark-figure";
 import { drawInWindow } from "./draw";
 import { figureProgram } from "./figure-program";
+import { LABELS_STARTED } from "./label-check";
 import { runPython, type PythonRun } from "./python";
 import { runtimeRequest } from "./runtime-client";
 
@@ -187,11 +188,17 @@ async function drawOne(figure: FigureData, python: FigureRunner): Promise<Drawn>
   const result = await python(program, timeoutMs, { kind: figure.figureKind, code: figure.code }).catch(() => null);
   if (!result) return { error: null };
   if (result.stderr.startsWith("runtime-")) return { error: null };
-  if (result.timedOut)
+  // The label check starts once the picture is complete, so a run that ends during it has a drawing to keep.
+  const complete = result.stdout.includes(LABELS_STARTED);
+  if (result.timedOut && !(complete && result.images.length))
     return { error: `the code ran longer than ${timeoutMs / 1000} seconds: draw the figure with less work` };
   if (result.truncated) return { error: "the code printed far too much: print nothing" };
-  const image = figureImages({ "figure-x": result.images[0] })["figure-x"];
-  if (image) return { image };
+  // With the labels moved, when the check had some to move and that picture can be stored; otherwise as it was drawn.
+  const [plain, checked] = complete ? result.images : result.images.slice(0, 1);
+  for (const picture of [checked, plain]) {
+    const image = figureImages({ "figure-x": picture })["figure-x"];
+    if (image) return { image };
+  }
   return {
     error:
       result.stderr.trim() ||

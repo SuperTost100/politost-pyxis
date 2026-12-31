@@ -5,6 +5,7 @@ import { Icon } from "../../components/Icon";
 import { ImageViewer } from "../../components/ImageViewer";
 import { openSourceViewer } from "../../components/SourceViewer";
 import { imageFileName } from "../../lib/imageName";
+import { shownName } from "./attachments";
 
 /**
  * The files a sent message carried, as the chat reads them or as the composer held them before the reply arrived. `sha`
@@ -34,7 +35,7 @@ function Thumbnail({ file, src, onBroken }: { file: SentFile; src: string; onBro
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const name = file.name ?? t("ask.attach.photo");
+  const name = file.name ? shownName(file.name, t) : t("ask.attach.photo");
   return (
     <>
       <button
@@ -77,7 +78,7 @@ export function SentFiles({ files }: { files: readonly SentFile[] }) {
               <Thumbnail file={file} src={src} onBroken={() => setBroken((now) => new Set(now).add(file.id))} />
             </li>
           );
-        const name = file.name ?? t("ask.attach.photo");
+        const name = file.name ? shownName(file.name, t) : t("ask.attach.photo");
         const size = file.size ? formatBytes(file.size, i18n.language) : "";
         const body = (
           <>

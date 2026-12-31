@@ -8,6 +8,7 @@ import { usePlace } from "../../app/usePlace";
 import { BackControl } from "../../components/BackControl";
 import type { RequestOutput } from "@shared/ipc";
 import { smartLabels, smartTextToMarkdown } from "@shared/smart-text";
+import { spokenText } from "@shared/spoken-math";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { emptyRings, ExamRings, RingLegend } from "../../components/ExamRings";
@@ -948,7 +949,7 @@ function ExamAside({
                           <MapThumb shape={map.shape} />
                         </span>
                         <span>
-                          <b>{map.title}</b>
+                          <b>{spokenText(map.title, true)}</b>
                           <small>
                             {map.topicTitle ?? t(map.planId ? "maps.wholeExam" : "maps.wholeSubject")}
                           </small>

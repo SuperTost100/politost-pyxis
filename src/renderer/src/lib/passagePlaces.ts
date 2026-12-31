@@ -43,6 +43,7 @@ export function usePassagePlaces(
       chapter: place?.locator.chapter,
       picture: place?.locator.picture,
       section: place?.sectionPath ?? undefined,
+      heading: place?.locator.heading,
       version: place?.version,
       fallbackTitle: cite.label,
     };

@@ -8,6 +8,8 @@ export type PassageLocator = {
   slide?: number;
   /** A picture of a Word file or deck read by OCR: its number among the file's pictures. */
   picture?: number;
+  /** The heading of the passage in a text or Word file. */
+  heading?: string;
 };
 
 export type PassageHit = {

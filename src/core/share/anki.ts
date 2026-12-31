@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import Database from "better-sqlite3";
 import { strToU8, zipSync } from "fflate";
-import { planExportLabels } from "./markdown";
+import { exportLanguage, planExportLabels, storedPlace } from "./markdown";
 import { safeFileName } from "../../shared/file-name";
 
 const BASIC = 1600000000101;
@@ -109,13 +109,14 @@ export function exportAnki(
 ): { bytes: Uint8Array; filename: string; noteCount: number; cardCount: number } {
   const plan = db.prepare("SELECT title FROM plans WHERE id = ?").get(planId) as { title: string } | undefined;
   if (!plan) throw new Error("plan-missing");
-  const rows = db.prepare(`SELECT c.id, c.front, c.back, c.suspended, p.section_path AS source
+  const rows = db.prepare(`SELECT c.id, c.front, c.back, c.suspended, p.section_path, p.locator_json
     FROM cards c LEFT JOIN passages p ON p.id = c.passage_id
     WHERE c.plan_id = ? AND c.removed = 0 AND (? IS NULL OR c.topic_id = ?)
       AND (c.topic_id IS NULL OR NOT EXISTS (SELECT 1 FROM topics t WHERE t.id = c.topic_id AND t.archived_at IS NOT NULL))
     ORDER BY c.created_at, c.id`).all(planId, options.topicId ?? null, options.topicId ?? null) as
-    Array<{ id: string; front: string; back: string; suspended: number; source: string | null }>;
+    Array<{ id: string; front: string; back: string; suspended: number; section_path: string | null; locator_json: string | null }>;
   const labels = planExportLabels(db, planId);
+  const language = exportLanguage(db, planId);
   const now = options.now ?? Date.now();
   const mod = Math.floor(now / 1000);
   const reviewsOf = db.prepare("SELECT rating, state_json, reviewed_at FROM card_reviews WHERE card_id = ? ORDER BY reviewed_at, id");
@@ -161,7 +162,8 @@ export function exportAnki(
         const front = fieldHtml(row.front);
         const ords = [...new Set([...front.matchAll(/\{\{c([1-9]\d{0,3})::[\s\S]+?}}/g)]
           .map((match) => Number(match[1]) - 1))].sort((a, b) => a - b);
-        const back = fieldHtml(row.back + (row.source?.trim() ? `\n\n${labels.source}: ${row.source.trim()}` : ""));
+        const place = storedPlace(row, language);
+        const back = fieldHtml(row.back + (place ? `\n\n${labels.source}: ${place}` : ""));
         const nid = allocate(`note:${row.id}`);
         const guid = createHash("sha256").update(`pyxis:${row.id}`).digest("base64url").slice(0, 22);
         const sort = sortField(front);

@@ -339,8 +339,9 @@ test("DIALOG-02 exam settings, the whiteboard and Nuova flashcard ask once befor
     await page.mouse.down();
     await page.mouse.move(rect.x + 250, rect.y + 300, { steps: 8 });
     await page.mouse.up();
-    const strokes = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("pyxis-board") ?? "[]").length);
-    expect(await strokes()).toBe(1);
+    const strokes = () =>
+      page.evaluate(async () => (JSON.parse((await window.pyxis.invoke("tools.board", {})).drawing ?? "[]") as unknown[]).length);
+    await expect.poll(strokes).toBe(1);
     const drawingBody = "Il disegno dopo l'ultimo salvataggio andrà perso.";
     // The board's way back leads to the chat it was opened from, and every way out asks the same question once.
     const backBoard = page.getByRole("button", { name: "Torna a Chiedi" });
@@ -349,7 +350,7 @@ test("DIALOG-02 exam settings, the whiteboard and Nuova flashcard ask once befor
     await question.getByRole("button", { name: "Resta qui" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(backBoard).toBeFocused();
-    expect(await strokes()).toBe(1);
+    await expect.poll(strokes).toBe(1);
     // Vai > Indietro runs the same control: it is on here, and it asks the same question rather than leaving.
     await expect
       .poll(() => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("back")?.enabled))
@@ -373,12 +374,12 @@ test("DIALOG-02 exam settings, the whiteboard and Nuova flashcard ask once befor
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(page).toHaveURL(/#\/tools\/whiteboard$/);
     }
-    expect(await strokes()).toBe(1);
+    await expect.poll(strokes).toBe(1);
     await backBoard.click();
     question = await expectLeaveQuestion(page, drawingBody);
     await question.getByRole("button", { name: "Esci senza salvare" }).click();
     await expect(page).toHaveURL(/#\/ask$/);
-    expect(await strokes()).toBe(0);
+    await expect.poll(strokes).toBe(0);
 
     // Nuova flashcard is a dialog, so closing it is not a move: the same question opens over it.
     await sections.getByRole("link", { name: /^Flashcard\b/ }).click();

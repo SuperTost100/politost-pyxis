@@ -96,6 +96,9 @@ const components: Components = {
     }
     return <div {...rest}>{divChildren}</div>;
   },
+  // The corner of a table, or a heading merged with the one before it, is empty: a heading with no name says nothing to a
+  // screen reader, so it is drawn as a cell.
+  th: ({ children: headChildren, node, ...rest }) => (node?.children.length ? <th {...rest}>{headChildren}</th> : <td {...rest} />),
   // A wide table scrolls in its own box instead of pushing the page sideways.
   table: ({ children: tableChildren, node: _node, ...rest }) => (
     <div className="px-table-scroll" tabIndex={0}>
@@ -162,6 +165,7 @@ export const MarkdownView = memo(function MarkdownView({
   checks,
   figures,
   drawing = false,
+  cut = false,
   toolBlock,
   blocks,
 }: {
@@ -174,6 +178,8 @@ export const MarkdownView = memo(function MarkdownView({
    * delimiter has not arrived is a placeholder until it closes.
    */
   drawing?: boolean;
+  /** The answer was stopped before its end: a formula it left unfinished is not drawn. */
+  cut?: boolean;
   variant?: "reading" | "body";
   /**
    * Which [Pn] marks name a passage the page knows: those become anchors for the sources row, and a mark for any other is
@@ -199,8 +205,9 @@ export const MarkdownView = memo(function MarkdownView({
         known,
         drawing,
         claims.map((claim) => claim.step),
+        cut,
       ),
-    [children, known, claims, drawing],
+    [children, known, claims, drawing, cut],
   );
   const scope = useMemo(
     () => ({ claims, canRun, knownPassage: known, figures, drawing, toolBlock, blocks }),

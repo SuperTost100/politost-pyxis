@@ -21,6 +21,7 @@ import { listSources } from "./smartbook";
 import { sourceDetails } from "./details";
 import { tempDir } from "../test-temp";
 import { sourceImports } from "./test-import";
+import { UNREAD_FORMULA } from "../../shared/unread-formula";
 
 describe("document extract", () => {
   it("reads the text layer of a PDF", async () => {
@@ -71,6 +72,9 @@ describe("document extract", () => {
     const noted = pptxOf([{ pictures: [one], notes: "Spiegare alla classe la nomenclatura." }]);
     expect(extractPptx(noted)).toMatchObject({ scanned: true, pages: [{ text: "Speaker notes: Spiegare alla classe la nomenclatura." }] });
     expect(scanPictures(noted, ".pptx").map((picture) => picture.section)).toEqual(["slide 1"]);
+    // The marks of old equations are no text of the slide, and neither are the spaces around them.
+    const old = `Legge di Fourier</a:t></a:r>${'<p:oleObj progId="Equation.3"/>'.repeat(4)}<a:r><a:t>in regime`;
+    expect(extractPptx(pptxOf([{ text: old, pictures: [one] }]))).toMatchObject({ scanned: true, pages: [{ text: expect.stringContaining(UNREAD_FORMULA) }] });
   });
 
   it("reads slide text from a pptx zip", () => {

@@ -321,7 +321,7 @@ describe("Word files with equations", () => {
 
   it("finds equations in linear time in XML that repeats unclosed tags, and leaves that XML as it is", () => {
     const started = performance.now();
-    for (const tag of ["<m:oMath ", "<m:oMath>", "</m:oMath>", "<!-- ", "<![CDATA[", "<o:OLEObject ", "<m:oMath xmlns:m='"]) {
+    for (const tag of ["<m:oMath ", "<m:oMath>", "</m:oMath>", "<!-- ", "<![CDATA[", "<o:OLEObject ", "<p:oleObj ", "<mc:Fallback>", "<m:oMath xmlns:m='"]) {
       const hostile = tag.repeat(100_000);
       expect(replaceEquations(hostile, () => "") === hostile).toBe(true);
     }
@@ -351,6 +351,31 @@ describe("Word files with equations", () => {
     expect(extracted.pages[0]?.text).toBe("Biot\n\n$$Bi=\\frac{hL_{c}}{\\lambda}$$\n\nbasso");
     expect(extracted.scanned).toBe(false);
     expect(scanPictures(file, ".pptx")).toEqual([]);
+  });
+
+  it("leaves a mark for an equation of the old editors in a slide, and one mark though PowerPoint writes it twice", () => {
+    const text = (inner: string) => `<a:r><a:t>${inner}</a:t></a:r>`;
+    const object = (progId: string, copy = "") =>
+      `<p:graphicFrame><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole"><p:oleObj spid="_x0000_s1026" name="Equation" r:id="rId3" imgW="1" imgH="1" progId="${progId}"><p:embed/>${copy}</p:oleObj></a:graphicData></a:graphic></p:graphicFrame>`;
+    const twice = (progId: string) =>
+      object(progId).replace(/<p:oleObj[\s\S]*<\/p:oleObj>/, (own) => `<mc:AlternateContent><mc:Choice Requires="v">${own}</mc:Choice><mc:Fallback>${own.replace("<p:embed/>", "<p:embed/><p:pic/>")}</mc:Fallback></mc:AlternateContent>`);
+    const read = (inner: string) => extractPptx(pptxOf([{ text: `</a:t></a:r>${inner}<a:r><a:t>` }])).pages[0]?.text;
+    for (const progId of ["Equation.3", "Equation.DSMT4", "MathType 6.0 Equation"]) {
+      expect(read(text("Legge di Fourier") + object(progId) + text("in regime"))).toBe(`Legge di Fourier ${UNREAD_FORMULA} in regime`);
+      expect(read(text("Legge di Fourier") + twice(progId))).toBe(`Legge di Fourier ${UNREAD_FORMULA}`);
+    }
+    expect(read(text("Foglio") + twice("Excel.Sheet.12") + text("allegato"))).toBe("Foglio allegato");
+    // An equation written for old readers only, with nothing beside it, is still read.
+    const omml = `<mc:AlternateContent><mc:Choice Requires="a14"><a14:m><m:oMath ${M}>${r("z")}</m:oMath></a14:m></mc:Choice><mc:Fallback>${text("")}</mc:Fallback></mc:AlternateContent>`;
+    expect(read(omml + object("Equation.3"))).toBe(`$z$ ${UNREAD_FORMULA}`);
+  });
+
+  it("reads the pictures of a slide whose only text is the marks of old equations", () => {
+    const picture = PNG.sync.write(new PNG({ width: 1, height: 1 }));
+    const objects = `</a:t></a:r>${'<p:oleObj r:id="rId3" progId="Equation.3"><p:embed/></p:oleObj>'.repeat(6)}<a:r><a:t>`;
+    const file = pptxOf([{ text: objects, pictures: [picture] }]);
+    expect(extractPptx(file)).toMatchObject({ scanned: true, pages: [{ text: Array(6).fill(UNREAD_FORMULA).join(" ") }] });
+    expect(scanPictures(file, ".pptx")).toHaveLength(1);
   });
 
   it("puts each equation of a slide on its line, and keeps a price beside one from reading as math", () => {

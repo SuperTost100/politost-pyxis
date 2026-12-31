@@ -17,6 +17,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { RequestOutput } from "@shared/ipc";
 import { useEngineNames } from "../lib/useEngineNames";
@@ -35,6 +36,7 @@ import { sizeText } from "./SourceRow";
 import "./SourceDetails.css";
 import { Logo } from "./Logo";
 import { dateFormat } from "../lib/dates";
+import { localizeSection } from "../lib/sourcePlaces";
 
 type Details = NonNullable<RequestOutput<"sources.details">>;
 type Section = Details["bySection"][number];
@@ -124,7 +126,7 @@ function ReadLine({ icon, tone, title, children }: { icon: ReactNode; tone?: str
   );
 }
 
-function SyllabusLine({ check }: { check: Syllabus | undefined }) {
+function SyllabusLine({ check, sections }: { check: Syllabus | undefined; sections: readonly Section[] }) {
   const { t } = useTranslation();
   if (!check) return null;
   if (check.state === "checked" && check.off === 0)
@@ -145,7 +147,9 @@ function SyllabusLine({ check }: { check: Syllabus | undefined }) {
           {t("sources.panel.syllabusWhy", {
             count: check.worst.length,
             sections: new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(
-              check.worst.map((entry) => entry.section),
+              check.worst.map((entry) =>
+                sectionName(sections.find((section) => section.section === entry.section) ?? { section: entry.section }, t),
+              ),
             ),
           })}
         </span>
@@ -169,15 +173,14 @@ function SyllabusLine({ check }: { check: Syllabus | undefined }) {
 }
 
 /** A section's name as the student reads it: "Page 12" for a page, the chapter title without its number for a book. */
-function sectionName(section: Section, t: (key: string, options?: Record<string, unknown>) => string): string {
+function sectionName(section: Pick<Section, "section" | "chapter" | "heading">, t: (key: string, options?: Record<string, unknown>) => string): string {
   const page = /^p\. (\d+)$/.exec(section.section);
   if (page) return t("sources.panel.page", { n: Number(page[1]) });
   const slide = /^slide (\d+)$/.exec(section.section);
   if (slide) return t("sources.panel.slide", { n: Number(slide[1]) });
-  if (section.section === "text") return t("sources.panel.wholeText");
   if (section.chapter != null && section.section.startsWith(`${section.chapter}. `))
     return section.section.slice(`${section.chapter}. `.length);
-  return section.section;
+  return localizeSection(section.section, t as TFunction, section.heading);
 }
 
 function sectionWhere(section: Section, t: (key: string, options?: Record<string, unknown>) => string): string {
@@ -730,7 +733,7 @@ export function SourceDetails({
                       </span>
                       <span className="small ink-muted">{topicsLine(exam)}</span>
                       {exam.role === "material" ? (
-                        <SyllabusLine check={syllabus.data?.find((check) => check.planId === exam.planId)} />
+                        <SyllabusLine check={syllabus.data?.find((check) => check.planId === exam.planId)} sections={sections} />
                       ) : null}
                     </li>
                   ))}

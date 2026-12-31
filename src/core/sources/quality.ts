@@ -83,22 +83,25 @@ export const EXISTING_SOURCE_SQL = `SELECT id FROM sources
          OR id IN (SELECT source_id FROM linked_files WHERE content_hash = ? AND missing_at IS NULL))
     AND status NOT IN ('removed', 'failed', 'cancelled', 'interrupted')
     AND (? = 0 OR library = 1)
-  ORDER BY created_at DESC, rowid DESC LIMIT 1`;
+    AND (? = 0 OR status = 'ready')
+  ORDER BY library DESC, created_at DESC, rowid DESC LIMIT 1`;
 
 /**
- * The newest source whose current file has this hash and that is still usable: reading, waiting or ready.
+ * The source whose current file has this hash and that is still usable (reading, waiting or ready): the Library's when it
+ * has one, since a caller that reuses a hidden source promotes it and would list the file twice, then the newest.
  * A removed, failed, cancelled or interrupted source does not count, so importing that file again starts over.
  * A file a linked folder reads in place has no stored copy, so its hash is on the folder's row, and counts while the
  * file is still there. A chat attachment or a plan file can leave a usable source out of the library
- * (`library = 0`). `libraryOnly` skips those, for answers about what the library holds. A flow that reuses a hidden
+ * (`library = 0`). `library` skips those, for answers about what the library holds, and
+ * `ready` those still being read, for a reader that needs the text now. A flow that reuses a hidden
  * source must promote it.
  */
 export function existingSourceFor(
   db: Database.Database,
   sha: string,
-  libraryOnly = false,
+  only: { library?: boolean; ready?: boolean } = {},
 ): string | null {
-  const row = db.prepare(EXISTING_SOURCE_SQL).get(sha, sha, libraryOnly ? 1 : 0) as { id: string } | undefined;
+  const row = db.prepare(EXISTING_SOURCE_SQL).get(sha, sha, only.library ? 1 : 0, only.ready ? 1 : 0) as { id: string } | undefined;
   return row?.id ?? null;
 }
 
@@ -133,7 +136,7 @@ export function existingLinkFor(db: Database.Database, url: string): string | nu
 
 /** Whether the library already shows a usable source with this file. */
 export function isDuplicateBlob(db: Database.Database, sha: string): boolean {
-  return existingSourceFor(db, sha, true) != null;
+  return existingSourceFor(db, sha, { library: true }) != null;
 }
 
 export function qualityFlags(input: {

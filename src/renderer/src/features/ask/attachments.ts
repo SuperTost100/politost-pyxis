@@ -8,6 +8,26 @@ export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() || path;
 }
 
+/**
+ * The name a student reads for an attached file. A picture from the whiteboard, a graph or the clipboard is staged under
+ * a name of Pyxis's own (`tools.stagePng`), so it shows as what it is instead. Before 0.5.0-dev.18 all three were
+ * `pyxis-board-…`, so in an older chat one is only a picture.
+ */
+export function shownName(name: string, t: (key: string) => string): string {
+  switch (/^pyxis-(whiteboard|graph|pasted|board)-\d+-[0-9a-f]{8}\.png$/.exec(name)?.[1]) {
+    case "whiteboard":
+      return `${t("tools.boardFile")}.png`;
+    case "graph":
+      return `${t("graph.file")}.png`;
+    case "pasted":
+      return t("ask.pastedImage");
+    case "board":
+      return t("ask.attach.photo");
+    default:
+      return name;
+  }
+}
+
 const PNG_PREFIX = "data:image/png;base64,";
 
 /**
@@ -159,6 +179,8 @@ export function refusedFile(id: string, path: string, error: AttachmentError): A
 export function attachmentLine(view: AttachmentView): { key: string; values?: Record<string, unknown> } | null {
   if (view.state === "failed") {
     const error = view.error ?? "unreadable";
+    // The same words as in the Library, which say how to go on.
+    if (error === "read-timeout") return { key: "sources.readTimeout" };
     return {
       key: error === "too-large" ? `ask.attach.error.tooLarge${view.kind === "photo" ? "Photo" : "Document"}` : `ask.attach.error.${error === "too-many" ? "tooMany" : error}`,
       values: { max: MAX_ATTACHED_FILES },

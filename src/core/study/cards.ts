@@ -259,6 +259,7 @@ export function deckDueCards(
         c.passage_id, c.seed_key,
         (SELECT p.section_path FROM passages p WHERE p.id = c.passage_id) AS section_path,
         (SELECT p.source_id FROM passages p WHERE p.id = c.passage_id) AS source_id,
+        (SELECT json_extract(p.locator_json, '$.heading') FROM passages p WHERE p.id = c.passage_id) AS heading,
         (SELECT json_extract(p.locator_json, '$.chapter') FROM passages p WHERE p.id = c.passage_id) AS chapter,
         ${latestReview("state_json")} AS state_json,
         COALESCE(
@@ -288,6 +289,7 @@ export function deckDueCards(
     passage_id: string | null;
     seed_key: string | null;
     section_path: string | null;
+    heading: string | null;
     source_id: string | null;
     chapter: number | null;
     state_json: string | null;
@@ -299,6 +301,7 @@ export function deckDueCards(
     back: row.back,
     topicId: row.topic_id,
     sectionPath: row.section_path,
+    ...(row.heading != null ? { heading: row.heading } : {}),
     passageId: row.passage_id,
     sourceId: row.source_id,
     chapter: row.chapter,

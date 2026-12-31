@@ -595,6 +595,8 @@
     "addFolderFiles_one": "Aggiungi {{count}} file",
     "addFolderFiles_other": "Aggiungi {{count}} file",
     "importing": "Importo {{current}} di {{total}}: {{name}}",
+    "importStopped_one": "Importazione fermata: un file non è stato aggiunto.",
+    "importStopped_other": "Importazione fermata: {{count}} file non sono stati aggiunti.",
     "importResult": "Risultato dell'importazione",
     "imported_one": "{{count}} file importato.",
     "imported_other": "{{count}} file importati.",
@@ -754,6 +756,7 @@
     "archiveTooLarge": "Una volta estratto, questo file è più grande di quanto posso aprire in sicurezza. Salvane una copia più piccola o dividilo, poi aggiungilo di nuovo.",
     "archiveUnreadable": "Non riesco ad aprire questo file. È danneggiato o salvato in un formato che non supporto. Salvalo di nuovo, poi aggiungilo.",
     "workerMemory": "Per leggere questo file mi serve più memoria di quella che posso usare. Dividilo in file più piccoli, poi aggiungili.",
+    "readTimeout": "La lettura di questo file non finiva, quindi l'ho interrotta. Forse è danneggiato: aprilo in Word o PowerPoint, salvane una copia, poi aggiungi la copia.",
     "sentResized": "Lo strumento ha visto una copia più piccola: {{fromWidth}} × {{fromHeight}} px, {{fromSize}}, è diventata {{width}} × {{height}} px, {{size}}. La foto originale resta com'è.",
     "sentUpright": "La copia è stata anche raddrizzata secondo l'orientamento della fotocamera salvato nella foto.",
     "sentAsIs": "Lo strumento ha visto la foto così com'è: {{width}} × {{height}} px, {{size}}.",
@@ -1410,6 +1413,14 @@
     "concepts_one": "{{count}} concetto",
     "concepts_other": "{{count}} concetti",
     "conceptsAt": "{{concepts}}, zoom {{zoom}}%",
+    "outOfView": {
+      "more_one": "Un altro concetto",
+      "more_other": "Altri {{count}} concetti",
+      "up": "{{concepts}} sopra",
+      "down": "{{concepts}} sotto",
+      "left": "{{concepts}} a sinistra",
+      "right": "{{concepts}} a destra"
+    },
     "openAll": "Apri tutto",
     "readable": "Torna alla vista leggibile",
     "export": "Esporta",
@@ -3591,7 +3602,6 @@
     "acknowledge": "Ho capito",
     "notice": {
       "title": "Cosa esce da questo computer",
-      "intro": "Quando usi uno strumento AI, escono da questo computer il testo, i brani estratti e gli allegati. Escono anche le tue flashcard, quando ne scrive di nuove o chiedi di quelle che hai, e i voti dei quiz e lo stato degli argomenti di un esame, quando chiedi dei tuoi risultati. Dal tuo profilo possono uscire il livello di studio, l'anno, la scuola, il corso e gli interessi, ma non il nome. Dopo un quiz o un'altra prova escono le risposte scritte da correggere e le domande che hai sbagliato, con le tue risposte, per capire che cosa ripassare.",
       "item": "{{name}} li invia a {{vendor}}.",
       "item_vowel": "{{name}} li invia ad {{vendor}}.",
       "later": "Non ora",
@@ -3603,7 +3613,7 @@
         "flashcards": "quando scrive flashcard o chiedi delle tue, quelle che hai già",
         "results": "quando chiedi dei tuoi risultati, i voti dei quiz e lo stato degli argomenti di quell'esame",
         "answers": "dopo un quiz o un'altra prova, le risposte scritte da correggere e le domande che hai sbagliato, con le tue risposte, per capire che cosa ripassare",
-        "profile": "dal tuo profilo, il livello di studio, l'anno, la scuola, il corso e gli interessi, ma non il nome"
+        "profile": "dal tuo profilo possono uscire il livello di studio, l'anno, la scuola, il corso e gli interessi, ma non il nome"
       },
       "nothingYet": "Adesso non invio nulla a nessun modello: prima di usare l'AI ti chiedo conferma.",
       "waits": "Pyxis non invia niente finché non confermi.",
@@ -3944,6 +3954,8 @@
     "boardTools": "Strumenti di disegno",
     "boardFile": "lavagna",
     "boardFailed": "Il disegno non è stato salvato o allegato. Riprova.",
+    "boardLoadFailed": "Pyxis non riesce ad aprire il disegno che aveva conservato.",
+    "boardNotKept": "Pyxis non riesce a conservare il disegno: se chiudi, le ultime modifiche vanno perse. Salvalo come immagine.",
     "leaveBody": "Il disegno dopo l'ultimo salvataggio andrà perso."
   },
   "updates": {
@@ -4575,6 +4587,8 @@
     "reviewToday_other": "Ripassa le {{count}} di oggi",
     "todayLine_one": "Oggi ne hai {{count}} da ripassare, {{subjects}}",
     "todayLine_other": "Oggi ne hai {{count}} da ripassare, {{subjects}}",
+    "todayOnly_one": "Oggi ne hai {{count}} da ripassare",
+    "todayOnly_other": "Oggi ne hai {{count}} da ripassare",
     "todaySubjects_one": "in {{count}} materia",
     "todaySubjects_other": "in {{count}} materie",
     "browseAll": "Sfoglia tutte",

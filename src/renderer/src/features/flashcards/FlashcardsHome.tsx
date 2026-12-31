@@ -19,6 +19,7 @@ import { stepPath } from "../plans/reopen";
 import { useBackToday } from "../study/useBackToday";
 import { AnkiDialog } from "../home/AnkiDialog";
 import { NewCardDialog, type NewCardSide } from "./NewCardDialog";
+import { subjectCount } from "./subjectCount";
 import { readPlacesAhead, whenPlacesRead } from "./newCardPlaces";
 import "./FlashcardsHome.css";
 
@@ -87,7 +88,7 @@ export function FlashcardsHome() {
   // finishes the day's cards closes it in place instead of removing it from under the page, and it keeps the last
   // counts it showed while it closes.
   const due = data?.due ?? 0;
-  const dueSubjects = data ? data.subjects.filter((subject) => subject.due > 0).length : 0;
+  const dueSubjects = data ? subjectCount(data.subjects.filter((subject) => subject.due > 0)) : 0;
   const [shown, setShown] = useState({ due, subjects: dueSubjects });
   if (due > 0 && (shown.due !== due || shown.subjects !== dueSubjects)) setShown({ due, subjects: dueSubjects });
   // A page that opens with its counts already known (a return to it) shows the band as it was; one that waits for them
@@ -239,10 +240,12 @@ export function FlashcardsHome() {
             <div className="px-fc-band-pad">
               <div className="px-fc-band-bar">
                 <p>
-                  {t("flashcards.todayLine", {
-                    count: shown.due,
-                    subjects: t("flashcards.todaySubjects", { count: shown.subjects }),
-                  })}
+                  {shown.subjects
+                    ? t("flashcards.todayLine", {
+                        count: shown.due,
+                        subjects: t("flashcards.todaySubjects", { count: shown.subjects }),
+                      })
+                    : t("flashcards.todayOnly", { count: shown.due })}
                 </p>
                 <Button onClick={() => go("/cards/due")}>{t("flashcards.reviewToday", { count: shown.due })}</Button>
               </div>

@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import {
+  holdOpenMath,
   mapOutsideCode,
   normalizeMathDelimiters,
 } from "../../shared/math-delimiters";
@@ -288,22 +289,24 @@ export function exportChat(
           seen.add(key);
           return [{ title, section }];
         });
+      // In a reply, a tool's card becomes one line on what it made. A student's own message stays as typed.
+      const text = visibleText(
+        message.role,
+        message.role === "assistant"
+          ? mapToolBlocks(message.body, (id) => {
+              const view = message.tools?.[id];
+              // A sub-call to the stronger model made nothing: the reply holds what came of it.
+              return view && view.tool !== "ask_stronger_model" ? `*${toolLine(view, language)}*` : "";
+            })
+          : message.body,
+        language,
+        message.answers,
+        charts === "drawn",
+      );
       return {
         role: message.role,
-        // In a reply, a tool's card becomes one line on what it made. A student's own message stays as typed.
-        text: visibleText(
-          message.role,
-          message.role === "assistant"
-            ? mapToolBlocks(message.body, (id) => {
-                const view = message.tools?.[id];
-                // A sub-call to the stronger model made nothing: the reply holds what came of it.
-                return view && view.tool !== "ask_stronger_model" ? `*${toolLine(view, language)}*` : "";
-              })
-            : message.body,
-          language,
-          message.answers,
-          charts === "drawn",
-        ),
+        // The printed chat draws its formulas, so one a stopped reply left unfinished stays out of it.
+        text: charts === "drawn" && message.stopped ? holdOpenMath(text, true) : text,
         stopped: message.stopped,
         photos: photos.get(message.id) ?? 0,
         sources,

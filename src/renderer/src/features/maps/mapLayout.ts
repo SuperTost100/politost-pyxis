@@ -1,8 +1,11 @@
 import {
   childrenOf,
+  COLUMN_INDENT,
+  layoutColumn,
   layoutTree,
   NODE_MIN_HEIGHT,
   NODE_WIDTH,
+  TIGHT_COLUMN_GAP,
   radialDirection,
   radialPlan,
   type Item,
@@ -12,11 +15,13 @@ import {
 
 export {
   COLUMN_GAP,
+  COLUMN_INDENT,
   NODE_MIN_HEIGHT,
   NODE_WIDTH,
   SIBLING_GAP,
   TIGHT_COLUMN_GAP,
   RADIAL_SQUASH,
+  layoutColumn,
   layoutRadial,
   layoutTree,
   radialDirection,
@@ -94,7 +99,9 @@ export function visibleNodes<T extends Item>(
 }
 
 type Point = { x: number; y: number };
+type View = Point & { zoom: number };
 type Box = Point & Size;
+type DrawnBox = Box & { link?: true };
 type Placed = Item & Point & { pinned?: boolean };
 
 // How far the middle of a fold button stands out from the edge its links leave, and how far from its side in the tree.
@@ -116,6 +123,52 @@ export function outward(angle: number, size: Size): { x: number; y: number; dx: 
   return { x: 0.5 + (way.x * t) / size.width, y: 0.5 + (way.y * t) / size.height, dx: way.x, dy: way.y };
 }
 
+/**
+ * How a map is drawn in the window it has. The roomy layout and the `tight` one differ in their free space. A tight tree
+ * whose first level does not fit gives its first-level concepts up to `first` px, so that their names take fewer lines,
+ * or, with no room for that, turns into a column `column` px wide.
+ */
+export type MapForm = { tight: boolean; first?: number; column?: number };
+/** A link outside the hierarchy. */
+export type MapLink = { from: string; to: string };
+
+/** The narrowest a concept of a column gets, however deep it is: the width concepts have in a narrow window. */
+const COLUMN_LEAST = 176;
+
+/** How many concepts hang under each one, at any depth. */
+function countsOf(nodes: Item[]): Map<string, number> {
+  const children = childrenOf(nodes);
+  const counts = new Map<string, number>();
+  const count = (id: string): number => {
+    const total = (children.get(id) ?? []).reduce((sum, child) => sum + 1 + count(child.id), 0);
+    counts.set(id, total);
+    return total;
+  };
+  for (const node of nodes) if (node.parent === null) count(node.id);
+  return counts;
+}
+
+/**
+ * How wide each concept may get in `form`, for those that do not keep the stylesheet's own limit. In a column a concept
+ * and its fold button reach the column's right edge, and room is kept for the button's count, so folding a branch does
+ * not change a width.
+ */
+export function limitsOf(nodes: Item[], form: MapForm): Map<string, number> {
+  const limits = new Map<string, number>();
+  const root = nodes.find((node) => node.parent === null);
+  if (!root) return limits;
+  if (form.first) for (const node of nodes) if (node.parent === root.id) limits.set(node.id, form.first);
+  if (form.column) {
+    const counts = countsOf(nodes);
+    for (const [id, depth] of depthsOf(nodes)) {
+      const count = counts.get(id) ?? 0;
+      const button = count ? FOLD_GAP + foldSize(count).width : 0;
+      limits.set(id, Math.max(COLUMN_LEAST, Math.floor(form.column - depth * COLUMN_INDENT - button)));
+    }
+  }
+  return limits;
+}
+
 export type MapPlacing<T> = {
   shown: T[];
   hidden: Map<string, number>;
@@ -123,36 +176,55 @@ export type MapPlacing<T> = {
   plan: RadialPlan | null;
   /** Each node that shows with the corner it is drawn at. */
   spots: Array<{ node: T; at: Point }>;
-  /** Everything drawn: the nodes and their fold buttons, all of them or those of some nodes. */
-  boxes: Box[];
+  /** The concepts that show, as they are drawn. */
+  concepts: Box[];
+  /** Everything drawn: the nodes and their fold buttons, all of them or those of some nodes. All of them come with the
+   * links that swing out past the side of the concepts they join, marked `link`. */
+  boxes: DrawnBox[];
   boxesOf: (ids: ReadonlySet<string>) => Box[];
+  /** In a column, how far right a link between these two concepts has to pass to clear the rows between them. */
+  clearOf: (from: string, to: string) => number | undefined;
   /** The place to store for a node dropped at `at`, which is always one of the roomy layout. */
   stored: (id: string, at: Point) => Point;
 };
 
 /**
  * Lays out the nodes that show with `collapsed` folded, by their measured `sizes`. A node the student dragged (`pinned`)
- * keeps the place it was dropped on. `tight` draws the same map with less free space. The places stored in the map are
- * those of the roomy layout, so there a pinned node keeps its distance from the place the layout would give it, and a
- * drop is stored the same way back: the window's size never changes where a student put a concept.
+ * keeps the place it was dropped on. `tight` draws the same map with less free space, and `column` draws the tree as a
+ * column. The places stored in the map are those of the roomy layout, so there a pinned node keeps its distance from the
+ * place the layout would give it, and a drop is stored the same way back: the window's size never changes where a student
+ * put a concept. That roomy layout is the one of the `plain` sizes, those of concepts no form made wider. `links` are the
+ * links outside the hierarchy.
  */
 export function placeMap<T extends Placed>(
   nodes: T[],
   collapsed: Set<string>,
   sizes: ReadonlyMap<string, Size>,
-  { radial, tight }: { radial: boolean; tight: boolean },
+  {
+    radial,
+    tight,
+    column,
+    links = [],
+    plain = sizes,
+  }: MapForm & { radial: boolean; links?: readonly MapLink[]; plain?: ReadonlyMap<string, Size> },
 ): MapPlacing<T> {
   const { shown, hidden } = visibleNodes(nodes, collapsed);
   const size = (id: string) => sizes.get(id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT };
   const heights = new Map(shown.map((node) => [node.id, size(node.id).height]));
   const plan = radial ? radialPlan(shown, sizes, tight) : null;
+  const turned = !radial && Boolean(column);
   const places =
-    plan?.places ?? layoutTree(shown, heights, tight ? new Map(shown.map((node) => [node.id, size(node.id).width])) : undefined);
+    plan?.places ??
+    (turned
+      ? layoutColumn(shown, heights)
+      : layoutTree(shown, heights, tight ? new Map(shown.map((node) => [node.id, size(node.id).width])) : undefined));
   let roomyPlaces: ReadonlyMap<string, Point> | undefined;
   /** How far a node's place in this layout is from its place in the roomy one. */
   const shift = (id: string): Point => {
     if (!tight) return { x: 0, y: 0 };
-    roomyPlaces ??= radial ? radialPlan(shown, sizes).places : layoutTree(shown, heights);
+    roomyPlaces ??= radial
+      ? radialPlan(shown, plain).places
+      : layoutTree(shown, new Map(shown.map((node) => [node.id, (plain.get(node.id) ?? size(node.id)).height])));
     const [here, there] = [places.get(id), roomyPlaces.get(id)];
     return here && there ? { x: here.x - there.x, y: here.y - there.y } : { x: 0, y: 0 };
   };
@@ -179,12 +251,32 @@ export function placeMap<T extends Placed>(
       },
     ];
   };
+  const boxes = spots.flatMap(drawn);
+  const own = new Map(spots.map(({ node, at }) => [node.id, { ...at, ...size(node.id) }]));
+  const rightOf = (box: Box) => ({ x: box.x + box.width, y: box.y + box.height / 2 });
+  const clearOf = (from: string, to: string) => {
+    const [a, b] = [own.get(from), own.get(to)];
+    if (!turned || !a || !b) return undefined;
+    const [top, bottom] = [Math.min(a.y, b.y), Math.max(a.y + a.height, b.y + b.height)];
+    return Math.max(...boxes.filter((box) => box.y < bottom && box.y + box.height > top).map((box) => box.x + box.width));
+  };
+  // A radial map shows such a link only while one of its ends is selected, so it does not count there.
+  const swung = (radial ? [] : links).flatMap(({ from, to }): DrawnBox[] => {
+    const [a, b] = [own.get(from), own.get(to)];
+    if (!a || !b || !(turned || besideEachOther(a.x, b.x))) return [];
+    const [start, end] = [rightOf(a), rightOf(b)];
+    const x = Math.min(start.x, end.x);
+    const y = Math.min(start.y, end.y);
+    return [{ x, y, width: sideReach(start, end, clearOf(from, to)) - x, height: Math.abs(end.y - start.y), link: true }];
+  });
   return {
     shown,
     hidden,
     plan,
     spots,
-    boxes: spots.flatMap(drawn),
+    concepts: [...own.values()],
+    boxes: [...boxes, ...swung],
+    clearOf,
     boxesOf: (ids) => spots.filter(({ node }) => ids.has(node.id)).flatMap(drawn),
     stored: (id, at) => {
       const by = shift(id);
@@ -215,12 +307,34 @@ export function around(boxes: Box[]): Box {
     height: Math.max(...boxes.map((box) => box.y + box.height)) - y,
   };
 }
-const fitZoom = (map: Box, room: Box) => Math.min(1, room.width / map.width, room.height / map.height);
-const centredIn = (map: Box, room: Box, zoom: number) => ({
-  zoom,
-  x: room.x + (room.width - map.width * zoom) / 2 - map.x * zoom,
-  y: room.y + (room.height - map.height * zoom) / 2 - map.y * zoom,
-});
+/** How far a link that swings out may go into the free margin at the canvas's side. */
+const LINK_ROOM = 12;
+/** The box round the concepts and their fold buttons, and how far right the links go on past it. */
+function extent(boxes: DrawnBox[]): { map: Box; reach: number } {
+  const map = around(boxes.filter((box) => !box.link));
+  return { map, reach: Math.max(0, ...boxes.map((box) => box.x + box.width - map.x - map.width)) };
+}
+/**
+ * The largest zoom, up to 1, at which all of the boxes fit in the room. A link that swings out past the last column has
+ * as much room left free on the other side, so that the concepts stay centred, down to MIN_READ_ZOOM.
+ */
+function fitZoom(boxes: DrawnBox[], room: Box): number {
+  const { map, reach } = extent(boxes);
+  const fit = Math.min(1, room.width / map.width, room.height / map.height, (room.width + LINK_ROOM) / (map.width + reach));
+  const even = Math.min(fit, (room.width + 2 * LINK_ROOM) / (map.width + 2 * reach));
+  return Math.min(fit, Math.max(even, MIN_READ_ZOOM));
+}
+/** The concepts in the middle of the room, or as near it as leaves a link that swings out in the canvas. */
+function centredIn(boxes: DrawnBox[], room: Box, zoom: number): View {
+  const { map, reach } = extent(boxes);
+  const middle = room.x + (room.width - map.width * zoom) / 2;
+  const farthest = room.x + room.width + LINK_ROOM - (map.width + reach) * zoom;
+  return {
+    zoom,
+    x: (map.width * zoom > room.width ? middle : Math.max(room.x, Math.min(middle, farthest))) - map.x * zoom,
+    y: room.y + (room.height - map.height * zoom) / 2 - map.y * zoom,
+  };
+}
 
 /** No concept is drawn smaller than this, whatever its label and the text size. */
 const LEAST_SIZE: Size = { width: 36, height: 33 };
@@ -236,64 +350,143 @@ export function levelsToMeasure(nodes: Placed[], size: Size, radial: boolean): n
   let level = Math.min(1, total);
   while (level < total) {
     const { boxes } = placeMap(free, foldBelow(free, level + 1), least, { radial, tight: true });
-    if (fitZoom(around(boxes), roomIn(size, level + 1 < total)) < MIN_READ_ZOOM) break;
+    if (fitZoom(boxes, roomIn(size, level + 1 < total)) < MIN_READ_ZOOM) break;
     level++;
   }
   return level;
 }
 
+type MapOptions = { radial: boolean; links?: readonly MapLink[] };
+/** The size of every concept when the map is drawn in a form. */
+export type Measure = (form: MapForm) => ReadonlyMap<string, Size>;
+export type Arrangement<T> = { form: MapForm; sizes: ReadonlyMap<string, Size>; placing: MapPlacing<T>; fit: number };
+
+/** The map in `form`, and the zoom at which all of it shows. */
+export function layForm<T extends Placed>(
+  nodes: T[],
+  collapsed: Set<string>,
+  measure: Measure,
+  size: Size,
+  form: MapForm,
+  { radial, links }: MapOptions,
+): Arrangement<T> {
+  const sizes = measure(form);
+  const placing = placeMap(nodes, collapsed, sizes, { ...form, radial, links, plain: measure({ tight: false }) });
+  return { form, sizes, placing, fit: fitZoom(placing.boxes, roomIn(size, placing.hidden.size > 0)) };
+}
+
+/** How many concepts the student dragged cover another one. */
+function covered<T extends Placed>({ placing, sizes }: Arrangement<T>): number {
+  if (!placing.shown.some((node) => node.pinned)) return 0;
+  const boxes = placing.spots.map(({ node, at }) => ({ pinned: node.pinned, ...at, ...sizes.get(node.id)! }));
+  return boxes.filter(
+    (a) =>
+      a.pinned &&
+      boxes.some((b) => b !== a && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height),
+  ).length;
+}
+
+/** How much wider the first level gets at each step. */
+const FIRST_STEP = 40;
+
 /**
- * How a map opens: whole when it fits at MIN_READ_ZOOM or more, in the roomy layout or else in the tight one. Otherwise
- * its deepest levels close, one at a time, until the rest fits. The first level always shows, also when it does not fit
- * (`startViewport` then keeps the root in view). A level with a concept not measured yet is not considered.
+ * The form in which the concepts that show with `collapsed` folded are drawn in a canvas of `size`. The roomy layout,
+ * when nothing is folded and it reads whole; otherwise the tight one, if it fits at its own size. A tree that does not
+ * gets a wider first level: the least width at which all of it shows at its own size, or else the one that shows it
+ * largest. Where the window has no room for a wider level, the tree turns into a column instead, once its first level
+ * does not fit at its own size or, with deeper concepts on show, once it no longer reads whole.
+ *
+ * A concept the student dragged keeps its distance from its place in the layout, so in another form it could end up on
+ * top of a concept it was clear of. Such a form is not taken.
+ */
+export function arrange<T extends Placed>(
+  nodes: T[],
+  collapsed: Set<string>,
+  measure: Measure,
+  size: Size,
+  options: MapOptions,
+): Arrangement<T> {
+  const lay = (form: MapForm) => layForm(nodes, collapsed, measure, size, form, options);
+  if (!visibleNodes(nodes, collapsed).hidden.size) {
+    const roomy = lay({ tight: false });
+    if (roomy.fit >= MIN_READ_ZOOM) return roomy;
+  }
+  let best = lay({ tight: true });
+  const root = best.placing.shown[0];
+  if (options.radial || !root || best.fit >= 1) return best;
+  const least = covered(best);
+  const consider = (form: MapForm) => {
+    const next = lay(form);
+    if (next.fit > best.fit + 1e-6 && covered(next) <= least) best = next;
+  };
+  const counts = countsOf(nodes);
+  const count = Math.max(0, ...nodes.filter((node) => node.parent === root.id).map((node) => counts.get(node.id) ?? 0));
+  const { width } = roomIn(size, false);
+  const most = Math.floor(
+    width - (best.sizes.get(root.id)?.width ?? NODE_WIDTH) - TIGHT_COLUMN_GAP - (count ? FOLD_GAP + foldSize(count).width : 0),
+  );
+  if (most < NODE_WIDTH + FIRST_STEP) {
+    const deeper = best.placing.shown.some((node) => node.parent !== null && node.parent !== root.id);
+    if (!deeper || best.fit < MIN_READ_ZOOM) consider({ tight: true, column: width });
+    return best;
+  }
+  for (let first = NODE_WIDTH + FIRST_STEP; best.fit < 1 && first < most + FIRST_STEP; first += FIRST_STEP)
+    consider({ tight: true, first: Math.min(first, most) });
+  return best;
+}
+
+/**
+ * How a map opens: whole when it reads at MIN_READ_ZOOM or more in one of its forms (see `arrange`). Otherwise its
+ * deepest levels close, one at a time, until the rest does. The first level always shows, in the form that shows most of
+ * it, also when it does not fit (`startViewport` then starts the map at its first concept). A level with a concept not
+ * measured yet is not considered.
  */
 export function openingOf(
   nodes: Placed[],
   sizes: ReadonlyMap<string, Size>,
   size: Size,
   radial: boolean,
-): { collapsed: Set<string>; tight: boolean } {
-  const { total } = levelsOf(nodes, new Set());
-  const fits = (collapsed: Set<string>, tight: boolean) => {
-    const { shown, boxes } = placeMap(nodes, collapsed, sizes, { radial, tight });
-    return (
-      shown.every((node) => sizes.has(node.id)) &&
-      fitZoom(around(boxes), roomIn(size, collapsed.size > 0)) >= MIN_READ_ZOOM
-    );
-  };
-  if (!nodes.length || fits(new Set(), false)) return { collapsed: new Set(), tight: false };
-  for (let level = total; level > 1; level--) {
+  { links, measure = () => sizes }: { links?: readonly MapLink[]; measure?: Measure } = {},
+): MapForm & { collapsed: Set<string> } {
+  const options = { radial, links };
+  if (!nodes.length) return { collapsed: new Set(), tight: false };
+  for (let level = Math.max(1, levelsOf(nodes, new Set()).total); ; level--) {
     const collapsed = foldBelow(nodes, level);
-    if (fits(collapsed, true)) return { collapsed, tight: true };
+    if (level > 1 && visibleNodes(nodes, collapsed).shown.some((node) => !sizes.has(node.id))) continue;
+    const { form, fit } = arrange(nodes, collapsed, measure, size, options);
+    if (level === 1 || fit >= MIN_READ_ZOOM) return { collapsed, ...form };
   }
-  return { collapsed: foldBelow(nodes, 1), tight: true };
 }
 
 /**
  * The opening view: everything that shows, centred, never zoomed in past 1 or out past MIN_READ_ZOOM. When even the
  * first level does not fit, the map stays at MIN_READ_ZOOM and the student scrolls: a side that fits is centred, and one
  * that does not is placed round the root's middle, as near as it gets without leaving empty canvas past the map's edge,
- * so a tree that grows to the right starts at its root. `line` says that the levels line is on the canvas.
+ * so a tree that grows to the right starts at its root. `line` says that the levels line is on the canvas. With `top`, as
+ * for a tree, a map too tall starts at its top edge instead, so its first concepts show, as long as its root shows too.
  */
 export function startViewport(
-  boxes: Box[],
+  boxes: DrawnBox[],
   root: Box,
   size: Size,
   line = false,
-): { x: number; y: number; zoom: number } {
+  top = false,
+): View {
   const map = around(boxes);
   const room = roomIn(size, line);
-  const fit = fitZoom(map, room);
-  if (fit >= MIN_READ_ZOOM) return centredIn(map, room, fit);
+  const fit = fitZoom(boxes, room);
+  if (fit >= MIN_READ_ZOOM) return centredIn(boxes, room, fit);
   const zoom = MIN_READ_ZOOM;
-  const along = (low: number, span: number, middle: number, start: number, length: number) => {
-    if (span * zoom <= length) return start + (length - span * zoom) / 2 - low * zoom;
+  const centred = centredIn(boxes, room, zoom);
+  const along = (low: number, span: number, middle: number, start: number, length: number, whole: number) => {
+    if (span * zoom <= length) return whole;
     return Math.min(start - low * zoom, Math.max(start + length - (low + span) * zoom, start + length / 2 - middle * zoom));
   };
+  const fromTop = top && map.height * zoom > room.height && (root.y + root.height - map.y) * zoom <= room.height;
   return {
     zoom,
-    x: along(map.x, map.width, root.x + root.width / 2, room.x, room.width),
-    y: along(map.y, map.height, root.y + root.height / 2, room.y, room.height),
+    x: along(map.x, map.width, root.x + root.width / 2, room.x, room.width, centred.x),
+    y: fromTop ? room.y - map.y * zoom : along(map.y, map.height, root.y + root.height / 2, room.y, room.height, centred.y),
   };
 }
 
@@ -303,10 +496,104 @@ export function startViewport(
  * where they want to read. It goes down to the canvas's own smallest zoom, and a map too big even for that is centred at
  * that zoom, so the button always changes the view while part of the map is outside it.
  */
-export function fitViewport(boxes: Box[], size: Size, line = false): { x: number; y: number; zoom: number } {
-  const map = around(boxes);
+export function fitViewport(boxes: DrawnBox[], size: Size, line = false): View {
   const room = roomIn(size, line);
-  return centredIn(map, room, Math.max(CANVAS_MIN_ZOOM, fitZoom(map, room)));
+  return centredIn(boxes, room, Math.max(CANVAS_MIN_ZOOM, fitZoom(boxes, room)));
+}
+
+/** What `box` covers on screen in `view`. */
+const onScreen = (box: Box, view: View) => ({
+  left: box.x * view.zoom + view.x,
+  top: box.y * view.zoom + view.y,
+  right: (box.x + box.width) * view.zoom + view.x,
+  bottom: (box.y + box.height) * view.zoom + view.y,
+});
+type Edges = ReturnType<typeof onScreen>;
+
+/**
+ * The view after a branch opens: null when all of the map is in view already, and otherwise the whole map, centred, no
+ * larger than it is drawn now. Only for a map that reads whole (`fit` of `layForm`).
+ */
+export function wholeViewport(boxes: DrawnBox[], view: View, size: Size, line: boolean): View | null {
+  const { map, reach } = extent(boxes);
+  const room = roomIn(size, line);
+  const now = onScreen(map, view);
+  const NEAR = 1;
+  if (
+    now.left >= room.x - NEAR &&
+    now.top >= room.y - NEAR &&
+    now.right <= room.x + room.width + NEAR &&
+    now.right + reach * view.zoom <= room.x + room.width + LINK_ROOM + NEAR &&
+    now.bottom <= room.y + room.height + NEAR
+  )
+    return null;
+  return centredIn(boxes, room, Math.min(view.zoom, fitZoom(boxes, room)));
+}
+
+export type Side = "up" | "down" | "left" | "right";
+export type Cut = Edges & { side: Side };
+
+/** The concepts that are not whole in the free part of the canvas, each with the side it leaves by most. */
+export function outOfView(concepts: Box[], view: View, size: Size, line: boolean): Cut[] {
+  const room = roomIn(size, line);
+  return concepts.flatMap((box) => {
+    const at = onScreen(box, view);
+    const over: Array<[Side, number]> = [
+      ["up", room.y - at.top],
+      ["down", at.bottom - room.y - room.height],
+      ["left", room.x - at.left],
+      ["right", at.right - room.x - room.width],
+    ];
+    const [side, by] = over.reduce((most, next) => (next[1] > most[1] ? next : most));
+    // A pixel of slack for the rounding of a map fitted to the room.
+    return by > 1 ? [{ side, ...at }] : [];
+  });
+}
+
+/**
+ * The view a step toward the concepts that are out of it on `side`: until the nearest of them is the first thing in the
+ * canvas, by a canvas at most, so none is skipped. It stops at the map's edge.
+ */
+export function stepToward(side: Side, cuts: Cut[], boxes: Box[], view: View, size: Size, line: boolean): View {
+  const there = cuts.filter((cut) => cut.side === side);
+  if (!there.length) return view;
+  const room = roomIn(size, line);
+  const map = onScreen(around(boxes), view);
+  const [right, bottom] = [room.x + room.width, room.y + room.height];
+  // `away` is how far each cut concept is from being the first in view. One larger than the canvas is there already, and
+  // the step then goes on along it.
+  const step = (span: number, away: number[], edge: number) =>
+    Math.max(0, Math.min(span, edge, ...away.filter((far) => far > 1)));
+  if (side === "down")
+    return { ...view, y: view.y - step(room.height, there.map((cut) => cut.top - room.y), map.bottom - bottom) };
+  if (side === "up")
+    return { ...view, y: view.y + step(room.height, there.map((cut) => bottom - cut.bottom), room.y - map.top) };
+  if (side === "right")
+    return { ...view, x: view.x - step(room.width, there.map((cut) => cut.left - room.x), map.right - right) };
+  return { ...view, x: view.x + step(room.width, there.map((cut) => right - cut.right), room.x - map.left) };
+}
+
+/** Half the height a chip at the canvas's side takes, with a little space round it, and the width it may take. */
+const CHIP_HALF = 19;
+const CHIP_WIDTH = 130;
+
+/** Where a chip at the canvas's left or right side stands: as near its middle as the concepts drawn there leave free. */
+export function chipHeight(side: "left" | "right", boxes: DrawnBox[], view: View, size: Size, line: boolean): number {
+  const room = roomIn(size, line);
+  const middle = room.y + room.height / 2;
+  const [from, to] = side === "left" ? [0, CHIP_WIDTH] : [size.width - CHIP_WIDTH, size.width];
+  const near = boxes.filter((box) => !box.link).map((box) => onScreen(box, view)).filter((box) => box.right > from && box.left < to);
+  let best = { cost: Infinity, y: middle };
+  for (let y = room.y + CHIP_HALF; y <= room.y + room.height - CHIP_HALF; y += 2) {
+    const over = near.reduce(
+      (sum, box) => sum + Math.max(0, Math.min(box.bottom, y + CHIP_HALF) - Math.max(box.top, y - CHIP_HALF)),
+      0,
+    );
+    // Covering a concept counts for far more than standing off the middle.
+    const cost = over * 20 + Math.abs(y - middle);
+    if (cost < best.cost) best = { cost, y };
+  }
+  return best.y;
 }
 
 export const REVEAL_MARGIN = 24;
@@ -354,15 +641,54 @@ export function revealViewport(
   return { zoom, x: x - box.x * zoom, y: y - box.y * zoom };
 }
 
+/** Whether two concepts whose left edges are at `a` and `b` stand in one column, with no free side between them. */
+export const besideEachOther = (a: number, b: number) => Math.abs(a - b) < NODE_MIN_HEIGHT;
+
+/** How far past the rows it goes round a link in a column of rows passes, and the radius of its corners. */
+const CLEAR = 12;
+const CORNER = 9;
+
 /**
  * A link between two concepts of one column, from the right side of one to the right side of the other: a curve that
- * swings out past both, a little further the more it goes round. Returned as React Flow does: the path and its middle.
+ * swings out past both, a little further the more it goes round. In a tree turned into a column the rows between the two
+ * can be wider than both, so there it runs down past `clear`, their right edge, and turns square. Returned as React Flow
+ * does: the path and its middle.
  */
-export function sideLink(from: { x: number; y: number }, to: { x: number; y: number }): [string, number, number] {
+export function sideLink(from: Point, to: Point, clear?: number): [string, number, number] {
+  if (clear !== undefined) {
+    const out = Math.max(from.x, to.x, clear) + CLEAR;
+    const down = Math.sign(to.y - from.y);
+    const corner = Math.min(CORNER, Math.abs(to.y - from.y) / 2);
+    return [
+      `M${from.x},${from.y} H${out - corner} Q${out},${from.y} ${out},${from.y + down * corner} V${to.y - down * corner} Q${out},${to.y} ${out - corner},${to.y} H${to.x}`,
+      out,
+      (from.y + to.y) / 2,
+    ];
+  }
   const out = Math.max(from.x, to.x) + Math.min(56, 24 + Math.abs(to.y - from.y) * 0.1);
   return [
     `M${from.x},${from.y} C${out},${from.y} ${out},${to.y} ${to.x},${to.y}`,
     (from.x + 6 * out + to.x) / 8,
     (from.y + to.y) / 2,
   ];
+}
+/** The furthest right `sideLink` gets. */
+function sideReach(from: Point, to: Point, clear?: number): number {
+  const edge = Math.max(from.x, to.x);
+  if (clear !== undefined) return Math.max(edge, clear) + CLEAR;
+  // Its curve gets at most three quarters of the way to the points that pull it out.
+  return edge + 0.75 * Math.min(56, 24 + Math.abs(to.y - from.y) * 0.1);
+}
+
+type Row = Point & Size;
+/**
+ * The link from a concept to one under it in a column: down from the parent's lower left, then a short turn into the
+ * child. Boxes are where they are drawn now, so the link follows them while they move.
+ */
+export function columnLink(parent: Row, child: Row): string {
+  const x = parent.x + CORNER;
+  const from = parent.y + parent.height - 1;
+  const to = child.y + child.height / 2;
+  const corner = Math.max(0, Math.min(CORNER, to - from, child.x - x));
+  return `M${x},${from} V${to - corner} Q${x},${to} ${x + corner},${to} H${child.x}`;
 }

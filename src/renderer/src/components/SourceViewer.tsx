@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MenuProps } from "antd";
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { keepLines } from "@shared/text-lines";
 import { UNREAD_FORMULA } from "@shared/unread-formula";
 import { bookErrorKey } from "../lib/bookErrors";
 import { invoke } from "../lib/ipc";
@@ -109,7 +110,7 @@ export function useSourceView(
   const menu = props.menu?.() ?? null;
   const what = book.data
     ? [t("books.bookName"), t("books.chapters", { count: book.data.chapters.length }), t("books.free")].join(" · ")
-    : [listed ? t(`sources.fileKind.${listed.fileKind}`) : null, localizeSection(view?.passage?.sectionPath, t)].filter(Boolean).join(" · ");
+    : [listed ? t(`sources.fileKind.${listed.fileKind}`) : null, localizeSection(view?.passage?.sectionPath, t, view?.passage?.heading)].filter(Boolean).join(" · ");
   const title = view?.title ?? (read.isPending ? "" : t("sources.details"));
   const menuProps: MenuProps = { items: menu?.items ?? [], onClick: ({ key }) => menu?.onSelect(key) };
   const itemMenu = useItemMenu({ menu: menuProps, disabled: !menu });
@@ -264,6 +265,9 @@ function SourceBody({
     const target = event.target as HTMLElement;
     // A formula takes the focus only when it scrolls sideways (`reachScrollingFormulas`), and then the arrows scroll it.
     if (target.closest("input, textarea, select, [contenteditable='true'], .px-item-menu, .katex-display")) return;
+    // So does a wide table. A table that fits takes the focus too, and there the arrows still turn the page.
+    const table = target.closest(".px-table-scroll");
+    if (table && table.scrollWidth > table.clientWidth) return;
     const step = pageKey(event.key);
     if (step === null) return;
     // Home and End scroll text; they turn pages only on the paging row.
@@ -353,7 +357,7 @@ function SourceBody({
         ) : (
           <Message reason={body.reason} source={source} />
         )}
-        {showPassage && source.passage ? <CitedPassage text={source.passage.text} section={localizeSection(source.passage.sectionPath, t) ?? null} /> : null}
+        {showPassage && source.passage ? <CitedPassage text={source.passage.text} section={localizeSection(source.passage.sectionPath, t, source.passage.heading) ?? null} /> : null}
       </div>
       {plan.address ? (
         <div className="source-view-foot">
@@ -586,6 +590,13 @@ function TextView({
     void client.invalidateQueries({ queryKey: ["book-preview", bookId] }).then(() => rows.refetch());
   }, [changed]);
   const list = rows.data ?? [];
+  // A text file's own line breaks are part of what it says: Markdown alone would join the lines.
+  const texts = useMemo(() => {
+    const read = rows.data ?? [];
+    if (source.mime !== "text/plain") return read;
+    const kept = keepLines(read.map((row) => row.text));
+    return read.map((row, index) => ({ ...row, text: kept[index]! }));
+  }, [rows.data, source.mime]);
   const own = plan.body.show === "text" ? plan.body.ownApp : null;
   const sheet =
     list.length === 0 || !markdown ? (
@@ -593,7 +604,7 @@ function TextView({
         {rows.isSuccess && list.length === 0 ? <p className="source-read-line">{t("sources.viewer.noReadText")}</p> : null}
       </div>
     ) : (
-      <markdown.GradualText key={`${page}:${bookPackage ?? ""}`} rows={list} book={plan.unit === "chapter"} />
+      <markdown.GradualText key={`${page}:${bookPackage ?? ""}`} rows={texts} book={plan.unit === "chapter"} />
     );
   // An exam shared without its files: there is only what the exam cites, or nothing.
   const notShared = source.kind === "excerpt" && source.original === null;

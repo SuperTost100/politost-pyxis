@@ -595,6 +595,8 @@
     "addFolderFiles_one": "Add {{count}} file",
     "addFolderFiles_other": "Add {{count}} files",
     "importing": "Importing {{current}} of {{total}}: {{name}}",
+    "importStopped_one": "Import stopped: 1 file was not added.",
+    "importStopped_other": "Import stopped: {{count}} files were not added.",
     "importResult": "Import result",
     "imported_one": "{{count}} file imported.",
     "imported_other": "{{count}} files imported.",
@@ -754,6 +756,7 @@
     "archiveTooLarge": "This file unpacks to more than I can safely open. Save a smaller copy or split it, then add it again.",
     "archiveUnreadable": "I can't open this file. It is damaged or saved in a format I don't support. Save it again, then add it.",
     "workerMemory": "Reading this file needs more memory than I can use. Split it into smaller files, then add them.",
+    "readTimeout": "Reading this file didn't finish, so I stopped it. It may be damaged: open it in Word or PowerPoint, save a copy, then add the copy.",
     "sentResized": "The AI tool saw a smaller copy: {{fromWidth}} × {{fromHeight}} px, {{fromSize}}, became {{width}} × {{height}} px, {{size}}. Your original photo is kept unchanged.",
     "sentUpright": "The copy was also turned upright from the camera orientation stored in the photo.",
     "sentAsIs": "The AI tool saw the photo as stored: {{width}} × {{height}} px, {{size}}.",
@@ -1410,6 +1413,14 @@
     "concepts_one": "{{count}} concept",
     "concepts_other": "{{count}} concepts",
     "conceptsAt": "{{concepts}} at {{zoom}}%",
+    "outOfView": {
+      "more_one": "1 more concept",
+      "more_other": "{{count}} more concepts",
+      "up": "{{concepts}} above",
+      "down": "{{concepts}} below",
+      "left": "{{concepts}} to the left",
+      "right": "{{concepts}} to the right"
+    },
     "openAll": "Open all",
     "readable": "Back to the readable view",
     "export": "Export",
@@ -3591,7 +3602,6 @@
     "acknowledge": "I understand",
     "notice": {
       "title": "What leaves this computer",
-      "intro": "When you use an AI tool, the text, the retrieved passages and the attachments leave this computer. So do your flashcards, when it writes new ones or you ask about them, and the quiz grades and topic states of an exam, when you ask about your results. Your study level, year, school, course and interests can leave it too, but not your name. After a quiz or any other test, your written answers leave it to be graded, and so do the questions you got wrong with your answers, to work out what to review.",
       "item": "{{name}} sends them to {{vendor}}.",
       "item_vowel": "{{name}} sends them to {{vendor}}.",
       "later": "Not now",
@@ -3603,7 +3613,7 @@
         "flashcards": "when it writes flashcards or you ask about yours, the ones you already have",
         "results": "when you ask about your results, the quiz grades and topic states of that exam",
         "answers": "after a quiz or any other test, your written answers, to grade them, and the questions you got wrong with your answers, to work out what to review",
-        "profile": "from your profile, your study level, year, school, course and interests, but not your name"
+        "profile": "from your profile, your study level, year, school, course and interests can leave it, but not your name"
       },
       "nothingYet": "Right now I send nothing to any model: I ask you to confirm before using the AI.",
       "waits": "Pyxis sends nothing until you confirm.",
@@ -3944,6 +3954,8 @@
     "boardTools": "Drawing tools",
     "boardFile": "whiteboard",
     "boardFailed": "The drawing could not be saved or attached. Try again.",
+    "boardLoadFailed": "Pyxis couldn't open the drawing it had kept.",
+    "boardNotKept": "Pyxis can't keep this drawing: if you close now, the latest changes are lost. Save it as a picture.",
     "leaveBody": "The drawing since your last save will be lost."
   },
   "updates": {
@@ -4575,6 +4587,8 @@
     "reviewToday_other": "Review today's {{count}}",
     "todayLine_one": "You have {{count}} flashcard to review today, {{subjects}}",
     "todayLine_other": "You have {{count}} flashcards to review today, {{subjects}}",
+    "todayOnly_one": "You have {{count}} flashcard to review today",
+    "todayOnly_other": "You have {{count}} flashcards to review today",
     "todaySubjects_one": "in {{count}} subject",
     "todaySubjects_other": "in {{count}} subjects",
     "browseAll": "Browse all",

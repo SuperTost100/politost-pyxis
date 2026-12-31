@@ -6,9 +6,11 @@ import { exportPlan, importPlan } from "../plans/file";
 import { importSmartbook } from "../sources/smartbook";
 import { exportMarkdown } from "../share/markdown";
 import { planFileSchema } from "../../shared/plan-file";
-import { figureKey } from "../../shared/smart-text";
+import { darkFigureKey, figureKey } from "../../shared/smart-text";
 import { isFigureFixCall } from "../engine/recorded-plan";
+import { darkFigure } from "../math/dark-figure";
 import type { FigureRunner } from "../math/figures";
+import { studyHandlers } from "./handlers";
 import { rewriteLessonSection, writeLesson } from "./openLesson";
 
 const PNG =
@@ -335,6 +337,22 @@ describe("lesson figures", () => {
     );
     await rewriteLessonSection(db, planId, topicId, run, { section: 1, python });
     expect(fixCalls.map((call) => call.request.caption)).toEqual(["Un grafico che non si disegna.", "Uno.", "Due."]);
+    db.close();
+  });
+
+  it("hands a lesson over with its drawings for the dark theme, a stored one too, and keeps them out of the database and of a shared exam", async () => {
+    const { db, planId, topicId, run, python } = setup();
+    // Written before there were dark pictures, as every lesson is stored.
+    const lesson = await writeLesson(db, planId, topicId, run, { python });
+    const key = figureKey(parabola);
+    const pictures = { [key]: PNG, [darkFigureKey(key)]: darkFigure(PNG) };
+    const study = studyHandlers(db, undefined, run);
+    expect((await study.lesson({ planId, topicId })).figures).toEqual(pictures);
+    expect((await study.lesson({ planId, topicId, itemId: lesson.itemId })).figures).toEqual(pictures);
+    const { body_json } = db.prepare("SELECT body_json FROM items WHERE id = ?").get(lesson.itemId) as { body_json: string };
+    expect((JSON.parse(body_json) as { figures: unknown }).figures).toEqual({ [key]: PNG });
+    const shared = exportPlan(db, planId).items!.find((entry) => entry.kind === "lesson")!;
+    expect((shared.body as { figures?: unknown }).figures).toEqual({ [key]: PNG });
     db.close();
   });
 

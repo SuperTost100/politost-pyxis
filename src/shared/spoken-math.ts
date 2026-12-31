@@ -37,7 +37,7 @@ function setScript(text: string, from: string, to: string): string | null {
 }
 
 /**
- * One formula as text a screen reader says well: no backslashes, braces or dollar signs. With `glyphs` it is the text a
+ * One formula as text a screen reader says well: no backslashes, grouping braces or dollar signs. With `glyphs` it is the text a
  * title shows instead: an accent over a single letter and a subscript or an exponent that has a Unicode form is written
  * as that character ("x̄", "σₓ", "m²"), one that has none stays "_x".
  */
@@ -45,6 +45,8 @@ export function spokenFormula(latex: string, glyphs = false): string {
   // One token as an argument, with no braces around it: `\vec\omega`, `\hat u`, `\frac12`, `\sqrt5`.
   const token = "(\\\\[A-Za-z]+|[A-Za-z0-9])";
   let out = latex
+    // The braces of a set are signs of the formula, not LaTeX's grouping: they wait as two private characters.
+    .replace(/\\([\\{}])/g, (match, sign: string) => (sign === "{" ? "\uE000" : sign === "}" ? "\uE001" : match))
     .replace(new RegExp(`\\\\(${WRAPPERS})(?![A-Za-z])\\s*${token}`, "g"), "\\$1{$2}")
     .replace(new RegExp(`\\\\([dt]?frac)(?![A-Za-z])\\s*([A-Za-z0-9])\\s*([A-Za-z0-9])`, "g"), "\\$1{$2}{$3}")
     .replace(new RegExp(`\\\\sqrt(?![A-Za-z])\\s*([A-Za-z0-9])`, "g"), "\\sqrt{$1}");
@@ -92,7 +94,9 @@ export function spokenFormula(latex: string, glyphs = false): string {
       const bracketed = mark === "^" ? [...body.trim()].length > 1 : /[^A-Za-z0-9 ]/.test(body.trim().slice(1));
       return glyph ?? (bracketed ? `${mark}(${body.trim()})` : `${mark}${body.trim()}`);
     })
-    .replace(/[{}\\]/g, "");
+    .replace(/[{}\\]/g, "")
+    .replace(/\uE000\s*/g, "{")
+    .replace(/\s*\uE001/g, "}");
   // A command at the edge of a bracket left a space inside it.
   if (glyphs) out = out.replace(/\(\s+/g, "(").replace(/\s+\)/g, ")");
   // A sign written before a subscript or an exponent gave it a space of its own: "σ _x" is "σ_x".
@@ -106,6 +110,8 @@ export function spokenText(input: string, glyphs = false): string {
   let at = 0;
   for (const [start, end] of mathSpans(markdown)) {
     const raw = markdown.slice(start, end);
+    // The first price of a range or a list, "$10-$20", is no formula. "$2+$3" is one, with a digit after it.
+    if (/^\$\d[\d.,\s]*[-–—/:;~&]?\$$/.test(raw) && /\d/.test(markdown[end] ?? "")) continue;
     out += markdown.slice(at, start) + spokenFormula(raw.startsWith("$$") ? raw.slice(2, -2) : raw.slice(1, -1), glyphs);
     at = end;
   }

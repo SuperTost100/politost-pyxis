@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { FIGURE_KINDS, figureKinds } from "../../shared/figure-kinds";
-import { FIGURE_MAX, darkFigureKey, figureKey } from "../../shared/smart-text";
+import { FIGURE_IMAGE_MAX, FIGURE_MAX, darkFigureKey, figureKey } from "../../shared/smart-text";
 import {
   FIGURE_ERROR_MAX,
   drawFigures,
@@ -10,6 +10,7 @@ import {
   type FigureFix,
   type FigureRunner,
 } from "./figures";
+import { LABELS_STARTED } from "./label-check";
 import { receiveRuntimeReply, setRuntimeSender } from "./runtime-client";
 
 const PNG =
@@ -237,7 +238,7 @@ it("drops a graph its check refuses without asking any window, and a graph in a 
 
 /** The sandbox stand-in of the retry tests: code that raises fails like Python would, the rest draws. */
 const raises: FigureRunner = async (code) =>
-  code.includes("raise ")
+  /^raise /m.test(code)
     ? {
         stdout: "",
         stderr: `Traceback (most recent call last):\n  File "<exec>", line 9, in <module>\nValueError: ${/raise ValueError\('(.*?)'\)/.exec(code)?.[1] ?? "boom"}\n`,
@@ -372,6 +373,24 @@ it("sends the fix a message the model can act on: the time limit that passed, or
   const blank: FigureRunner = async () => ({ stdout: "", stderr: "", images: [], timedOut: false, truncated: false });
   await drawFigures(block("x = 1"), { python: blank, fix: none.fix });
   expect(none.calls.at(-1)!.error).toMatch(/drew nothing/);
+});
+
+it("keeps the picture with its labels moved, and the first one when that is missing, too large or cut off by the time limit", async () => {
+  const none = noFix();
+  const moved = `${PNG.slice(0, -4)}AAAA`;
+  const key = figureKey("plt.plot([1])");
+  const kept = async (run: Partial<Awaited<ReturnType<FigureRunner>>>) => {
+    const python: FigureRunner = async () => ({ stdout: "", stderr: "", images: [], timedOut: false, truncated: false, ...run });
+    return (await drawFigures(block("plt.plot([1])"), { python, fix: none.fix })).figures[key];
+  };
+  const stdout = `${LABELS_STARTED}\n`;
+  expect(await kept({ stdout, images: [PNG, moved] })).toBe(moved);
+  expect(await kept({ stdout, images: [PNG] })).toBe(PNG);
+  expect(await kept({ stdout, images: [PNG, `${PNG.slice(0, 30)}${"A".repeat(FIGURE_IMAGE_MAX)}`] })).toBe(PNG);
+  expect(await kept({ stdout, images: [PNG], timedOut: true, stderr: "KeyboardInterrupt\n" })).toBe(PNG);
+  // Two figures of the code's own are still one drawing, the first.
+  expect(await kept({ images: [PNG, moved] })).toBe(PNG);
+  expect(none.calls).toEqual([]);
 });
 
 it("asks for at most four fixes in one text, one per figure", async () => {

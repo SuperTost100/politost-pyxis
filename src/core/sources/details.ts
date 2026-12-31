@@ -84,7 +84,8 @@ export function sourceDetails(db: Database.Database, sourceId: string): SourceDe
        SELECT section_path AS section, MAX(CASE WHEN n = 1 THEN id END) AS passageId, MIN(row) AS firstRow,
          MIN(json_extract(locator_json, '$.page')) AS firstPage,
          MAX(json_extract(locator_json, '$.page')) AS lastPage,
-         MIN(json_extract(locator_json, '$.chapter')) AS chapter
+         MIN(json_extract(locator_json, '$.chapter')) AS chapter,
+         MAX(CASE WHEN n = 1 THEN json_extract(locator_json, '$.heading') END) AS heading
        FROM ranked GROUP BY section_path`,
     )
     .all(source.documentId) as Array<{
@@ -94,6 +95,7 @@ export function sourceDetails(db: Database.Database, sourceId: string): SourceDe
     firstPage: number | null;
     lastPage: number | null;
     chapter: number | null;
+    heading: string | null;
   }>;
   // Lessons and quizzes only: a lesson links its passages in item_passages, a quiz names them per question in its body.
   // The exam's introduction links passages too, but it is neither, so it is left out. A citation of an older version
@@ -127,6 +129,7 @@ export function sourceDetails(db: Database.Database, sourceId: string): SourceDe
       count,
       passageId: row.passageId,
       ...(row.chapter != null ? { chapter: row.chapter } : {}),
+      ...(row.heading != null ? { heading: row.heading } : {}),
       ...(row.firstPage != null ? { firstPage: row.firstPage } : {}),
       ...(row.lastPage != null ? { lastPage: row.lastPage } : {}),
     }));

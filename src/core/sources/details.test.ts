@@ -97,6 +97,14 @@ describe("source details", () => {
     ]);
   });
 
+  it("names a section by the heading of the passage it opens", () => {
+    const db = openDatabase(":memory:");
+    const page = (body: string, heading?: string) => ({ text: body, locator: heading ? { heading } : {}, section: "text" });
+    const sourceId = store(db, { pages: [page(text(1)), page(text(2), "text")], scanned: false });
+    expect(sourceDetails(db, sourceId)?.bySection).toMatchObject([{ section: "text" }]);
+    expect(sourceDetails(db, sourceId)?.bySection[0]).not.toHaveProperty("heading");
+  });
+
   it("counts each lesson or quiz once per section it cites, most cited first, older versions included", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(1_000);

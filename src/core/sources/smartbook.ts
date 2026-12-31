@@ -508,6 +508,12 @@ function kindsOf(json: string | null): MaterialKind[] {
   }
 }
 
+/** The place stored with a passage. One from a file someone shared can hold anything, so a count is taken only as a number. */
+function locatorOf(json: string | null): { breaks?: unknown } {
+  const locator = json ? JSON.parse(json) : {};
+  return typeof locator?.breaks === "number" || locator?.breaks === undefined ? locator : { ...locator, breaks: undefined };
+}
+
 function mapPassages(
   rows: Array<{
     id: string;
@@ -522,10 +528,11 @@ function mapPassages(
     text: row.text,
     sectionPath: row.section_path,
     // An excerpt or an imported plan can store a passage without its place.
-    locator: (row.locator_json ? JSON.parse(row.locator_json) : {}) as {
+    locator: locatorOf(row.locator_json) as {
       chapter?: number;
       paragraph?: string;
       boxes?: string[];
+      breaks?: number;
     },
   }));
 }
@@ -554,6 +561,10 @@ export function chapterPassages(
   return viewerPassages(db, sourceId, chapter, cited);
 }
 
+function isPlainText(db: Database.Database, sourceId: string): boolean {
+  return db.prepare(`SELECT mime FROM sources WHERE id = ?`).pluck().get(sourceId) === "text/plain";
+}
+
 /**
  * The latest document's passages for the viewer: all of them in reading order, or one chapter's in stored order. The
  * paragraph that holds the `cited` passage is current, whichever of its pieces was cited. A file that isn't a book can
@@ -576,10 +587,12 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
     char_end: number;
   }>;
   const places: Array<{ row: number; from: number }> = [];
+  const mapped = mapPassages(rows);
   const merged = mergeViewerParagraphs(
-    mapPassages(rows).map((row) => ({ ...row, current: row.id === cited })),
+    mapped.map((row) => ({ ...row, current: row.id === cited })),
     rows.map((row) => row.char_start),
     places,
+    isPlainText(db, sourceId),
   );
   const at = rows.findIndex((row) => row.id === cited);
   const place = places[at];
@@ -588,7 +601,10 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
   if (!whole || whole.locator.chapter != null) return merged;
   const together = (index: number) => places[index]?.row === place.row;
   // The blank line between two pieces isn't in the joined text, but the places they were read from tell it was there.
-  const blankLine = (index: number) => rows[index]!.char_start - (rows[index - 1]!.char_start + rows[index - 1]!.text.length) > 1;
+  const blankLine = (index: number) => {
+    const { breaks } = mapped[index]!.locator;
+    return breaks === undefined ? rows[index]!.char_start - (rows[index - 1]!.char_start + rows[index - 1]!.text.length) > 1 : breaks > 1;
+  };
   const next = together(at + 1) ? rows[at + 1]! : null;
   const to = place.from + rows[at]!.text.length;
   const [start, end] = paragraphsHolding(whole.text, place.from, to, {
@@ -616,10 +632,7 @@ const MARK_SLACK = 1400;
  * cut. `known` are more places where a paragraph starts or ends.
  */
 function paragraphsHolding(text: string, from: number, to: number, known: { starts: number[]; ends: number[] }): [number, number] {
-  const spans = [
-    ...wholeSpans(text),
-    ...[...text.matchAll(/(?:^[ \t]*\|.*(?:\n|$))+/gm)].map((table) => ({ start: table.index, end: table.index + table[0].trimEnd().length })),
-  ];
+  const spans = wholeSpans(text);
   const free = (n: number) => !spans.some((span) => n > span.start && n < span.end);
   const around = (n: number) => spans.filter((span) => n > span.start && n < span.end);
   // An indented line still belongs to the list item above it.
@@ -742,9 +755,7 @@ export function passagesAround(db: Database.Database, passageId: string) {
       sourceId: row.source_id ?? "",
       text: item.text,
       sectionPath: item.section_path,
-      locator: item.locator_json
-        ? (JSON.parse(item.locator_json) as PassageHit["locator"])
-        : {},
+      locator: locatorOf(item.locator_json) as PassageHit["locator"],
       current: item.id === passageId,
     })),
     rows.map((item) => item.char_start ?? 0),
@@ -779,19 +790,35 @@ export function parsedChapter(parsed: ParsedSmartbook, chapter: number): Array<{
 }
 
 /**
+ * What stood between two pieces of one text. Passages are stored without the spaces around them. Those of a text file
+ * record the line breaks that were there (`breaks`). For the others, and for the files read before that was recorded, it
+ * is told from the pieces and from whether there was more than one character. Beside a box or a table the blank line that
+ * was there comes back: with a plain line break, Markdown would read what follows as more of the box or as another row.
+ */
+function gapBetween(before: string, after: string, breaks: number | undefined, wide: boolean, plain: boolean): string {
+  if (breaks !== undefined) return breaks > 1 ? "\n\n" : breaks === 1 ? "\n" : " ";
+  const last = before.slice(before.lastIndexOf("\n") + 1).trimStart();
+  if (wide) return [">", "|"].some((mark) => last.startsWith(mark) || after.startsWith(mark)) ? "\n\n" : "\n";
+  // The panel keeps the line breaks of a text file, so a long line that was cut at a space must not get one there.
+  return plain && !/[.!?:;]$/.test(last) && !/^(?:[-*+•|>#]|\d+[.)])/.test(after) ? " " : "\n";
+}
+
+/**
  * The rows as the viewer shows them, the pieces of one paragraph joined again. `places`, when given, is filled with where
- * each piece went: the row it is in now and where it starts there.
+ * each piece went: the row it is in now and where it starts there. `plain` says they are from a text file.
  */
 function mergeViewerParagraphs<
   T extends {
     text: string;
-    locator: { chapter?: number; paragraph?: string; boxes?: string[] };
+    locator: { chapter?: number; paragraph?: string; boxes?: string[]; breaks?: number };
     sectionPath?: string | null;
     current?: boolean;
   },
->(rows: T[], starts: number[], places: Array<{ row: number; from: number }> = []): Array<T & { boxes?: string[] }> {
+>(rows: T[], starts: number[], places: Array<{ row: number; from: number }> = [], plain = false): Array<T & { boxes?: string[] }> {
   const result: Array<T & { boxes?: string[] }> = [];
   let end = 0;
+  // What stood before a passage is not part of the place it was read from.
+  const placeOf = (locator: T["locator"]) => JSON.stringify({ ...locator, breaks: undefined });
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const start = starts[i] ?? 0;
@@ -799,14 +826,11 @@ function mergeViewerParagraphs<
     if (
       start > 0 &&
       previous &&
-      JSON.stringify(previous.locator) === JSON.stringify(row.locator) &&
+      placeOf(previous.locator) === placeOf(row.locator) &&
       previous.sectionPath === row.sectionPath
     ) {
       const overlap = Math.max(0, end - start);
-      // Passages are stored without the spaces around them. Beside a box the blank line that was there comes back: with a
-      // plain line break, Markdown would read what follows as more of the box.
-      const quoted = row.text.startsWith(">") || previous.text.slice(previous.text.lastIndexOf("\n") + 1).startsWith(">");
-      const gap = start - end > 1 && quoted ? "\n\n" : start > end ? "\n" : "";
+      const gap = start > end ? gapBetween(previous.text, row.text, row.locator.breaks, start - end > 1, plain) : "";
       places.push({ row: result.length - 1, from: previous.text.length + gap.length - overlap });
       previous.text += gap + row.text.slice(overlap);
       if (row.current) previous.current = true;

@@ -378,7 +378,16 @@ test("A tool confirmed before the notice named the student's results gets the no
     await page.reload();
     const notice = page.getByRole("dialog", { name: "Cosa esce da questo computer" });
     await expect(notice).toBeVisible({ timeout: 30000 });
-    await expect(notice).toContainText("le tue flashcard, quando ne scrive di nuove o chiedi di quelle che hai, e i voti dei quiz e lo stato degli argomenti di un esame");
+    // The list the first setup shows, whole.
+    await expect(notice.locator(".engine-notice-what").getByRole("listitem")).toHaveText([
+      "il testo delle richieste",
+      "i brani estratti dalle tue fonti",
+      "gli allegati",
+      "quando scrive flashcard o chiedi delle tue, quelle che hai già",
+      "quando chiedi dei tuoi risultati, i voti dei quiz e lo stato degli argomenti di quell'esame",
+      "dopo un quiz o un'altra prova, le risposte scritte da correggere e le domande che hai sbagliato, con le tue risposte, per capire che cosa ripassare",
+      "dal tuo profilo possono uscire il livello di studio, l'anno, la scuola, il corso e gli interessi, ma non il nome",
+    ]);
     await expect(notice.getByText("Claude li invia ad Anthropic.")).toBeVisible();
     // Claude keeps working without this confirmation, so the notice must not say that nothing is sent.
     await expect(notice).toContainText("i tuoi strumenti AI continuano a funzionare anche se non confermi questa");

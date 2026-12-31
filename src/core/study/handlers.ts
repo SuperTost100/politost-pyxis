@@ -31,6 +31,7 @@ import { cardPlaces, proposeCards, saveProposedCards } from "./cardsFromText";
 import { newCardPlaces, proposeSubjectCards, type SubjectCardsInput } from "./cardsForSubject";
 import { enqueueGapDrill, readGapDrill, readGapDrillJob, registerGapJobs } from "./gapDrill";
 import { registerGapInsightJobs } from "./gapInsight";
+import { knownDarkFigure, withDarkFigures } from "../math/dark-figure";
 import type { FigureEvent } from "../math/figures";
 import { exerciseView, topicExercises } from "./exercises";
 import {
@@ -111,12 +112,16 @@ import {
 /** Model calls a page makes itself, which the jobs list shows next to queued jobs. */
 const TRACKED = ["lesson-write", "lesson-section", "cards-propose"] as const;
 
-/** A lesson with what its reader shows besides the text: saved answers and the sources it was given. */
+/**
+ * A lesson with what its reader shows besides the text: saved answers, the sources it was given and its drawings as the
+ * dark theme shows them, which come with it so the page never waits for one.
+ */
 function readingFor(db: Database.Database) {
-  return <T extends { itemId?: string; passageIds: string[]; fallback?: boolean }>(
+  return <T extends { itemId?: string; passageIds: string[]; fallback?: boolean; figures?: Record<string, string> }>(
     lesson: T,
   ) => ({
     ...lesson,
+    ...(lesson.figures ? { figures: withDarkFigures(lesson.figures) } : {}),
     answers: lesson.itemId && !lesson.fallback ? smartAnswers(db, lesson.itemId) : {},
     sources: smartSources(db, lesson.passageIds),
     citations: smartCitations(db, lesson.passageIds),
@@ -228,6 +233,7 @@ export function studyHandlers(
           : null;
       if (saved) return Promise.resolve(withReading(saved));
       const onDelta = options?.onDelta;
+      const onFigure = options?.onFigure;
       return tracked(
         "lesson-write",
         input,
@@ -245,6 +251,12 @@ export function studyHandlers(
                 onDelta(text);
               }),
             onPassages: onPassages && ((ids) => onPassages(ids, smartCitations(db, ids))),
+            onFigure:
+              onFigure &&
+              ((event) => {
+                const dark = event.image ? knownDarkFigure(event.image) : null;
+                onFigure({ ...event, ...(dark ? { dark } : {}) });
+              }),
             onWriting: () => {
               entry = start();
             },

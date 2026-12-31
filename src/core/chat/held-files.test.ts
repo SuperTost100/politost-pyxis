@@ -125,6 +125,17 @@ describe("a document is read when it is attached", () => {
     expect(await files.held.attach(write("libro.ptsb", "x"))).toMatchObject({ state: "failed", error: "unsupported" });
   });
 
+  it("says a reading that ran out of time did, so the chip can say how to go on", async () => {
+    const { files, write, last } = setup({
+      extract: async () => {
+        throw new Error("source-read-timeout");
+      },
+    });
+    const stuck = await files.held.attach(write("rotto.docx", "x"));
+    await until(() => last(stuck.id)?.state === "failed");
+    expect(last(stuck.id)).toMatchObject({ state: "failed", error: "read-timeout" });
+  });
+
   it("says a reading that was stopped from outside was stopped", async () => {
     const {
       files: { runner, held },

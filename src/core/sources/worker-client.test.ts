@@ -6,6 +6,8 @@ import { expect, it, vi } from "vitest";
 // A stand-in worker whose stop the test controls: `terminate()` stays pending until `stop()` or `failStop()`.
 const fake = vi.hoisted(() => ({
   workers: [] as Array<{ data: { scratch?: string }; emit(event: string, payload?: unknown): boolean; stop(): void; failStop(error: Error): void; terminated: number }>,
+  /** Why the next thread can't be made. */
+  refuse: undefined as Error | undefined,
 }));
 vi.mock("node:worker_threads", async () => {
   const { EventEmitter } = await import("node:events");
@@ -16,6 +18,7 @@ vi.mock("node:worker_threads", async () => {
     private readonly ended = new Promise<void>((resolve, reject) => (this.end = { resolve, reject }));
     constructor(_file: string, options: { workerData: { scratch?: string } }) {
       super();
+      if (fake.refuse) throw fake.refuse;
       this.data = options.workerData;
       fake.workers.push(this);
     }
@@ -33,7 +36,7 @@ vi.mock("node:worker_threads", async () => {
   }
   return { Worker: FakeWorker, parentPort: null, workerData: null };
 });
-const { Gate, runSourceWorker } = await import("./worker-client");
+const { Gate, OFFICE_READ_LIMIT_MS, runSourceWorker } = await import("./worker-client");
 const at = (index: number) => {
   const worker = fake.workers[index];
   if (!worker) throw new Error(`worker ${index} was not spawned`);
@@ -198,6 +201,19 @@ it("refuses even a good answer when the stop cannot be confirmed, and fails a cr
   fake.workers.length = 0;
 });
 
+it("says the worker went away when it fails outside its own answer, with what happened as the cause", async () => {
+  const failed = runSourceWorker("extract-worker", { path: "x", ext: ".docx" });
+  await vi.waitFor(() => expect(fake.workers).toHaveLength(1));
+  const cause = new Error("Cannot find module");
+  at(0).emit("error", cause);
+  at(0).stop();
+  await expect(failed).rejects.toMatchObject({ message: "source-worker-exited", cause });
+  fake.refuse = new Error("ERR_WORKER_INIT_FAILED");
+  await expect(runSourceWorker("extract-worker", { path: "x", ext: ".docx" })).rejects.toMatchObject({ message: "source-worker-exited", cause: fake.refuse });
+  fake.refuse = undefined;
+  fake.workers.length = 0;
+});
+
 it("removes the OCR scratch folder only after the worker has stopped, and leaves it when the stop is unconfirmed", async () => {
   const tess = mkdtempSync(join(tmpdir(), "pyxis-stop-"));
   const run = () => runSourceWorker<string>("extract-worker", { path: "", ext: "", tess, mode: "ocr", bytes: new Uint8Array(1) });
@@ -223,6 +239,49 @@ it("removes the OCR scratch folder only after the worker has stopped, and leaves
     expect(existsSync(lost.data.scratch!)).toBe(true);
   } finally {
     rmSync(tess, { recursive: true, force: true });
+    fake.workers.length = 0;
+  }
+});
+
+it("stops reading a Word or PowerPoint file at the time limit, counted from its start, and leaves other reads alone", async () => {
+  vi.useFakeTimers();
+  const passed = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const read = (ext: string, mode?: string) => {
+    const result = runSourceWorker<string>("extract-worker", { path: "", ext, ...(mode ? { mode } : {}) });
+    result.catch(() => {});
+    return result;
+  };
+  try {
+    const damaged = [read(".docx"), read(".pptx")];
+    const queued = read(".docx");
+    await passed(OFFICE_READ_LIMIT_MS - 1);
+    expect([at(0).terminated, at(1).terminated]).toEqual([0, 0]);
+    await passed(1);
+    expect([at(0).terminated, at(1).terminated]).toEqual([1, 1]);
+    at(0).stop();
+    at(1).stop();
+    for (const result of damaged) await expect(result).rejects.toThrow("source-read-timeout");
+
+    // The file that waited has all of its own time, and an answer inside it counts.
+    await passed(OFFICE_READ_LIMIT_MS - 1);
+    at(2).emit("message", { value: "text" });
+    at(2).stop();
+    expect(await queued).toBe("text");
+    await passed(OFFICE_READ_LIMIT_MS);
+    expect(at(2).terminated).toBe(1);
+
+    // A file attached to a chat has the same limit. A PDF has none.
+    const attached = read(".docx", "extract");
+    const book = read(".pdf");
+    await passed(OFFICE_READ_LIMIT_MS * 20);
+    expect([at(3).terminated, at(4).terminated]).toEqual([1, 0]);
+    at(3).stop();
+    await expect(attached).rejects.toThrow("source-read-timeout");
+    at(4).emit("message", { value: "book" });
+    at(4).stop();
+    expect(await book).toBe("book");
+  } finally {
+    vi.useRealTimers();
     fake.workers.length = 0;
   }
 });
