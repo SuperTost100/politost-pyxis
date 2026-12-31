@@ -194,6 +194,11 @@ ax.text(2, 0, '3 m', ha='center', va='center', bbox=dict(fc='w', ec='none'))
   }, 60000);
 
   it("keeps a clipped label inside the part of the picture it shows in", () => {
+    // Every corner of every label is in the shape of its axes, a rectangle or a polar plot's disc.
+    const shownWhole = () =>
+      python.runPython(`
+shape = fig.axes[0].patch.get_path().transformed(fig.axes[0].patch.get_transform())
+bool(all(shape.contains_points(t.get_window_extent(fig.canvas.get_renderer()).corners()).all() for t in fig.axes[0].texts))`);
     const code = `
 fig, ax = plt.subplots(); ax.axis('off'); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
 for y, name in ((0.995, 'pressione'), (0.97, 'temperatura')):
@@ -201,11 +206,7 @@ for y, name in ((0.995, 'pressione'), (0.97, 'temperatura')):
 `;
     expect(draw(plot(code)).images).toHaveLength(2);
     expect(measure().close).toBe(0);
-    expect(
-      python.runPython(
-        "bool(all(t.get_window_extent(fig.canvas.get_renderer()).y1 <= fig.axes[0].bbox.y1 for t in fig.axes[0].texts))",
-      ),
-    ).toBe(true);
+    expect(shownWhole()).toBe(true);
     // The disc of a polar plot is not its box: beside its top, a label is in the box and still cut.
     const round = `
 fig, ax = plt.subplots(subplot_kw={'projection': 'polar'}); ax.axis('off'); ax.set_ylim(0, 1)
@@ -214,23 +215,25 @@ for r, name in ((0.93, 'pressione'), (0.9, 'temperatura')):
 `;
     expect(draw(plot(round)).images).toHaveLength(2);
     expect(measure().close).toBe(0);
-    expect(
-      python.runPython(`
-disc = fig.axes[0].patch.get_path().transformed(fig.axes[0].patch.get_transform())
-bool(all(disc.contains_points(t.get_window_extent(fig.canvas.get_renderer()).corners()).all() for t in fig.axes[0].texts))`),
-    ).toBe(true);
+    expect(shownWhole()).toBe(true);
     // A long name across the top of the disc is cut at both ends, with none of its corners in the disc.
     const across = `
 fig, ax = plt.subplots(subplot_kw={'projection': 'polar'}); ax.axis('off'); ax.set_ylim(0, 1)
 ax.text(np.pi / 2, 0.97, 'temperatura critica', ha='center', va='center', clip_on=True)
 `;
+    draw(without(plot(across)));
+    expect(shownWhole()).toBe(false);
     expect(draw(plot(across)).images).toHaveLength(2);
+    expect(shownWhole()).toBe(true);
     // One the axes already cut comes back inside them.
     const cut = `
 fig, ax = plt.subplots(); ax.axis('off'); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
 ax.text(0.5, 0.98, 'pressione', ha='center', va='bottom', clip_on=True)
 `;
+    draw(without(plot(cut)));
+    expect(shownWhole()).toBe(false);
     expect(draw(plot(cut)).images).toHaveLength(2);
+    expect(shownWhole()).toBe(true);
   }, 60000);
 
   it("leaves a label where it is when it could be read nowhere else", () => {
