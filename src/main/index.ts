@@ -31,6 +31,8 @@ import {
 } from "../shared/reminder";
 import { createCoreRetry } from "./core-retry";
 import { coreExited, stopCoreProcess, watchCoreExit } from "./core-stop";
+import { toolProcesses } from "./tool-processes";
+import type { ToolProcess } from "../shared/tool-process";
 import type { RestoreOutcome } from "../core/share/backup";
 import packageMetadata from "../../package.json";
 import { githubRepository, releaseChecker } from "./updates";
@@ -108,6 +110,7 @@ import {
   mainChannels,
   type Appearance,
   type AutoBackupStatus,
+  type CorePause,
   type OpenDialogOptions,
   type ThemeSource,
 } from "../shared/bridge";
@@ -735,6 +738,8 @@ function createWindow(route?: string): void {
   mainWindow.webContents.on("did-finish-load", () => {
     pageReady = true;
     rendererPortFor = null;
+    // A page loaded while core is stopped on purpose says so too.
+    if (corePause) contents.send(mainChannels.corePause, corePause);
     connectRenderer();
   });
 
@@ -813,7 +818,8 @@ function pushKeys(removedProvider?: string): Promise<void> {
 
 function deliverKeys(removedProvider?: string): Promise<void> {
   const child = coreChild;
-  if (!child) return Promise.resolve();
+  // The next core gets the stored keys as it starts.
+  if (!child || (holdCore && coreExited(child))) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       child.off("message", onMessage);
@@ -837,6 +843,8 @@ async function grantPickedPaths(paths: string[]): Promise<void> {
 async function grantFiles(grants: FileGrant[]): Promise<void> {
   for (const grant of grants) keepGrant(pickedGrants, grant);
   const child = coreChild;
+  // While core is stopped on purpose the next one takes the grants as it starts, before the request that needs them.
+  if (holdCore && (!child || coreExited(child))) return;
   if (!child || coreExited(child)) throw new Error("core-busy");
   const id = randomUUID();
   await new Promise<void>((resolve, reject) => {
@@ -859,6 +867,7 @@ function connectRenderer(): void {
   if (
     !pageReady ||
     !coreChild ||
+    coreExited(coreChild) ||
     keysReadyFor !== coreChild ||
     rendererPortFor === coreChild ||
     !mainWindow ||
@@ -867,10 +876,49 @@ function connectRenderer(): void {
     return;
   }
   rendererPortFor = coreChild;
+  // The new port ends the pause in the window too.
+  corePause = null;
   if (e2eSeam()) console.error("pyxis-e2e: renderer connected", coreChild.pid);
   const { port1, port2 } = new MessageChannelMain();
   coreChild.postMessage({ type: "renderer-port" }, [port1]);
   mainWindow.webContents.postMessage("pyxis:port", null, [port2]);
+}
+
+/** Why core is stopped on purpose, from the moment the window is told until it has the next core's port. */
+let corePause: CorePause | null = null;
+/** A window that doesn't answer, because its page is stuck or loading, must not hold the pause up. */
+const PAUSE_ANSWER_MS = 1_000;
+
+/** Tells the window that core is about to stop on purpose, and waits until it holds its requests for the next one. */
+function holdRequests(why: CorePause): Promise<void> {
+  corePause = why;
+  const contents = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
+  if (!contents || !pageReady || contents.isCrashed()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      ipcMain.off(mainChannels.corePause, answered);
+      resolve();
+    };
+    const answered = (event: Electron.IpcMainEvent) => {
+      if (event.sender === contents) done();
+    };
+    const timer = setTimeout(done, PAUSE_ANSWER_MS);
+    ipcMain.on(mainChannels.corePause, answered);
+    contents.send(mainChannels.corePause, why);
+  });
+}
+
+/** Core stays stopped until the student presses Riprova, or for good: the window says so and nothing waits any longer. */
+function tellCoreUnavailable(): void {
+  corePause = null;
+  mainWindow?.webContents.send(mainChannels.coreUnavailable, true);
+}
+
+/** Core was not stopped after all: the window goes on with it. */
+function releaseRequests(): void {
+  corePause = null;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(mainChannels.corePause, null);
 }
 
 const CORE_READY_TIMEOUT_MS = 30_000;
@@ -908,6 +956,9 @@ function waitForCoreReady(
   });
 }
 
+/** The programs each running core started. */
+const coreTools = new Map<UtilityProcess, ReturnType<typeof toolProcesses>>();
+
 function startCore(strict = false): Promise<void> {
   let startupFailed = false;
   const captureLogs =
@@ -927,6 +978,17 @@ function startCore(strict = false): Promise<void> {
   configurePythonRuntime(workspacePath);
   configureDrawRuntime(workspacePath);
   watchCoreExit(child);
+  // What core started ends with it, however core ended.
+  const tools = toolProcesses();
+  coreTools.set(child, tools);
+  child.on("message", (data: { type?: string; tool?: ToolProcess; pid?: number }) => {
+    if (data?.type === "tool-started" && data.tool) tools.started(data.tool);
+    else if (data?.type === "tool-ended" && data.pid !== undefined) tools.ended(data.pid);
+  });
+  child.once("exit", () => {
+    tools.coreEnded();
+    coreTools.delete(child);
+  });
   let childExited = false;
   child.once("exit", () => {
     childExited = true;
@@ -1009,7 +1071,7 @@ function startCore(strict = false): Promise<void> {
     console.error(`pyxis-core exited (${code ?? "null"})`);
     coreRestartFailures += 1;
     if (coreRestartFailures >= 5) {
-      mainWindow?.webContents.send(mainChannels.coreUnavailable, true);
+      tellCoreUnavailable();
       return;
     }
     setTimeout(
@@ -1036,7 +1098,7 @@ function startCore(strict = false): Promise<void> {
         timedOut = true;
         killCore(child);
         if (coreChild === child && !quitting)
-          mainWindow?.webContents.send(mainChannels.coreUnavailable, true);
+          tellCoreUnavailable();
       }
       // A reported bootstrap failure exits on its own; kill covers a hang. The
       // exit handler then applies the bounded restart policy.
@@ -1053,7 +1115,7 @@ function startCore(strict = false): Promise<void> {
         timedOut = true;
         killCore(child);
         if (coreChild === child && !quitting)
-          mainWindow?.webContents.send(mainChannels.coreUnavailable, true);
+          tellCoreUnavailable();
       }
       if (strict) throw err;
       console.error(
@@ -1151,35 +1213,33 @@ function killCore(child: UtilityProcess): void {
   );
 }
 
-function pauseCore(): Promise<void> {
+async function pauseCore(why: CorePause): Promise<void> {
   holdCore = true;
   disposePythonRuntime();
   disposeDrawRuntime();
+  await holdRequests(why);
   const child = coreChild;
   const stopped =
     !child || coreExited(child)
       ? Promise.resolve()
       : stopCoreProcess(child).catch((error: unknown) => {
           holdCore = false;
+          releaseRequests();
           throw error;
         });
-  return Promise.allSettled([stopped, invalidateRuntime(workspacePath)]).then(
-    (results) => {
-      for (const result of results)
-        if (result.status === "rejected") throw result.reason;
-    },
-  );
+  const results = await Promise.allSettled([stopped, invalidateRuntime(workspacePath)]);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
 }
 
 /**
  * Stops core before its workspace is replaced: a restore, the recovery or rollback of one, a wipe. Crash reports stop
  * first, because the workspace that comes back may have the switch off; the next core's report decides.
  */
-function pauseCoreToReplace(): Promise<void> {
+function pauseCoreToReplace(why: "restore" | "wipe"): Promise<void> {
   const child = coreChild;
   coreConsent.suspend();
   // The files opened from the Library leave with the workspace they came from, before a wipe or a restore touches it.
-  return pauseCore().then(removeSourceCopies, (error: unknown) => {
+  return pauseCore(why).then(removeSourceCopies, (error: unknown) => {
     // Core did not stop, so nothing was replaced and it is still the core of the open workspace.
     if (child && coreChild === child && !coreExited(child)) coreConsent.reinstate(child);
     throw error;
@@ -1226,10 +1286,13 @@ function archiveWorker<T>(
   });
 }
 
-function runArchive(
+async function runArchive(
   op: "backup" | "restore" | "commit" | "recover",
   zip?: string,
 ): Promise<ArchiveResult> {
+  // Tests only: a manual backup waits, with core stopped, while the file PYXIS_E2E_BACKUP_HOLD names is there.
+  const hold = op === "backup" && e2eSeam() && process.env["PYXIS_E2E"] === "1" ? process.env["PYXIS_E2E_BACKUP_HOLD"] : undefined;
+  while (hold && existsSync(hold)) await new Promise((resolve) => setTimeout(resolve, 25));
   return archiveWorker(
     { op, workspace: workspacePath, zip },
     (message) => ({ cleanupComplete: message.cleanupComplete ?? true, outcome: message.outcome }),
@@ -1265,7 +1328,7 @@ function holdForRestoreRecovery(): void {
       console.error("pyxis: core could not be ended", (error as Error).message);
     }
   }
-  mainWindow?.webContents.send(mainChannels.coreUnavailable, true);
+  tellCoreUnavailable();
 }
 
 function resumeCore(): Promise<void> {
@@ -1678,7 +1741,7 @@ function registerIpc(): void {
         workspace: workspacePath,
         userData: app.getPath("userData"),
       });
-      await pauseCore();
+      await pauseCore("backup");
       try {
         await runArchive("backup", filePath);
         return "saved";
@@ -1713,7 +1776,7 @@ function registerIpc(): void {
         filePath = result.filePaths[0];
         if (result.canceled || !filePath) return "cancelled";
       }
-      await pauseCoreToReplace();
+      await pauseCoreToReplace("restore");
       try {
         await runArchive("restore", filePath);
         ensureWorkspaceDirs(workspacePath);
@@ -1723,14 +1786,14 @@ function registerIpc(): void {
         // Core comes back only on a workspace recovery has made safe. Otherwise it stays stopped and says so: a core
         // on an uncommitted copy would collect edits the next launch deletes.
         try {
-          await pauseCoreToReplace();
+          await pauseCoreToReplace("restore");
           await runArchive("recover");
         } catch (recoveryError) {
           holdForRestoreRecovery();
           throw new RestoreRecoveryRequired(recoveryError);
         }
         await resumeCore().catch(() =>
-          mainWindow?.webContents.send(mainChannels.coreUnavailable, true),
+          tellCoreUnavailable(),
         );
         throw error;
       }
@@ -1738,11 +1801,11 @@ function registerIpc(): void {
       // workspace. Cleanup must not roll back a working new copy.
       const { cleanupComplete } = await commitRestore({
         commit: async () => (await runArchive("commit")).cleanupComplete,
-        stopCore: pauseCoreToReplace,
+        stopCore: () => pauseCoreToReplace("restore"),
         recover: async () => (await runArchive("recover")).outcome ?? "none",
         startCore: () =>
           resumeCore().catch(() => {
-            mainWindow?.webContents.send(mainChannels.coreUnavailable, true);
+            tellCoreUnavailable();
           }),
       }).catch((error: unknown) => {
         if (error instanceof RestoreRecoveryRequired) holdForRestoreRecovery();
@@ -1774,7 +1837,7 @@ function registerIpc(): void {
       const target = join(selected[0], "Pyxis workspace");
       const original = workspacePath;
       try {
-        await pauseCore();
+        await pauseCore("move");
       } catch (error) {
         holdCore = false;
         if (!coreChild || coreExited(coreChild)) await resumeCore();
@@ -1791,13 +1854,13 @@ function registerIpc(): void {
           await startCore(true);
           holdCore = false;
         },
-        pause: pauseCore,
+        pause: () => pauseCore("move"),
         // A core that cannot start says so, as after a restore, instead of leaving the window waiting.
         resume: () =>
           resumeCore().catch(() => {
-            mainWindow?.webContents.send(mainChannels.coreUnavailable, true);
+            tellCoreUnavailable();
           }),
-        halt: () => mainWindow?.webContents.send(mainChannels.coreUnavailable, true),
+        halt: () => tellCoreUnavailable(),
       });
       const cleaned = await move.commit().catch(() => false);
       return { status: "moved", path: workspacePath, cleanupPending: !cleaned };
@@ -1821,7 +1884,7 @@ function registerIpc(): void {
       typeof options === "object" && options !== null && (options as { backups?: unknown }).backups === true;
     const release = await takeWorkspace();
     try {
-      await pauseCoreToReplace();
+      await pauseCoreToReplace("wipe");
       let keysCleared = false;
       try {
         // A .wipe an earlier wipe left (a file in it was held) blocks a new one. Say so before the keys go.
@@ -1861,7 +1924,7 @@ function registerIpc(): void {
           await resumeCore();
         } else {
           // Say so instead of leaving every screen waiting for a core that stays stopped.
-          mainWindow?.webContents.send(mainChannels.coreUnavailable, true);
+          tellCoreUnavailable();
         }
       }
     } finally {
@@ -2136,6 +2199,8 @@ app.on("before-quit", (event) => {
 
 // `quit` is the last event before the process ends: the quit was not cancelled and the windows are closed.
 app.on("quit", () => {
+  // A core that did not stop in time leaves its tools to nobody.
+  for (const tools of coreTools.values()) tools.coreEnded();
   // Where an app still has a copy open (Windows refuses to delete it), the next start removes it.
   removeSourceCopies();
   if (!installerAfterQuit) return;

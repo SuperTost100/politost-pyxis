@@ -220,16 +220,25 @@
   display: grid;
   place-items: center;
 }
-/* `HeldText` keeps the paragraph being read in place, so the browser must not move the text as well. */
-.source-viewer-chapter {
-  overflow-anchor: none;
-}
 /* Where the file goes on between two cited passages. */
 .source-gap {
   display: flex;
   justify-content: center;
   margin: 18px 0;
   color: var(--ink-subtle);
+}
+/* Where a long text is still being drawn, in the sheet's own margin. */
+.source-more {
+  position: absolute;
+  bottom: 4px;
+  left: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+}
+.source-more.is-above {
+  top: 6px;
+  bottom: auto;
 }
 .source-viewer-chapter :is(h1, h2, h3, h4) {
   color: var(--ink);

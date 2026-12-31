@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Outlet, useLocation, useNavigate, useNavigation } from "react-router";
+import { CoreNotice } from "../CoreNotice";
 import { useChatActions } from "../../features/ask/chatActions";
 import { JobsButton } from "../../features/jobs/JobsButton";
 import { invoke } from "../../lib/ipc";
@@ -148,7 +149,9 @@ export function Shell() {
       )}
       <div className="px-column">
         {/* Where notices open (App.tsx): the top of this column, so they stay beside the sidebar. */}
-        <div className="px-message-host" />
+        <div className="px-message-host">
+          <CoreNotice />
+        </div>
         {activeSimulation.data ? (
           // An exam in progress, on every page of the shell: in the top strip, beside Attività's row and lined up with
           // the page's left edge (the strip takes the page's own width rules), so it takes no height from the page.
