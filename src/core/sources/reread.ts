@@ -27,7 +27,8 @@ type Old = {
  * A reading that says the same as the stored one only marks it as up to date. Another one becomes the source's next
  * version, as "Read again" does: the old passages stay for the citations, notes and lessons that name them. A source with a
  * job of its own, or used by a plan being made or reviewed, is left for the next start. A file that can't be read, or is a
- * scan, keeps the text it has and is not tried again.
+ * scan, keeps the text it has and is not tried again. A file of a shared exam that has only what the exam cites was never
+ * read here, so it is left to `readOldSharedFiles`, and a reading the student stopped or dismissed doesn't start again.
  *
  * It isn't an import job: one that failed would stand in the student's way, since it holds back Replace and Read again.
  */
@@ -46,6 +47,7 @@ export async function rereadOldFiles(deps: {
          (SELECT content_hash FROM linked_files WHERE source_id = s.id AND missing_at IS NULL) AS contentHash
        FROM sources s JOIN source_documents d ON d.id = ${latestDocument("s.id")}
        WHERE s.status = 'ready' AND s.kind IN ('docx', 'pptx') AND COALESCE(json_extract(d.tree_json, '$.reader'), 1) < ?
+         AND (json_type(d.tree_json, '$.sourceSha') IS NULL OR json_extract(d.tree_json, '$.wholeText') IS 1)
        ORDER BY s.updated_at DESC`,
     )
     .all(OFFICE_READER) as Old[];
@@ -60,8 +62,10 @@ export async function rereadOldFiles(deps: {
     } catch {
       // A damaged file fails every time, so the reading there is counts as the one this version makes.
     }
+    // A linked file saved while it was being read gave the text of another file: its folder's own check reads that one.
+    const unchanged = source.sha !== null || (await originalOf(source)) !== null;
     if (!db.open) return;
-    if (!free(db, source)) continue;
+    if (!unchanged || !free(db, source)) continue;
     if (!document || document.scanned || readByOcr(db, source.documentId) || !document.pages.some((page) => page.text.trim()) || sameText(db, source.documentId, document)) {
       markRead(db, source.documentId, false);
       continue;
@@ -92,15 +96,23 @@ function free(db: Database.Database, source: Old): boolean {
     .prepare(`SELECT ${latestDocument("sources.id")} FROM sources WHERE id = ? AND status = 'ready'`)
     .pluck()
     .get(source.id);
-  if (latest !== source.documentId || hasUnfinishedJob(db, source.id)) return false;
-  // A plan being made holds passages of this reading, and a new one would undo a proposal the student hasn't answered yet.
-  return !db
-    .prepare(
-      `SELECT 1 FROM jobs, json_each(jobs.params_json, '$.input.sourceIds') used
-       WHERE used.value = ? AND ((jobs.kind IN ('plan-build', 'plan-rebuild') AND jobs.state IN ('queued', 'running', 'interrupted'))
-         OR (jobs.kind = 'plan-rebuild' AND jobs.state = 'succeeded'))`,
-    )
-    .get(source.id);
+  return latest === source.documentId && !hasUnfinishedJob(db, source.id) && !usedByPlan(db, source.id);
+}
+
+/**
+ * A plan being made holds passages of the source's reading, and a new one would undo a proposal the student hasn't
+ * answered yet.
+ */
+function usedByPlan(db: Database.Database, sourceId: string): boolean {
+  return Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM jobs, json_each(jobs.params_json, '$.input.sourceIds') used
+         WHERE used.value = ? AND ((jobs.kind IN ('plan-build', 'plan-rebuild') AND jobs.state IN ('queued', 'running', 'interrupted'))
+           OR (jobs.kind = 'plan-rebuild' AND jobs.state = 'succeeded'))`,
+      )
+      .get(sourceId),
+  );
 }
 
 /** The text of the pictures is in this reading, and a new one wouldn't have it. */
@@ -134,15 +146,19 @@ function publish(db: Database.Database, source: Old, document: ExtractedDocument
   })();
 }
 
+/** `true` once every file has had its turn, and until then the sources still waiting for theirs. */
 const SHARED_READ = "sources.shared-files-read";
 
 /**
- * Reads the files that exams imported by an earlier version brought without all of their text, as an import does now. Once
- * for a workspace, so a reading the student stopped or dismissed doesn't start again. Photos are left out: the engine
- * chosen for images may read them, and that needs the student.
+ * Reads the files that exams imported by an earlier version brought without all of their text, as an import does now. Each
+ * is started once, so a reading the student stopped or dismissed doesn't start again. One held back by other work on it,
+ * or by a plan being made or reviewed, is tried at the next start. Photos are left out: the engine chosen for images may
+ * read them, and that needs the student.
  */
 export function readOldSharedFiles(db: Database.Database, workspace: string, runner: Runner): void {
-  if (db.prepare(`SELECT 1 FROM settings WHERE key = ?`).get(SHARED_READ)) return;
+  const stored = db.prepare(`SELECT value_json FROM settings WHERE key = ?`).pluck().get(SHARED_READ) as string | undefined;
+  const before = stored === undefined ? null : (JSON.parse(stored) as true | string[]);
+  if (before === true) return;
   const unread = db
     .prepare(
       `SELECT s.id, s.kind, s.mime, s.blob_sha AS sha FROM sources s LEFT JOIN source_documents d ON d.id = ${latestDocument("s.id")}
@@ -152,12 +168,21 @@ export function readOldSharedFiles(db: Database.Database, workspace: string, run
        ORDER BY s.rowid`,
     )
     .all() as Array<{ id: string; kind: string; mime: string | null; sha: string }>;
-  const ids = unread
-    .filter((source) => source.kind === "smartbook" || !isImageExt(extForMime(source.mime) ?? ""))
-    .filter((source) => hasBlob(workspace, source.sha) && !hasUnfinishedJob(db, source.id))
-    .map((source) => source.id);
+  // A reading that was started and not finished is the student's to resume or dismiss.
+  const reading = db.prepare(
+    `SELECT 1 FROM jobs WHERE kind IN ('source-import', 'source-import-vision') AND state != 'succeeded'
+     AND json_extract(params_json, '$.sourceId') = ?`,
+  );
+  const ids: string[] = [];
+  const waiting: string[] = [];
+  for (const source of unread) {
+    if (before && !before.includes(source.id)) continue;
+    if (source.kind !== "smartbook" && isImageExt(extForMime(source.mime) ?? "")) continue;
+    if (!hasBlob(workspace, source.sha) || reading.get(source.id)) continue;
+    (hasUnfinishedJob(db, source.id) || usedByPlan(db, source.id) ? waiting : ids).push(source.id);
+  }
   db.transaction(() => {
     readSharedFiles(db, runner, ids);
-    putSetting(db, SHARED_READ, true);
+    putSetting(db, SHARED_READ, waiting.length ? waiting : true);
   })();
 }

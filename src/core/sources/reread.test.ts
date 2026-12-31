@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { uuidv7 } from "../../shared/ids";
@@ -149,6 +149,26 @@ describe("files read by an earlier version", () => {
     expect(panelSource(t.db, t.workspace, { passageId: passage })).toMatchObject({ changed: true });
   });
 
+  it("are not published when the file in the linked folder changes while it is read", async () => {
+    const t = setup();
+    const path = join(t.workspace, "a.docx");
+    writeFileSync(path, FILE);
+    t.db.prepare(`INSERT INTO linked_folders (id, path, mode, created_at) VALUES ('f', ?, 'root', 1)`).run(t.workspace);
+    const { sourceId } = storeExtracted(t.db, t.workspace, { title: "a", kind: "docx", mime: mimeFor(".docx"), ext: ".docx", linked: true, extracted: OLD });
+    t.db.prepare(`UPDATE source_documents SET tree_json = json_remove(tree_json, '$.reader') WHERE source_id = ?`).run(sourceId);
+    const [sha] = await hashFiles([path], 1e9);
+    t.db.prepare(`INSERT INTO linked_files (folder_id, rel_path, subfolder, source_id, size, mtime_ms, content_hash) VALUES ('f', 'a.docx', '', ?, 1, 1, ?)`).run(sourceId, sha);
+    t.read.mockImplementationOnce(async () => {
+      // The student saves the file between the check of its hash and the reading.
+      writeFileSync(path, docxOf(["Altro."]));
+      return { document: await extractDocx(readFileSync(path)) };
+    });
+    await t.run();
+    expect(t.texts(sourceId)).toEqual([OLD.pages[0]!.text]);
+    expect(t.versions(sourceId)).toEqual([null]);
+    expect(t.onRead).not.toHaveBeenCalled();
+  });
+
   it("are read by themselves some time after the start, without an engine", async () => {
     const t = setup();
     const id = t.old();
@@ -180,8 +200,11 @@ describe("files a shared exam brought to an earlier version", () => {
         .prepare(`INSERT INTO passages (id, source_id, document_id, text, locator_json, section_path, created_at) VALUES (?, ?, ?, 'Citato.', '{}', 'text', 1)`)
         .run(`${name}-p`, name, `${name}-d`);
     };
-    const started = () => t.db.prepare(`SELECT json_extract(params_json, '$.sourceId') FROM jobs ORDER BY rowid`).pluck().all();
-    return { ...t, extract, source, started, go: () => readOldSharedFiles(t.db, t.workspace, t.runner) };
+    const started = () =>
+      t.db.prepare(`SELECT json_extract(params_json, '$.sourceId') FROM jobs WHERE json_extract(params_json, '$.shared') = 1 ORDER BY rowid`).pluck().all();
+    const job = (id: string, kind: string, state: string, params: unknown) =>
+      t.db.prepare(`INSERT INTO jobs (id, kind, state, params_json, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)`).run(id, kind, state, JSON.stringify(params));
+    return { ...t, extract, source, started, job, go: () => readOldSharedFiles(t.db, t.workspace, t.runner) };
   }
 
   it("are read once, with the cited text kept", async () => {
@@ -200,6 +223,49 @@ describe("files a shared exam brought to an earlier version", () => {
     t.source("later");
     t.go();
     expect(t.started()).toHaveLength(2);
+  });
+
+  it("are read at a later start when a job or a plan held them back", async () => {
+    const t = shared();
+    for (const id of ["free", "indexing", "in a plan", "in a review"]) t.source(id, { tree: { sourceSha: "x" } });
+    t.job("index", "source-index", "queued", { sourceId: "indexing" });
+    t.job("build", "plan-build", "running", { planId: "p", input: { sourceIds: ["in a plan"] } });
+    t.job("review", "plan-rebuild", "succeeded", { planId: "q", input: { sourceIds: ["in a review"] } });
+    t.go();
+    expect(t.started()).toEqual(["free"]);
+    t.db.prepare(`DELETE FROM jobs WHERE id IN ('index', 'build')`).run();
+    t.go();
+    expect(t.started()).toEqual(["free", "indexing", "in a plan"]);
+    t.db.prepare(`DELETE FROM jobs WHERE id = 'review'`).run();
+    t.go();
+    expect(t.started()).toEqual(["free", "indexing", "in a plan", "in a review"]);
+  });
+
+  it("do not start again once the student stopped or dismissed their reading", () => {
+    const t = shared();
+    for (const id of ["held", "dismissed", "stopped"]) t.source(id, { tree: { sourceSha: "x" } });
+    t.job("index", "source-index", "running", { sourceId: "held" });
+    t.job("old", "source-import", "cancelled", { sourceId: "stopped" });
+    t.go();
+    expect(t.started()).toEqual(["dismissed"]);
+    // Both are dismissed, and the job that held the first one back ends.
+    t.db.prepare(`DELETE FROM jobs`).run();
+    t.go();
+    expect(t.started()).toEqual(["held"]);
+    t.db.prepare(`DELETE FROM jobs`).run();
+    t.go();
+    expect(t.started()).toEqual([]);
+  });
+
+  it("are not read as files of an earlier version while they have only what the exam cites", async () => {
+    const t = shared();
+    const sourceId = t.old();
+    t.db.prepare(`UPDATE source_documents SET tree_json = json_set(tree_json, '$.sourceSha', 'x') WHERE source_id = ?`).run(sourceId);
+    await t.run();
+    expect(t.read).not.toHaveBeenCalled();
+    t.db.prepare(`UPDATE source_documents SET tree_json = json_set(tree_json, '$.wholeText', json('true')) WHERE source_id = ?`).run(sourceId);
+    await t.run();
+    expect(t.read).toHaveBeenCalledTimes(1);
   });
 
   it("are left alone when they are photos, which an engine may read", () => {

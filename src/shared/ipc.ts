@@ -459,6 +459,7 @@ const engineSelection = z.object({
 export const ATTACHMENT_ERRORS = [
   "password",
   "unreadable",
+  "read-timeout",
   "empty",
   "too-large",
   "picture-too-large",

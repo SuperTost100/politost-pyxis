@@ -526,6 +526,7 @@ function mapPassages(
       chapter?: number;
       paragraph?: string;
       boxes?: string[];
+      breaks?: number;
     },
   }));
 }
@@ -580,8 +581,9 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
     char_end: number;
   }>;
   const places: Array<{ row: number; from: number }> = [];
+  const mapped = mapPassages(rows);
   const merged = mergeViewerParagraphs(
-    mapPassages(rows).map((row) => ({ ...row, current: row.id === cited })),
+    mapped.map((row) => ({ ...row, current: row.id === cited })),
     rows.map((row) => row.char_start),
     places,
     isPlainText(db, sourceId),
@@ -593,7 +595,10 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
   if (!whole || whole.locator.chapter != null) return merged;
   const together = (index: number) => places[index]?.row === place.row;
   // The blank line between two pieces isn't in the joined text, but the places they were read from tell it was there.
-  const blankLine = (index: number) => rows[index]!.char_start - (rows[index - 1]!.char_start + rows[index - 1]!.text.length) > 1;
+  const blankLine = (index: number) => {
+    const { breaks } = mapped[index]!.locator;
+    return breaks === undefined ? rows[index]!.char_start - (rows[index - 1]!.char_start + rows[index - 1]!.text.length) > 1 : breaks > 1;
+  };
   const next = together(at + 1) ? rows[at + 1]! : null;
   const to = place.from + rows[at]!.text.length;
   const [start, end] = paragraphsHolding(whole.text, place.from, to, {
@@ -781,11 +786,13 @@ export function parsedChapter(parsed: ParsedSmartbook, chapter: number): Array<{
 }
 
 /**
- * What stood between two pieces of one text. Passages are stored without the spaces around them, so this is told from the
- * pieces and from whether there was more than one character. Beside a box or a table the blank line that was there comes
- * back: with a plain line break, Markdown would read what follows as more of the box or as another row.
+ * What stood between two pieces of one text. Passages are stored without the spaces around them. Those of a text file
+ * record the line breaks that were there (`breaks`). For the others, and for the files read before that was recorded, it
+ * is told from the pieces and from whether there was more than one character. Beside a box or a table the blank line that
+ * was there comes back: with a plain line break, Markdown would read what follows as more of the box or as another row.
  */
-function gapBetween(before: string, after: string, wide: boolean, plain: boolean): string {
+function gapBetween(before: string, after: string, breaks: number | undefined, wide: boolean, plain: boolean): string {
+  if (breaks !== undefined) return breaks ? "\n".repeat(breaks) : " ";
   const last = before.slice(before.lastIndexOf("\n") + 1).trimStart();
   if (last.startsWith("|") && after.startsWith("|")) return /^.*\n[ \t]*\|[ \t]*:?-+/.test(after) ? "\n\n" : "\n";
   if (wide) return [">", "|"].some((mark) => last.startsWith(mark) || after.startsWith(mark)) ? "\n\n" : "\n";
@@ -800,13 +807,15 @@ function gapBetween(before: string, after: string, wide: boolean, plain: boolean
 function mergeViewerParagraphs<
   T extends {
     text: string;
-    locator: { chapter?: number; paragraph?: string; boxes?: string[] };
+    locator: { chapter?: number; paragraph?: string; boxes?: string[]; breaks?: number };
     sectionPath?: string | null;
     current?: boolean;
   },
 >(rows: T[], starts: number[], places: Array<{ row: number; from: number }> = [], plain = false): Array<T & { boxes?: string[] }> {
   const result: Array<T & { boxes?: string[] }> = [];
   let end = 0;
+  // What stood before a passage is not part of the place it was read from.
+  const placeOf = (locator: T["locator"]) => JSON.stringify({ ...locator, breaks: undefined });
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const start = starts[i] ?? 0;
@@ -814,11 +823,11 @@ function mergeViewerParagraphs<
     if (
       start > 0 &&
       previous &&
-      JSON.stringify(previous.locator) === JSON.stringify(row.locator) &&
+      placeOf(previous.locator) === placeOf(row.locator) &&
       previous.sectionPath === row.sectionPath
     ) {
       const overlap = Math.max(0, end - start);
-      const gap = start > end ? gapBetween(previous.text, row.text, start - end > 1, plain) : "";
+      const gap = start > end ? gapBetween(previous.text, row.text, row.locator.breaks, start - end > 1, plain) : "";
       places.push({ row: result.length - 1, from: previous.text.length + gap.length - overlap });
       previous.text += gap + row.text.slice(overlap);
       if (row.current) previous.current = true;

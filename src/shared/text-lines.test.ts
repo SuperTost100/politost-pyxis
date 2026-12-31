@@ -40,3 +40,24 @@ it("judges the parts of a file together", () => {
   const long = wrap(prose, 72);
   expect(keepLines([long, "Una riga corta\ne un'altra"])).toEqual([long, "Una riga corta  \ne un'altra"]);
 });
+
+it("leaves code as it is written", () => {
+  const python = "```python\ntotal = a + \\\n    b\nprint(total)\n```";
+  const indented = "    q = -k dT/dx\n    q = h dT\n\n    s = 1";
+  const open = "~~~\nun blocco che non si chiude\nfino in fondo";
+  expect(keepLines([`Codice:\n${python}\ndopo\ne ancora`, `Formule:\n\n${indented}`, open])).toEqual([
+    `Codice:  \n${python}\ndopo  \ne ancora`,
+    `Formule:\n\n${indented}`,
+    open,
+  ]);
+});
+
+it("does not take the width of prose from its code", () => {
+  const code = `\`\`\`\n${Array.from({ length: 40 }, () => "const totale = primo + secondo + terzo + quarto + quinto + sesto + settimo + ottavo + nono;").join("\n")}\n\`\`\``;
+  const file = wrap(prose, 72);
+  expect(keepLines([file, code])).toEqual([file, code]);
+});
+
+it("still keeps an indented line that goes on a paragraph", () => {
+  expect(keepLines(["Titolo\n    rientrato\nfine"])).toEqual(["Titolo  \n    rientrato  \nfine"]);
+});

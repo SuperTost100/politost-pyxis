@@ -82,6 +82,15 @@ it("reads as paragraphs a table that only places text on the page", async () => 
   expect(pages.map((page) => page.section)).toEqual(["Capitolo"]);
 });
 
+it("takes no longer than its size over a cell full of backslashes", async () => {
+  const slashes = "\\".repeat(200_000);
+  const started = performance.now();
+  // Too long for a cell, so the table is read as paragraphs, after each cell's text is made.
+  const text = await read([table([`${slashes} a|b`, "e"], ["c", "d"])]);
+  expect(performance.now() - started).toBeLessThan(3_000);
+  expect(text).toBe(`${slashes} a|b\n\ne\n\nc\n\nd`);
+}, 60_000);
+
 it("still sends to OCR a file whose pictures stand in a table", async () => {
   const picture = PNG.sync.write(new PNG({ width: 1, height: 1 }));
   const extracted = await extractDocx(docxOf([picture, table(["", ""], ["", ""], ["1", "2"], ["3", "4"])]));
@@ -93,16 +102,20 @@ it("loses no cell of any table: thousands of generated ones", async () => {
   let seed = 7;
   const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   const pieces = ["|", "\\", "\\|", "$", "$5", "a", "Rame", " ", "**", "`", "_", "- ", "# ", "<b>", "&", "---", "[x]", "~", ":", "1.5"];
-  const bodies: Array<{ xml: string; words: string[] }> = [];
+  const bodies: Array<{ xml: string; grid: string[][] }> = [];
   for (let n = 0; n < 2000; n += 1) {
     const columns = 1 + next(5);
-    const words: string[] = [];
+    let count = 0;
+    /** The word each cell starts with, and nothing under the rest of a merged one. */
+    const grid: string[][] = [];
     const rows = Array.from({ length: 2 + next(5) }, () => {
       const cells: string[] = [];
+      const line: string[] = [];
+      grid.push(line);
       for (let at = 0; at < columns; ) {
         const span = Math.min(columns - at, 1 + next(2));
-        const word = `w${bodies.length}x${words.length}z`;
-        words.push(word);
+        const word = `w${bodies.length}x${count++}z`;
+        line.push(word, ...Array<string>(span - 1).fill(""));
         const around = Array.from({ length: next(4) }, () => pieces[next(pieces.length)]).join("");
         const math = next(4) === 0 ? formula(run(["|a|", "x|y", "b"][next(3)]!)) : "";
         cells.push(cell(p(`${word} ${around}`) + math, span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""));
@@ -110,7 +123,7 @@ it("loses no cell of any table: thousands of generated ones", async () => {
       }
       return cells;
     });
-    bodies.push({ xml: table(...rows).xml + p("Dopo."), words });
+    bodies.push({ xml: table(...rows).xml + p("Dopo."), grid });
   }
   for (let from = 0; from < bodies.length; from += 200) {
     const group = bodies.slice(from, from + 200);
@@ -122,7 +135,9 @@ it("loses no cell of any table: thousands of generated ones", async () => {
       // A bar that ends a cell is one after an even number of backslashes.
       const cells = rows.map((line) => [...line.matchAll(/(?<!\\)(?:\\\\)*\|/g)].length);
       expect(new Set(cells).size, markdown).toBe(1);
-      for (const word of group[index]!.words) expect(markdown).toContain(word);
+      // Every word is under its own heading, and nowhere else.
+      const [found] = drawn(markdown);
+      expect(found!.map((row) => row.map((text) => /w\d+x\d+z/.exec(text)?.[0] ?? "")), markdown).toEqual(group[index]!.grid);
     });
     for (const chunk of chunkText(text)) expect(text.slice(chunk.start, chunk.end)).toBe(chunk.text);
   }

@@ -194,8 +194,10 @@ function placeEquations(text: string, { mark, found }: Equations): string {
 /** The same for the text of a table's cell, where every equation stays on the line, with each `|` of the text escaped. */
 function placeInCell(text: string, { mark, found }: Equations): string {
   const pieces = text.split(new RegExp(`${mark}([di])(\\d+);`));
-  // The backslashes before a bar are doubled, or the last one would undo its escape.
-  const escaped = pieces.map((piece, i) => (i % 3 ? piece : piece.replace(/(\\*)\|/g, "$1$1\\|")));
+  // The backslashes before a bar are doubled, or the last one would undo its escape. A run of them is matched whole, with
+  // or without a bar after it: looking for the bar from each of its characters takes the square of its length in time.
+  const escape = (run: string) => (run.endsWith("|") ? `${"\\".repeat(2 * (run.length - 1))}\\|` : run);
+  const escaped = pieces.map((piece, i) => (i % 3 ? piece : piece.replace(/\\+\|?|\|/g, escape)));
   return placeIn(escaped, (index) => equationInCell(found[index]!));
 }
 
@@ -553,14 +555,22 @@ function insertPages(
   );
   let index = 0;
   for (const page of pages) {
+    let end: number | undefined;
     for (const chunk of chunkText(page.text)) {
+      // A text file is cut at spaces and at line breaks alike, and the panel, which keeps its lines, joins the pieces
+      // again: so each one records how many line breaks stood before it, up to an empty line.
+      const breaks =
+        kind === "text" && end !== undefined && chunk.start > end
+          ? Math.min(2, page.text.slice(end, chunk.start).match(/\r\n?|\n/g)?.length ?? 0)
+          : undefined;
+      end = chunk.end;
       insert.run(
         uuidv7(now + index + 2),
         sourceId,
         documentId,
         version,
         chunk.text,
-        JSON.stringify(page.locator),
+        JSON.stringify({ ...page.locator, breaks }),
         page.section,
         chunk.start,
         chunk.end,

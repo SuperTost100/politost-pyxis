@@ -63,7 +63,8 @@ function withReading(
   const documentId = uuidv7();
   const version = Math.max(0, ...documents.filter((d) => d.sourceId === sourceId).map((d) => d.version)) + 1;
   // By the text itself and not its hash, so a passage whose text was altered stays for the import to refuse.
-  const key = (p: Passages[number]) => JSON.stringify([p.text, p.locator]);
+  // Its place in the file, without the line breaks a newer reading records before it, which an older one doesn't have.
+  const key = (p: Passages[number]) => JSON.stringify([p.text, { ...(p.locator as object | null), breaks: undefined }]);
   const cited = new Map<string, Passages>();
   // From the end, so that `pop` gives the first of several alike.
   for (const p of passages.toReversed()) {
