@@ -11,6 +11,7 @@ import { registerSourceJobs, type Extraction } from "../sources/jobs";
 import { sourceHandlers } from "../sources/handlers";
 import { sha256 } from "../sources/quality";
 import { addExpectedFile, rememberExpectedFile, type ExpectedFile } from "../sources/shared";
+import { removeSource } from "../sources/manage";
 import { panelSource } from "../sources/panel";
 import { chapterPassages, listSources, parseSmartbook, smartbookChapters, sourcePassages } from "../sources/smartbook";
 import { tempDir } from "../test-temp";
@@ -580,8 +581,9 @@ describe("a file only a shared exam has", () => {
       topicExercises(next.db, next.db.prepare("SELECT id FROM topics WHERE plan_id = ? AND title = ?").pluck().get(again, title) as string);
     expect(offered("Moti")).toMatchObject([{ prompt: "Nove" }]);
     expect(offered("Altro")).toEqual([]);
-    // The exam keeps the passages it uses of a book that is gone, and the exercise with them.
-    mine.db.exec(`SAVEPOINT gone; UPDATE passages SET source_id = NULL WHERE source_id = '${copy}'`);
+    // The exam keeps the passages it uses of a book deleted from the Library, and the exercise with them.
+    mine.db.exec("SAVEPOINT gone");
+    expect(removeSource(mine.db, copy, true)).toMatchObject({ removed: true });
     expect(topicExercises(mine.db, topic)).toEqual(before);
     mine.db.exec("ROLLBACK TO gone; RELEASE gone");
     // Once the book is out of the exam, passing the exam on doesn't bring it back.
@@ -590,6 +592,55 @@ describe("a file only a shared exam has", () => {
     const file = exportPlan(mine.db, planId, { embed: true, workspace: mine.workspace });
     expect(file.sources!.map((one) => one.id)).toEqual([other]);
     expect(() => computer().plans.import(file)).not.toThrow();
+  });
+
+  it("leaves an exercise the Library's book doesn't have to every exam that used the copy, until the last one is deleted", () => {
+    const mine = computer();
+    const { planId, source } = withItsFile(mine);
+    const copy = mine.library("La mia dispensa");
+    const topic = mine.db.prepare("SELECT id FROM topics WHERE plan_id = ?").pluck().get(planId) as string;
+    mine.db.exec(`
+      INSERT INTO plans (id,title,status,created_at,updated_at) VALUES ('due','Fisica 2','ready',1,1),('tre','Fisica 3','ready',1,1);
+      INSERT INTO topics (id,plan_id,title,position,created_at) VALUES ('t2','due','Moti',0,1),('t3','tre','Moti',0,1);
+      INSERT INTO plan_sources (plan_id,source_id) VALUES ('due','${source}'),('tre','${source}');
+      INSERT INTO topic_passages (topic_id,passage_id) SELECT t.id, tp.passage_id FROM topic_passages tp, topics t WHERE tp.topic_id = '${topic}' AND t.id IN ('t2','t3');
+      UPDATE passages SET locator_json = json_set(COALESCE(locator_json, '{}'), '$.chapter', 1);
+      INSERT INTO smartbooks (id,source_id,meta_json,created_at) VALUES ('bs','${source}','{}',1),('bc','${copy}','{}',1);
+      INSERT INTO exercises (id,smartbook_id,prompt,locator_json,created_at) VALUES
+        ('mine-9','bs','Nove','{"chapter":1,"exercise":"1.9","kind":"exercise"}',1);
+    `);
+    const offered = () => [topic, "t2", "t3"].map((id) => topicExercises(mine.db, id).map((one) => one.id));
+    mine.plans.toLibrary({ planId, sourceId: source });
+    expect(offered()).toEqual([["mine-9"], ["mine-9"], ["mine-9"]]);
+    const passedOn = exportPlan(mine.db, "due", { embed: true, workspace: mine.workspace });
+    expect(passedOn.exercises).toMatchObject([{ prompt: "Nove" }]);
+    expect(() => computer().plans.import(passedOn)).not.toThrow();
+    // One that shared it goes, then the one that merged it: it stays with the third.
+    mine.plans.delete({ planId: "due" });
+    expect(offered()).toEqual([["mine-9"], [], ["mine-9"]]);
+    mine.plans.delete({ planId });
+    expect(offered()).toEqual([[], [], ["mine-9"]]);
+    mine.plans.delete({ planId: "tre" });
+    expect(mine.db.prepare("SELECT COUNT(*) FROM exercises").pluck().get()).toBe(0);
+  });
+
+  it("does not offer such an exercise for a passage of another book, which came without its file and has the same chapter", () => {
+    const mine = computer();
+    const { planId, source } = withItsFile(mine);
+    const copy = mine.library("La mia dispensa");
+    const topic = mine.db.prepare("SELECT id FROM topics WHERE plan_id = ?").pluck().get(planId) as string;
+    mine.db.exec(`
+      INSERT INTO topics (id,plan_id,title,position,created_at) VALUES ('altro','${planId}','Altro',1,1);
+      INSERT INTO passages (id,source_id,text,locator_json,created_at) VALUES ('sciolto',NULL,'Altro libro','{"chapter":1}',1);
+      INSERT INTO topic_passages (topic_id,passage_id) VALUES ('altro','sciolto');
+      UPDATE passages SET locator_json = json_set(COALESCE(locator_json, '{}'), '$.chapter', 1);
+      INSERT INTO smartbooks (id,source_id,meta_json,created_at) VALUES ('bs','${source}','{}',1),('bc','${copy}','{}',1);
+      INSERT INTO exercises (id,smartbook_id,prompt,locator_json,created_at) VALUES
+        ('mine-9','bs','Nove','{"chapter":1,"exercise":"1.9","kind":"exercise"}',1);
+    `);
+    mine.plans.toLibrary({ planId, sourceId: source });
+    expect(topicExercises(mine.db, topic)).toMatchObject([{ id: "mine-9" }]);
+    expect(topicExercises(mine.db, "altro")).toEqual([]);
   });
 
   it("is listed next to the Library's copy when the exam uses one as material and one as a past exam, so both stay", () => {

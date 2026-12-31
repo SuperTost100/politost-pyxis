@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { SharedFile } from "../../../shared/shared-file";
+import type { JobView } from "../../../shared/ipc";
 import { followReading, type Followed } from "./followReading";
 
 const file = (reading: SharedFile["reading"]): SharedFile => ({ state: "partial", passages: 1, reading });
-const running = [{ kind: "source-import", ref: "a", state: "running" as const }];
+const job = (state: JobView["state"]) => [{ id: "j", kind: "source-import", ref: "a", state }];
+const running = job("running");
 
 /** Follows one row through the answers that reach it, each the source and the jobs with the time they were read. */
 function follow(...answers: Array<[SharedFile, typeof running, number]>): Array<SharedFile["reading"]> {
@@ -30,5 +32,19 @@ describe("the reading of a shared exam's file, followed while its source isn't r
   it("follows a reading started again after the stop", () => {
     const failed = file("failed");
     expect(follow([failed, [], 1], [failed, running, 2], [failed, [], 3])).toEqual(["failed", "extracting", "extracting"]);
+  });
+
+  it.each(["failed", "cancelled", "interrupted"] as const)("says %s when the reading started again stops too, with nothing new in the source", (stop) => {
+    const failed = file("failed");
+    expect(follow([failed, job("failed"), 1], [failed, running, 2], [failed, job(stop), 3], [failed, job("queued"), 4])).toEqual([
+      "failed",
+      "extracting",
+      stop,
+      "queued",
+    ]);
+  });
+
+  it("doesn't take the jobs read before a retry for its end", () => {
+    expect(follow([file("queued"), job("failed"), 1], [file("queued"), running, 2])).toEqual(["queued", "extracting"]);
   });
 });

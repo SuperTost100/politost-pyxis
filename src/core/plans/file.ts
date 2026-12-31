@@ -1146,10 +1146,10 @@ function exportContent(
       `SELECT e.*,COALESCE(sb.source_id,(SELECT source_id FROM plan_sources WHERE plan_id=? AND role='material' AND source_id=json_extract(e.locator_json,'$.bookSourceId'))) AS source_id FROM exercises e LEFT JOIN smartbooks sb ON sb.id=e.smartbook_id
        WHERE CASE WHEN e.smartbook_id IS NULL AND json_extract(e.locator_json,'$.kind')='generated'
          THEN json_extract(e.locator_json,'$.topicId') IN (SELECT id FROM topics WHERE plan_id=?)
-         ELSE sb.source_id IN (SELECT source_id FROM plan_sources WHERE plan_id=?) OR e.passage_id IN (SELECT tp.passage_id FROM topic_passages tp JOIN topics t ON t.id=tp.topic_id WHERE t.plan_id=?) OR json_extract(e.locator_json,'$.planId')=? OR e.id IN (${citedExerciseIds.map(() => "?").join(",") || "NULL"})
+         ELSE sb.source_id IN (SELECT source_id FROM plan_sources WHERE plan_id=?) OR e.passage_id IN (SELECT tp.passage_id FROM topic_passages tp JOIN topics t ON t.id=tp.topic_id WHERE t.plan_id=?) OR json_extract(e.locator_json,'$.planId')=? OR ? IN (SELECT value FROM json_each(e.locator_json,'$.alsoPlanIds')) OR e.id IN (${citedExerciseIds.map(() => "?").join(",") || "NULL"})
        END ORDER BY e.created_at,e.id`,
     )
-    .all(planId, planId, planId, planId, planId, ...citedExerciseIds) as {
+    .all(planId, planId, planId, planId, planId, planId, ...citedExerciseIds) as {
     id: string;
     source_id: string | null;
     passage_id: string | null;
@@ -1525,7 +1525,7 @@ function importPortablePlan(
     };
   });
   const exercises = inPart("exercises", file.exercises ?? [], (e) => {
-    const { planId: _stale, bookSourceId: _book, ...locator } = (
+    const { planId: _stale, alsoPlanIds: _others, bookSourceId: _book, ...locator } = (
       e.locator && typeof e.locator === "object" && !Array.isArray(e.locator)
         ? e.locator
         : {}

@@ -57,7 +57,12 @@ export function placeOf(reading: Reading, rows: ReadonlyArray<{ text: string; cu
     const letters = lettersOf(drawnText(text));
     return reading.parts.every((part) => letters.includes(part));
   };
-  let row = reading.cited ? rows.findIndex((one) => one.current && holds(one.text)) : -1;
-  if (row < 0) row = rows.findIndex((one) => holds(one.text));
-  return row < 0 ? null : { row, piece: Math.max(0, pieces(row).findIndex(holds)) };
+  const having = rows.flatMap((one, row) => (holds(one.text) ? [row] : []));
+  if (reading.cited) having.sort((a, b) => Number(rows[b]!.current) - Number(rows[a]!.current));
+  // Words of one paragraph can also be apart in another row, so a piece that has them all comes first.
+  for (const row of having) {
+    const piece = pieces(row).findIndex(holds);
+    if (piece >= 0) return { row, piece };
+  }
+  return having.length ? { row: having[0]!, piece: 0 } : null;
 }

@@ -51,6 +51,8 @@ export function PlanSources({ planId }: { planId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const busyRef = useRef(false);
+  // The Library's work under way, which a removal waits for. It gives what its file is now, when that was merged.
+  const libraryWork = useRef<Promise<{ from: string; to: string } | null>>(null);
   const confirm = useConfirm();
   const refresh = () => refreshPlan(client, planId);
   const examLibrary = useExamLibrary(planId);
@@ -82,8 +84,10 @@ export function PlanSources({ planId }: { planId: string }) {
     if (result.outcome === "failed") setError(t(result.messageKey));
   }
   /** Puts a file into the Library, or takes it out again to undo that. */
-  async function setInLibrary(id: string, inside: boolean, where: Said["where"]) {
-    if (busyRef.current) return;
+  function setInLibrary(id: string, inside: boolean, where: Said["where"]) {
+    if (!busyRef.current) libraryWork.current = moveInLibrary(id, inside, where);
+  }
+  async function moveInLibrary(id: string, inside: boolean, where: Said["where"]) {
     // The menu's button stays on: it has the focus.
     busyRef.current = true;
     setError("");
@@ -96,6 +100,7 @@ export function PlanSources({ planId }: { planId: string }) {
         await examLibrary.refresh();
         // The exam's own copy is gone, and the reader that showed it goes on with the Library's.
         if (added.already && where === "reader" && sameReader()) openReader(added.sourceId);
+        return { from: id, to: added.sourceId };
       } else {
         await examLibrary.take(id);
         setSaid((now) => (now?.id === id ? { ...now, kind: "undone" } : now));
@@ -106,13 +111,14 @@ export function PlanSources({ planId }: { planId: string }) {
     } finally {
       busyRef.current = false;
     }
+    return null;
   }
   const note = (id: string, where: Said["where"]) =>
     said?.id === id && said.where === where ? (
       <LibraryNote
         kind={said.kind}
         subject={said.subject}
-        onSwitch={() => void setInLibrary(id, said.kind === "undone", where)}
+        onSwitch={() => setInLibrary(id, said.kind === "undone", where)}
         onDone={() => setSaid((now) => (now === said ? null : now))}
       />
     ) : null;
@@ -134,17 +140,19 @@ export function PlanSources({ planId }: { planId: string }) {
       // The file isn't deleted, so the button keeps its own verb.
       confirm: t("planOverview.removeSource"),
       // The dialog stays, busy, until the source is out; a failure is said above the list.
-      run: () =>
-        action(async () => {
-          await invoke("plans.removeSource", { planId, sourceId: source.id });
+      run: async () => {
+        const moved = await libraryWork.current;
+        await action(async () => {
+          await invoke("plans.removeSource", { planId, sourceId: moved?.from === source.id ? moved.to : source.id });
           await refresh();
-        }),
+        });
+      },
     });
   function choose(source: PlanSource, key: string, where: Said["where"], addInReader?: () => void) {
     if (key === "remove") return askRemove(source);
     // Asked from the reader, the reader takes the file, so what is wrong with it is said there.
     if (key === "file") return addInReader ? addInReader() : void addFile(source.id);
-    if (key === "library") return void setInLibrary(source.id, true, where);
+    if (key === "library") return setInLibrary(source.id, true, where);
     if (where === "reader") closeSourceViewer();
     setDetailSourceId(source.id);
   }

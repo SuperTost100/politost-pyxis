@@ -39,7 +39,7 @@ export type SourceLocation = { passageId?: string; sourceId?: string; chapter?: 
  * The actions on the file, the same menu its cover in the Library has, read each time the panel draws its head. `addFile`
  * asks for a file that didn't come in the panel itself, which then says why one wasn't taken.
  */
-export type SourceMenu = () => { items: NonNullable<MenuProps["items"]>; onSelect: (key: string, addFile: () => void) => void } | null;
+export type SourceMenu = () => { items: NonNullable<MenuProps["items"]>; onSelect: (key: string, addFile?: () => void) => void } | null;
 /** A row under the panel's head, read each time it draws: a book not in the Library says so and offers to add it. */
 export type SourceBar = () => ReactNode;
 type Opening = SourceLocation & { back?: () => void; menu?: SourceMenu; bar?: SourceBar; focusAfter?: FocusAfter };
@@ -133,13 +133,13 @@ export function useSourceView(
   const view = bookId ? (book.data ? bookPanel(bookId, book.data.title) : null) : (source.data ?? null);
   const listed = view ? sources.data?.find((row) => row.id === view.sourceId) : undefined;
   const menu = props.menu?.() ?? null;
-  // The body's own way of asking for a file that didn't come, for the head's menu.
+  // The body's own way of asking for a file that didn't come, for the head's menu. None while the body isn't drawn yet.
   const addHere = useRef<() => void>(undefined);
   const what = book.data
     ? [t("books.bookName"), t("books.chapters", { count: book.data.chapters.length }), t("books.free")].join(" · ")
     : [listed ? t(`sources.fileKind.${listed.fileKind}`) : null, localizeSection(view?.passage?.sectionPath, t, view?.passage?.heading)].filter(Boolean).join(" · ");
   const title = view?.title ?? (read.isPending ? "" : t("sources.details"));
-  const menuProps: MenuProps = { items: menu?.items ?? [], onClick: ({ key }) => menu?.onSelect(key, () => addHere.current?.()) };
+  const menuProps: MenuProps = { items: menu?.items ?? [], onClick: ({ key }) => menu?.onSelect(key, addHere.current) };
   const itemMenu = useItemMenu({ menu: menuProps, disabled: !menu });
   const head = (
     <div className="source-viewer-head" {...itemMenu.bind}>
@@ -289,7 +289,11 @@ function SourceBody({
       scroller.current?.focus({ preventScroll: true });
   }
   useEffect(() => {
-    addRef.current = () => void addFile();
+    const ask = () => void addFile();
+    addRef.current = ask;
+    return () => {
+      if (addRef.current === ask) addRef.current = undefined;
+    };
   });
   const chapters = useQuery({
     queryKey: ["source-chapters", source.sourceId],

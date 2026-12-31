@@ -226,6 +226,8 @@ const NAMING_SOURCES = [
  * Library's source from then on.
  */
 function mergeSources(db: Database.Database, runner: Runner | undefined, from: string, to: string, planId: string): void {
+  // Read before their rows move.
+  const planIds = db.prepare(`SELECT plan_id FROM plan_sources WHERE source_id = ? AND plan_id != ? ORDER BY plan_id`).pluck().all(from, planId) as string[];
   // The copy's own reading is no longer needed; anything else at work on either could write to rows that are moving.
   const reading = db
     .prepare(
@@ -266,7 +268,7 @@ function mergeSources(db: Database.Database, runner: Runner | undefined, from: s
   ).run({ from, to });
   db.prepare(`DELETE FROM plan_sources WHERE source_id = ?`).run(from);
 
-  const renamed = [[from, to], ...mergeBook(db, from, to, planId)];
+  const renamed = [[from, to], ...mergeBook(db, from, to, planId, planIds)];
   for (const [table, column] of NAMING_SOURCES) {
     const rename = db.prepare(`UPDATE ${table} SET ${column} = replace(${column}, @old, @new) WHERE instr(${column}, @old) > 0`);
     for (const [old, now] of renamed) rename.run({ old, new: now });
@@ -285,10 +287,10 @@ function mergeSources(db: Database.Database, runner: Runner | undefined, from: s
 
 /**
  * Gives the exercises the exam's copy of a book has to the Library's book: each is the Library's exercise with the same
- * number, and one that book doesn't have stays with the exam, next to the book's passages (`bookSourceId`, see
- * `topicExercises`). Returns the ids that changed.
+ * number, and one that book doesn't have stays with the exam and the others that used the copy (`alsoPlanIds`), next to
+ * the book's passages (`bookSourceId`, see `topicExercises`). Returns the ids that changed.
  */
-function mergeBook(db: Database.Database, from: string, to: string, planId: string): Array<[string, string]> {
+function mergeBook(db: Database.Database, from: string, to: string, planId: string, others: string[]): Array<[string, string]> {
   const exercises = db.prepare(
     `SELECT e.id, json_extract(e.locator_json, '$.kind') || '|' || json_extract(e.locator_json, '$.exercise') AS key
      FROM exercises e JOIN smartbooks b ON b.id = e.smartbook_id WHERE b.source_id = ? ORDER BY e.created_at, e.rowid`,
@@ -298,14 +300,14 @@ function mergeBook(db: Database.Database, from: string, to: string, planId: stri
     if (row.key) theirs.set(row.key, [...(theirs.get(row.key) ?? []), row.id]);
   const renamed: Array<[string, string]> = [];
   const keep = db.prepare(
-    `UPDATE exercises SET smartbook_id = NULL, locator_json = json_set(COALESCE(locator_json, '{}'), '$.planId', ?, '$.bookSourceId', ?) WHERE id = ?`,
+    `UPDATE exercises SET smartbook_id = NULL, locator_json = json_set(COALESCE(locator_json, '{}'), '$.planId', ?, '$.alsoPlanIds', json(?), '$.bookSourceId', ?) WHERE id = ?`,
   );
   const flag = db.prepare(`UPDATE flags SET target_id = ? WHERE target_kind = 'exercise' AND target_id = ?`);
   const drop = db.prepare(`DELETE FROM exercises WHERE id = ?`);
   for (const row of exercises.all(from) as Array<{ id: string; key: string | null }>) {
     const same = row.key ? theirs.get(row.key)?.shift() : undefined;
     if (!same) {
-      keep.run(planId, to, row.id);
+      keep.run(planId, JSON.stringify(others), to, row.id);
       continue;
     }
     flag.run(same, row.id);
@@ -313,6 +315,22 @@ function mergeBook(db: Database.Database, from: string, to: string, planId: stri
     renamed.push([row.id, same]);
   }
   return renamed;
+}
+
+/** Leaves the exercises an exam has together with others (`alsoPlanIds`) to them. Call it before the exam's own are deleted. */
+export function leaveSharedExercises(db: Database.Database, planId: string): void {
+  const rows = db
+    .prepare(
+      `SELECT id, json_extract(locator_json, '$.planId') AS owner, json_extract(locator_json, '$.alsoPlanIds') AS others FROM exercises
+       WHERE smartbook_id IS NULL AND json_array_length(locator_json, '$.alsoPlanIds') > 0`,
+    )
+    .all() as Array<{ id: string; owner: string; others: string }>;
+  const leave = db.prepare(`UPDATE exercises SET locator_json = json_set(locator_json, '$.planId', ?, '$.alsoPlanIds', json(?)) WHERE id = ?`);
+  for (const row of rows) {
+    const all = [row.owner, ...(JSON.parse(row.others) as string[])];
+    const [owner, ...others] = all.filter((id) => id !== planId);
+    if (owner && others.length < all.length - 1) leave.run(owner, JSON.stringify(others), row.id);
+  }
 }
 
 const mimeOf = (ext: string) => (ext === ".ptsb" ? BOOK_MIME : isImageExt(ext) ? imageMime(ext) : mimeFor(ext));

@@ -49,9 +49,12 @@ export const removeHelp = (source: { library: boolean; twinId: string | null; sh
 
 const IMPORTS = new Set(["source-import", "source-import-vision"]);
 
-/** Where the reading of a source is now, from the jobs in progress, or null when none is waiting or running. */
-export function readingNow(jobs: ReadonlyArray<Pick<JobView, "kind" | "ref" | "state">>, sourceId: string): "queued" | "extracting" | null {
+/** Where the reading of a source is now and the job that does it, or null when none is waiting or running. */
+export function readingNow(
+  jobs: ReadonlyArray<Pick<JobView, "id" | "kind" | "ref" | "state">>,
+  sourceId: string,
+): { reading: "queued" | "extracting"; job: string } | null {
   const mine = jobs.filter((job) => job.ref === sourceId && IMPORTS.has(job.kind));
-  if (mine.some((job) => job.state === "running")) return "extracting";
-  return mine.some((job) => job.state === "queued") ? "queued" : null;
+  const job = mine.find((one) => one.state === "running") ?? mine.find((one) => one.state === "queued");
+  return job ? { reading: job.state === "running" ? "extracting" : "queued", job: job.id } : null;
 }

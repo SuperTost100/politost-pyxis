@@ -53,9 +53,9 @@ describe("what a list says of a shared exam's file", () => {
   });
 
   it("follows the import of that source and no other job", () => {
-    const job = (fields: object) => ({ kind: "source-import", ref: "a", state: "queued" as const, ...fields });
-    expect(readingNow([job({})], "a")).toBe("queued");
-    expect(readingNow([job({}), job({ state: "running", kind: "source-import-vision" })], "a")).toBe("extracting");
+    const job = (fields: object) => ({ id: "j", kind: "source-import", ref: "a", state: "queued" as const, ...fields });
+    expect(readingNow([job({})], "a")).toEqual({ reading: "queued", job: "j" });
+    expect(readingNow([job({}), job({ id: "k", state: "running", kind: "source-import-vision" })], "a")).toEqual({ reading: "extracting", job: "k" });
     expect(readingNow([job({ ref: "b" }), job({ kind: "source-ocr" }), job({ state: "failed" })], "a")).toBeNull();
   });
 });

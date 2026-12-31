@@ -493,6 +493,30 @@ test("the reader says why a file picked from its menu wasn't taken, and drops it
   }
 });
 
+test("a file asked for while the reader is still opening it goes to that file, not to the one shown before", async () => {
+  // The reader's own request is answered only when this file exists.
+  const release = join(folder, "answer-reader");
+  writeFileSync(release, "");
+  const { app, page, close } = await open([], { PYXIS_E2E_LOCAL_JOBS: "0", PYXIS_E2E_READ_DELAY: `sources.panel=until:${release}` });
+  try {
+    const [disp, eserc] = [rowOf(page, "Dispensa di meccanica"), rowOf(page, "Esercizi svolti")];
+    await disp.getByRole("button", { name: "Dispensa di meccanica", exact: true }).click();
+    await expect(reader(page).locator(".source-fixed-note-line")).toContainText("Questo file non è arrivato con l'esame");
+    rmSync(release);
+    await eserc.getByRole("button", { name: "Esercizi svolti", exact: true }).click();
+    await expect(reader(page).locator(".source-fixed-note-line")).toHaveCount(0);
+    await pick(app, at("eserc"));
+    await reader(page).locator('.source-viewer-row [aria-haspopup="menu"]').click();
+    await clickSettled(page, page.getByRole("menuitem", { name: "Aggiungi il file…" }));
+    await expect(eserc).not.toContainText("File non arrivato");
+    await expect(disp).toContainText("File non arrivato");
+    await expect(page.getByText("Non è il file da cui è stato creato l'esame.")).toHaveCount(0);
+  } finally {
+    writeFileSync(release, "");
+    await close();
+  }
+});
+
 test("a file that reaches the Library after the student has moved on changes neither the panel nor the reader", async () => {
   test.setTimeout(150_000);
   // Putting a file into the Library is answered only when this file exists, so the test moves on first.
@@ -559,7 +583,18 @@ test("a file that reaches the Library after the student has moved on changes nei
     await disp.getByRole("button", { name: "Dispensa di meccanica", exact: true }).click();
     const title = reader(page).locator(".source-viewer-title");
     await expect(title).toContainText("Dispensa di meccanica");
+    // Taken out of the exam meanwhile: the question stays open until the merge is over, and then what it became goes.
+    await expect(page.getByRole("menuitem")).toHaveCount(0);
+    await eserc.locator('[aria-haspopup="menu"]').click();
+    await clickSettled(page, page.getByRole("menuitem", { name: "Rimuovi dall'esame" }));
+    const question = page.getByRole("dialog");
+    await question.getByRole("button", { name: "Rimuovi dall'esame" }).click();
+    await page.waitForTimeout(300);
+    await expect(question).toBeVisible();
     await answer(merged(esercCopy));
+    await expect(question).toHaveCount(0);
+    await expect(eserc).toHaveCount(0);
+    await expect.poll(async () => (await ofExam()).length).toBe(2);
     await expect(title).toContainText("Dispensa di meccanica");
   } finally {
     await close();

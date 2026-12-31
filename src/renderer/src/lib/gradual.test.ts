@@ -54,6 +54,16 @@ describe("the place of what is being read in another text", () => {
     expect(placeOf(reading(true, "La potenza"), rows, pieces)).toEqual({ row: 1, piece: 1 });
   });
 
+  it("prefers the row where one piece has all the words to an earlier one that has them apart", () => {
+    const apart = ["La forza risultante è nulla.\n\nIl moto cambia direzione.", "Zero.\n\nLa forza risultante **cambia direzione**."];
+    const inApart = (row: number) => apart[row]!.split("\n\n");
+    const parts = ["La forza risultante ", "cambia direzione"];
+    expect(placeOf(reading(false, ...parts), apart.map((text) => ({ text, current: false })), inApart)).toEqual({ row: 1, piece: 1 });
+    expect(placeOf(reading(true, ...parts), apart.map((text, index) => ({ text, current: index === 0 })), inApart)).toEqual({ row: 1, piece: 1 });
+    // Nowhere in one piece: the row that has them all.
+    expect(placeOf(reading(false, ...parts), [{ text: apart[0]!, current: false }], inApart)).toEqual({ row: 0, piece: 0 });
+  });
+
   it("says when the words are gone", () => {
     expect(placeOf(reading(false, "Il calore"), rows, pieces)).toBeNull();
   });

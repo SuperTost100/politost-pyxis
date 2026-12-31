@@ -37,7 +37,7 @@ import { proposeModules, proposeTree } from "./guided";
 import { withLibraryOriginals } from "./libraryOriginals";
 import { exportPlan, importableWithout, importPlan, PlanFileError } from "./file";
 import { readSharedFiles } from "../sources/jobs";
-import { addToLibrary, keepExamFiles, takeFromLibrary } from "../sources/shared";
+import { addToLibrary, keepExamFiles, leaveSharedExercises, takeFromLibrary } from "../sources/shared";
 import { sourceError } from "../sources/errors";
 import { queueSyllabusChecks } from "../sources/syllabus";
 import { readProfile } from "../profile/profile";
@@ -252,6 +252,7 @@ export function planHandlers(
           )
           .pluck()
           .all({ plan: input.planId }) as string[];
+        leaveSharedExercises(db, input.planId);
         // Exercises written for this plan's topics, and book exercises an import tied to it because their book was
         // skipped, belong to no book, so nothing else would ever remove them.
         const owned = `SELECT id FROM exercises WHERE smartbook_id IS NULL
