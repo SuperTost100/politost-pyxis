@@ -95,6 +95,9 @@ const components: Components = {
     }
     return <div {...rest}>{divChildren}</div>;
   },
+  // The corner of a table, or a heading merged with the one before it, is empty: a heading with no name says nothing to a
+  // screen reader, so it is drawn as a cell.
+  th: ({ children: headChildren, node, ...rest }) => (node?.children.length ? <th {...rest}>{headChildren}</th> : <td {...rest} />),
   // A wide table scrolls in its own box instead of pushing the page sideways.
   table: ({ children: tableChildren, node: _node, ...rest }) => (
     <div className="px-table-scroll" tabIndex={0}>

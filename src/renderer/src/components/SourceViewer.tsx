@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MenuProps } from "antd";
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { numberedBoxes } from "@shared/book-boxes";
 import { topicTitle } from "@shared/book-text";
 import { spokenText } from "@shared/spoken-math";
+import { keepLines } from "@shared/text-lines";
 import { UNREAD_FORMULA } from "@shared/unread-formula";
 import { bookErrorKey } from "../lib/bookErrors";
 import { invoke } from "../lib/ipc";
@@ -591,6 +592,11 @@ function TextView({
     void client.invalidateQueries({ queryKey: ["book-preview", bookId] }).then(() => rows.refetch());
   }, [changed]);
   const list = rows.data ?? [];
+  // A text file's own line breaks are part of what it says: Markdown alone would join the lines.
+  const texts = useMemo(() => {
+    const read = (rows.data ?? []).map((row) => row.text);
+    return source.mime === "text/plain" ? keepLines(read) : read;
+  }, [rows.data, source.mime]);
   useEffect(() => (holder.current ? fitWideFormulas(holder.current) : undefined), [rows.data, markdownReady]);
   useEffect(() => {
     const cited = holder.current?.querySelector(".is-current");
@@ -601,13 +607,13 @@ function TextView({
   const sheet = (
     <div ref={holder} className={`source-paper source-viewer-chapter${plan.unit === "chapter" ? " is-book" : ""}`}>
       {list.length === 0 && rows.isSuccess ? <p className="source-read-line">{t("sources.viewer.noReadText")}</p> : null}
-      {list.map((row) => (
+      {list.map((row, index) => (
         <section
           key={row.id}
           className={row.current ? "source-viewer-paragraph is-current" : "source-viewer-paragraph"}
           aria-label={row.current ? t("sources.viewer.cited") : spokenText(topicTitle(row.text, 70)) || undefined}
         >
-          {markdown ? <markdown.MarkdownView>{plan.unit === "chapter" ? numberedBoxes(row.text, row.boxes) : row.text}</markdown.MarkdownView> : null}
+          {markdown ? <markdown.MarkdownView>{plan.unit === "chapter" ? numberedBoxes(row.text, row.boxes) : texts[index]!}</markdown.MarkdownView> : null}
         </section>
       ))}
     </div>

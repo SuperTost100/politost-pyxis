@@ -33,7 +33,7 @@ vi.mock("node:worker_threads", async () => {
   }
   return { Worker: FakeWorker, parentPort: null, workerData: null };
 });
-const { Gate, runSourceWorker } = await import("./worker-client");
+const { Gate, OFFICE_READ_LIMIT_MS, runSourceWorker } = await import("./worker-client");
 const at = (index: number) => {
   const worker = fake.workers[index];
   if (!worker) throw new Error(`worker ${index} was not spawned`);
@@ -223,6 +223,49 @@ it("removes the OCR scratch folder only after the worker has stopped, and leaves
     expect(existsSync(lost.data.scratch!)).toBe(true);
   } finally {
     rmSync(tess, { recursive: true, force: true });
+    fake.workers.length = 0;
+  }
+});
+
+it("stops reading a Word or PowerPoint file at the time limit, counted from its start, and leaves other reads alone", async () => {
+  vi.useFakeTimers();
+  const passed = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const read = (ext: string, mode?: string) => {
+    const result = runSourceWorker<string>("extract-worker", { path: "", ext, ...(mode ? { mode } : {}) });
+    result.catch(() => {});
+    return result;
+  };
+  try {
+    const damaged = [read(".docx"), read(".pptx")];
+    const queued = read(".docx");
+    await passed(OFFICE_READ_LIMIT_MS - 1);
+    expect([at(0).terminated, at(1).terminated]).toEqual([0, 0]);
+    await passed(1);
+    expect([at(0).terminated, at(1).terminated]).toEqual([1, 1]);
+    at(0).stop();
+    at(1).stop();
+    for (const result of damaged) await expect(result).rejects.toThrow("source-read-timeout");
+
+    // The file that waited has all of its own time, and an answer inside it counts.
+    await passed(OFFICE_READ_LIMIT_MS - 1);
+    at(2).emit("message", { value: "text" });
+    at(2).stop();
+    expect(await queued).toBe("text");
+    await passed(OFFICE_READ_LIMIT_MS);
+    expect(at(2).terminated).toBe(1);
+
+    // A file attached to a chat has the same limit. A PDF has none.
+    const attached = read(".docx", "extract");
+    const book = read(".pdf");
+    await passed(OFFICE_READ_LIMIT_MS * 20);
+    expect([at(3).terminated, at(4).terminated]).toEqual([1, 0]);
+    at(3).stop();
+    await expect(attached).rejects.toThrow("source-read-timeout");
+    at(4).emit("message", { value: "book" });
+    at(4).stop();
+    expect(await book).toBe("book");
+  } finally {
+    vi.useRealTimers();
     fake.workers.length = 0;
   }
 });

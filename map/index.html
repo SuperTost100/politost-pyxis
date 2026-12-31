@@ -139,7 +139,7 @@ button:disabled { opacity: .35; cursor: default; }
 const MAP = {
   title: "Pyxis internals",
   intro: "The window and the main process on top, core below, and what the app reaches outside itself on the right. Each lane reads left to right. Pick a replay above, or select any card to see what it does.",
-  asOf: "2026-12-23",
+  asOf: "2026-12-31",
   w: 1800, h: 1095,
   zones: [
     { x: 200, y: 20, w: 1150, h: 450, label: "Window and main process", sub: "Electron's privileged side" },
@@ -180,7 +180,7 @@ const MAP = {
     { id: "chat", slim: 1, x: 500, y: 565, w: 200, h: 72, t: "Chat turn", s: "Ask: search, session, tools",
       what: "Runs one turn of an Ask chat: picks the subject, searches the Library's passages, continues the chat's session with the AI tool and stores the reply with its sources and tool blocks.", doc: "src/core/chat/turn.ts" },
     { id: "sources", slim: 1, x: 500, y: 647, w: 200, h: 72, t: "Sources", s: "import, OCR, index",
-      what: "Imports PDFs, Office files, photos, links and smartbooks as jobs: extract, store the passages, then index them for search. A scanned PDF goes to the source-ocr job. It also records the files an import still has to add, so the ones a shutdown leaves out are offered at the next start.", doc: "src/core/sources" },
+      what: "Imports PDFs, Office files, photos, links and smartbooks as jobs: extract, store the passages, then index them for search. A scanned PDF goes to the source-ocr job. It also records the files an import still has to add, so the ones a shutdown leaves out are offered at the next start. After an update it reads again, in the background, the Office files an older reader left incomplete.", doc: "src/core/sources" },
     { id: "study", slim: 1, x: 500, y: 729, w: 200, h: 72, t: "Study", s: "plans, lessons, quizzes, maps, cards",
       what: "Builds exam plans and paths, writes lessons, quizzes and simulations, grades them, plans the day in Oggi and schedules flashcards.", doc: "docs/mastery.md" },
     { id: "generate", x: 790, y: 640, w: 200, h: 100, t: "generate()", s: "prompt, schema, up to two repairs",

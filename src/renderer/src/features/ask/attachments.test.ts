@@ -202,6 +202,7 @@ describe("what a chip says", () => {
     expect(keys("too-large")).toBe("ask.attach.error.tooLargeDocument");
     expect(keys("too-large", "photo")).toBe("ask.attach.error.tooLargePhoto");
     expect(keys("picture-too-large", "photo")).toBe("ask.attach.error.picture-too-large");
+    expect(keys("read-timeout")).toBe("sources.readTimeout");
   });
 
   it("makes a chip for a file core refused, with the reason its error code gives", () => {
