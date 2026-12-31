@@ -1,10 +1,11 @@
+import { codeRanges } from "./outside-code";
+
 /** Lines shorter than this were ended by whoever wrote them. Programs that wrap prose do it at 60 to 80 characters. */
 const NARROWEST_WRAP = 50;
 /** A line that starts a list item, a heading, a quote or a table row, so the break before it is meant. */
 const BLOCK_START = /^\s*(?:[-*+•|>#]|\d+[.)]\s)/;
-/** The marks that open a block of code, also as the text of a list item, and close it. */
-const FENCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})/;
-const INDENTED = /^(?: {4}|\t)/;
+/** What code starts with, a mark or an indent, also in a list or a quote. A text without any is not parsed. */
+const MAYBE_CODE = /`|~~~|^[-*+>\d.) \t]*(?: {4}|\t)/m;
 
 /**
  * The texts of a plain-text file with its line breaks written so that Markdown keeps them. A file whose prose was wrapped
@@ -27,33 +28,18 @@ export function keepLines(texts: readonly string[]): string[] {
   );
 }
 
-/** Which lines of a text Markdown shows as code: between two fences, or indented after an empty line. */
+/** Which lines of a text end inside code, as the Markdown parser reads it, so that a space added there would show. */
 function codeLines(lines: string[]): boolean[] {
-  let fence = "";
-  /** How far in the text of the list item starts that the open fence is in, or 0 outside a list. */
-  let item = 0;
-  let indented = false;
-  return lines.map((line, i) => {
-    const mark = FENCE.exec(line)?.[1];
-    // A line further out ends the item, and its code with it.
-    if (fence && line.trim() && indentOf(line) < item) fence = "";
-    if (fence) {
-      if (mark?.startsWith(fence) && line.trim() === mark) fence = "";
-      return true;
-    }
-    // After a line of text an indented one only goes on with its paragraph.
-    indented = INDENTED.test(line) && line.trim() !== "" && (indented || !lines[i - 1]?.trim());
-    if (indented || !mark) return indented;
-    fence = mark;
-    const before = line.slice(0, line.indexOf(mark));
-    item = before.trim() ? columns(before) : 0;
-    return true;
+  const text = `${lines.join("\n")}\n`;
+  const ranges = MAYBE_CODE.test(text) ? codeRanges(text) : [];
+  let at = -1;
+  let next = 0;
+  return lines.map((line) => {
+    at += line.length + 1;
+    while (next < ranges.length && ranges[next]![1] <= at) next += 1;
+    return next < ranges.length && ranges[next]![0] <= at;
   });
 }
-
-/** The width of a text as Markdown counts it, with tab stops every four columns. */
-const columns = (text: string) => [...text].reduce((at, char) => (char === "\t" ? at + 4 - (at % 4) : at + 1), 0);
-const indentOf = (line: string) => columns(/^\s*/.exec(line)![0]);
 
 /** The break after `line` is one that wrapping makes: the next word would have passed the width. */
 function wrapped(line: string, next: string, width: number): boolean {
