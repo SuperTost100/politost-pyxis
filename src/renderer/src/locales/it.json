@@ -754,6 +754,7 @@
     "archiveTooLarge": "Una volta estratto, questo file è più grande di quanto posso aprire in sicurezza. Salvane una copia più piccola o dividilo, poi aggiungilo di nuovo.",
     "archiveUnreadable": "Non riesco ad aprire questo file. È danneggiato o salvato in un formato che non supporto. Salvalo di nuovo, poi aggiungilo.",
     "workerMemory": "Per leggere questo file mi serve più memoria di quella che posso usare. Dividilo in file più piccoli, poi aggiungili.",
+    "readTimeout": "La lettura di questo file non finiva, quindi l'ho interrotta. Forse è danneggiato: aprilo in Word o PowerPoint, salvane una copia, poi aggiungi la copia.",
     "sentResized": "Lo strumento ha visto una copia più piccola: {{fromWidth}} × {{fromHeight}} px, {{fromSize}}, è diventata {{width}} × {{height}} px, {{size}}. La foto originale resta com'è.",
     "sentUpright": "La copia è stata anche raddrizzata secondo l'orientamento della fotocamera salvato nella foto.",
     "sentAsIs": "Lo strumento ha visto la foto così com'è: {{width}} × {{height}} px, {{size}}.",

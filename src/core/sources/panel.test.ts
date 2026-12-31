@@ -319,3 +319,41 @@ it("lists the read text of one page or slide in reading order", () => {
   expect(panelPage(t.db, { sourceId: "slides", unit: "slide", n: 13 }).map((row) => row.id)).toEqual(["s13"]);
   expect(panelPage(t.db, { sourceId: "slides", unit: "slide", n: 99 })).toEqual([]);
 });
+
+/** Stores `text` as one section read in pieces, as an import does. */
+function storePieces(t: ReturnType<typeof setup>, id: string, text: string, mime?: string) {
+  t.source(id, { kind: mime === "text/plain" ? "text" : "docx", mime });
+  t.document(`${id}-d1`, id, 1);
+  return chunkText(text).map((chunk, n) => {
+    t.passage(`${id}-${n}`, id, `${id}-d1`, chunk.text, {});
+    t.db.prepare(`UPDATE passages SET char_start = ?, char_end = ? WHERE id = ?`).run(chunk.start, chunk.end, `${id}-${n}`);
+    return `${id}-${n}`;
+  });
+}
+
+it("shows the tables of a Word file whole, apart from each other and from the text round them, whichever piece is cited", () => {
+  const t = setup();
+  const table = (name: string, rows: number) => [`| ${name} | Valore |`, "| --- | --- |", ...Array.from({ length: rows }, (_, n) => `| ${name}${n + 1} a caldo. | ${n} |`)].join("\n");
+  const parts = ["Prima. ".repeat(150).trim(), table("Rame", 60), "In mezzo. ".repeat(150).trim(), table("Vetro", 300), table("Ferro", 3), "Dopo. ".repeat(260).trim()];
+  const ids = storePieces(t, "word", parts.join("\n\n"));
+  expect(ids.length).toBeGreaterThan(6);
+  const handlers = sourceHandlers(t.db, t.workspace, createRunner(t.db, () => {}));
+  for (const passageId of [undefined, ...ids]) {
+    const rows = handlers.chapter({ sourceId: "word", chapter: 0, passageId });
+    const shown = rows.map((row) => row.text).join("\n\n");
+    for (const part of parts.filter((part) => part.startsWith("|"))) expect(`\n\n${shown}\n\n`).toContain(`\n\n${part}\n\n`);
+    if (passageId) expect(rows.filter((row) => row.current)).toHaveLength(1);
+  }
+});
+
+it("adds no line break to a text file where a long line was stored in pieces, and keeps the ones it has", () => {
+  const t = setup();
+  const line = Array.from({ length: 500 }, (_, n) => `parola${n}`).join(" ");
+  const notes = Array.from({ length: 60 }, (_, n) => `${n + 1}. Una voce degli appunti presi a lezione`).join("\n");
+  storePieces(t, "line", line, "text/plain");
+  storePieces(t, "notes", notes, "text/plain");
+  const handlers = sourceHandlers(t.db, t.workspace, createRunner(t.db, () => {}));
+  const shown = (sourceId: string) => handlers.chapter({ sourceId, chapter: 0 }).map((row) => row.text).join("\n\n");
+  expect(shown("line")).toBe(line);
+  expect(shown("notes").split("\n").filter((text) => /^\d+\. .* lezione$/.test(text)).length).toBeGreaterThanOrEqual(58);
+});

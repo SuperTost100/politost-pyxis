@@ -11,6 +11,7 @@ const SOURCE_ERROR_KEYS: Record<string, string> = {
   "archive-corrupt": "sources.archiveUnreadable",
   "archive-unsupported": "sources.archiveUnreadable",
   "source-worker-memory": "sources.workerMemory",
+  "source-read-timeout": "sources.readTimeout",
   "paste-short": "sources.pasteShort",
   "page-empty": "sources.pageEmpty",
   "link-scheme": "sources.linkScheme",

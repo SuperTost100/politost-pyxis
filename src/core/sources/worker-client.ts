@@ -107,6 +107,16 @@ const importGate = new Gate(2);
 /** Decoding a photo, or reading a chat attachment, can take hundreds of MB, so two at a time. */
 const decodeGate = new Gate(2);
 /**
+ * How long the reading of a Word or PowerPoint file may take. Their XML is parsed by libraries that can take minutes over a
+ * damaged file: 400 KB of unclosed comments take half a minute, and twice as many take four times as long. The slowest
+ * healthy files measured on a desktop computer took 4 s (3,000 pages of text, or 30 MB of XML) and 8 s (a table of 20,000
+ * rows), so this is about ten times more than any of them needs, for a slow or busy computer. The time counts from the
+ * worker's start, not from when the file joined the queue. PDFs and OCR have no limit: a long book rightly takes minutes.
+ */
+export const OFFICE_READ_LIMIT_MS = 90_000;
+const OFFICE_EXTS = [".docx", ".pptx"];
+
+/**
  * The one embedding thread. It keeps the model loaded between calls and serves them one at a time, in order. It
  * stays up for the life of core and releases the model after a minute without work: a thread with ONNX Runtime that
  * is terminated, or that exits near another one loading it, can abort the process (#58).
@@ -157,7 +167,8 @@ function oneShot<T>(name: string, input: unknown, signal?: AbortSignal): Promise
     const scratch = name === "extract-worker" && typeof tess === "string" && tess ? join(ocrScratchRoot(tess), randomUUID()) : undefined;
     const worker = spawn(name, scratch ? { ...(input as object), scratch } : input);
     let settled = false;
-    // The first outcome (answer, failure, cancel or exit) is the result, but it is only handed back once the thread has
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    // The first outcome (answer, failure, cancel, time limit or exit) is the result, but it is only handed back once the thread has
     // really stopped: the caller cannot consume this worker's answer, and its decode-gate slot is not released, while the
     // worker is still tearing down its heap, wasm memory and native addons. `terminate()` resolves on the worker's exit
     // and has no timeout here: a thread stuck in native code keeps its gate slot (and the caller waits) instead of being
@@ -166,6 +177,7 @@ function oneShot<T>(name: string, input: unknown, signal?: AbortSignal): Promise
     const finish = (error: unknown, value?: T) => {
       if (settled) return;
       settled = true;
+      clearTimeout(limit);
       signal?.removeEventListener("abort", abort);
       void (async () => {
         let stopError: Error | undefined;
@@ -182,6 +194,9 @@ function oneShot<T>(name: string, input: unknown, signal?: AbortSignal): Promise
     };
     const abort = () => finish(new DOMException("Cancelled", "AbortError"));
     signal?.addEventListener("abort", abort, { once: true });
+    const { ext, mode } = (input ?? {}) as { ext?: string; mode?: string };
+    if (name === "extract-worker" && OFFICE_EXTS.includes(ext ?? "") && (!mode || mode === "extract"))
+      limit = setTimeout(() => finish(new Error("source-read-timeout")), OFFICE_READ_LIMIT_MS);
     worker.on("message", (message: { value?: T; error?: string }) => {
       finish(message.error ? new Error(message.error) : null, message.value);
     });

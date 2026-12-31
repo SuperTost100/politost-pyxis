@@ -46,3 +46,16 @@ it("splits a code listing far above the chunk target at line breaks, so no passa
   }
   for (const line of lines) expect(chunks.some((chunk) => chunk.text.includes(line.trim()))).toBe(true);
 });
+
+it("keeps a table whole, and cuts one far above the chunk target only between its rows", () => {
+  const row = (n: number) => `| Prova ${n}. Acciaio a caldo. | ${n * 3} | resa 0.${n} circa. Vedi nota. |`;
+  const table = (rows: number) => ["| Prova | Valore | Nota |", "| --- | --- | --- |", ...Array.from({ length: rows }, (_, n) => row(n))].join("\n");
+  const small = `Prima della tabella.\n\n${table(40)}\n\nDopo la tabella.`;
+  expect(table(40).length).toBeGreaterThan(1400);
+  expect(chunkText(small).filter((chunk) => chunk.text.includes(table(40)))).toHaveLength(1);
+  const large = `Prima della tabella.\n\n${table(400)}\n\nDopo la tabella.`;
+  const chunks = chunkText(large);
+  expect(Math.max(...chunks.map((chunk) => chunk.text.length))).toBeLessThanOrEqual(1400);
+  const rows = chunks.flatMap((chunk) => chunk.text.split("\n")).filter((line) => line.startsWith("|"));
+  expect(rows).toEqual(table(400).split("\n"));
+});

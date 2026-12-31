@@ -3,7 +3,8 @@ import type Database from "better-sqlite3";
 import { strFromU8, strToU8, zipSync } from "fflate";
 import { UNREAD_FORMULA } from "../../shared/unread-formula";
 import { chunkText } from "./chunk";
-import { equationText, replaceEquations } from "./equations";
+import { replaceTables } from "./docx-tables";
+import { equationInCell, equationText, replaceEquations } from "./equations";
 import { uuidv7 } from "../../shared/ids";
 import { putBlob } from "../blobs";
 import { openZip, type BoundedZip, type ZipLimits } from "./zip-bounded";
@@ -114,7 +115,8 @@ const OFFICE_ZIP_LIMITS: ZipLimits = {
  * element, so mammoth never asks for the missing media.
  *
  * mammoth's HTML keeps Word's Heading 1 to 3 as h1 to h3, which become `#` lines, so each passage names its section
- * as a Markdown file's passages do. Other tags only end a paragraph or are dropped.
+ * as a Markdown file's passages do. A table becomes a Markdown table (`replaceTables`). Other tags only end a paragraph
+ * or are dropped.
  *
  * mammoth drops equations, so each one goes in as a run of text with a mark no file can hold, and the mark that comes out
  * becomes its LaTeX (`placeEquations`).
@@ -133,7 +135,12 @@ export async function extractDocx(
     { convertImage: mammoth.images.imgElement(async () => ({ src: "" })) },
   );
   const untag = (html: string) => html.replace(/<[^>]*>/g, "");
-  const text = result.value
+  const cellText = (html: string) =>
+    placeInCell(decodeXml(untag(html.replace(/<li\b[^>]*>/gi, "• ").replace(/<br\s*\/?>|<\/(?:p|h[4-6]|li)>/gi, " "))).replace(/\s+/g, " ").trim(), equations);
+  // A finished table waits aside while the rest becomes text, behind a mark as equations do.
+  const tables: string[] = [];
+  const withTables = replaceTables(result.value, cellText, (table) => `\n\n${equations.mark}t${tables.push(table) - 1};\n\n`);
+  const text = withTables
     .replace(/<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, level: string, inner: string) => {
       // A heading is one line, so an equation of its own paragraph goes in it as an inline one.
       const heading = untag(inner).replaceAll(`${equations.mark}d`, `${equations.mark}i`).replace(/\s+/g, " ").trim();
@@ -141,11 +148,13 @@ export async function extractDocx(
     })
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|h[4-6]|li|td|th|tr|table|ul|ol|blockquote)>/gi, "\n\n");
-  const read = placeEquations(decodeXml(untag(text)), equations).replace(/\n{3,}/g, "\n\n");
+  const read = placeEquations(decodeXml(untag(text)), equations)
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(new RegExp(`${equations.mark}t(\\d+);`, "g"), (_, index: string) => tables[Number(index)]!);
   // Notes made of pasted slides or photographed pages hold their content in pictures, with a caption at most: those are
   // read by OCR, as a scanned PDF is.
   const pictures = picturesOf(zip, DOCX_BODY).length;
-  const thin = read.replace(/\s+/g, "").length < emptyPage * pictures;
+  const thin = read.replace(/[\s|-]+/g, "").length < emptyPage * pictures;
   return { ...textSections(read, "heading"), scanned: pictures > 0 && thin };
 }
 
@@ -176,26 +185,37 @@ function markEquations(part: Uint8Array, equations: Equations): Uint8Array {
 function placeEquations(text: string, { mark, found }: Equations): string {
   if (!found.length) return text;
   const marks = new RegExp(`${mark}([di])(\\d+);`);
-  const place = (paragraph: string) => {
-    // Text, then for each equation its kind, its number and the text after it.
-    const pieces = paragraph.split(marks);
-    if (pieces.length === 1) return paragraph;
-    let out = proseDollars(pieces[0]!);
-    for (let i = 1; i < pieces.length; i += 3) {
-      const formula = equationText(found[Number(pieces[i + 1])]!, pieces[i] === "d");
-      const after = proseDollars(pieces[i + 2]!);
-      if (formula.startsWith("$$")) {
-        out = `${out.trimEnd()}\n\n${formula}\n\n${after.trimStart()}`;
-        continue;
-      }
-      // Two formulas that touch would read as one. A bracket after `[formula?]` would make it a link.
-      const before = formula && /[$\\]$/.test(out) ? " " : "";
-      const gap = formula.startsWith("$") ? after.startsWith("$") : formula === UNREAD_FORMULA && /^[([:]/.test(after);
-      out += before + formula + (gap ? " " : "") + after;
+  return text
+    .split("\n\n")
+    .map((paragraph) => placeIn(paragraph.split(marks), (index, display) => equationText(found[index]!, display)))
+    .join("\n\n");
+}
+
+/** The same for the text of a table's cell, where every equation stays on the line, with each `|` of the text escaped. */
+function placeInCell(text: string, { mark, found }: Equations): string {
+  const pieces = text.split(new RegExp(`${mark}([di])(\\d+);`));
+  // The backslashes before a bar are doubled, or the last one would undo its escape.
+  const escaped = pieces.map((piece, i) => (i % 3 ? piece : piece.replace(/(\\*)\|/g, "$1$1\\|")));
+  return placeIn(escaped, (index) => equationInCell(found[index]!));
+}
+
+/** Joins a paragraph split at its marks: text, then for each equation its kind, its number and the text after it. */
+function placeIn(pieces: string[], equation: (index: number, display: boolean) => string): string {
+  if (pieces.length === 1) return pieces[0]!;
+  let out = proseDollars(pieces[0]!);
+  for (let i = 1; i < pieces.length; i += 3) {
+    const formula = equation(Number(pieces[i + 1]), pieces[i] === "d");
+    const after = proseDollars(pieces[i + 2]!);
+    if (formula.startsWith("$$")) {
+      out = `${out.trimEnd()}\n\n${formula}\n\n${after.trimStart()}`;
+      continue;
     }
-    return out;
-  };
-  return text.split("\n\n").map(place).join("\n\n");
+    // Two formulas that touch would read as one. A bracket after `[formula?]` would make it a link.
+    const before = formula && /[$\\]$/.test(out) ? " " : "";
+    const gap = formula.startsWith("$") ? after.startsWith("$") : formula === UNREAD_FORMULA && /^[([:]/.test(after);
+    out += before + formula + (gap ? " " : "") + after;
+  }
+  return out;
 }
 
 /** Text beside a formula, where a dollar sign with no other to pair with (a price) would pair with the formula's. */
@@ -255,7 +275,7 @@ export function scanPictures(bytes: Uint8Array, ext: string): ScanPicture[] {
     return picturesOf(entries, DOCX_BODY).map((path, index) => ({ section: `picture ${index + 1}`, locator: { picture: index + 1 }, read: read(path) }));
   if (ext === ".pptx")
     return slidesOf(entries)
-      .flatMap((slide) => (slide.shown.length < emptyPage ? picturesOf(entries, slide.key).map((path) => ({ slide: slide.number, path })) : []))
+      .flatMap((slide) => (slide.bare ? picturesOf(entries, slide.key).map((path) => ({ slide: slide.number, path })) : []))
       .map(({ slide, path }, index) => ({ section: `slide ${slide}`, locator: { slide, picture: index + 1 }, read: read(path) }));
   return [];
 }
@@ -278,7 +298,7 @@ function decodeXml(text: string): string {
 /** The text runs of a slide or notes part, in order, with its equations among them. */
 function runsOf(xml: string): string {
   const equations = noEquations();
-  const runs = xml.includes("oMath") ? replaceEquations(xml, (equation) => `<a:t>${markOf(equation, equations)}</a:t>`) : xml;
+  const runs = xml.includes("oMath") || xml.includes("oleObj") ? replaceEquations(xml, (equation) => `<a:t>${markOf(equation, equations)}</a:t>`) : xml;
   const text = [...runs.matchAll(/<a:t[^<>]*>([^<]*)<\/a:t>/g)].map((part) => decodeXml(part[1] ?? "")).join(" ");
   if (!equations.found.length) return text.trim();
   return placeEquations(text, equations).replace(/\n{3,}/g, "\n\n").replace(/ {2,}/g, " ").trim();
@@ -330,8 +350,11 @@ function slideNotes(entries: BoundedZip, slidePath: string): string {
   return "";
 }
 
-/** The slides of a presentation in its order: the part each is stored in and its text, with its speaker notes. */
-function slidesOf(entries: BoundedZip): Array<{ number: number; key: string; text: string; shown: string }> {
+/**
+ * The slides of a presentation in its order: the part each is stored in and its text, with its speaker notes. `bare` says
+ * the slide has almost no text of its own, so what it shows is in its pictures: the mark of an unread formula is no text.
+ */
+function slidesOf(entries: BoundedZip): Array<{ number: number; key: string; text: string; bare: boolean }> {
   const presentation = textOf(entries, "ppt/presentation.xml");
   const rels = textOf(entries, "ppt/_rels/presentation.xml.rels");
   const targets = new Map<string, string>();
@@ -340,7 +363,7 @@ function slidesOf(entries: BoundedZip): Array<{ number: number; key: string; tex
     const target = /\bTarget="([^"]+)"/.exec(tag[0])?.[1];
     if (id && target) targets.set(id, target);
   }
-  const slides: Array<{ number: number; key: string; text: string; shown: string }> = [];
+  const slides: Array<{ number: number; key: string; text: string; bare: boolean }> = [];
   let slide = 0;
   for (const match of presentation.matchAll(/<p:sldId\b[^<>]*r:id="([^"<>]+)"/g)) {
     const id = match[1];
@@ -356,7 +379,7 @@ function slidesOf(entries: BoundedZip): Array<{ number: number; key: string; tex
     const text = notes
       ? `${shown}${shown ? "\n\n" : ""}${SPEAKER_NOTES_LABEL} ${notes}`
       : shown;
-    slides.push({ number: slide, key, text, shown });
+    slides.push({ number: slide, key, text, bare: shown.replaceAll(UNREAD_FORMULA, "").trim().length < emptyPage });
   }
   return slides;
 }
@@ -374,7 +397,7 @@ export function extractPptx(bytes: Uint8Array): ExtractedDocument {
     section: `slide ${slide.number}`,
   }));
   // A slide's own text decides whether it is a picture to read: its speaker notes go with its passage, not on the slide.
-  const pictured = slides.filter((slide) => slide.shown.length < emptyPage && picturesOf(entries, slide.key).length > 0).length;
+  const pictured = slides.filter((slide) => slide.bare && picturesOf(entries, slide.key).length > 0).length;
   return { pages, scanned: pictured * 2 > slides.length };
 }
 
@@ -489,6 +512,13 @@ export function storeExtracted(
   };
 }
 
+/**
+ * The version of the Word and PowerPoint readers, stored with each document they read. Raise it when they read something
+ * they left out before: files with an older number are read again by themselves (`rereadOldFiles`). Documents without one are
+ * from before 0.5.0-dev.18.
+ */
+export const OFFICE_READER = 2;
+
 function insertPages(
   db: Database.Database,
   sourceId: string,
@@ -511,6 +541,7 @@ function insertPages(
       pages: pages.length,
       ...(blobSha ? { blobSha } : {}),
       kind,
+      ...(kind === "docx" || kind === "pptx" ? { reader: OFFICE_READER } : {}),
       ...(extractor ? { extractor } : {}),
     }),
     now,
@@ -545,7 +576,7 @@ function insertPages(
  * mark) is left for OCR, and a page with a real text layer is kept: OCR skips a page that already has passages, so a
  * PDF that mixes text and scanned pages keeps its text and has only the scanned pages read.
  */
-function keptPages(extracted: ExtractedDocument): ExtractedPage[] {
+export function keptPages(extracted: ExtractedDocument): ExtractedPage[] {
   // Only a PDF's pages are read again by OCR. A Word file or deck read as a scan has its pictures read, so its text stays.
   return extracted.pages.filter((page) =>
     extracted.scanned && page.locator.page !== undefined ? page.text.trim().length >= emptyPage : page.text.trim(),
