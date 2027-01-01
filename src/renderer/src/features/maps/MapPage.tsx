@@ -62,7 +62,7 @@ import { useStillHere } from "../../lib/useStillHere";
 import { claimOnce, wasClaimed } from "../../lib/claimOnce";
 import { saveErrorKey } from "../../lib/saveError";
 import { safeFileName } from "@shared/file-name";
-import { spokenText } from "@shared/spoken-math";
+import { spokenText, titleText } from "@shared/spoken-math";
 import { MAP_INSTRUCTION_MAX, mapColors as fills, type MapAddress, type MapOp } from "@shared/concept-map";
 import "@xyflow/react/dist/style.css";
 import {
@@ -640,6 +640,8 @@ export function MapPage() {
   // The finished map is named after the topic, the exam or the subject, so the page shows that name from the first
   // frame, before the map exists.
   const title = list.data?.find((m) => m.id === activeId)?.title ?? ownName ?? t("map.title");
+  // A name is shown as plain text, with no code. Renaming edits it as stored.
+  const shownTitle = titleText(title);
   const job = build.data;
   const building = Boolean(job && ["queued", "running"].includes(job.state));
   // The request found nothing in the material and no map was built. With a map to show, the notice says it instead.
@@ -1524,7 +1526,7 @@ export function MapPage() {
         element.removeAttribute("data-exporting");
       }
       const result = await window.pyxis.saveArtifact({
-        filename: `${safeFileName(title, t("map.title"))}.png`,
+        filename: `${safeFileName(shownTitle, t("map.title"))}.png`,
         base64: png,
       });
       if (result === "saved") void message.success(t("export.saved"));
@@ -1656,7 +1658,7 @@ export function MapPage() {
     : "/maps";
   // The map goes by its name elsewhere once it has one; with nothing behind it, the way back leads to Mappe at its subject.
   const back = usePlace({
-    name: list.data?.some((m) => m.id === activeId) ? { text: title } : null,
+    name: list.data?.some((m) => m.id === activeId) ? { text: shownTitle } : null,
     parent: { to: backTo },
   });
   // Opened from its exam, the back control already leads there, so the line under the title only names the exam.
@@ -1727,7 +1729,7 @@ export function MapPage() {
             label: (
               <span className="px-item-menu-choice" title={m.instruction ?? undefined}>
                 <span>{requestName(m, t("map.whole"))}</span>
-                <small>{m.title}</small>
+                <small>{titleText(m.title)}</small>
               </span>
             ),
             disabled,
@@ -1748,7 +1750,6 @@ export function MapPage() {
   // The way back leads to Mappe at this map's subject, or to the whole list for the topic map of an exam with none.
   // A map being written goes by its topic or subject in the head, as its working line says; the confirmation names its
   // request, which tells it from the scope's other maps.
-  const shownTitle = title;
   // The head keeps its controls while another map of the scope loads, so the switcher keeps the focus it gave back.
   const hasMap = Boolean(activeMap) && !fresh && !working;
   return (
@@ -1759,7 +1760,7 @@ export function MapPage() {
           {renaming && activeId && graph && !fresh ? (
             <>
               {/* The page keeps its heading while the field takes its place on screen. */}
-              <h1 className="visually-hidden">{title}</h1>
+              <h1 className="visually-hidden">{shownTitle}</h1>
               <MapNameField
               className="px-map-name-title"
               address={address}
@@ -1767,7 +1768,7 @@ export function MapPage() {
               value={title}
               onDone={(saved) => {
                 setRenaming(false);
-                if (saved) setSaid(t("map.renamed", { title: saved }));
+                if (saved) setSaid(t("map.renamed", { title: titleText(saved) }));
                 // Focus goes back to the title, which a screen reader then reads with its new name.
                 setTitleFocus(true);
               }}

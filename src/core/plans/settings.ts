@@ -5,6 +5,7 @@ import { PLAN_TITLE_MAX } from "../../shared/plan-file";
 import { examSessionsSchema } from "../../shared/exam-sessions";
 import { partTextSql } from "../study/partText";
 import { saveSessions } from "./sessions";
+import { unfinishedActivities } from "./unfinished";
 
 export const planSettingsSchema = z.object({
   planId: z.string().min(1),
@@ -50,7 +51,8 @@ export function setPlanArchived(
 
 /**
  * What deleting a plan takes with it, for the confirmation that lists it: its topics, the lessons Pyxis wrote, the
- * quizzes, diagnostics and reviews and the simulations the student handed in, and its flashcards. Everything the delete removes counts: an archived
+ * quizzes, diagnostics and reviews and the simulations the student handed in, its flashcards, its maps, the exercises
+ * written for it and the activities not handed in yet ("Da finire"). Everything the delete removes counts: an archived
  * plan, topics a rebuild set aside with their lessons and cards, and cards the student removed but could still restore.
  * A lesson in parts counts once, as soon as one of its parts is written, however many parts it has, and every text of
  * a part (one per level it was written at) is part of it (`partTextSql`).
@@ -71,13 +73,19 @@ export function planFootprint(db: Database.Database, planId: string) {
         (SELECT count(*) FROM attempts a JOIN items i ON i.id = a.item_id
           WHERE a.plan_id = @plan AND a.submitted_at IS NOT NULL AND i.kind = 'simulation') AS simulations,
         (SELECT count(*) FROM cards WHERE plan_id = @plan) AS cards,
+        (SELECT count(*) FROM maps WHERE plan_id = @plan) AS maps,
+        -- A book's exercises stay with the book, and one another exam has too moves to it (leaveSharedExercises).
+        (SELECT count(*) FROM exercises WHERE smartbook_id IS NULL
+          AND (json_extract(locator_json, '$.topicId') IN (SELECT id FROM topics WHERE plan_id = @plan)
+            OR (json_extract(locator_json, '$.planId') = @plan
+              AND coalesce(json_array_length(locator_json, '$.alsoPlanIds'), 0) = 0))) AS exercises,
         (SELECT count(DISTINCT s.blob_sha) FROM plan_sources ps JOIN sources s ON s.id = ps.source_id
           WHERE ps.plan_id = @plan AND ${ONLY_IN_EXAM}) AS files
       FROM plans WHERE id = @plan`,
     )
     .get({ plan: planId }) as
-    | { topics: number; lessons: number; quizzes: number; simulations: number; cards: number; files: number }
+    | { topics: number; lessons: number; quizzes: number; simulations: number; cards: number; maps: number; exercises: number; files: number }
     | undefined;
   if (!row) throw new Error("plan-missing");
-  return row;
+  return { ...row, unfinished: unfinishedActivities(db, planId).length };
 }

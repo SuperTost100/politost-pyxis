@@ -2666,6 +2666,10 @@ export const requests = {
       quizzes: z.number().int().nonnegative(),
       simulations: z.number().int().nonnegative(),
       cards: z.number().int().nonnegative(),
+      maps: z.number().int().nonnegative(),
+      exercises: z.number().int().nonnegative(),
+      /** Activities started or prepared and not handed in, as the exam page's "Da finire" lists them. */
+      unfinished: z.number().int().nonnegative(),
       /** Files that are in this exam and nowhere else in Pyxis. */
       files: z.number().int().nonnegative(),
     }),
