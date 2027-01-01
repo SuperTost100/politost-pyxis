@@ -71,13 +71,20 @@ export function verdict(score: number): "correct" | "partial" | "wrong" {
 }
 
 /**
- * One question's credit as points of that question: "0,6 su 1". Not on the exam's grade scale, where 28,5/30 on one
+ * Points of answers, one or their sum, as they count: "0,25", "6,5". Two decimals, so the points on screen add up to the
+ * total beside them. The grade on the exam's scale is written by `useGradeScale`, with one.
+ */
+export function formatPoints(points: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(points);
+}
+
+/**
+ * One question's credit as points of that question: "0,25 su 1". Not on the exam's grade scale, where 28,5/30 on one
  * question reads like an exam grade.
  */
 export function questionPoints(score: number, locale: string): string {
-  // A score under 1 is a partial credit: rounding 0.95 up to "1" would sit beside a "partly correct" mark.
-  const shown = score < 1 ? Math.min(score, 0.9) : score;
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(shown);
+  // A score under 1 is a partial credit: rounding 0.999 up to "1" would sit beside a "partly correct" mark.
+  return formatPoints(score < 1 ? Math.min(score, 0.99) : score, locale);
 }
 
 /**

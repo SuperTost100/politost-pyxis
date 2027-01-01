@@ -6,6 +6,7 @@ import { checkQuery, textClaims } from "../lib/mathChecks";
 import { reachScrollingFormulas } from "../lib/scrollingFormulas";
 import { citedPassage, type KnownPassage } from "../markdown/citations";
 import { KnownPassages } from "../markdown/knownPassages";
+import { rehypeBareSubscripts } from "../markdown/bareSubscripts";
 import { rehypeBoxes } from "../markdown/boxes";
 import { rehypeMarks } from "../markdown/marks";
 import { splitPieces } from "../markdown/pieces";
@@ -26,6 +27,8 @@ export type { KnownPassage };
 
 /** After KaTeX: a book's boxes, each check beside its step, and paragraphs of nothing but marks hidden. */
 const viewRehypePlugins = [...rehypePlugins, rehypeBoxes, rehypeMarks];
+/** For a text whose formulas may come without dollar signs, such as a grader's feedback. */
+const looseRehypePlugins = [...viewRehypePlugins, rehypeBareSubscripts];
 
 const urlTransform = (url: string) =>
   /^(?:cite:p|mathcheck:)\d+$/.test(url) || HELD_MATH.test(url) ? url : defaultUrlTransform(url);
@@ -168,6 +171,7 @@ export const MarkdownView = memo(function MarkdownView({
   cut = false,
   toolBlock,
   blocks,
+  bareSubscripts = false,
 }: {
   children: string;
   checks?: AnchoredCheck[];
@@ -192,6 +196,8 @@ export const MarkdownView = memo(function MarkdownView({
   toolBlock?: (line: string) => ReactNode;
   /** Draws the chat's chart and question blocks; see `ChatBlocks`. */
   blocks?: ChatBlocks;
+  /** A grader's words: a formula it left in plain text ("C_V") still gets its subscript. */
+  bareSubscripts?: boolean;
 }) {
   const inherited = useContext(RunnablePython);
   const pageKnows = useContext(KnownPassages);
@@ -214,15 +220,15 @@ export const MarkdownView = memo(function MarkdownView({
     [claims, canRun, known, figures, drawing, toolBlock, blocks],
   );
   const parts = useMemo(() => [source], [source]);
-  return <MarkdownParts parts={parts} scope={scope} variant={variant} />;
+  return <MarkdownParts parts={parts} scope={scope} variant={variant} bareSubscripts={bareSubscripts} />;
 });
 
 /** Memoized: the same text skips the parse, and the renderers read a changed scope from context. */
-const MarkdownPart = memo(function MarkdownPart({ source }: { source: string }) {
+const MarkdownPart = memo(function MarkdownPart({ source, bareSubscripts }: { source: string; bareSubscripts?: boolean }) {
   return (
     <ReactMarkdown
       remarkPlugins={remarkPlugins}
-      rehypePlugins={viewRehypePlugins}
+      rehypePlugins={bareSubscripts ? looseRehypePlugins : viewRehypePlugins}
       skipHtml
       urlTransform={urlTransform}
       components={components}
@@ -238,11 +244,13 @@ function MarkdownParts({
   first = 0,
   scope,
   variant,
+  bareSubscripts,
 }: {
   parts: readonly string[];
   first?: number;
   scope: MarkdownScope;
   variant: "reading" | "body";
+  bareSubscripts?: boolean;
 }) {
   const text = useRef<HTMLDivElement>(null);
   useEffect(() => (text.current ? reachScrollingFormulas(text.current) : undefined), [parts]);
@@ -252,7 +260,7 @@ function MarkdownParts({
         {parts.map((part, index) => (
           <Fragment key={first + index}>
             {index > 0 ? "\n" : null}
-            <MarkdownPart source={part} />
+            <MarkdownPart source={part} bareSubscripts={bareSubscripts} />
           </Fragment>
         ))}
       </Scope.Provider>

@@ -25,7 +25,7 @@ export function CitedText({
   const knownPassage = useMemo(() => (n: number) => n >= 1 && n <= count, [count]);
   return (
     <div className="px-cited-text" data-cited-host>
-      <MarkdownView variant={variant} knownPassage={knownPassage}>
+      <MarkdownView variant={variant} knownPassage={knownPassage} bareSubscripts>
         {children}
       </MarkdownView>
       <SourcesRow places={places} order={order} claims={claims} variant="body" />

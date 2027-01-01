@@ -57,6 +57,34 @@ describe("spokenText", () => {
     expect(spokenText("Termine $2\\alpha$2", true)).toBe("Termine 2 α2");
   });
 
+  it("keeps an arrow or a bar over more than one letter in a title", () => {
+    // An arrow over each letter would read as two vectors, so it stands before the segment.
+    expect(spokenText("$\\overrightarrow{AB}$", true)).toBe("→AB");
+    expect(spokenText("$\\vec{AB}+\\overrightarrow{BC}$", true)).toBe("→AB+→BC");
+    expect(spokenText("$m\\overrightarrow{AB}$ e $|\\overrightarrow{AB}|$", true)).toBe("m →AB e |→AB|");
+    expect(spokenText("$\\overline{AB}$", true)).toBe("A\u0305B\u0305");
+    expect(spokenText("$\\bar{AB}\\cdot 2$", true)).toBe("A\u0305B\u0305 · 2");
+    // The hat of an angle sits on its vertex.
+    expect(spokenText("$\\widehat{ABC}$", true)).toBe("AB\u0302C");
+    expect(spokenText("$\\hat{abc}$ e $\\vec{∇}$", true)).toBe("abc e ∇\u20d7");
+    expect(spokenText("$\\hat{ABC}$", true)).toBe("AB\u0302C");
+  });
+
+  it("keeps an accent over a letter with an index, over a Greek letter and over nested forms", () => {
+    expect(spokenText("$\\vec{v_1}$ e $\\vec{F_{12}}$", true)).toBe("v\u20d7₁ e F\u20d7₁₂");
+    expect(spokenText("$\\vec{\\omega}$", true)).toBe("ω\u20d7");
+    expect(spokenText("$\\overline{A_{1}B}$", true)).toBe("A\u0305₁B\u0305");
+    expect(spokenText("$\\overrightarrow{\\mathrm{AB}}$", true)).toBe("→AB");
+    expect(spokenText("$\\overline{\\overrightarrow{AB}}$", true)).toBe("→AB");
+    expect(spokenText("$\\frac{\\overline{AB}}{2}$", true)).toBe("A\u0305B\u0305/2");
+    // A sum under a bar or a hat keeps its letters as they are.
+    expect(spokenText("$\\overline{x+y}$ e $\\widehat{AB}$", true)).toBe("x+y e AB");
+  });
+
+  it("drops a wide accent, as the others, from what is only read", () => {
+    expect(spokenText("$\\widehat{ABC}$ e $\\widetilde{x}$ e $\\overrightarrow{AB}$")).toBe("ABC e x e AB");
+  });
+
   it("leaves no backslash or brace behind", () => {
     expect(spokenText("$\\operatorname{rot}\\mathbf{B}_{\\perp}$")).not.toMatch(/[\\{}]/);
   });

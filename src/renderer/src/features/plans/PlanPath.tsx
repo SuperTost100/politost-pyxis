@@ -22,6 +22,7 @@ import {
 import { keepsLessonStep, partPath, partsHeading, partsLine, type Outline } from "./partsText";
 import { reopenPath, stepPath } from "./reopen";
 import { DrillStopped } from "./DrillStopped";
+import { formatPoints } from "../study/quizText";
 import type { useGapDrill } from "./useGapDrill";
 import "./PlanPath.css";
 
@@ -86,10 +87,6 @@ export function PlanPath({
 }) {
   const { t, i18n } = useTranslation();
   const grade = useGradeScale();
-  // A quiz's points, as the results screen writes them: partial credit keeps one decimal.
-  const points = new Intl.NumberFormat(i18n.language, {
-    maximumFractionDigits: 1,
-  });
   const navigate = useNavigate();
   const ids = useId();
   const next = guide?.next ?? null;
@@ -181,7 +178,7 @@ export function PlanPath({
   /** A step's score, if it has one, and its note: "adesso", what is due, or that it was done. */
   function chipParts(chip: StepChip) {
     const score = chip.result
-      ? `${points.format(chip.result.correct)}/${chip.result.total}`
+      ? `${formatPoints(chip.result.correct, i18n.language)}/${chip.result.total}`
       : null;
     const note =
       chip.state === "now"
@@ -341,7 +338,7 @@ export function PlanPath({
               diagnostic,
               name("diagnostic"),
               diagnostic?.result
-                ? `${points.format(diagnostic.result.correct)}/${diagnostic.result.total}`
+                ? `${formatPoints(diagnostic.result.correct, i18n.language)}/${diagnostic.result.total}`
                 : diagnostic
                   ? t("plans.path.result.done")
                   : t("plans.path.diagnosticSub"),
@@ -546,7 +543,7 @@ export function PlanPath({
               simulationStep
                 ? simulationStep.result
                   ? t("examPage.simulationDone", {
-                      result: `${points.format(simulationStep.result.correct)}/${simulationStep.result.total}`,
+                      result: `${formatPoints(simulationStep.result.correct, i18n.language)}/${simulationStep.result.total}`,
                     })
                   : t("plans.path.simulationDone")
                 : simulation

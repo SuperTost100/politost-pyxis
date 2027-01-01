@@ -358,6 +358,7 @@ export function quizView(db: Database.Database, id: string, stored: QuizData, un
     attemptId: stored.attemptId,
     routeTopicId: item?.topic_id ?? body?.questions.find((question) => question.topicId)?.topicId ?? firstTopic ?? null,
     count: body?.complete ? written : Math.max(stored.count, written),
+    written,
     kinds,
     minutes: quizMinutes((body?.questions ?? []).map((question) => question.answer?.kind ?? "mcq")),
     handedIn: !undone && handedIn(db, stored.itemId),

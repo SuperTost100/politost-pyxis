@@ -534,7 +534,9 @@ function Answer({ id, item, planId }: { id: string; item: ResultItem; planId: st
               <ul>
                 {item.missed.map((line, index) => (
                   <li key={index}>
-                    <MarkdownView variant="body">{line}</MarkdownView>
+                    <MarkdownView variant="body" bareSubscripts>
+                      {line}
+                    </MarkdownView>
                   </li>
                 ))}
               </ul>

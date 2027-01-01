@@ -259,6 +259,11 @@ html[data-platform="darwin"] {
 .px-in-setup .px-drag {
   display: none;
 }
+/* Attività is in setup's own bar, so its column leaves no room for it at the right, and stands in the middle. */
+.px-in-setup .px-shell-container {
+  width: 100%;
+  margin-inline-start: 0;
+}
 .px-setup-top {
   position: sticky;
   top: 0;
