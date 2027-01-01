@@ -3689,6 +3689,7 @@
       "engine-missing-since": "Quando Pyxis ci ha provato non c’era nessuno strumento AI collegato. Ora ce n’è uno, quindi puoi riprovare.",
       "disclosure-required": "Prima conferma cosa riceve questo strumento, nelle Impostazioni, Strumenti AI.",
       "stream-truncated": "Lo strumento si è fermato prima di finire la risposta.",
+      "context-full": "È troppo lungo per il modello scelto. Inizia una nuova chat o scegli un altro modello.",
       "network": "Non riesco a raggiungere lo strumento AI. Controlla la connessione e riprova, oppure scegli un altro strumento in Impostazioni, Strumenti AI.",
       "networkNamed": "Non riesco a raggiungere {{name}}. Controlla la connessione e riprova, oppure scegli un altro strumento in Impostazioni, Strumenti AI.",
       "signedOutNamed": "{{name}} ha rifiutato l'accesso, che probabilmente è scaduto. Finché non accedi di nuovo, Pyxis non lo usa.",

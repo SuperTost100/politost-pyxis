@@ -45,10 +45,11 @@ test("DIALOG-03 a form's select opens above the dialog, is reached by keyboard, 
     await expect(list, "the list is drawn inside the dialog, so it sits above it").toBeVisible();
     // Its last option reaches past the dialog's bottom edge, and can be hit where it is drawn: nothing clips it.
     const last = list.locator(".ant-select-item-option").last();
+    // The list is still sliding open on a slow machine (macOS x64, run of #550), and a point on it then hits the list itself.
+    // It opens from a height of 0, so a scroll asked for before it is open may do nothing (macOS arm64, run of #706).
+    await animationsSettled(page);
     // The list scrolls inside itself, so the last option is brought into its view first.
     await last.scrollIntoViewIfNeeded();
-    // The list is still sliding open on a slow machine (macOS x64, run of #550), and a point on it then hits the list itself.
-    await animationsSettled(page);
     // Says what is at that point when it is not the option, as a run that failed here (macOS, run 43883525076) did not.
     const reachable = await last.evaluate((option) => {
       const box = option.getBoundingClientRect();

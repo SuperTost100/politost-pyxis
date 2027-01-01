@@ -29,6 +29,7 @@ describe("job error text", () => {
     expect(jobErrorKey("not-logged-in: Please run /login")).toBe("engines.errors.not-logged-in");
     expect(jobErrorKey("model-not-included: not in your plan")).toBe("engines.errors.model-not-included");
     expect(jobErrorKey("stream-truncated")).toBe("engines.errors.stream-truncated");
+    expect(jobErrorKey("context-full [claude]: Prompt is too long")).toBe("engines.errors.context-full");
     expect(jobErrorKey("invalid-output")).toBe("engines.errors.invalid-output");
     expect(jobErrorKey("invalid-output [codex]: bad json")).toBe("engines.errors.invalid-output");
     expect(jobErrorEngine("invalid-output [codex]: bad json")).toBe("codex");

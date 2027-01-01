@@ -1046,9 +1046,19 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
         .map((box) => box.id);
     };
 
+    // On a Mac the window's top strip and the wider folded sidebar take some of the page, so the window is that much larger:
+    // what fits in the canvas is the same everywhere.
+    const sized = async (width: number) => {
+      const top = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--top-height")));
+      await page.setViewportSize({ width, height: 800 + top });
+      const folded = page.locator(".px-side[data-folded]");
+      if ((await folded.count()) === 0) return;
+      const side = await folded.evaluate((element) => parseFloat(getComputedStyle(element).getPropertyValue("--side-width")));
+      if (side !== 76) await page.setViewportSize({ width: width + side - 76, height: 800 + top });
+    };
     // In a wide window the concepts get wider, so the seven branches show whole at their own size.
     for (const width of [1280, 960]) {
-      await page.setViewportSize({ width, height: 800 });
+      await sized(width);
       await open("seven");
       await expect(page.locator(".react-flow__node")).toHaveCount(8);
       expect(await outOfSight(page), `${width}`).toEqual([]);
@@ -1080,7 +1090,7 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
     expect(reach).toBeLessThanOrEqual(0);
 
     // In a narrow window the tree turns: the root on top and its branches in a column under it, each a step in.
-    await page.setViewportSize({ width: 640, height: 800 });
+    await sized(640);
     await open("seven");
     expect(await outOfSight(page)).toEqual([]);
     expect(await overlapping(page)).toEqual([]);
@@ -1111,7 +1121,7 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
     await saveShot(page, "maps-forms/seven-640-open.png");
 
     // A map with too many branches starts at its first concept at the smallest size that reads, with the count of the rest.
-    await page.setViewportSize({ width: 960, height: 800 });
+    await sized(960);
     await open("twelve");
     expect(await viewZoom(page)).toBeCloseTo(0.85, 2);
     const canvas = (await page.locator(".px-map-canvas").boundingBox())!;
@@ -1135,7 +1145,7 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
     await saveShot(page, "maps-forms/twelve-960-end.png");
     // The student is left there when the window changes size.
     const there = await viewZoom(page);
-    await page.setViewportSize({ width: 1000, height: 800 });
+    await sized(1000);
     await mapAtRest(page);
     expect(await viewZoom(page)).toBe(there);
     await expect(chip("up")).toBeVisible();
@@ -1146,7 +1156,7 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
     await expect(chips).toHaveCount(0);
 
     // A radial map that cannot fit opens on its root, with a chip at each side it goes on past.
-    await page.setViewportSize({ width: 640, height: 800 });
+    await sized(640);
     await open("radial");
     expect(await viewZoom(page)).toBeCloseTo(0.85, 2);
     expect(await cutConcepts()).not.toContain("root");
@@ -1170,7 +1180,7 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
 
     // The arranged map keeps the concept where the student put it, left of the others and under the root, at every width.
     for (const width of [1280, 960, 640]) {
-      await page.setViewportSize({ width, height: 800 });
+      await sized(width);
       await open("arranged");
       const [dragged, other, root] = [await box("b6"), await box("b5"), await box("root")];
       expect(dragged.x + dragged.w, `${width}`).toBeLessThan(other.x + other.w);
@@ -1213,16 +1223,16 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
 
     // A window that changes size while a branch is open keeps the branch and takes the form of its new size.
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await sized(1280);
     await open("seven");
     await fold("b3").click();
     await mapAtRest(page);
-    await page.setViewportSize({ width: 640, height: 800 });
+    await sized(640);
     await expect.poll(async () => (await box("b0")).y > (await box("root")).y + (await box("root")).h).toBe(true);
     await mapAtRest(page);
     await expect(fold("b3")).toHaveAttribute("aria-expanded", "true");
     expect(await overlapping(page)).toEqual([]);
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await sized(1280);
     await expect.poll(async () => (await box("b0")).x > (await box("root")).x + (await box("root")).w).toBe(true);
     await mapAtRest(page);
     await expect(fold("b3")).toHaveAttribute("aria-expanded", "true");

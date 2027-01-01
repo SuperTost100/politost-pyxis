@@ -73,7 +73,7 @@ async function start(
     // A task the student set to a model by hand stays on its tool: when that tool runs out, the job stops and asks.
     if (options.pin)
       await page.evaluate(() =>
-        window.pyxis.invoke("engines.setFeature", { feature: "cards", provider: "codex", model: "gpt-5.6-terra" }),
+        window.pyxis.invoke("engines.setFeature", { feature: "cards", provider: "codex", model: "gpt-6.1-terra" }),
       );
     await page.evaluate(() => {
       localStorage.setItem("pyxis.lang", "it");

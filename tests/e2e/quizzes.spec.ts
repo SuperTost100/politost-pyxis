@@ -677,7 +677,14 @@ test("while the later batches of a quiz are written, the answer sheet says what 
 
 test("open answer: written with formulas, graded by the AI tool after Consegna with the work shown in place", async () => {
   test.setTimeout(120000);
-  const { page, planId, topics, done } = await launch(openReplies(), 1500);
+  // The first batch comes by itself; the later ones wait for this file, so numbers still to come stay on screen however
+  // long the checks in both themes take.
+  const release = join(mkdtempSync(join(tmpdir(), "pyxis-quiz-hold-")), "release");
+  const replies = openReplies();
+  const { page, planId, topics, done } = await launch(
+    { ...replies, quizQuestions: [replies.quizQuestions, { ...replies.quizQuestions, hold: release }] },
+    1500,
+  );
   try {
     const quiz = await invoke<{ attemptId: string }>(page, "study.quizStart", {
       planId,
@@ -703,6 +710,7 @@ test("open answer: written with formulas, graded by the AI tool after Consegna w
       await expectNoAxeViolations(page, { include: [".px-qz-nums"] });
     }
     await page.evaluate(() => window.pyxis.setAppearance("light"));
+    writeFileSync(release, "");
     // Ten questions are written in three calls, each with the recorded model's delay.
     await expect
       .poll(async () => (await invoke<{ state: string }>(page, "study.quizRead", { attemptId: quiz.attemptId })).state, {
@@ -728,6 +736,7 @@ test("open answer: written with formulas, graded by the AI tool after Consegna w
     await expect(score(page)).toContainText("1 in parte, 9 sbagliate");
     await axe(page);
   } finally {
+    writeFileSync(release, "");
     await done();
   }
 });

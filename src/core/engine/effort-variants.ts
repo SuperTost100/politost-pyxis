@@ -54,11 +54,14 @@ export function offeredModels<T extends Listed>(provider: string, listing: reado
 }
 
 /**
- * The models a tool's account lists. For Antigravity CLI Funnel adds the models its bundled file knows to what `agy models`
- * lists, marked `source: "manifest"`, and the tool then refuses the ones the account does not offer (`does not offer
- * "gemini-3.8-flash" to this Google account`). Once the listing holds a model the tool itself listed, only those count; a
- * listing the tool could not give is the file's alone, and stays as it is.
+ * The models a tool's account lists. CLI Funnel adds the models its bundled file knows to the ones the tool itself names,
+ * marked `source: "manifest"`. Antigravity refuses the ones its account does not offer (`does not offer "gemini-3.8-flash"
+ * to this Google account`), so once the listing holds a model `agy models` named, only those count; a listing the tool
+ * could not give is the file's alone, and stays as it is. Claude Code runs models its own list leaves out, such as the
+ * older ones of a family, so all of Claude's stay.
  */
-export function liveModels<T extends { source?: string }>(listing: readonly T[]): T[] {
-  return listing.some((model) => model.source === "cli") ? listing.filter((model) => model.source !== "manifest") : [...listing];
+export function liveModels<T extends { source?: string; provider?: string }>(listing: readonly T[]): T[] {
+  return listing.some((model) => model.source === "cli")
+    ? listing.filter((model) => model.source !== "manifest" || model.provider === "claude")
+    : [...listing];
 }

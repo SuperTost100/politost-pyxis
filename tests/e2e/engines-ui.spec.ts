@@ -661,7 +661,7 @@ test("Settings: a tool's row says its three roles with the model each one runs, 
         await expect(rolesOf("codex")).toHaveText([
           `${words.fast} GPT-6 Luna`,
           `${words.mid} GPT-6.1 Terra`,
-          `${words.strong} GPT-6.1 Sol`,
+          `${words.strong} GPT-6.2 Sol`,
         ]);
         // The role is in the quiet colour and the model in the normal one.
         const colours = await rolesOf("claude")
@@ -695,8 +695,8 @@ test("Settings: a tool's row says its three roles with the model each one runs, 
             .filter({ hasText: "Gemini" }),
         ).toContainText(
           language === "en"
-            ? "Uses Gemini 3.8 Flash, Gemini 4 Hydrogen and Gemini 4 Neon."
-            : "Usa Gemini 3.8 Flash, Gemini 4 Hydrogen e Gemini 4 Neon.",
+            ? "Uses Gemini 3.8 Flash, Gemini Hydrogen and Gemini Neon."
+            : "Usa Gemini 3.8 Flash, Gemini Hydrogen e Gemini Neon.",
         );
         // Under Advanced each kind of work names its role, and a pinned one is tinted until everything goes back.
         const chat = page.getByRole("combobox", { name: "Chat", exact: true });

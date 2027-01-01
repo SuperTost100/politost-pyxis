@@ -314,6 +314,8 @@ test("a chat with a chart exports its data as a table in Markdown and prints the
     await page.evaluate(() => {
       location.hash = "/ask/look-chart";
     });
+    // The chat was written into the database behind the app's back, and the sidebar may have read its list before.
+    await page.reload();
     await expect(page.locator("figure.px-chart")).toBeVisible();
     const exportWith = async (item: string) => {
       rmSync(saved, { force: true });

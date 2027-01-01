@@ -276,6 +276,8 @@ describe("files a shared exam brought to an earlier version", () => {
     t.db.prepare(`DELETE FROM jobs WHERE id = 'review'`).run();
     t.go();
     expect(t.started()).toEqual(["free", "indexing", "in a plan", "in a review"]);
+    // They end before the test does: Windows doesn't delete the folder of a file that is still being read.
+    await expect.poll(() => t.db.prepare(`SELECT DISTINCT state FROM jobs`).pluck().all(), { timeout: 15_000 }).toEqual(["succeeded"]);
   });
 
   it("do not start again once the student stopped or dismissed their reading", () => {

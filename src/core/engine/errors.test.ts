@@ -105,6 +105,13 @@ describe("translateEngineError", () => {
     });
   });
 
+  it("names a conversation that no longer fits the model's window", () => {
+    // CLI Funnel 1.2 gave the stream error a code of its own. Before, it was `cli-failed` or an HTTP status.
+    const err = Object.assign(new Error("Prompt is too long"), { code: "context-full" });
+    expect(engineIpcError(err, "claude")).toMatchObject({ code: "context-full", messageKey: "engines.errors.context-full" });
+    expect(fallbackReason(err, "claude")).toBeUndefined();
+  });
+
   it("reads a model the plan leaves out as that, even when the provider sends it with a 401", () => {
     const err = Object.assign(
       new Error(

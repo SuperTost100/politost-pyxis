@@ -1,5 +1,6 @@
 import katex from "katex";
 import type { MathfieldElement } from "mathlive";
+import { spokenFormula } from "@shared/spoken-math";
 import { loadMathLive, mathLive } from "./loadMathLive";
 import { cleanLatex, parseMathText, serializeMathText, type MathSegment } from "./mathString";
 import { replayKeys } from "./replayKeys";
@@ -116,7 +117,7 @@ export class MathEditor {
     // Text dragged inside the field would carry the rendered math; external drops still arrive as plain text.
     on(root, "dragstart", (event) => event.preventDefault());
     // MathLive loads soon after the field appears, so the first formula opens without a wait.
-    const preload = setTimeout(() => void loadMathLive().then(() => this.relabel()), 300);
+    const preload = setTimeout(() => void loadMathLive(), 300);
     this.off.push(() => clearTimeout(preload));
     on(document, "selectionchange", () => this.onSelectionChange());
     on(document, "focusin", () => this.checkFocus());
@@ -532,19 +533,8 @@ export class MathEditor {
 
   private speak(latex: string): string {
     const label = this.options.formulaLabel();
-    const module = mathLive();
-    if (!module) return label;
-    try {
-      const spoken = module.convertLatexToSpeakableText(latex).trim();
-      return spoken ? `${label}: ${spoken}` : label;
-    } catch {
-      return label;
-    }
-  }
-
-  private relabel() {
-    for (const chip of this.root.querySelectorAll<HTMLElement>(`.${CHIP}:not(.is-editing)`))
-      chip.setAttribute("aria-label", this.speak(chip.dataset.latex ?? ""));
+    const spoken = spokenFormula(latex, true);
+    return spoken ? `${label}: ${spoken}` : label;
   }
 
   // ----- model

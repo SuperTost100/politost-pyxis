@@ -178,14 +178,23 @@ describe("smart text", () => {
     expect(() => replaceSection(lesson, 5, "x")).toThrow("section-missing");
   });
 
-  it("reads a heading or a fence line of 50,000 spaces at once", () => {
-    // A crafted plan file or a degenerate answer once took minutes here, with core answering nothing meanwhile.
-    const spaces = " ".repeat(50_000);
-    const started = performance.now();
-    expect(smartSections(`## A${spaces}B`)).toEqual([{ title: `A${spaces}B`, start: 0, end: 1 }]);
-    expect(parseSmartText(`\`\`\`${spaces}a b`)).toEqual([{ type: "markdown", text: `\`\`\`${spaces}a b` }]);
-    expect(mapFigureBlocks(`- x\n\n  \`\`\`${spaces}a b`, () => "")).toBe(`- x\n\n  \`\`\`${spaces}a b`);
-    expect(performance.now() - started).toBeLessThan(50);
+  it("reads a heading or a fence line of many spaces in linear time", () => {
+    // A crafted plan file or a degenerate answer once took minutes here, with core answering nothing meanwhile. Eight
+    // times the spaces take at most eight times as long, and 64 times when a pattern goes quadratic, on any computer.
+    const fastest = (length: number) => {
+      const spaces = " ".repeat(length);
+      const times = Array.from({ length: 5 }, () => {
+        const started = performance.now();
+        expect(smartSections(`## A${spaces}B`)).toEqual([{ title: `A${spaces}B`, start: 0, end: 1 }]);
+        expect(parseSmartText(`\`\`\`${spaces}a b`)).toEqual([{ type: "markdown", text: `\`\`\`${spaces}a b` }]);
+        expect(mapFigureBlocks(`- x\n\n  \`\`\`${spaces}a b`, () => "")).toBe(`- x\n\n  \`\`\`${spaces}a b`);
+        return performance.now() - started;
+      });
+      return Math.min(...times);
+    };
+    const short = fastest(10_000);
+    const long = fastest(80_000);
+    expect(long / short).toBeLessThan(24);
   });
 
   it("reads a ## heading as it always did", () => {

@@ -41,7 +41,7 @@ function setScript(text: string, from: string, to: string): string | null {
  * title shows instead: an accent over a single letter and a subscript or an exponent that has a Unicode form is written
  * as that character ("x̄", "σₓ", "m²"), one that has none stays "_x".
  */
-function spokenFormula(latex: string, glyphs = false): string {
+export function spokenFormula(latex: string, glyphs = false): string {
   // One token as an argument, with no braces around it: `\vec\omega`, `\hat u`, `\frac12`, `\sqrt5`.
   const token = "(\\\\[A-Za-z]+|[A-Za-z0-9])";
   let out = latex

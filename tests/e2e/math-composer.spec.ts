@@ -68,7 +68,7 @@ test("Ask composer: a formula sits inline in the text, leaves as $...$ and rende
     const chip = box.locator(".px-mathchip");
     await expect(chip).toHaveCount(1);
     await expect(chip).toHaveAttribute("role", "img");
-    await expect(chip).toHaveAttribute("aria-label", /^Formula/);
+    await expect(chip).toHaveAttribute("aria-label", "Formula: x²+1");
     await expect(chip.locator(".katex")).toBeVisible();
     // No LaTeX anywhere in the field.
     expect(await box.innerText()).not.toMatch(/[$^\\]/);
@@ -201,6 +201,26 @@ test("Ask composer: braces typed in a formula group as in LaTeX, and \\{ is a li
       }
     }
     expect(failures).toEqual([]);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("Ask composer: a formula pasted over two lines has a readable name", async () => {
+  test.setTimeout(120000);
+  const { app, page, userData } = await launch();
+  try {
+    const box = page.getByRole("textbox", { name: "Messaggio" });
+    await box.click();
+    await page.evaluate(() => navigator.clipboard.writeText("$$x+\n\\frac{1}{2}$$"));
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(box.locator(".px-mathchip")).toHaveAttribute("aria-label", "Formula: x+ 1/2");
+    // What the student wrote is read as it is: "\ne" is a sign here, not a line break and an "e" as it can be in an answer.
+    await page.evaluate(() => navigator.clipboard.writeText("$\\ne_{p}$"));
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(box.locator(".px-mathchip")).toHaveCount(2);
+    await expect(box.locator(".px-mathchip").nth(1)).toHaveAttribute("aria-label", "Formula: ≠ₚ");
   } finally {
     await app.close();
     removeTestFolder(userData);
