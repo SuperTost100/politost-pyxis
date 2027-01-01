@@ -19,6 +19,7 @@ describe("bareSubscripts", () => {
   it("reads a slash or a minus between symbols as part of the formula", () => {
     expect(marked("γ = C_p/C_v e T_1-T_2")).toBe("γ = C<p>/C<v> e T<1>-T<2>");
     expect(marked("R_1/(R_1+R_2), nRT/V_m e ΔU/n-C_V")).toBe("R<1>/(R<1>+R<2>), nRT/V<m> e ΔU/n-C<V>");
+    expect(marked("Vmax/K_m")).toBe("Vmax/K<m>");
   });
 
   it("leaves words, names, paths and addresses as they are", () => {
@@ -29,6 +30,7 @@ describe("bareSubscripts", () => {
       "a_b_c e 1_000",
       "C_V.txt, dati/x_1, C:\\x_1 e https://example.com/a_b",
       "versione-x_1 e x_1-test",
+      "dati2/x_1, Cartella/x_1 e Lezione3/x_1",
       "@x_1 e #x_1",
       "/x_1, ~/x_1, (./x_1) e www.sito.it/a_b",
     ])

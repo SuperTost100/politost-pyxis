@@ -51,7 +51,7 @@ function accented(name: string, inner: string): string {
   const arg = inner.replace(/\\([A-Za-z]+)\s*/g, (command, sign: string) => SIGNS[sign] ?? command);
   if ([...arg].length === 1) return arg + mark;
   const letters = arg.replace(new RegExp(`${SCRIPT}|['\\s]`, "g"), "");
-  if ([...letters].length === 1) return arg.replace(/\p{L}|\d/u, `$&${mark}`);
+  if ([...letters].length === 1) return arg.replace(new RegExp(`(${SCRIPT})|[^'\\s]`, "gu"), (sign, script?: string) => script ?? `${sign}${mark}`);
   if (!/^\p{L}{2,}$/u.test(letters)) return inner;
   if (name === "vec" || name === "overrightarrow") return `→${arg}`;
   if (name === "bar" || name === "overline")

@@ -37,8 +37,9 @@ function formula(word: string): SubscriptPart[] | null {
 
 // An address, a Windows path, a handle, a path from a root, or a dot before a letter as in a file name.
 const ADDRESS = /:\/\/|[\\@#]|^\p{P}*?(?:~|\.?\/)|[\p{L}\p{N}_]\.\p{L}/u;
-// A word of a folder or a hyphenated name ("dati/x_1", "x_1-test"), which no symbol of "C_p/C_v" or "T_1-T_2" is.
-const NAME = /(?:^|[/-])\p{Ll}{3,}(?=[/-]|\p{P}*$)/u;
+// A word of a folder or a hyphenated name ("dati/x_1", "Lezione3/x_1", "x_1-test"), which no symbol of "C_p/C_v" or "T_1-T_2"
+// is. A short one with a capital can be a symbol: "Vmax/K_m".
+const NAME = /(?:^|[/-])(?:\p{Ll}{3,}|\p{Lu}\p{Ll}{4,})\d*(?=[/-]|\p{P}*$)/u;
 
 /**
  * `text` cut at the subscripts of the formulas a model wrote in it without dollar signs, such as "ΔU = nC_VΔT". Words with

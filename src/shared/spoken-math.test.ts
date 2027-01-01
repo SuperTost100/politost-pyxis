@@ -94,6 +94,7 @@ describe("plainTitle", () => {
   it("keeps the accent over a Greek letter with an index, and a Greek index whole", () => {
     expect(plainTitle("$\\vec{\\omega_1}$ e $\\hat{\\theta}_2$ e $\\bar{\\mu_{x}}$")).toBe("ω\u20d7₁ e θ\u0302₂ e μ\u0304ₓ");
     expect(plainTitle("$\\overline{A_\\alpha}$ e $\\overline{A_\\alpha B}$")).toBe("A\u0304_α e A\u0305_αB\u0305");
+    expect(plainTitle("$\\vec{\\nabla_x}$ e $\\vec{\\nabla}_x$")).toBe("∇\u20d7ₓ e ∇\u20d7ₓ");
   });
 
   it("writes the formulas of a selection as readable text, once, with no dollar signs", () => {
