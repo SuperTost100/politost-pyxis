@@ -218,14 +218,22 @@ describe("plan-scoped chat", () => {
       db.prepare("INSERT INTO plan_sessions (id, plan_id, date, label, created_at) VALUES ('s0', 'plan', ?, 'Mock', 1)").run(
         new Date(2026, 10, 10, 12).getTime(),
       );
-      for (const [id, title, archived] of [["t1", "Kinematics", null], ["t2", "Dynamics", null], ["t3", "Old", 5]] as const)
-        db.prepare("INSERT INTO topics (id, plan_id, title, position, archived_at, created_at) VALUES (?, 'plan', ?, 0, ?, 1)").run(id, title, archived);
+      for (const [id, title, position, archived] of [["t1", "Dynamics", 1, null], ["t2", "Kinematics", 0, null], ["t3", "Old", 2, 5]] as const)
+        db.prepare("INSERT INTO topics (id, plan_id, title, position, archived_at, created_at) VALUES (?, 'plan', ?, ?, ?, 1)").run(id, title, position, archived);
       savePlannerHours(db, { hours: 8 });
       const { system } = await systemFor(db, { text: question, planId: "plan" });
       expect(system).toContain("Today: 2026-12-03 (Thursday).");
       expect(system).toContain("Next exam session: 2027-01-22 (Friday), Written.");
-      expect(system).toContain("Topics in the path: 2.");
+      // By name and in order: with their number alone, a study plan made in the chat invented the ones the chat had not met.
+      expect(system).toContain("Topics in the path: 2, in order: Kinematics; Dynamics.");
       expect(system).toContain("Weekly study hours, for all exams: 8.");
+      // A very long path is named in part, with the number of the rest.
+      for (let i = 0; i < 50; i++)
+        db.prepare("INSERT INTO topics (id, plan_id, title, position, created_at) VALUES (?, 'plan', ?, ?, 1)").run(`x${i}`, `Extra ${i}`, 10 + i);
+      const long = (await systemFor(db, { text: question, planId: "plan" })).system;
+      expect(long).toContain("Topics in the path: 52, in order: Kinematics; Dynamics; Extra 0;");
+      expect(long).toContain("Extra 37; and 12 more.");
+      expect(long).not.toContain("Extra 38");
       // A chat with no exam still knows the day.
       const loose = await systemFor(db, { text: question, sourceIds: [sourceId] });
       expect(loose.system).toContain("Today: 2026-12-03 (Thursday).");
