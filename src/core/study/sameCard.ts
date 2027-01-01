@@ -35,7 +35,7 @@ const ENDS = /(?<!\p{L})(?:for|to|of|with|in|at|into|between|do)(?=[^\p{L}\p{N}]
 const LOOSE = /(?<![\p{L}'’])(?:[aei]|^\s*[AEI])(?![\p{L}'’])/gu;
 /** What makes a text an expression, where brackets say what goes with what: an operation, or a bracket right after a name or a formula. */
 const OPERATION = /^[-+=<>≤≥≠±^/]$/;
-const ARGUMENT = /(?:^|[\p{L}'])\(/u;
+const ARGUMENT = /[\p{L}'’$]\(/u;
 /** Words that say what kind of answer is wanted. Two fronts that differ only in these are one card if the answers agree. */
 const KIND = new Set(
   (
@@ -122,20 +122,21 @@ function proseWords(text: string): string[] {
     if (!shouted && (symbol || (word.length <= 3 && /.\p{Lu}/u.test(word) && !NOISE.has(plain)))) words.push(word);
     else if (!NOISE.has(plain)) words.push(ONE_FORM[plain] ?? plain);
   }
-  return ARGUMENT.test(prose) || words.some((word) => OPERATION.test(word)) ? words : words.filter((word) => !/^[()[\]]$/.test(word));
+  return words;
 }
 
 /** What a side of a card says, in order, without the words that only ask. */
 function wordsOf(side: string): string[] {
   const text = normalizeMathDelimiters(stripPassageRefsOutsideCode(side));
-  const words: string[] = [];
+  const parts: Array<{ prose: string[]; math: string[] }> = [];
   let at = 0;
   for (const [start, end] of [...mathSpans(text), [text.length, text.length] as [number, number]]) {
-    words.push(...proseWords(text.slice(at, start)));
-    if (end > start) words.push(...mathWords(text.slice(start, end).replace(/^\$+|\$+$/g, "")));
+    parts.push({ prose: proseWords(text.slice(at, start)), math: end > start ? mathWords(text.slice(start, end).replace(/^\$+|\$+$/g, "")) : [] });
     at = end;
   }
-  return words;
+  // Told from the whole side, as a bracket may open before a formula and close after it. In a sentence they are punctuation.
+  const expression = ARGUMENT.test(text) || parts.some(({ prose }) => prose.some((word) => OPERATION.test(word)));
+  return parts.flatMap(({ prose, math }) => [...(expression ? prose : prose.filter((word) => !/^[()[\]]$/.test(word))), ...math]);
 }
 
 /** The loose "a", "e" and "i" of a front outside its formulas, in order. */
