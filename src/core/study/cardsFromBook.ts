@@ -11,6 +11,7 @@ import { aboutPlan } from "./jobAbout";
 import { putSetting } from "../settings";
 import { requireTopic } from "./openLesson";
 import { snappingPassageIds } from "./passageIds";
+import { deckOf } from "./sameCard";
 
 const TEMPLATE = "cards.generate";
 /** Passages per call. The first call of each worker takes fewer, so the first cards show sooner. */
@@ -211,7 +212,11 @@ function batchSchema(batch: Passage[]) {
     });
 }
 
-/** Writes one batch atomically; the seed key keeps a re-run from duplicating a card. */
+/**
+ * Writes one batch atomically. The seed key keeps a re-run from bringing back a card the student deleted, and a card that
+ * asks what one of the topic's asks (`deckOf`) is not written. A passage left with no card by that states nothing new, so
+ * it is listed with the skipped ones and later builds do not send it again.
+ */
 function saveBatch(
   db: Database.Database,
   { planId, topicId }: Params,
@@ -221,8 +226,22 @@ function saveBatch(
   provenance: { provider: string; model: string },
 ) {
   db.transaction(() => {
-    if (skipped.length)
-      putSetting(db, noFactsKey(topicId), [...new Set([...noFactPassages(db, topicId), ...skipped])]);
+    // The old prefix cards for these passages are replaced, unless studied. A skipped passage's prefix card goes
+    // too: it quoted a passage with nothing about the subject to learn.
+    for (const passage of batch)
+      db.prepare(
+        `UPDATE cards SET removed = 1
+         WHERE plan_id = ? AND topic_id = ? AND passage_id = ? AND prompt_template IS NULL
+           AND seed_key IS NOT NULL AND grounding = 'sources' AND TRIM(back) = ?
+           AND NOT EXISTS (SELECT 1 FROM card_reviews cr WHERE cr.card_id = cards.id)`,
+      ).run(planId, topicId, passage.id, passage.text.slice(0, 600).trim());
+    const deck = deckOf(
+      db
+        .prepare("SELECT front, back FROM cards WHERE plan_id = ? AND topic_id = ? AND removed = 0")
+        .all(planId, topicId) as Array<{ front: string; back: string }>,
+    );
+    const written = new Set<string>();
+    const repeated = new Set<string>();
     const exists = db.prepare(
       "SELECT 1 FROM cards WHERE plan_id = ? AND topic_id = ? AND seed_key = ?",
     );
@@ -235,6 +254,12 @@ function saveBatch(
       const { front, back } = faces(row);
       const key = `gen:${row.passageId}:${norm(front).slice(0, 160)}`;
       if (exists.get(planId, topicId, key)) continue;
+      if (deck.has({ front, back })) {
+        repeated.add(row.passageId);
+        continue;
+      }
+      deck.add({ front, back });
+      written.add(row.passageId);
       const now = Date.now();
       insert.run(
         uuidv7(now),
@@ -251,15 +276,9 @@ function saveBatch(
         now,
       );
     }
-    // The old prefix cards for these passages are now replaced, unless studied. A skipped passage's prefix card goes
-    // too: it quoted a passage with nothing about the subject to learn.
-    for (const passage of batch)
-      db.prepare(
-        `UPDATE cards SET removed = 1
-         WHERE plan_id = ? AND topic_id = ? AND passage_id = ? AND prompt_template IS NULL
-           AND seed_key IS NOT NULL AND grounding = 'sources' AND TRIM(back) = ?
-           AND NOT EXISTS (SELECT 1 FROM card_reviews cr WHERE cr.card_id = cards.id)`,
-      ).run(planId, topicId, passage.id, passage.text.slice(0, 600).trim());
+    const nothingNew = [...skipped, ...[...repeated].filter((id) => !written.has(id))];
+    if (nothingNew.length)
+      putSetting(db, noFactsKey(topicId), [...new Set([...noFactPassages(db, topicId), ...nothingNew])]);
   })();
 }
 

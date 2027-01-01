@@ -1911,6 +1911,8 @@ export const requests = {
       topicId: z.string().optional(),
       text: z.string().trim().min(1).max(50_000),
       passageIds: z.array(z.string()).max(1000),
+      // The student selected the text, so the cards come from it alone.
+      selection: z.boolean().optional(),
     }),
     output: z.object({
       cards: z.array(proposedCardSchema),

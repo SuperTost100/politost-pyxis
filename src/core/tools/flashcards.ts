@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { z } from "zod";
 import { saveProposedCardIds } from "../study/cardsFromText";
 import { plainName } from "./proposals";
+import { LISTED_MAX, READ_CARDS_TOOL } from "./readFlashcards";
 import { addFlashcards, storeFlashcards } from "./results";
 import type { FilePlace, Tool, ToolTurn } from "./server";
 
@@ -42,9 +43,10 @@ export const flashcardsInput = z
 export const FLASHCARDS_DESCRIPTION = [
   "Adds flashcards to the student's deck in Pyxis, under the subject or exam of this chat.",
   "Call it only when the student asks for flashcards or accepts your offer to make them. Never call it on your own initiative or to answer a question.",
-  "Write every card in the language of the conversation. Each card tests one thing: a definition, a law, a formula, a step or a typical mistake. `front` is a short question or prompt; `back` is the answer, short enough to recall (a formula or one to three sentences).",
+  "Write every card in the language of the conversation, or of the text it is made from when the context block says so. Each card tests one thing: a definition, a law, a formula, a step or a typical mistake. `front` is a short question or prompt; `back` is the answer, short enough to recall (a formula or one to three sentences).",
   "Both are Markdown. Write math in LaTeX between $...$ (inline) or $$...$$ (display), as in your answers; no code blocks.",
   "Take the content from what the student asked about, the passages and the conversation, and do not repeat cards made earlier in this chat.",
+  `The deck may already hold cards on this: first read them with ${READ_CARDS_TOOL} (limit ${LISTED_MAX}; in a larger deck, search for what the student asked about). Write a card only on what none of them asks or answers, worded the same or differently, and take the next facts instead. When every fact worth a card has one, do not call this tool: tell the student so in one sentence.`,
   `Put all the cards of one request in a single call. At most ${CARDS_PER_CALL} cards per call and per answer: when the student asks for more, make ${CARDS_PER_TURN} and tell them they can ask for more in their next message.`,
   "Give `title` as a few words that complete \"N flashcards ...\" in the student's language, such as \"sui tre principi della dinamica\" or \"on Newton's laws\".",
   "The student sees the created cards in the chat: after the result, write one short sentence and do not list the cards again.",

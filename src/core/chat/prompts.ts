@@ -23,6 +23,8 @@ export function chatSystemPrompt(): string {
  */
 export function contextBlock(input: {
   language: string;
+  /** The language of flashcards made from a text the student gave, when it is another one (`cardsLanguage`). */
+  cardsLanguage?: string;
   /** Today's date, so the model can count days: "Today: 2026-12-03 (Thursday)." */
   today: string;
   planLine: string;
@@ -36,6 +38,9 @@ export function contextBlock(input: {
   return [
     "<context>",
     `Language: ${input.language}.`,
+    input.cardsLanguage
+      ? `Flashcards made from the text or the file the student gave: write both sides in ${input.cardsLanguage}, unless the student asks for another language.`
+      : "",
     input.today,
     input.planLine,
     input.exam,
