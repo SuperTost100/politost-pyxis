@@ -57,6 +57,7 @@ import {
   pairs,
   skipOrder,
   stemText,
+  formatPoints,
   questionPoints,
   verdict,
   verdictLine,
@@ -868,7 +869,6 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
     </ErrorState>
   ) : null;
   // The results screen: the score counts every answer not marked wrong by the student.
-  const points = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 });
   const countedResults = finalResult?.results.filter((row) => !row.flagged) ?? [];
   const excludedResults = (finalResult?.results.length ?? 0) - countedResults.length;
   const hasMistakes = !review && !redo && countedResults.some((row) => row.score < 1);
@@ -893,7 +893,7 @@ function QuizAttemptPage({ redo = false, review: reviewRoute = false }: { redo?:
           id: row.id,
           title: row.title,
           share,
-          value: t("quiz.topicScore", { points: points.format(value), total: answers.length }),
+          value: t("quiz.topicScore", { points: formatPoints(value, i18n.language), total: answers.length }),
           ...(diagnostic && !review ? { level: t(`quiz.topicLevel.${level}`) } : {}),
         },
       ];

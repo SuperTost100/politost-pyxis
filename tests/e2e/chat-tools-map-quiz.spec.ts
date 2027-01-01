@@ -223,6 +223,36 @@ test("a chat answer creates a map: at work after the reply, across a restart, do
   }
 });
 
+test("a quiz still being written opens from the chat as soon as its first questions are there", async () => {
+  test.setTimeout(180000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-chat-quiz-early-"));
+  const hold = join(userData, "quiz-rest");
+  const env = {
+    PYXIS_E2E_REPLY: ["Ti preparo un quiz sull'attrito.", `@@tool create_quiz ${JSON.stringify({ topic: "Dinamica", questions: 5 })}`].join("\n"),
+    // The first call writes two questions at once; the call for the other three waits.
+    PYXIS_E2E_PLAN_REPLIES: JSON.stringify({ quizQuestions: [{ questions: QUESTIONS.slice(0, 2) }, { hold, questions: QUESTIONS }] }),
+  };
+  const { app, page } = await start(userData, env, { planId: "p-mech" });
+  try {
+    await openChat(page);
+    await ask(page, "Preparami un quiz sulla dinamica.");
+    const answer = page.locator(".px-msg:not(.px-msg-user)").last();
+    await expect(answer.getByRole("button", { name: "Apri", exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(answer.getByText("Creo il quiz…")).toBeVisible();
+    await expect(answer.getByRole("button", { name: "Ferma" })).toBeVisible();
+    await shots(page, "quiz-early");
+
+    await answer.getByRole("button", { name: "Apri", exact: true }).click();
+    await expect(page).toHaveURL(/#\/plans\/p-mech\/quiz\/t-dyn\?attempt=/);
+    await expect(page.getByText("Quale forza si oppone al moto relativo di due superfici?")).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText("3 in arrivo")).toBeVisible();
+    writeFileSync(hold, "");
+  } finally {
+    await app.close().catch(() => undefined);
+    removeTestFolder(userData);
+  }
+});
+
 test("an exam chat creates a quiz and a map in one answer: Ferma, a failed build and its retry, done, undone and opened", async () => {
   test.setTimeout(300000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-chat-quiz-"));

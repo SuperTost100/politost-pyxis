@@ -160,6 +160,7 @@ function useResultAction(chatId: string, view: ToolResultView, onChange: (view: 
  */
 function Working({
   tool,
+  onOpen,
   onStop,
   busy,
   failure,
@@ -167,6 +168,8 @@ function Working({
   rootRef,
 }: {
   tool: string;
+  /** What is already there can be opened. */
+  onOpen?: () => void;
   onStop?: () => void;
   busy?: boolean;
   failure?: ReactNode;
@@ -195,6 +198,11 @@ function Working({
           {t(map ? "components.toolResult.workingMap" : tool === "create_quiz" ? "components.toolResult.workingQuiz" : "components.toolResult.working")}
         </span>
         <ActivityNote activity={activity} className="px-toolres-activity" />
+        {onOpen ? (
+          <Button variant="secondary" size="sm" onClick={onOpen} className="px-toolres-early">
+            {t("components.toolResult.open")}
+          </Button>
+        ) : null}
         {onStop ? (
           <Button variant="ghost" size="sm" icon="square" disabled={busy} onClick={onStop} className="px-toolres-act">
             {t("components.toolResult.stop")}
@@ -392,10 +400,18 @@ function Made({
       />
     );
   if (view.gone) return <Line wide arriving={arriving} text={t(own("gone"))} />;
+  const open = () =>
+    navigate(
+      view.tool === "create_map"
+        ? mapPath({ subjectId: view.subjectId, id: view.mapId })
+        : `/plans/${view.planId}/quiz/${view.routeTopicId ?? ""}?attempt=${encodeURIComponent(view.attemptId)}`,
+    );
   if (view.job === "working")
     return (
       <Working
         tool={view.tool}
+        // A quiz opens from its first question, as from the exam's page, while the others are written.
+        onOpen={view.tool === "create_quiz" && view.written > 0 ? open : undefined}
         onStop={() => void act("chats.undoTool")}
         busy={busy}
         failure={failure}
@@ -433,12 +449,6 @@ function Made({
     );
 
   const className = `px-toolres is-done is-made${map ? " is-map" : ""}${arriving ? " is-arriving" : ""}`;
-  const open = () =>
-    navigate(
-      view.tool === "create_map"
-        ? mapPath({ subjectId: view.subjectId, id: view.mapId })
-        : `/plans/${view.planId}/quiz/${view.routeTopicId ?? ""}?attempt=${encodeURIComponent(view.attemptId)}`,
-    );
   const link = (to: string) => (
     <a
       href={`#${to}`}

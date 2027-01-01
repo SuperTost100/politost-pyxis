@@ -119,7 +119,9 @@ describe("stepResult", () => {
       correct: 1.5,
       total: 4,
     });
-    // Floating point sums stop at one decimal.
+    // A quarter point stays a quarter point.
+    expect(stepResult([{ score: 1 }, { score: 0.25 }])).toEqual({ correct: 1.25, total: 2 });
+    // Floating point sums stop at two decimals.
     expect(stepResult([{ score: 0.1 }, { score: 0.2 }])).toEqual({ correct: 0.3, total: 2 });
     expect(stepResult([])).toEqual({ correct: 0, total: 0 });
   });

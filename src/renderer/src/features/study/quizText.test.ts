@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerSource, questionPoints, skipOrder, verdict, verdictLine } from "./quizText";
+import { answerSource, formatPoints, questionPoints, skipOrder, verdict, verdictLine } from "./quizText";
 
 const questions = ["a", "b", "c", "d"].map((id) => ({ id }));
 const ids = (rows: Array<{ id: string }>) => rows.map((row) => row.id);
@@ -61,15 +61,22 @@ describe("answerSource", () => {
 });
 
 describe("one question's credit", () => {
-  it("is written as points of that question, one decimal, in the interface language", () => {
-    expect(questionPoints(0.55, "it")).toBe("0,6");
-    expect(questionPoints(0.5, "en")).toBe("0.5");
-    expect(questionPoints(1, "it")).toBe("1");
+  it("is written as it counts in the total, up to two decimals, in the interface language", () => {
+    expect([0.25, 0.5, 0.75, 1].map((score) => questionPoints(score, "it"))).toEqual(["0,25", "0,5", "0,75", "1"]);
+    expect(questionPoints(0.25, "en")).toBe("0.25");
+    expect(questionPoints(2 / 3, "en")).toBe("0.67");
+    expect(questionPoints(0, "it")).toBe("0");
   });
 
   it("never shows a score under 1 as 1, which would sit beside a partial verdict", () => {
-    expect(questionPoints(0.95, "it")).toBe("0,9");
-    expect(questionPoints(0.96, "en")).toBe("0.9");
+    expect(questionPoints(0.95, "it")).toBe("0,95");
+    expect(questionPoints(0.999, "en")).toBe("0.99");
+  });
+
+  it("writes a sum of credits the same way, so the points on screen add up", () => {
+    expect(formatPoints(1 + 1 + 0.25, "it")).toBe("2,25");
+    expect(formatPoints(0.1 + 0.2, "en")).toBe("0.3");
+    expect(formatPoints(7, "it")).toBe("7");
   });
 
   it("is right at full credit, partial in between, wrong at zero", () => {

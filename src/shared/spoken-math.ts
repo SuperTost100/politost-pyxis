@@ -13,10 +13,10 @@ export const SIGNS: Record<string, string> = {
 };
 // Commands that only style their argument: the argument is the reading.
 const WRAPPERS =
-  "text|textbf|textit|textrm|mathrm|mathbf|mathit|mathsf|mathtt|mathbb|mathcal|boldsymbol|operatorname|vec|hat|bar|dot|ddot|overline|underline|tilde|overrightarrow|mathop";
+  "text|textbf|textit|textrm|mathrm|mathbf|mathit|mathsf|mathtt|mathbb|mathcal|boldsymbol|operatorname|vec|hat|bar|dot|ddot|overline|underline|tilde|overrightarrow|mathop|widehat|widetilde";
 
 // For a title: the accent a command puts over a single letter, and the characters that have a subscript or a superscript form.
-const ACCENTS: Record<string, string> = { bar: "\u0304", overline: "\u0304", vec: "\u20d7", overrightarrow: "\u20d7", hat: "\u0302", tilde: "\u0303", dot: "\u0307", ddot: "\u0308" };
+const ACCENTS: Record<string, string> = { bar: "\u0304", overline: "\u0304", vec: "\u20d7", overrightarrow: "\u20d7", hat: "\u0302", widehat: "\u0302", tilde: "\u0303", widetilde: "\u0303", dot: "\u0307", ddot: "\u0308" };
 const SUBSCRIPTS = "0123456789+-=()aehijklmnoprstuvx";
 const SUBSCRIPT_GLYPHS = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ";
 const SUPERSCRIPTS = "0123456789+-=()ni";
@@ -36,10 +36,34 @@ function setScript(text: string, from: string, to: string): string | null {
   return out;
 }
 
+// A subscript or an exponent, which an accent over several letters leaves alone.
+const SCRIPT = "[_^](?:\\{[^{}]*\\}|.)";
+
+/**
+ * `inner` with the accent of command `name`, as a title writes it. Over one letter it is a combining mark, with or without
+ * an index ("v⃗₁"). Over more letters, an arrow stands before them ("→AB": one over each would read as two vectors), a bar
+ * lies over each, and the hat of an angle sits on its vertex ("AB̂C"). Any other accent is left out.
+ */
+function accented(name: string, inner: string): string {
+  const mark = ACCENTS[name];
+  if (!mark) return inner;
+  // Commands first: in "\omega_1" the accent goes over the letter, and in "A_\alpha" the index is one sign.
+  const arg = inner.replace(/\\([A-Za-z]+)\s*/g, (command, sign: string) => SIGNS[sign] ?? command);
+  if ([...arg].length === 1) return arg + mark;
+  const letters = arg.replace(new RegExp(`${SCRIPT}|['\\s]`, "g"), "");
+  if ([...letters].length === 1) return arg.replace(new RegExp(`(${SCRIPT})|[^'\\s]`, "gu"), (sign, script?: string) => script ?? `${sign}${mark}`);
+  if (!/^\p{L}{2,}$/u.test(letters)) return inner;
+  if (name === "vec" || name === "overrightarrow") return `→${arg}`;
+  if (name === "bar" || name === "overline")
+    return arg.replace(new RegExp(`(${SCRIPT})|\\p{L}`, "gu"), (letter, script?: string) => script ?? `${letter}\u0305`);
+  if ((name === "hat" || name === "widehat") && /^\p{Lu}{3}$/u.test(arg)) return `${arg[0]}${arg[1]}${mark}${arg[2]}`;
+  return arg;
+}
+
 /**
  * One formula as text a screen reader says well: no backslashes, grouping braces or dollar signs. With `glyphs` it is the text a
- * title shows instead: an accent over a single letter and a subscript or an exponent that has a Unicode form is written
- * as that character ("x̄", "σₓ", "m²"), one that has none stays "_x".
+ * title shows instead: an accent (`accented`) and a subscript or an exponent that has a Unicode form are written as those
+ * characters ("x̄", "σₓ", "m²"), an index that has none stays "_x".
  */
 export function spokenFormula(latex: string, glyphs = false): string {
   // One token as an argument, with no braces around it: `\vec\omega`, `\hat u`, `\frac12`, `\sqrt5`.
@@ -50,7 +74,8 @@ export function spokenFormula(latex: string, glyphs = false): string {
     .replace(new RegExp(`\\\\(${WRAPPERS})(?![A-Za-z])\\s*${token}`, "g"), "\\$1{$2}")
     .replace(new RegExp(`\\\\([dt]?frac)(?![A-Za-z])\\s*([A-Za-z0-9])\\s*([A-Za-z0-9])`, "g"), "\\$1{$2}{$3}")
     .replace(new RegExp(`\\\\sqrt(?![A-Za-z])\\s*([A-Za-z0-9])`, "g"), "\\sqrt{$1}");
-  const wrapper = new RegExp(`\\\\(${WRAPPERS})\\s*\\{([^{}]*)\\}`, "g");
+  // The braces of a subscript or an exponent may stand inside: `\overline{A_{1}B}`.
+  const wrapper = new RegExp(`\\\\(${WRAPPERS})\\s*\\{((?:[_^]\\{[^{}]*\\}|[^{}])*)\\}`, "g");
   // An argument may hold one level of braces of its own: `\frac{v^{2}}{2}`.
   const argument = "\\{((?:[^{}]|\\{[^{}]*\\})*)\\}";
   const fraction = new RegExp(`\\\\[dt]?frac\\s*${argument}\\s*${argument}(\\s*[A-Za-z\\\\])?`, "g");
@@ -67,8 +92,10 @@ export function spokenFormula(latex: string, glyphs = false): string {
     out = out
       // A command name before the argument would swallow its first letter: `\cdot\vec{b}` must not read `\cdotb`.
       .replace(wrapper, (_, name: string, inner: string, at: number, whole: string) => {
-        const arg = glyphs && ACCENTS[name] && [...inner].length === 1 ? inner + ACCENTS[name] : inner;
-        return /[A-Za-z]/.test(whole[at - 1] ?? "") ? `{}${arg}` : arg;
+        const arg = glyphs ? accented(name, inner) : inner;
+        // An arrow before a segment stands apart from the factor before it.
+        const gap = arg.startsWith("→") && /[\p{L}\p{N}}]/u.test(whole[at - 1] ?? "") ? " " : "";
+        return `${/[A-Za-z]/.test(whole[at - 1] ?? "") ? "{}" : ""}${gap}${arg}`;
       })
       .replace(fraction, (match: string, top: string, bottom: string, next = "", at: number, whole: string) => {
         const read = `${group(top)}/${group(bottom, true)}`;

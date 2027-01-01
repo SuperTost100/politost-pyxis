@@ -1290,6 +1290,15 @@ test("First setup: the list of tools and what leaves this computer keep the same
         expect(edges.panel, at).toEqual(edges.list);
         expect(edges.spills, at).toBe(0);
         expect(edges.sideways, at).toBe(false);
+        // The column stands in the middle of the window, with the Mac's own rules for the top strip too.
+        for (const platform of ["linux", "darwin"]) {
+          const [left, right] = await page.evaluate((value) => {
+            document.documentElement.dataset.platform = value;
+            const column = document.querySelector(".px-onboarding")!.getBoundingClientRect();
+            return [column.left, document.documentElement.clientWidth - column.right];
+          }, platform);
+          expect(Math.abs(left! - right!), `${at}, ${platform}: ${left} px left, ${right} px right`).toBeLessThanOrEqual(1);
+        }
       }
     expect(scales.get("lg")!).toBeGreaterThan(scales.get("md")!);
   } finally {

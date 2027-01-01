@@ -678,6 +678,23 @@ describe("create_quiz", () => {
     db.close();
   });
 
+  it("says how many questions are ready while the rest are written, so the card can open the quiz", async () => {
+    const db = fixture();
+    let calls = 0;
+    const gate = held(quizRun!);
+    jobs(db, { quiz: async (input) => (++calls === 1 ? quizRun!(input) : gate.run!(input)) });
+    const { id } = await makeQuiz(db);
+    const { attemptId } = quizOf(db, id);
+    await until(() => readQuiz(db, attemptId).questions.length > 0, () => readQuiz(db, attemptId));
+    const ready = readQuiz(db, attemptId).questions.length;
+    expect(ready).toBeLessThan(10);
+    expect(quizOf(db, id)).toMatchObject({ job: "working", written: ready, count: 10 });
+    gate.release();
+    await until(() => quizOf(db, id).job === "done", () => quizOf(db, id));
+    expect(quizOf(db, id)).toMatchObject({ written: 10 });
+    db.close();
+  });
+
   it("«Ferma» while the quiz is written stops it, and «Ripristina» writes the rest", async () => {
     const db = fixture();
     let calls = 0;

@@ -213,6 +213,13 @@
     animation: px-toolres-arrive var(--duration-small) var(--ease-out);
   }
 }
+/* «Apri» comes in while the card is at work, out of the line that says so. */
+@media (prefers-reduced-motion: no-preference) {
+  .px-toolres-early {
+    transform-origin: left center;
+    animation: px-toolres-arrive var(--duration-small) var(--ease-out);
+  }
+}
 @keyframes px-toolres-arrive {
   from {
     opacity: 0.4;

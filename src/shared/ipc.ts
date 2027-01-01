@@ -553,6 +553,7 @@ const mapResultView = z.object({
 /**
  * `create_quiz`: a quiz in the chat's exam, on the topic the model named, written by the quiz's own job and waiting in
  * the exam's unfinished activities. `kinds` counts its questions by type, `minutes` is the quiz page's estimate.
+ * `written` counts the questions there are so far: from the first, the quiz page opens it while the job writes the rest.
  * `handedIn` is set once the student handed it in: its grade is the student's, so it can no longer be undone.
  */
 const quizResultView = z.object({
@@ -578,6 +579,7 @@ const quizResultView = z.object({
   /** The topic the quiz page opens under: the quiz's own, or the exam's first for a quiz across the exam. */
   routeTopicId: z.string().nullable(),
   count: z.number().int(),
+  written: z.number().int(),
   kinds: z.partialRecord(z.enum(["mcq", "tf", "completion", "matching", "open"]), z.number().int()),
   minutes: z.number().int(),
   handedIn: z.boolean(),
