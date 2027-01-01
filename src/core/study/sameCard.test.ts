@@ -27,6 +27,11 @@ const SAME: Pair[] = [
   ["What is a covalent bond?", "What are covalent bonds?", "A bond in which two atoms share electrons.", "Bonds in which atoms share electrons."],
   ["Formula for kinetic energy", "What is the kinetic energy?", "$K = \\tfrac12 m v^2$", "$K=\\tfrac12 mv^2$"],
   ["Derivative of $x^n$", "What is the derivative of $x^{n}$?"],
+  ["What is a catalyst?", "Catalyst"],
+  ["I gas ideali", "Gas ideali"],
+  ["I composti e i legami", "Composti e legami", "Atomi uniti da legami chimici.", "Atomi uniti da legami."],
+  ["Equazione di stato (gas ideali)", "Equazione di stato, gas ideali"],
+  ["Calcola f(x + y)", "Calcola f(x+y)."],
 ];
 
 const DIFFERENT: Pair[] = [
@@ -63,6 +68,17 @@ const DIFFERENT: Pair[] = [
   ["What is the mean free path?", "What is the free path?"],
   ["Why is water denser than ice?", "Why is ice denser than water?"],
   ["Sum of n terms", "Sum of n-1 terms"],
+  ["What is a capacitor?", "What is a capacitor for?"],
+  ["What is an enzyme?", "What does an enzyme do?"],
+  ["Evaluate f(x + y)", "Evaluate f(x) + y"],
+  ["Evaluate f((x + 1) + y)", "Evaluate f(x + 1) + y"],
+  ["Evaluate f(-x)", "Evaluate f(x)"],
+  ["Evaluate f(-sin x)", "Evaluate f(sin x)"],
+  ["Retta y=-x", "Retta y=x"],
+  ["What does a represent?", "What does e represent?"],
+  ["Che cosa rappresenta a?", "Che cosa rappresenta i?"],
+  ["What does d represent?", "What does s represent?"],
+  ["Nella formula, {{c1::a}} è un vettore", "Nella formula, {{c1::i}} è un vettore"],
 ];
 
 const both = ([front, other, back = "Una risposta.", otherBack = "Un'altra cosa."]: Pair) => {

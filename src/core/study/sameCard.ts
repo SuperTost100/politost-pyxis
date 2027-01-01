@@ -10,7 +10,8 @@ import { answerFormulas, formulaKey } from "./formulaAnswer";
  * in doubt both stay.
  *
  * - Fronts that differ in case, spacing, punctuation, articles or the words that only ask ("Che cos'è …?",
- *   "Enuncia …", "Definition of …") are the same card, whatever the answers say.
+ *   "Enuncia …", "Definition of …") are the same card, whatever the answers say. Where one has a loose "a" and the other
+ *   a loose "e", which can be articles and can be symbols, the answers decide.
  * - Fronts that differ in the number of a noun, in a word for the kind of answer ("formula", "legge", "come si
  *   calcola") or in which part comes first are the same card only when the answers agree.
  * - Any other word, number or symbol makes another card: isotherm and isobar, with and without, $n$ and $n+1$.
@@ -28,6 +29,12 @@ const NOISE = new Set(
 );
 /** "State Boyle's law", "what does it mean?": words that only ask here, and mean something in "a state function". */
 const ASKS = /^\s*[Ss]tate(?=\s+(?:the\s|\p{Lu}))|(?<=\b[Dd]oes\s.*)\b(?:state|mean)(?=\W*$)/gu;
+/** The end of an English question that asks for something else than its noun: "What is a capacitor for?", "What does an enzyme do?". */
+const ENDS = /(?<!\p{L})(?:for|to|of|with|in|at|into|between|do)(?=[^\p{L}\p{N}]*$)/iu;
+/** Articles and conjunctions that are also names of quantities, where nothing around them tells which. */
+const LOOSE = /(?<![\p{L}'’])(?:[aei]|^\s*[AEI])(?![\p{L}'’])/gu;
+/** Signs that make a text an expression, where brackets say what goes with what. */
+const OPERATION = /^[-+=<>≤≥≠±^/]$/;
 /** Words that say what kind of answer is wanted. Two fronts that differ only in these are one card if the answers agree. */
 const KIND = new Set(
   (
@@ -73,7 +80,7 @@ function mathWords(latex: string): string[] {
 
 /**
  * Words, commands, numbers and the signs that change what a sentence says. A dash, a slash, an exclamation mark and an
- * apostrophe are signs only beside a symbol or a number: "n-1", "a/b", "-273", "n!", "f'(x)", not "Gay-Lussac".
+ * apostrophe are signs only beside a symbol or a number: "n-1", "a/b", "-273", "f(-x)", "n!", "f'(x)", not "Gay-Lussac".
  */
 const PROSE = new RegExp(
   [
@@ -82,7 +89,8 @@ const PROSE = new RegExp(
     String.raw`\d+(?:[.,]\d+)*`,
     String.raw`[+=<>≤≥≠±^%°∞∂∇∫∑∏√→⇌|]`,
     String.raw`(?<=(?<!\p{L})(?:\p{L}|\d)\s?)[-−/](?=\s?(?:\p{L}(?!\p{L})|\d|\\))`,
-    String.raw`(?<=^|[\s(])[-−](?=\d)`,
+    String.raw`(?<=^|[\s=<>≤≥,])[-−](?=\d|\\|\p{L}(?!\p{L}))`,
+    String.raw`(?<=\()[-−]|[()[\]]`,
     String.raw`(?<=(?<!\p{L})[\p{L}\d])!`,
     String.raw`(?<=(?<!\p{L})\p{L})'(?=\()`,
   ].join("|"),
@@ -107,11 +115,13 @@ function proseWords(text: string): string[] {
     const plain = foldText(word);
     // "A" and "I" open a sentence as words; inside one they are symbols ("il blocco A").
     const opens = words.length === 0 && /^\s+\p{L}/u.test(prose.slice(index + 1));
-    const symbol = /^[A-Z]$/.test(word) && !(opens && NOISE.has(plain));
+    // "l", "d" and "s" are an article, a preposition or a genitive only at an apostrophe.
+    const elided = /['’]/.test(`${prose[index - 1] ?? ""}${prose[index + 1] ?? ""}`);
+    const symbol = (/^[A-Z]$/.test(word) && !(opens && NOISE.has(plain))) || (/^[lds]$/.test(word) && !elided);
     if (!shouted && (symbol || (word.length <= 3 && /.\p{Lu}/u.test(word) && !NOISE.has(plain)))) words.push(word);
     else if (!NOISE.has(plain)) words.push(ONE_FORM[plain] ?? plain);
   }
-  return words;
+  return words.some((word) => OPERATION.test(word)) ? words : words.filter((word) => !/^[()[\]]$/.test(word));
 }
 
 /** What a side of a card says, in order, without the words that only ask. */
@@ -125,6 +135,13 @@ function wordsOf(side: string): string[] {
     at = end;
   }
   return words;
+}
+
+/** The loose "a", "e" and "i" of a front outside its formulas, in order. */
+function looseLetters(front: string): string {
+  let prose = normalizeMathDelimiters(stripPassageRefsOutsideCode(front));
+  for (const [start, end] of mathSpans(prose).reverse()) prose = `${prose.slice(0, start)}.${prose.slice(end)}`;
+  return [...prose.matchAll(LOOSE)].map(([letter]) => letter.trim().toLowerCase()).sort().join("");
 }
 
 /** One form for the singular and the plural. It also joins words such as "tassa" and "tasso", so the answers decide. */
@@ -153,8 +170,9 @@ function answersAgree(a: Card, b: Card): boolean {
 
 type Read = {
   card: Card;
-  /** Fronts with one of these in common are the same card. */
+  /** Fronts with one of these in common are the same card, unless each has `loose` letters and they differ. */
   same: string[];
+  loose: string;
   /** Fronts with this in common are the same card when `order` and the answers allow it. */
   close: string | null;
   order: string[];
@@ -163,33 +181,36 @@ type Read = {
 function read(card: Card): Read {
   if (isCloze(card.front)) {
     // Two words hidden in one sentence are two cards.
-    const hidden = clozeTerms(card.front).map((term) => wordsOf(term).join(" "));
-    return { card, same: [`cloze ${hidden.join(" | ")} in ${wordsOf(clozeAnswer(card.front)).join(" ")}`], close: null, order: [] };
+    const hidden = clozeTerms(card.front).map((term) => wordsOf(term).join(" ") || term.trim());
+    return { card, same: [`cloze ${hidden.join(" | ")} in ${wordsOf(clozeAnswer(card.front)).join(" ")}`], loose: "", close: null, order: [] };
   }
   const words = wordsOf(card.front.replace(ASKS, " "));
   // Nothing but words that ask, or signs: only the same front repeats it.
-  if (!words.length) return { card, same: [`exact ${card.front.replace(/\s+/g, " ").trim().toLowerCase()}`], close: null, order: [] };
+  if (!words.length) return { card, same: [`exact ${card.front.replace(/\s+/g, " ").trim().toLowerCase()}`], loose: "", close: null, order: [] };
+  const end = ENDS.exec(card.front)?.[0];
+  if (end) words.push(end.toLowerCase());
   const same = [words.join(" ")];
   if (COMPARES.test(foldText(card.front)) && !words.some((word) => DIRECTED.has(word))) same.push(`compare ${inOrder(words)}`);
   const order = words.filter((word) => !KIND.has(word)).map(stem);
-  return { card, same, close: order.length ? inOrder(order) : null, order };
+  return { card, same, loose: looseLetters(card.front), close: order.length ? inOrder(order) : null, order };
 }
 
 /** The flashcards of one place, to ask whether a new one repeats any of them. */
 export type Deck = { has: (card: Card) => boolean; add: (card: Card) => void };
 
 export function deckOf(cards: Iterable<Card>): Deck {
-  const keys = new Set<string>();
+  const keys = new Map<string, Set<string>>();
   const close = new Map<string, Read[]>();
   const deck: Deck = {
     add(card) {
       const entry = read(card);
-      for (const key of entry.same) keys.add(key);
+      for (const key of entry.same) keys.set(key, (keys.get(key) ?? new Set()).add(entry.loose));
       if (entry.close) close.set(entry.close, [...(close.get(entry.close) ?? []), entry]);
     },
     has(card) {
       const entry = read(card);
-      if (entry.same.some((key) => keys.has(key))) return true;
+      const alike = (loose: string) => !loose || !entry.loose || loose === entry.loose;
+      if (entry.same.some((key) => [...(keys.get(key) ?? [])].some(alike))) return true;
       return (entry.close ? (close.get(entry.close) ?? []) : []).some(
         (other) =>
           (other.order.join(" ") === entry.order.join(" ") ||
