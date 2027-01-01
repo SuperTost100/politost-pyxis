@@ -47,12 +47,12 @@ const SCRIPT = "[_^](?:\\{[^{}]*\\}|.)";
 function accented(name: string, inner: string): string {
   const mark = ACCENTS[name];
   if (!mark) return inner;
-  const command = /^\\([A-Za-z]+)$/.exec(inner.trim())?.[1];
-  const arg = (command && SIGNS[command]) || inner;
+  // Commands first: in "\omega_1" the accent goes over the letter, and in "A_\alpha" the index is one sign.
+  const arg = inner.replace(/\\([A-Za-z]+)\s*/g, (command, sign: string) => SIGNS[sign] ?? command);
   if ([...arg].length === 1) return arg + mark;
   const letters = arg.replace(new RegExp(`${SCRIPT}|['\\s]`, "g"), "");
   if ([...letters].length === 1) return arg.replace(/\p{L}|\d/u, `$&${mark}`);
-  if (!/^\p{L}{2,}$/u.test(letters)) return arg;
+  if (!/^\p{L}{2,}$/u.test(letters)) return inner;
   if (name === "vec" || name === "overrightarrow") return `→${arg}`;
   if (name === "bar" || name === "overline")
     return arg.replace(new RegExp(`(${SCRIPT})|\\p{L}`, "gu"), (letter, script?: string) => script ?? `${letter}\u0305`);

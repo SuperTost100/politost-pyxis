@@ -52,18 +52,16 @@ export function bareSubscripts(text: string): SubscriptPart[] {
     else out.push(part);
   };
   let at = 0;
-  for (const match of text.matchAll(WORD)) {
-    const word = match[0];
-    if (!word.includes("_")) continue;
-    // The run between the spaces around the word.
-    const from = text.slice(0, match.index).search(/\S*$/);
-    const chunk = text.slice(from, match.index) + /^\S*/.exec(text.slice(match.index))![0];
-    if (ADDRESS.test(chunk) || NAME.test(chunk)) continue;
-    const parts = formula(word);
-    if (!parts) continue;
-    add(text.slice(at, match.index));
-    parts.forEach(add);
-    at = match.index + word.length;
+  // The runs between spaces, each read once.
+  for (const { 0: chunk, index: from } of text.matchAll(/\S+/g)) {
+    if (!chunk.includes("_") || ADDRESS.test(chunk) || NAME.test(chunk)) continue;
+    for (const { 0: word, index } of chunk.matchAll(WORD)) {
+      const parts = formula(word);
+      if (!parts) continue;
+      add(text.slice(at, from + index));
+      parts.forEach(add);
+      at = from + index + word.length;
+    }
   }
   add(text.slice(at));
   return out;

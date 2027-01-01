@@ -91,6 +91,11 @@ describe("spokenText", () => {
 });
 
 describe("plainTitle", () => {
+  it("keeps the accent over a Greek letter with an index, and a Greek index whole", () => {
+    expect(plainTitle("$\\vec{\\omega_1}$ e $\\hat{\\theta}_2$ e $\\bar{\\mu_{x}}$")).toBe("ω\u20d7₁ e θ\u0302₂ e μ\u0304ₓ");
+    expect(plainTitle("$\\overline{A_\\alpha}$ e $\\overline{A_\\alpha B}$")).toBe("A\u0304_α e A\u0305_αB\u0305");
+  });
+
   it("writes the formulas of a selection as readable text, once, with no dollar signs", () => {
     expect(plainTitle("dove $\\bar{x}$ è il valore, $\\sigma_x$ l'incertezza e $[X]$ l'unità")).toBe(
       "dove x̄ è il valore, σₓ l'incertezza e [X] l'unità",
