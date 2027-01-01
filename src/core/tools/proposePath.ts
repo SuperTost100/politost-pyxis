@@ -192,7 +192,8 @@ export function examContext(db: Database.Database, where: ReturnType<ToolTurn["p
   if ("refused" in exam) return "";
   const session = upcomingSession(db, exam.id, now);
   const last = session ? undefined : readSessions(db, exam.id).at(-1);
-  const topics = db.prepare("SELECT count(*) FROM topics WHERE plan_id = ? AND archived_at IS NULL").pluck().get(exam.id) as number;
+  const topics = activeTopics(db, exam.id).map((topic) => plainName(topic.title).replace(/\s+/g, " ").trim());
+  const more = topics.length - PATH_TOPICS_MAX;
   const hours = readPlannerSettings(db).weeklyHours;
   return [
     where.planId ? "" : `Exam of this subject: ${plainName(exam.title).replace(/\s+/g, " ").trim()}.`,
@@ -201,7 +202,10 @@ export function examContext(db: Database.Database, where: ReturnType<ToolTurn["p
       : last
         ? `Next exam session: none ahead, the last one was ${dayWithWeekday(last.date)}.`
         : "Next exam session: none set.",
-    `Topics in the path: ${topics}.`,
+    // Their names and not only their number: asked for a study plan, a model filled the gap with topics it made up.
+    topics.length === 0
+      ? "Topics in the path: none."
+      : `Topics in the path: ${topics.length}, in order: ${topics.slice(0, PATH_TOPICS_MAX).join("; ")}${more > 0 ? `; and ${more} more` : ""}.`,
     hours === null ? "" : `Weekly study hours, for all exams: ${hours}.`,
   ]
     .filter(Boolean)
