@@ -33,8 +33,9 @@ const ASKS = /^\s*[Ss]tate(?=\s+(?:the\s|\p{Lu}))|(?<=\b[Dd]oes\s.*)\b(?:state|m
 const ENDS = /(?<!\p{L})(?:for|to|of|with|in|at|into|between|do)(?=[^\p{L}\p{N}]*$)/iu;
 /** Articles and conjunctions that are also names of quantities, where nothing around them tells which. */
 const LOOSE = /(?<![\p{L}'’])(?:[aei]|^\s*[AEI])(?![\p{L}'’])/gu;
-/** Signs that make a text an expression, where brackets say what goes with what. */
+/** What makes a text an expression, where brackets say what goes with what: an operation, or a bracket right after a name or a formula. */
 const OPERATION = /^[-+=<>≤≥≠±^/]$/;
+const ARGUMENT = /(?:^|[\p{L}'])\(/u;
 /** Words that say what kind of answer is wanted. Two fronts that differ only in these are one card if the answers agree. */
 const KIND = new Set(
   (
@@ -121,7 +122,7 @@ function proseWords(text: string): string[] {
     if (!shouted && (symbol || (word.length <= 3 && /.\p{Lu}/u.test(word) && !NOISE.has(plain)))) words.push(word);
     else if (!NOISE.has(plain)) words.push(ONE_FORM[plain] ?? plain);
   }
-  return words.some((word) => OPERATION.test(word)) ? words : words.filter((word) => !/^[()[\]]$/.test(word));
+  return ARGUMENT.test(prose) || words.some((word) => OPERATION.test(word)) ? words : words.filter((word) => !/^[()[\]]$/.test(word));
 }
 
 /** What a side of a card says, in order, without the words that only ask. */
