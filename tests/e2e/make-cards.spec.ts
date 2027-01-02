@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -97,8 +97,10 @@ async function shot(page: Page, name: string) {
 test("flashcards from an Ask answer and from selected text: pick a place, review, then save", async () => {
   test.setTimeout(180_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-make-cards-"));
+  const prompts = join(userData, "prompts.jsonl");
   const env = {
     PYXIS_E2E_REPLY: REPLY,
+    PYXIS_E2E_PLAN_PROMPTS: prompts,
     PYXIS_E2E_PLAN_REPLIES: JSON.stringify({ cards: { cards: CARDS } }),
   };
   const app = await launchPyxis({ userData, env });
@@ -198,6 +200,9 @@ test("flashcards from an Ask answer and from selected text: pick a place, review
     await clickSettled(page, dialog.getByRole("button", { name: "Save 3 flashcards" }));
     await expect(page.getByText(/Saved 1 flashcard to Integrali\. 2 were already there\./)).toBeVisible();
     expect(rows(userData)).toHaveLength(3);
+    // Only the selection is held to its own text and given a number of cards for its length (`most`), not the reply.
+    const sent = readFileSync(prompts, "utf8").trim().split("\n").map((line) => JSON.parse(JSON.parse(line) as string) as { text: string; most?: number });
+    expect(sent.map((request) => request.most)).toEqual([undefined, Math.ceil(PASSAGE.length / 120)]);
     // The dialog covers the selection until it has shrunk away, and a selection under it gets no menu.
     await expect(dialog).toHaveCount(0);
 

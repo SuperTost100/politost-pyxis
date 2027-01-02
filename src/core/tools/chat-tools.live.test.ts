@@ -35,6 +35,13 @@ Se un corpo A esercita una forza su un corpo B, allora B esercita su A una forza
 La massa misura l'inerzia di un corpo e si misura in chilogrammi. Il peso è la forza con cui la Terra attrae il corpo, $\\vec P = m\\vec g$, con $g \\approx 9{,}81\\,\\mathrm{m/s^2}$, e si misura in newton.
 `;
 
+/** A text the student pastes, in another language than the app's. */
+const PASTED = `Photosynthesis is the process by which plants, algae and cyanobacteria use light energy to build sugars from carbon dioxide and water. In plants and algae it takes place inside chloroplasts; cyanobacteria have no chloroplasts and carry it out on their own internal membranes.
+
+The process has two linked stages. The light-dependent reactions happen in the thylakoid membranes. Chlorophyll absorbs light, mostly in the blue and red parts of the spectrum, while much of the green light is reflected, which is why leaves look green. Water is split to replace the electrons lost by photosystem II, and this splitting releases oxygen. The stage produces two energy carriers, ATP and NADPH.
+
+The second stage is the Calvin cycle, which takes place in the stroma. The enzyme RuBisCO attaches carbon dioxide to a five-carbon sugar called RuBP.`;
+
 function setup(provider: string, model: string, effort?: string) {
   const db = openDatabase(":memory:");
   db.prepare("INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('default', ?, 1), ('chat', ?, 1)").run(
@@ -112,6 +119,18 @@ describe.skipIf(!live)("chat tools, live", () => {
       "no-tools-first": async () => {
         const first = await ask(undefined, "Spiegami il primo principio della dinamica.", { noTools: true });
         const second = await ask(first.chatId, "Fammi 5 flashcard su questo.");
+        return [first.turn, second.turn];
+      },
+      // The same request again, each time in a new chat: what comes after the first must be new, or nothing.
+      again: async () => {
+        const turns: Turn[] = [];
+        for (let i = 0; i < 3; i += 1) turns.push((await ask(undefined, "Fammi delle flashcard su questa materia.")).turn);
+        return turns;
+      },
+      // The app is in Italian and the text in English: the cards are in English and the reply in Italian.
+      pasted: async () => {
+        const first = await ask(undefined, `Fammi delle flashcard da questo testo:\n\n${PASTED}`);
+        const second = await ask(first.chatId, "Aggiungine altre tre sulla fotosintesi dallo stesso testo.");
         return [first.turn, second.turn];
       },
       hundred: async () => [(await ask(undefined, "Fammi 100 flashcard sulla dinamica.")).turn],

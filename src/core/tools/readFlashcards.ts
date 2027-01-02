@@ -17,7 +17,7 @@ export const READ_CARDS_TOOL = "read_flashcards";
 
 /** Cards one call lists by default, and at most. */
 const LISTED_DEFAULT = 30;
-const LISTED_MAX = 60;
+export const LISTED_MAX = 60;
 /** Cards one call may ask for by id, which come with their whole text. */
 const IDS_MAX = 20;
 /** Characters of a listed card's front and back; a longer text is cut and the card says so. */

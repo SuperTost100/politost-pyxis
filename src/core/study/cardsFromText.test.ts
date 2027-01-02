@@ -269,6 +269,38 @@ describe("cards proposed from a text", () => {
     db.close();
   });
 
+  it("sends of a selection's passages only what the selection covers, and a number of cards that fits its length", async () => {
+    const db = fixture();
+    const pages = [
+      "Photosynthesis\n\nPlants use **light energy** to build sugars from carbon dioxide. It takes place inside chloroplasts, which cyanobacteria do not have. The Calvin cycle happens in the stroma.",
+      "The enzyme RuBisCO attaches carbon dioxide to a sugar. Photorespiration wastes energy when oxygen takes its place.",
+    ];
+    pages.forEach((text, i) => db.prepare("INSERT INTO passages (id, text, created_at) VALUES (?, ?, 9)").run(`s${i}`, text));
+    const { seen, run } = recorded([{ kind: "qa", front: "Where does photosynthesis take place?", back: "In chloroplasts.", passageId: "s0" }]);
+    const propose = (text: string, passageIds: string[], selection = true) => proposeCards(db, { text, passageIds, selection }, run);
+    // Selected in the file: its own passage, with the sentence before, and nothing of what follows or of the other passage.
+    await propose("It takes place inside chloroplasts, which cyanobacteria do not have.", ["s0", "s1"]);
+    // The start of the file, with the bold text as the page shows it.
+    await propose(`${"Plants use light energy to build sugars from carbon dioxide."} It takes place inside chloroplasts, which cyan`, ["s0", "s1"]);
+    // Selected in a lesson, which says it in its own words: the closest sentence of each passage.
+    await propose("RuBisCO is the enzyme that attaches carbon dioxide to a sugar", ["s0", "s1"]);
+    // In another language nothing matches, so the passages stay whole.
+    await propose("Il ciclo avviene nello stroma.", ["s1"]);
+    expect(seen.map((call) => call.request.passages.map((row) => row.text))).toEqual([
+      ["Plants use **light energy** to build sugars from carbon dioxide. It takes place inside chloroplasts, which cyanobacteria do not have."],
+      ["Photosynthesis Plants use **light energy** to build sugars from carbon dioxide. It takes place inside chloroplasts, which cyanobacteria do not have."],
+      ["Plants use **light energy** to build sugars from carbon dioxide.", "The enzyme RuBisCO attaches carbon dioxide to a sugar."],
+      [pages[1]],
+    ]);
+    expect(seen.map((call) => (call.request as unknown as { most: number }).most)).toEqual([1, 1, 1, 1]);
+    await propose("x ".repeat(2000), []);
+    expect(seen.at(-1)!.request).toMatchObject({ most: 8 });
+    // A reply, a question or a map is no selection: its passages go as they are, with no such number.
+    await propose("It takes place inside chloroplasts, which cyanobacteria do not have.", ["s0"], false);
+    expect(seen.at(-1)!.request).toEqual({ text: "It takes place inside chloroplasts, which cyanobacteria do not have.", passages: [{ id: "s0", text: pages[0] }] });
+    db.close();
+  });
+
   it.each([
     [
       "a cloze without a deletion",
@@ -436,6 +468,22 @@ describe("saving the reviewed cards", () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM cards").get()).toEqual({
       n: 3,
     });
+    db.close();
+  });
+
+  it("skips a card that asks what a saved one asks in other words, and keeps one that only looks alike", () => {
+    const db = fixture();
+    save(db);
+    const given = (front: string, back: string) => ({ front, back, passageId: null });
+    expect(
+      save(db, [
+        given("Velocity.", "The rate of change of position."),
+        given("Define inertia", "Resistance to acceleration."),
+        given("What is angular velocity?", "The rate of change of an angle."),
+        given("Angular velocity", "How fast an angle changes."),
+      ]),
+    ).toEqual({ saved: 1, skipped: 3 });
+    expect(db.prepare("SELECT front FROM cards ORDER BY rowid").pluck().all()).toEqual(["What is velocity?", "Inertia", "What is angular velocity?"]);
     db.close();
   });
 

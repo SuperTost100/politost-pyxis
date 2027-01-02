@@ -9,11 +9,12 @@ import { spread, subjectPassages, subjectSourceIds, SUBJECT_MAP } from "../maps/
 import { interestsLine } from "../profile/context";
 import { latestDocument } from "../sources/documents";
 import { retrieveWithModel } from "../sources/retrieve";
-import { cardIssues, cardOf, faces, norm } from "./cardsFromBook";
+import { cardIssues, cardOf, faces } from "./cardsFromBook";
 import { withSources, type ProposedCard } from "./cardsFromText";
 import { answerFormulas, formulaAnswer } from "./formulaAnswer";
 import { requireTopic } from "./openLesson";
 import { snappingPassageIds } from "./passageIds";
+import { deckOf } from "./sameCard";
 
 const TEMPLATE = "cards.subject";
 /** Flashcards the subject has already, sent so the model writes new ones; the newest first, at most this many. */
@@ -199,8 +200,8 @@ function subjectCards(db: Database.Database, subjectId: string): Array<{ front: 
 /**
  * Flashcards Pyxis proposes for a subject, or one topic of it, from the subject's own material, steered by what the
  * student asked for. Nothing is stored: the student checks them and saves them with `saveProposedCards`. Every card names
- * the passage that states its fact. A front the subject has already is dropped, as is a card whose answer is only a
- * formula that a saved card's answer states, and `repeats` says how many were.
+ * the passage that states its fact. A card that asks what one of the subject's asks (`deckOf`) is dropped, as is one whose
+ * answer is only a formula that a saved card's answer states, and `repeats` says how many were.
  */
 export async function proposeSubjectCards(
   db: Database.Database,
@@ -228,7 +229,6 @@ export async function proposeSubjectCards(
   const passages = await passagesFor(db, { ...input, focus }, signal);
   const known = new Map(passages.map((row) => [row.id, row.text]));
   const saved = subjectCards(db, input.subjectId);
-  const existing = saved.map((card) => card.front);
   const formulas = new Set(saved.flatMap(answerFormulas));
   let length = 0;
   const avoid = saved.slice(0, AVOID_MAX).map((card) => {
@@ -268,16 +268,23 @@ export async function proposeSubjectCards(
   });
   if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
   const data = result.data as z.infer<typeof schema>;
-  const present = new Set(existing.map(norm));
+  const deck = deckOf(saved);
+  const written = deckOf([]);
   const cards: ProposedCard[] = [];
+  let repeats = 0;
   for (const row of data.cards) {
     const card = faces(row);
     const formula = formulaAnswer(card);
-    if (present.has(norm(card.front)) || (formula && formulas.has(formula))) continue;
+    if (deck.has(card) || (formula && formulas.has(formula))) {
+      repeats += 1;
+      continue;
+    }
+    if (written.has(card)) continue;
+    written.add(card);
     cards.push({ ...card, passageId: row.passageId });
   }
   if (!data.cards.length) throw new IpcError("cards-nothing-matched", "flashcards.new.errors.nothingMatched");
   // Every card repeats one the subject has: nothing to check, so the dialog gets a way out, not an empty list.
   if (!cards.length) throw new IpcError("cards-all-repeats", "flashcards.new.errors.allRepeats");
-  return { cards: withSources(db, cards), provider: result.provider, model: result.model, repeats: data.cards.length - cards.length };
+  return { cards: withSources(db, cards), provider: result.provider, model: result.model, repeats };
 }
