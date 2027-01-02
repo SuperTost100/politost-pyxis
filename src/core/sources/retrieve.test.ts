@@ -207,6 +207,14 @@ describe("a question in another language than the material", () => {
     db.close();
   });
 
+  it("doesn't lose a passage near enough to rank to the other language's that are too far to", () => {
+    const db = openDatabase(":memory:");
+    const same = passage(db, english, at(0.79));
+    for (let n = 0; n < 30; n++) passage(db, italian, at(0.81));
+    expect(retrieve(db, question, { embed }).hits.map((hit) => hit.id)).toEqual([same]);
+    db.close();
+  });
+
   it("still calls a passage in the other language off topic when it is far", () => {
     const db = openDatabase(":memory:");
     passage(db, italian, at(0.66));

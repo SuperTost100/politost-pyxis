@@ -135,11 +135,12 @@ function pickPassages(db: Database.Database, rows: Row[], focus?: string, readin
   for (const index of spread(rest, count - picked.size)) picked.add(index);
   const chosen = [...picked].sort((a, b) => a - b).map((index) => rows[index]!);
   // The passages chosen can be longer than the average one: the longest give way until all of them fit.
-  const most = reading ? evenShare(chosen.map((row) => row.size), reading.chars) : SUBJECT_MAP.chars;
   const whole = db.prepare(`SELECT text FROM passages WHERE id = ?`).pluck();
+  const texts = chosen.map((row) => whole.get(row.id) as string);
+  const most = reading ? evenShare(texts.map((text) => text.length), reading.chars) : SUBJECT_MAP.chars;
   const namedIds = new Set(named.map((index) => rows[index]!.id));
-  return chosen.map((row) => {
-    const text = whole.get(row.id) as string;
+  return chosen.map((row, index) => {
+    const text = texts[index]!;
     return {
       id: row.id,
       // A passage taken for the request's words is sent around where they first appear, which may be past the opening.
@@ -179,7 +180,7 @@ function excerpt(text: string, stems: string[], most: number): string {
   const at = Math.min(...stems.map((stem) => folded.indexOf(stem)).filter((index) => index >= 0));
   if (!Number.isFinite(at) || at + 200 < most) return text.slice(0, most);
   const start = Math.max(0, Math.min(at - 150, text.length - most));
-  return `…${text.slice(start, start + most)}`;
+  return `…${text.slice(start + 1, start + most)}`;
 }
 
 /**

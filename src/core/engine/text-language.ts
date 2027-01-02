@@ -3,16 +3,17 @@ import { mapOutsideCode } from "../../shared/outside-code";
 
 /**
  * The short words a language can't do without. A borrowed term ("il learning rate") holds none of them, and letters that
- * formulas use, such as the Italian "e", are left out.
+ * formulas use, such as the Italian "e", are left out. Of two languages with as many of them in a text, the first here
+ * wins: English comes after Portuguese, which shares its "do".
  */
 const FUNCTION_WORDS: Record<string, string> = {
   Italian:
     "il lo la gli le un una di del della dello dei degli delle dell al alla allo agli alle all dal dalla dai dalle dall nel nella nello nei negli nelle nell sul sulla sui sulle sull in con per tra fra è si non che se ma come perché poiché più anche questo questa questi queste quale quali ogni sono ha hanno cui dove quindi essere viene vengono cosa quanto quanti quanta quante cioè può possono suo sua loro no",
-  English:
-    "the of and is are to in on an as or was that which with by it its from this these be been were not no all come when where how what why who do does did you their each has have they for into than then because between only if",
   French: "le la les un une de du des en au aux et est dans pour par sur avec ce cette sont ne pas non que qui se si on ou où même être leur ces",
   Spanish: "el la los las un una de del al en y que con por para se si no como lo su sus más este esta cuando donde pero también cada según son",
   Portuguese: "os um uma de do da dos das em no na que com por para se não como ao pelo pela são mais também isso seu sua",
+  English:
+    "the of and is are to in on an as or was that which with by it its from this these be been were not no all come when where how what why who do does did you their each has have they for into than then because between only if",
   German: "der die das des dem den und ist nicht ein eine einer von mit auf für in im an als aus zu was es sich so wird werden sind auch wenn",
 };
 const LISTS = Object.entries(FUNCTION_WORDS).map(([name, words]) => ({ name, words: new Set(words.split(" ")) }));

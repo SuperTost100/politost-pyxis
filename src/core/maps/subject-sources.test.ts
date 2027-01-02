@@ -186,6 +186,20 @@ describe("the passages a map reads", () => {
     db.close();
   });
 
+  it("count letters outside the basic plane, as in formulas, by the room they take in the call", () => {
+    const db = file(Array.from({ length: 60 }, () => "𝑥".repeat(500)));
+    expect(size(prepareMaps(db, { subjectId: "phys" }).parts[0]!.passages)).toBeLessThanOrEqual(MAP_READ.chars);
+    db.close();
+  });
+
+  it("stay within one call when a long passage is cut around the topic asked for", () => {
+    const db = file([`${"x ".repeat(24_400)}L'attrito radente si oppone al moto.`]);
+    const read = prepareMaps(db, { subjectId: "phys" }, "L'attrito").parts[0]!.passages;
+    expect(read[0]!.text).toContain("L'attrito radente si oppone al moto.");
+    expect(size(read)).toBeLessThanOrEqual(MAP_READ.chars);
+    db.close();
+  });
+
   it("are not more than a map can cite when each is a short slide", () => {
     const db = file(Array.from({ length: 300 }, (_, n) => `Slide ${n}.`));
     expect(prepareMaps(db, { subjectId: "phys" }).parts[0]!.passages).toHaveLength(MAP_READ.passages);

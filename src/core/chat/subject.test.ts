@@ -768,6 +768,28 @@ describe("a chat's subject", () => {
     expect(same.reply.searched).toEqual({ found: false, where: "library" });
   });
 
+  it("sends short material in another language whole also when only the wider search reaches it", async () => {
+    // The chat's subject has notes in the question's language, and nothing in them on the question.
+    const db = library([
+      { id: "geo", subject: "Geology", texts: ["The glaciers of the last ice age carved the valleys and left the lakes that are there now."] },
+      { id: "term", subject: "Fisica tecnica", texts: ["Il calore non passa da solo dal corpo freddo a quello caldo, e questo è il secondo principio."] },
+    ]);
+    let prompt = "";
+    const { chatId } = await askTurn(db, {
+      text: "Why does entropy always increase?",
+      subject: "Geology",
+      embed: null,
+      python: null,
+      run: async (call) => {
+        prompt = call.prompt;
+        return { text: "In my own words: disorder is more likely.", model: "m", provider: "claude", inputTokens: 1 };
+      },
+    });
+    expect(prompt).toContain("Il calore non passa da solo");
+    expect(readChat(db, chatId).at(-1)!).toMatchObject({ grounding: "general", searched: { found: false, where: "library" } });
+    db.close();
+  });
+
   it("makes no claim about the Library for a reply that only asks the student something back", async () => {
     const db = library([{ id: "an", subject: "Analisi 1", texts: calculus }]);
     const back = (text: string, reply: string) =>

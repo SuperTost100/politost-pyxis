@@ -67,6 +67,11 @@ describe("the language of a text", () => {
     for (const profile of ["Italian", "English"]) expect(textLanguage(text, profile)).toBe(name);
   });
 
+  it("doesn't take a Portuguese question for English because both have «do»", () => {
+    for (const profile of ["Italian", "English", "Portuguese"])
+      expect(textLanguage("Qual o valor do momento do corpo?", profile)).toBe("Portuguese");
+  });
+
   it("says when prose is in a language it can't name", () => {
     const texts = [
       "Энергия не возникает и не исчезает, а только переходит из одного вида в другой, и поэтому в замкнутой системе она остаётся постоянной.",

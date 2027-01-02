@@ -373,10 +373,12 @@ function vectorHits(
       const other = language !== null && language !== asked;
       return { id, distance, level: distance - (other ? OTHER_LANGUAGE_DISTANCE : 0) };
     })
+    // Before the limit: one too far to rank must not take the place of one that isn't.
+    .filter((row) => row.distance <= VECTOR_MAX_DISTANCE)
     .sort((a, b) => a.level - b.level)
     .slice(0, VECTOR_HITS);
   return {
-    ids: ranked.filter((row) => row.distance <= VECTOR_MAX_DISTANCE).map((row) => row.id),
+    ids: ranked.map((row) => row.id),
     near: ranked.filter((row) => row.level <= nearDistance).map((row) => row.id),
   };
 }

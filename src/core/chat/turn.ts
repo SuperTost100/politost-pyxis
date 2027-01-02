@@ -1555,11 +1555,10 @@ async function answer(
   const unseen = (where: SearchScope) =>
     searches && !withFiles && !gathered.covered && !gathered.usedVectors ? inOtherLanguage(db, input.text, { ...where, most: FILE_CHARS }) : null;
   let missed = unseen(onFiles.length > 0 ? { sourceIds: onFiles, withLibrary: false } : scope);
-  const readWhole = missed !== null && missed.whole.length > 0;
-  if (missed && readWhole) gathered = { ...gathered, hits: missed.whole };
+  const inFull = () => missed !== null && missed.whole.length > 0;
   // A subject with nothing relevant on this question: the whole Library is searched, and the reply says it looked wider.
   let widened = false;
-  if (searches && subject && onFiles.length === 0 && gathered.relevant.length === 0 && !readWhole) {
+  if (searches && subject && onFiles.length === 0 && gathered.relevant.length === 0 && !inFull()) {
     const everywhere: SearchScope = { sourceIds: attachments, withLibrary: true };
     const wider = await search(everywhere);
     if (wider.relevant.length > 0) {
@@ -1567,6 +1566,8 @@ async function answer(
       widened = true;
     } else missed ??= unseen(everywhere);
   }
+  const readWhole = inFull();
+  if (missed && readWhole) gathered = { ...gathered, hits: missed.whole };
   // The message may have moved on from the chat's file, or have its title only as a topic: what that file has on it comes
   // first, and the rest of the search after it.
   const first = onFiles.length > 0 || withFiles ? [] : chatFiles.length > 0 ? chatFiles : about.said.filter((id) => scope.withLibrary || scope.sourceIds.includes(id));
