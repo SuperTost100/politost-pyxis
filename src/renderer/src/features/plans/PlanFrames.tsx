@@ -54,6 +54,13 @@ function Wizard() {
   // A refused sign-in and a missing AI tool each offer their way to Settings; every other failure keeps its message.
   const describeEngineError = useEngineError(navigate);
   const startFailure = draft.startError ? describeEngineError(draft.startError) : null;
+  // The message sits under the heading and the button that raises it at the foot of a page that may scroll.
+  const startNotice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!draft.startError) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    startNotice.current?.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+  }, [draft.startError]);
   // An error belongs to the step and the attempt that raised it.
   function goTo(next: number) {
     draft.setStartError(null);
@@ -97,9 +104,11 @@ function Wizard() {
         <Stepper current={step} steps={[t("wizard.examStep"), t("wizard.material")]} />
         <h2 className="title-1 px-wizard-question">{t(`wizard.questions.${step}`)}</h2>
         {startFailure ? (
-          <Notice tone={startFailure.missing ? "warning" : "danger"} action={startFailure.action}>
-            {startFailure.text}
-          </Notice>
+          <div ref={startNotice}>
+            <Notice tone={startFailure.missing ? "warning" : "danger"} action={startFailure.action}>
+              {startFailure.text}
+            </Notice>
+          </div>
         ) : null}
         {step === 0 ? (
           <>

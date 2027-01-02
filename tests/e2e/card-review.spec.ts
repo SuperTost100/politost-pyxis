@@ -8,6 +8,7 @@ import { seedPlan, seedSource } from "./seed";
 import { expectNoAxeViolations } from "./axe";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
+import { saveShot } from "./shots";
 import { clickSettled } from "./settled";
 
 /** One topic with three cards Pyxis wrote (one from a passage), one hand-made card, and a finished card build. */
@@ -822,6 +823,76 @@ test("at the smallest window the four answers sit above the fold, with the text 
     await expect(page.locator("article.px-card")).toHaveAttribute("data-face", "back");
     for (const bottom of await rates.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().bottom)))
       expect(bottom, "an answer under the deck's toolbar ends inside the window").toBeLessThanOrEqual(601);
+  } finally {
+    db.close();
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("the four answers keep their label and key on one line, in both languages, at either width and text size", async () => {
+  test.setTimeout(180_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-card-keys-"));
+  const { app, page, db } = await openToday(userData);
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // The practice page's styles stay loaded once it has been opened, so the cards are looked at after a visit to it.
+    const visitPractice = async () => {
+      await page.evaluate(() => {
+        location.hash = "#/plans/p/practice/t";
+      });
+      await expect(page.locator(".px-studybar")).toBeVisible();
+      await expect(page.locator(".px-cards-actions, article.px-card")).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => [...document.styleSheets].some((sheet) => sheet.href?.includes("PracticePage")))).toBe(true);
+      await page.evaluate(() => {
+        location.hash = "#/cards/due";
+      });
+    };
+    for (const language of ["en", "it"] as const) {
+      await page.evaluate((value) => localStorage.setItem("pyxis.lang", value), language);
+      for (const width of [1280, 640]) {
+        await page.setViewportSize({ width, height: 720 });
+        await page.reload();
+        await expect(page.locator("article.px-card .px-card-front")).toHaveText(TODAY[0]!);
+        await visitPractice();
+        // The answers show once the card is turned; the text size changes under them.
+        await expect(page.locator("article.px-card .px-card-front")).toHaveText(TODAY[0]!);
+        await page.keyboard.press("Space");
+        await expect(page.locator("article.px-card")).toHaveAttribute("data-face", "back");
+        for (const size of ["md", "lg"] as const) {
+          await page.evaluate((textSize) => {
+            document.documentElement.dataset.text = textSize;
+          }, size);
+          const rates = page.locator(".px-cards-actions button[data-rate]");
+          await expect(rates).toHaveCount(4);
+          const faults = await rates.evaluateAll((buttons) =>
+            buttons.flatMap((button) => {
+              const key = button.querySelector("kbd")!.getBoundingClientRect();
+              const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+              const lines: DOMRect[] = [];
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                if (node.parentElement!.closest("kbd")) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                lines.push(...range.getClientRects());
+              }
+              const label = button.textContent!;
+              const box = button.getBoundingClientRect();
+              const found: string[] = [];
+              const middle = (key.top + key.bottom) / 2;
+              if (lines.length !== 1) found.push(`${label}: the label is on ${lines.length} lines`);
+              else if (middle < lines[0]!.top || middle > lines[0]!.bottom) found.push(`${label}: the key is on another line`);
+              for (const part of [...lines, key])
+                if (part.left < box.left || part.right > box.right || part.top < box.top || part.bottom > box.bottom - 3)
+                  found.push(`${label}: something is cut or runs over the edge`);
+              return found;
+            }),
+          );
+          expect(faults, `${language}, ${width}px, ${size} text`).toEqual([]);
+          await saveShot(page, `card-answers-${language}-${width}-${size}.png`);
+        }
+      }
+    }
   } finally {
     db.close();
     await app.close();

@@ -1055,7 +1055,6 @@ export function CardsPage() {
                   {RATINGS.map((rating, index) => (
                     <Button
                       key={rating}
-                      className="px-rate"
                       data-rate={rating}
                       disabled={ratingPending}
                       aria-keyshortcuts={String(index + 1)}

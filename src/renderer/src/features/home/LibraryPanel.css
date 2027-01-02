@@ -204,6 +204,10 @@
   border-radius: var(--radius-md);
   background: var(--mastery-soft);
 }
+/* Only failures to report: the success tint would say the opposite. */
+.px-library-result:not(:has(> .body-strong)) {
+  background: var(--surface-sunken);
+}
 .px-library-result > p svg {
   color: var(--mastery-text);
 }

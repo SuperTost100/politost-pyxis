@@ -158,10 +158,13 @@ export function GraphPage() {
       const color = getComputedStyle(document.documentElement)
         .getPropertyValue("--surface")
         .trim();
-      const release = holdLook(plots.current);
-      const dataUrl = await toPng(plots.current, {
+      const picture = plots.current;
+      const fontEmbedCSS = await fontsAsData(picture);
+      const release = holdLook(picture);
+      const dataUrl = await toPng(picture, {
         pixelRatio: 2,
         backgroundColor: color,
+        fontEmbedCSS,
       }).finally(release);
       if (attach) {
         const staged = await invoke("tools.stagePng", { dataUrl, from: "graph" });
@@ -541,6 +544,40 @@ function Swatch({ style }: { style: CurveStyle }) {
       />
     </svg>
   );
+}
+/**
+ * The CSS of the fonts used inside `root`, each file written in as data, for a picture of it. html-to-image looks the
+ * files up with a `<base>`, which the page's Content Security Policy refuses, so it found none: the legend came out in a
+ * serif, with a gap wherever those letters were narrower than the room the page's own had taken.
+ */
+async function fontsAsData(root: HTMLElement): Promise<string> {
+  const bare = (family: string) => family.trim().replace(/["']/g, "");
+  const used = new Set(
+    [root, ...root.querySelectorAll("*")].flatMap((element) => getComputedStyle(element).fontFamily.split(",").map(bare)),
+  );
+  const faces = [...document.styleSheets].flatMap((sheet) =>
+    [...sheet.cssRules]
+      .filter((rule): rule is CSSFontFaceRule => rule instanceof CSSFontFaceRule)
+      .filter((rule) => used.has(bare(rule.style.getPropertyValue("font-family"))))
+      .map((rule) => ({ css: rule.cssText, from: sheet.href ?? document.baseURI })),
+  );
+  const asData = async (url: string) => {
+    const blob = await (await fetch(url)).blob();
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  };
+  const written = await Promise.all(
+    faces.map(async ({ css, from }) => {
+      for (const [whole, url] of css.matchAll(/url\("(?!data:)([^"]+)"\)/g))
+        css = css.replace(whole, `url("${await asData(new URL(url!, from).href)}")`);
+      return css;
+    }),
+  );
+  return written.join("\n");
 }
 /**
  * Writes the plots' colours and letters on the elements themselves while a picture is made of them: html-to-image copies

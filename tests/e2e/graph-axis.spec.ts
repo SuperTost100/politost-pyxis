@@ -143,3 +143,76 @@ test("the picture saved from a graph has the grid, the axes and the numbers in t
     removeTestFolder(userData);
   }
 });
+
+test("the picture saved from a graph draws the legend with the page's letters and spacing", async () => {
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-graph-legend-"));
+  const saved = join(userData, "grafico.png");
+  const app = await launchPyxis({ userData, env: { PYXIS_E2E_SAVE: saved } });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    for (const theme of ["light", "dark"] as const) {
+      await page.evaluate((value) => window.pyxis.setAppearance(value), theme);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await page.evaluate(() => {
+        location.hash = "/tools/graph";
+      });
+      // The second one has a superscript, which is set smaller, and more signs with room around them.
+      for (const [index, source] of ["sin(x)/x", "sqrt(x^2+1)"].entries()) {
+        await page.getByRole("textbox", { name: "Funzione f" }).fill(source);
+        const legend = page.locator(".px-graph-panel header .katex-html").first();
+        await expect(legend).toContainText(index ? "x2" : "sin");
+        await page.evaluate(() => document.fonts.ready);
+        await page.getByRole("button", { name: /^Scarica/ }).click();
+        await expect.poll(() => existsSync(saved)).toBe(true);
+        await expect(page.getByRole("button", { name: /^Scarica/ })).toBeEnabled();
+        const picture = readFileSync(saved).toString("base64");
+        const box = (await legend.boundingBox())!;
+        const clip = { x: Math.floor(box.x) - 2, y: Math.floor(box.y) - 4, width: Math.ceil(box.width) + 5, height: Math.ceil(box.height) + 9 };
+        const screen = (await page.screenshot({ clip })).toString("base64");
+        // How wide the legend is drawn and its widest blank run, in the picture and on the page, in the page's pixels.
+        const drawn = await page.evaluate(
+          async ({ picture, screen, clip }) => {
+            const measure = async (base64: string, crop: (image: HTMLImageElement) => [number, number, number]) => {
+              const image = new Image();
+              image.src = `data:image/png;base64,${base64}`;
+              await image.decode();
+              const [x, y, scale] = crop(image);
+              const canvas = document.createElement("canvas");
+              [canvas.width, canvas.height] = [clip.width, clip.height];
+              const context = canvas.getContext("2d", { willReadFrequently: true })!;
+              context.drawImage(image, x * scale, y * scale, clip.width * scale, clip.height * scale, 0, 0, clip.width, clip.height);
+              const { data } = context.getImageData(0, 0, clip.width, clip.height);
+              const inked = new Set<number>();
+              for (let i = 0; i < data.length; i += 4)
+                if (Math.max(...[0, 1, 2].map((c) => Math.abs(data[i + c]! - data[c]!))) > 64) inked.add((i / 4) % clip.width);
+              const columns = [...inked].sort((a, b) => a - b);
+              return {
+                width: columns.at(-1)! - columns[0]! + 1,
+                gap: Math.max(...columns.slice(1).map((column, n) => column - columns[n]! - 1)),
+              };
+            };
+            const plots = document.querySelector(".px-graph-plots")!.getBoundingClientRect();
+            return {
+              picture: await measure(picture, (image) => [clip.x - plots.left, clip.y - plots.top, image.width / plots.width]),
+              page: await measure(screen, (image) => [0, 0, image.width / clip.width]),
+            };
+          },
+          { picture, screen, clip },
+        );
+        if (SHOTS) copyFileSync(saved, join(SHOTS, `graph-legend-${theme}-${index}.png`));
+        rmSync(saved);
+        const where = `${theme}: ${source}, ${JSON.stringify(drawn)}`;
+        // html-to-image writes every font size a little under a whole pixel, so the picture's letters are a hair smaller
+        // in boxes as wide as the page's. With the fonts missing the widest gap was about 10 px off.
+        expect(Math.abs(drawn.picture.width - drawn.page.width), where).toBeLessThanOrEqual(drawn.page.width * 0.05);
+        expect(Math.abs(drawn.picture.gap - drawn.page.gap), where).toBeLessThanOrEqual(3);
+      }
+    }
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
