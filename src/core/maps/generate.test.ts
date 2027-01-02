@@ -83,7 +83,8 @@ function plainMap(prompt: string) {
       id: `n${i}`,
       label: `Concetto ${i}`,
       parent: i ? "n0" : null,
-      sources: i ? ids.slice(0, 1) : ids,
+      // The schema allows a concept at most 24 sources.
+      sources: i ? ids.slice(0, 1) : ids.slice(0, 24),
     })),
     edges: [],
   };
@@ -787,7 +788,8 @@ describe("a focused request and the parts that have nothing for it", () => {
           id: `n${i}`,
           label: i ? `${root} ${part ?? 1}, concetto ${i}` : `${root} ${part ?? 1}`,
           parent: i ? "n0" : null,
-          sources: i ? ids.slice(0, 1) : ids,
+          // The schema allows a concept at most 24 sources.
+      sources: i ? ids.slice(0, 1) : ids.slice(0, 24),
         })),
         edges: [],
       }),
@@ -1027,10 +1029,10 @@ describe("whole-subject maps", () => {
     const params = prepareMaps(db, input);
     expect(params.parts).toHaveLength(1);
     expect(params.parts[0]!.title).toBe("Fisica I");
-    expect(params.parts[0]!.passages).toHaveLength(24);
+    expect(params.parts[0]!.passages).toHaveLength(40);
     await generateMaps(db, input, run);
     expect(listMaps(db, input)).toEqual([
-      expect.objectContaining({ title: "Fisica I", grounding: "sources", passageCount: 24, provider: "claude" }),
+      expect.objectContaining({ title: "Fisica I", grounding: "sources", passageCount: 40, provider: "claude" }),
     ]);
     expect(db.prepare("SELECT subject_id, plan_id, topic_id FROM maps").all()).toEqual([
       { subject_id: input.subjectId, plan_id: null, topic_id: null },

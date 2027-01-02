@@ -732,6 +732,110 @@ describe("a chat's subject", () => {
     db.close();
   });
 
+  it("says nothing was found only when the search could have seen it: words alone can't match another language", async () => {
+    const law = "Il calore non passa da solo dal corpo freddo a quello caldo: questo è il secondo principio della termodinamica.";
+    const asking = async (texts: string[], text: string) => {
+      const db = library([{ id: "term", subject: "Fisica tecnica", texts }, { id: "an", subject: "Analisi 1", texts: calculus }]);
+      let prompt = "";
+      const { chatId } = await askTurn(db, {
+        text,
+        subject: "Fisica tecnica",
+        embed: null,
+        python: null,
+        run: async (call) => {
+          prompt = call.prompt;
+          return { text: "In my own words: it sets a direction for heat.", model: "m", provider: "claude", inputTokens: 1 };
+        },
+      });
+      const reply = readChat(db, chatId).at(-1)!;
+      db.close();
+      return { prompt, reply };
+    };
+    // Short material in another language goes to the model whole, so an answer that uses none of it did look.
+    const short = await asking([law, "Il rendimento è minore di uno."], "What does the second law say about heat?");
+    expect(short.prompt).toContain("Il calore non passa da solo");
+    expect(short.prompt).toContain("Il rendimento è minore di uno.");
+    expect(short.prompt).not.toContain("limite notevole");
+    expect(short.reply).toMatchObject({ grounding: "general", searched: { found: false } });
+    // Longer material was not read, and the reply says nothing about what it holds.
+    const long = await asking(Array.from({ length: 200 }, () => law), "What does the second law say about heat?");
+    expect(long.prompt).not.toContain("Il calore non passa da solo");
+    expect(long.reply.grounding).toBe("general");
+    expect(long.reply.searched).toBeUndefined();
+    // In one language the words were compared, whatever the length.
+    const same = await asking(Array.from({ length: 200 }, () => law), "Che cosa sono le placche tettoniche?");
+    expect(same.prompt).not.toContain("Il calore non passa da solo");
+    expect(same.reply.searched).toEqual({ found: false, where: "library" });
+  });
+
+  it("sends short material in another language whole also when only the wider search reaches it", async () => {
+    // The chat's subject has notes in the question's language, and nothing in them on the question.
+    const db = library([
+      { id: "geo", subject: "Geology", texts: ["The glaciers of the last ice age carved the valleys and left the lakes that are there now."] },
+      { id: "term", subject: "Fisica tecnica", texts: ["Il calore non passa da solo dal corpo freddo a quello caldo, e questo è il secondo principio."] },
+    ]);
+    let prompt = "";
+    const { chatId } = await askTurn(db, {
+      text: "Why does entropy always increase?",
+      subject: "Geology",
+      embed: null,
+      python: null,
+      run: async (call) => {
+        prompt = call.prompt;
+        return { text: "In my own words: disorder is more likely.", model: "m", provider: "claude", inputTokens: 1 };
+      },
+    });
+    expect(prompt).toContain("Il calore non passa da solo");
+    expect(readChat(db, chatId).at(-1)!).toMatchObject({ grounding: "general", searched: { found: false, where: "library" } });
+    db.close();
+  });
+
+  /** What a turn sends, without the search model unless one is given. */
+  const sent = async (db: Database.Database, scope: { planId?: string; subject?: string }, text: string, embed: ((text: string) => Float32Array) | null = null) => {
+    let prompt = "";
+    await askTurn(db, {
+      ...scope,
+      text,
+      embed,
+      python: null,
+      run: async (call) => {
+        prompt = call.prompt;
+        return { text: "In my own words.", model: "m", provider: "claude", inputTokens: 1 };
+      },
+    });
+    return prompt;
+  };
+
+  it("doesn't send the Library's material in another language to the chat of an exam with no files", async () => {
+    const db = library([{ id: "term", subject: "Fisica tecnica", texts: ["Il calore non passa da solo dal corpo freddo a quello caldo, e questo è il secondo principio."] }]);
+    db.prepare("INSERT INTO plans (id, title, status, created_at, updated_at) VALUES ('empty', 'Esame', 'ready', 1, 1)").run();
+    expect(await sent(db, { planId: "empty" }, "Why does entropy always increase?")).not.toContain("Il calore non passa da solo");
+    db.close();
+  });
+
+  it("doesn't send material in another language that the search model compared and found far from the question", async () => {
+    const db = library([{ id: "term", subject: "Fisica tecnica", texts: ["Il calore non passa da solo dal corpo freddo a quello caldo, e questo è il secondo principio."] }]);
+    const axis = (index: number) => Float32Array.from({ length: 384 }, (_, n) => (n === index ? 1 : 0));
+    const row = db.prepare("SELECT rowid FROM passages").pluck().get() as number;
+    const question = "Who won the world cup in the year of the moon landing?";
+    // Not compared yet: the file has no vectors.
+    expect(await sent(db, { subject: "Fisica tecnica" }, question, () => axis(0))).toContain("Il calore non passa da solo");
+    db.prepare("INSERT INTO passages_vec (passage_rowid, embedding) VALUES (?, ?)").run(BigInt(row), Buffer.from(axis(1).buffer));
+    expect(await sent(db, { subject: "Fisica tecnica" }, question, () => axis(0))).not.toContain("Il calore non passa da solo");
+    // A passage added since has no vector yet, so the material was compared only in part.
+    db.prepare("INSERT INTO passages (id, source_id, document_id, text, section_path, created_at) VALUES ('new', 'term', 'd-term', 'La coppa del mondo fu vinta nel 1970 dal Brasile.', '§2', 1)").run();
+    expect(await sent(db, { subject: "Fisica tecnica" }, question, () => axis(0))).toContain("La coppa del mondo fu vinta");
+    db.close();
+  });
+
+  it("sends all of the short material also when the question has the title of its file", async () => {
+    const texts = Array.from({ length: 20 }, (_, n) => `Il calore non passa da solo dal corpo freddo a quello caldo, e questo è il punto numero ${n}.`);
+    const db = library([{ id: "term", subject: "Fisica tecnica", title: "Second law", texts }]);
+    const prompt = await sent(db, { subject: "Fisica tecnica" }, "What does the second law say about heat?");
+    expect(texts.filter((text) => !prompt.includes(text))).toEqual([]);
+    db.close();
+  });
+
   it("makes no claim about the Library for a reply that only asks the student something back", async () => {
     const db = library([{ id: "an", subject: "Analisi 1", texts: calculus }]);
     const back = (text: string, reply: string) =>

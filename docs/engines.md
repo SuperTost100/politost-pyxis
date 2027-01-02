@@ -319,6 +319,15 @@ Pyxis decides where a question looks and files the chat under a subject; the com
 
 The chat's attachments always come along. A subject with nothing relevant on a question widens the search to the whole material; the reply is then stored with grounding `mixed` (read as `wider`) and its line says the chat's subject had nothing. An exam chat without files and without a subject searches nothing, and an empty Library is not searched, so those replies make no claim about the student's material. A file attached to the question counts as its own source, as a photo does, once its passages went with the turn, so a reply that cites none of them is not stored as `general` and its line does not say that nothing was found. A reply that cites nothing is stored as `general`, with a note in `messages.passages_json` (`{ found, where }`) that tells apart a search that found nothing relevant (the line says where Pyxis looked: the Library, or the files the chat is limited to) from one that found passages the answer did not cite. A reply that cites a file outside the chat's subject is stored as `mixed` too, even when the search did not have to widen.
 
+### A question in another language than the material
+
+The search compares meaning and words. With the search model downloaded, a question and a passage that answers it stand farther apart in two languages than in one, so a passage of a file in another language than the question is ranked, and held to the relevance bar, as if it were 0.04 nearer (`OTHER_LANGUAGE_DISTANCE` in `src/core/sources/retrieve.ts`). The language of the question and of each file comes from `textLanguage()`, and a question too short to show one gets no allowance. On twelve chapters, 42 of 48 questions asked in the other language count as found, against 24 with one bound for all, and 11 of 80 unrelated ones, against 1.
+
+Without the search model only words are compared, and two languages share few. When such a search finds nothing and the material it looked in has a file in another language, `inOtherLanguage()` decides what happens:
+
+- Material of at most 18,000 characters (`FILE_CHARS`) goes to the model whole, and the turn does not widen to the whole Library.
+- Longer material is not sent. The reply carries no note of a search, so its line does not say that nothing was found.
+
 ### A follow-up question
 
 A message that names no topic of its own ("Fammi un esempio numerico breve del teorema", "Riassumi in una sola riga", "give me just the formula") is searched by the latest earlier question of the chat that does name one (`refersBack()` in `src/core/chat/follow-up.ts`, `topicBefore()` in `src/core/chat/turn.ts`). Its own words are in every book, so a search for them could bring passages of another subject. When the earlier question finds nothing either, the turn carries the passages the chat already cited. The word list only decides what is searched: the model always gets the message as the student wrote it.
@@ -348,7 +357,7 @@ The Library is still searched, in the same places as any turn but without the me
 
 A chat with no subject, which the student has not set either, gets one from its first search of the whole material that finds something. The rule works on the search's own scores, so it needs no model call (`pickSubject()` in `src/core/chat/subject.ts`):
 
-1. Count only the passages that pass the search's relevance bar, the same one `covered` is made of: a lexical match that holds at least 40% of the question's words, or a vector at L2 distance 0.6 or less.
+1. Count only the passages that pass the search's relevance bar, the same one `covered` is made of: a lexical match that holds at least 40% of the question's words, or a vector at L2 distance 0.6 or less (0.64 for a file [in another language than the question](#a-question-in-another-language-than-the-material)).
 2. Give each passage the subject of its file: the Library subject, or else the subject of the exams that study it when they all have one subject. A file with neither counts in the total and for no subject.
 3. The subject with the most passages wins when it has at least 2 and at least two thirds of all of them. So 4 against 2 picks, 3 against 2 picks nothing, a single relevant passage picks nothing, and passages mostly from files without a subject pick nothing.
 
