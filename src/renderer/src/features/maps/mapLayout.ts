@@ -6,6 +6,7 @@ import {
   NODE_MIN_HEIGHT,
   NODE_WIDTH,
   TIGHT_COLUMN_GAP,
+  movesClear,
   radialDirection,
   radialPlan,
   type Item,
@@ -37,7 +38,7 @@ export {
  * out by hand as far as the canvas's own minimum.
  */
 export const MIN_READ_ZOOM = 0.85;
-/** The smallest zoom the canvas allows, by the mouse wheel, the pinch or the fit button. */
+/** The smallest zoom the canvas allows, by a pinch, ⌘ or Ctrl with a scroll, or the fit button. */
 export const CANVAS_MIN_ZOOM = 0.15;
 
 /** Ids of nodes that have at least one child. */
@@ -184,13 +185,16 @@ export type MapPlacing<T> = {
   boxesOf: (ids: ReadonlySet<string>) => Box[];
   /** In a column, how far right a link between these two concepts has to pass to clear the rows between them. */
   clearOf: (from: string, to: string) => number | undefined;
-  /** The place to store for a node dropped at `at`, which is always one of the roomy layout. */
-  stored: (id: string, at: Point) => Point;
+  /** How many dragged concepts are drawn beside their place, because another concept stands there. */
+  moved: number;
+  /** The place to store for a node dropped at `at`, which is always one of the roomy layout, and whether it was `moved`
+   * off a concept it was dropped on. */
+  stored: (id: string, at: Point) => Point & { moved: boolean };
 };
 
 /**
  * Lays out the nodes that show with `collapsed` folded, by their measured `sizes`. A node the student dragged (`pinned`)
- * keeps the place it was dropped on. `tight` draws the same map with less free space, and `column` draws the tree as a
+ * keeps the place it was dropped on, or the nearest one clear of the other concepts (`movesClear`). `tight` draws the same map with less free space, and `column` draws the tree as a
  * column. The places stored in the map are those of the roomy layout, so there a pinned node keeps its distance from the
  * place the layout would give it, and a drop is stored the same way back: the window's size never changes where a student
  * put a concept. That roomy layout is the one of the `plain` sizes, those of concepts no form made wider. `links` are the
@@ -228,14 +232,14 @@ export function placeMap<T extends Placed>(
     const [here, there] = [places.get(id), roomyPlaces.get(id)];
     return here && there ? { x: here.x - there.x, y: here.y - there.y } : { x: 0, y: 0 };
   };
-  const spots = shown.map((node) => {
+  const placed = shown.map((node) => {
     const place = places.get(node.id);
     if (!node.pinned && place) return { node, at: place };
     const by = shift(node.id);
     return { node, at: { x: node.x + by.x, y: node.y + by.y } };
   });
   const parents = parentIds(nodes);
-  const drawn = ({ node, at }: (typeof spots)[number]): Box[] => {
+  const drawn = ({ node, at }: (typeof placed)[number]): Box[] => {
     const own = { ...at, ...size(node.id) };
     if (!parents.has(node.id)) return [own];
     const button = foldSize(hidden.get(node.id) ?? 0);
@@ -251,6 +255,11 @@ export function placeMap<T extends Placed>(
       },
     ];
   };
+  const clear = (list: typeof placed): ReadonlyMap<string, Point> =>
+    !list.some(({ node }) => node.pinned) ? new Map() : movesClear(list.map((spot) => ({ id: spot.node.id, pinned: spot.node.pinned, boxes: drawn(spot) })));
+  const moves = clear(placed);
+  const by = ({ x, y }: Point, move?: Point) => (move ? { x: x + move.x, y: y + move.y } : { x, y });
+  const spots = moves.size ? placed.map(({ node, at }) => ({ node, at: by(at, moves.get(node.id)) })) : placed;
   const boxes = spots.flatMap(drawn);
   const own = new Map(spots.map(({ node, at }) => [node.id, { ...at, ...size(node.id) }]));
   const rightOf = (box: Box) => ({ x: box.x + box.width, y: box.y + box.height / 2 });
@@ -278,9 +287,13 @@ export function placeMap<T extends Placed>(
     boxes: [...boxes, ...swung],
     clearOf,
     boxesOf: (ids) => spots.filter(({ node }) => ids.has(node.id)).flatMap(drawn),
+    moved: moves.size,
     stored: (id, at) => {
-      const by = shift(id);
-      return { x: at.x - by.x, y: at.y - by.y };
+      // The one that was dropped gives way, also to the others the student dragged.
+      const move = clear(spots.map((spot) => ({ node: { ...spot.node, pinned: spot.node.id === id }, at: spot.node.id === id ? at : spot.at }))).get(id);
+      const from = shift(id);
+      const to = by(at, move);
+      return { x: to.x - from.x, y: to.y - from.y, moved: Boolean(move) };
     },
   };
 }
@@ -375,17 +388,6 @@ export function layForm<T extends Placed>(
   return { form, sizes, placing, fit: fitZoom(placing.boxes, roomIn(size, placing.hidden.size > 0)) };
 }
 
-/** How many concepts the student dragged cover another one. */
-function covered<T extends Placed>({ placing, sizes }: Arrangement<T>): number {
-  if (!placing.shown.some((node) => node.pinned)) return 0;
-  const boxes = placing.spots.map(({ node, at }) => ({ pinned: node.pinned, ...at, ...sizes.get(node.id)! }));
-  return boxes.filter(
-    (a) =>
-      a.pinned &&
-      boxes.some((b) => b !== a && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height),
-  ).length;
-}
-
 /** How much wider the first level gets at each step. */
 const FIRST_STEP = 40;
 
@@ -396,8 +398,8 @@ const FIRST_STEP = 40;
  * largest. Where the window has no room for a wider level, the tree turns into a column instead, once its first level
  * does not fit at its own size or, with deeper concepts on show, once it no longer reads whole.
  *
- * A concept the student dragged keeps its distance from its place in the layout, so in another form it could end up on
- * top of a concept it was clear of. Such a form is not taken.
+ * A concept the student dragged keeps its distance from its place in the layout, so in another form it could land on a
+ * concept it was clear of and be moved off it. Such a form is not taken.
  */
 export function arrange<T extends Placed>(
   nodes: T[],
@@ -414,10 +416,10 @@ export function arrange<T extends Placed>(
   let best = lay({ tight: true });
   const root = best.placing.shown[0];
   if (options.radial || !root || best.fit >= 1) return best;
-  const least = covered(best);
+  const least = best.placing.moved;
   const consider = (form: MapForm) => {
     const next = lay(form);
-    if (next.fit > best.fit + 1e-6 && covered(next) <= least) best = next;
+    if (next.fit > best.fit + 1e-6 && next.placing.moved <= least) best = next;
   };
   const counts = countsOf(nodes);
   const count = Math.max(0, ...nodes.filter((node) => node.parent === root.id).map((node) => counts.get(node.id) ?? 0));

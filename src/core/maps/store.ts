@@ -3,7 +3,9 @@ import { uuidv7 } from "../../shared/ids";
 import { isTopicScope, requireScope, type MapScope } from "./scope";
 import {
   applyOps,
+  edited,
   layoutGraph,
+  turnTo,
   undoGraph,
   redoGraph,
   type ConceptGraph,
@@ -265,13 +267,6 @@ function editMapGraph(
     return next;
   })();
 }
-function snapshot(graph: ConceptGraph): NonNullable<ConceptGraph["undo"]> {
-  return {
-    nodes: graph.nodes.map((node) => ({ ...node })),
-    edges: graph.edges.map((edge) => ({ ...edge })),
-    layout: graph.layout,
-  };
-}
 export function moveMapNode(
   db: Database.Database,
   scope: MapScope,
@@ -285,14 +280,11 @@ export function moveMapNode(
   return editMapGraph(db, scope, mapId, (graph) => {
     if (!graph.nodes.some((node) => node.id === nodeId))
       throw new Error("map-missing");
-    return {
-      ...graph,
+    return edited(graph, {
       nodes: graph.nodes.map((node) =>
         node.id === nodeId ? { ...node, x, y, pinned: true } : node,
       ),
-      undo: snapshot(graph),
-      redo: null,
-    };
+    });
   });
 }
 export function setMapLayout(
@@ -301,12 +293,7 @@ export function setMapLayout(
   layout: ConceptGraph["layout"],
   mapId?: string,
 ): ConceptGraph {
-  return editMapGraph(db, scope, mapId, (graph) => ({
-    ...graph,
-    layout,
-    undo: snapshot(graph),
-    redo: null,
-  }));
+  return editMapGraph(db, scope, mapId, (graph) => edited(graph, turnTo(graph, layout)));
 }
 export function patchMap(
   db: Database.Database,

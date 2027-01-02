@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plainTitle, spokenText, titleText } from "./spoken-math";
+import { plainTitle, spokenText, titleText, withoutMarks } from "./spoken-math";
 
 describe("spokenText", () => {
   it("drops the dollar signs and the units markup", () => {
@@ -135,5 +135,33 @@ describe("titleText", () => {
     expect(titleText("Rendimento **di Carnot** $\\eta = 1 - \\frac{T_f}{T_c}$")).toBe("Rendimento di Carnot η = 1 - T_f/T_c");
     expect(titleText("__Gas__ e `pV`")).toBe("Gas e pV");
     expect(titleText("1. Cinematica, 2 * 3")).toBe("1. Cinematica, 2 * 3");
+  });
+});
+
+describe("a label", () => {
+  it("has no marks round bold words or code, whether it is read, shown or drawn with its formulas", () => {
+    const text = "Regola del **prodotto** $f'g+fg'$ e `**kw**`";
+    expect(spokenText(text)).toBe("Regola del prodotto f'g+fg' e **kw**");
+    expect(spokenText(text, true)).toBe("Regola del prodotto f'g+fg' e **kw**");
+    expect(plainTitle(text)).toBe("Regola del prodotto f'g+fg' e **kw**");
+    expect(withoutMarks(text)).toBe("Regola del prodotto $f'g+fg'$ e **kw**");
+    expect(withoutMarks("**La legge $F = m_1 a$** e **$E$**")).toBe("La legge $F = m_1 a$ e $E$");
+    expect(titleText("`a $x^2$ b` e **auto**mobile")).toBe("a x² b e automobile");
+  });
+
+  it("loses the one mark a cut left, and keeps powers, products and names in code", () => {
+    expect(plainTitle("Spiega **la regola del…")).toBe("Spiega la regola del…");
+    expect(titleText("prodotto** e somma")).toBe("prodotto e somma");
+    expect(titleText("Quanto fa 2**3 e 4**5, o a ** b?")).toBe("Quanto fa 2**3 e 4**5, o a ** b?");
+    expect(titleText("Come funziona __init__ e snake__case?")).toBe("Come funziona __init__ e snake__case?");
+  });
+
+  it("writes the signs of integrals, sets and arrows, and no command that only sets how a formula looks", () => {
+    expect(titleText("$\\oint_C \\vec{E}\\cdot d\\vec{l}$ e $\\iint_S$")).toBe("∮_C E\u20d7 · dl\u20d7 e ∬_S");
+    expect(titleText("$A \\cup B \\subseteq C$, $x \\mapsto x^2$, $\\displaystyle\\sum\\limits_{i} x_i$")).toBe("A ∪ B ⊆ C, x ↦ x², ∑ᵢ xᵢ");
+  });
+
+  it("reads the formulas between \\\\( and \\\\[ too", () => {
+    expect(titleText("Il valore \\(x_1\\) e \\[\\frac{a}{b}\\]")).toBe("Il valore x₁ e a/b");
   });
 });

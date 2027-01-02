@@ -1,5 +1,5 @@
 import { repairLatexOutsideCode } from "./latex-repair";
-import { mathSpans, resolveBookRefs } from "./math-delimiters";
+import { mathSpans, normalizeMathDelimiters, resolveBookRefs } from "./math-delimiters";
 
 export const SIGNS: Record<string, string> = {
   cdot: "·", times: "×", div: "÷", pm: "±", mp: "∓", leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", ne: "≠",
@@ -11,6 +11,25 @@ export const SIGNS: Record<string, string> = {
   tau: "τ", phi: "φ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω", Gamma: "Γ", Delta: "Δ", Theta: "Θ",
   Lambda: "Λ", Xi: "Ξ", Pi: "Π", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
 };
+/**
+ * Signs a label shows that the words read aloud (`math-words`, which reads `SIGNS`) have no word for yet: there a formula
+ * with one of them gets no reading, and a bare sign would be a wrong one.
+ */
+const LABEL_SIGNS: Record<string, string> = {
+  oint: "∮", iint: "∬", iiint: "∭", oiint: "∯", coprod: "∐", bigcup: "⋃", bigcap: "⋂",
+  cup: "∪", cap: "∩", setminus: "∖", subset: "⊂", subseteq: "⊆", supset: "⊃", supseteq: "⊇", notin: "∉", ni: "∋",
+  emptyset: "∅", varnothing: "∅", neg: "¬", lnot: "¬", land: "∧", wedge: "∧", lor: "∨", vee: "∨", nexists: "∄",
+  simeq: "≃", cong: "≅", ll: "≪", gg: "≫", lesssim: "≲", gtrsim: "≳", leqslant: "≤", geqslant: "≥",
+  ast: "∗", star: "⋆", bullet: "•", oplus: "⊕", ominus: "⊖", otimes: "⊗", odot: "⊙", angle: "∠", mid: "|", therefore: "∴", because: "∵",
+  longrightarrow: "→", longleftarrow: "←", leftrightarrow: "↔", mapsto: "↦", uparrow: "↑", downarrow: "↓", rightleftharpoons: "⇌",
+  Leftarrow: "⇐", implies: "⇒", impliedby: "⇐", iff: "⇔", Longrightarrow: "⇒",
+  vdots: "⋮", ddots: "⋱", hbar: "ℏ", ell: "ℓ", langle: "⟨", rangle: "⟩", lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉",
+  upsilon: "υ", varpi: "ϖ", varrho: "ϱ", varsigma: "ς", Upsilon: "Υ",
+};
+/** The sign a LaTeX command stands for in a label, if it has one. */
+export function signOf(name: string): string | undefined {
+  return Object.hasOwn(SIGNS, name) ? SIGNS[name] : Object.hasOwn(LABEL_SIGNS, name) ? LABEL_SIGNS[name] : undefined;
+}
 // Commands that only style their argument: the argument is the reading.
 const WRAPPERS =
   "text|textbf|textit|textrm|mathrm|mathbf|mathit|mathsf|mathtt|mathbb|mathcal|boldsymbol|operatorname|vec|hat|bar|dot|ddot|overline|underline|tilde|overrightarrow|mathop|widehat|widetilde";
@@ -48,7 +67,7 @@ function accented(name: string, inner: string): string {
   const mark = ACCENTS[name];
   if (!mark) return inner;
   // Commands first: in "\omega_1" the accent goes over the letter, and in "A_\alpha" the index is one sign.
-  const arg = inner.replace(/\\([A-Za-z]+)\s*/g, (command, sign: string) => SIGNS[sign] ?? command);
+  const arg = inner.replace(/\\([A-Za-z]+)\s*/g, (command, sign: string) => signOf(sign) ?? command);
   if ([...arg].length === 1) return arg + mark;
   const letters = arg.replace(new RegExp(`${SCRIPT}|['\\s]`, "g"), "");
   if ([...letters].length === 1) return arg.replace(new RegExp(`(${SCRIPT})|[^'\\s]`, "gu"), (sign, script?: string) => script ?? `${sign}${mark}`);
@@ -107,11 +126,11 @@ export function spokenFormula(latex: string, glyphs = false): string {
     if (out === before) break;
   }
   out = out
-    .replace(/\\(?:left|right|big|Big|bigg|Bigg)\b\s*/g, "")
+    .replace(/\\(?:left|right|big|Big|bigg|Bigg|displaystyle|textstyle|limits|nolimits)(?![A-Za-z])\s*/g, "")
     .replace(/\\(?:quad|qquad)\b/g, " ")
     .replace(/\\[ ,;:!]|~/g, " ")
     .replace(/\\\\/g, " ")
-    .replace(/\\([A-Za-z]+)/g, (_, name: string) => ` ${SIGNS[name] ?? name} `)
+    .replace(/\\([A-Za-z]+)/g, (_, name: string) => ` ${signOf(name) ?? name} `)
     .replace(/([\^_])\{([^{}]*)\}|([\^_])([A-Za-z0-9+\-=()])/g, (match, mark1?: string, braced?: string, mark2?: string, one?: string) => {
       const mark = mark1 ?? mark2!;
       const body = braced ?? one!;
@@ -130,24 +149,57 @@ export function spokenFormula(latex: string, glyphs = false): string {
   return out.replace(/\s+/g, " ").replace(/ ([\^_])/g, "$1").replace(glyphs ? SCRIPT_AFTER_SPACE : /$^/, "$1").trim();
 }
 
-/** Markdown with `$…$` formulas as plain text for an accessible name, formulas spoken as signs and words. */
-export function spokenText(input: string, glyphs = false): string {
-  const markdown = resolveBookRefs(repairLatexOutsideCode(input));
+// Bold or code marks round words: `**…**` or `__…__`, one mark of a pair a cut left alone, and backticks. Two stars between
+// letters or digits on both sides are a power ("2**3"), and a lone lower-case word between underscores is a name in code
+// ("__init__").
+const CODE = /(`+)(.+?)\1|`/g;
+const BOLD = /(?<![\p{L}\p{N}*])\*\*(?=[^\s*])(.+?)(?<=\S)\*\*|\*\*(?=[^\s*])(.+?)(?<=\S)\*\*(?![\p{L}\p{N}*])/gu;
+const UNDERSCORED = /(?<![\p{L}\p{N}_])__(?![a-z_]+__)(?=\S)(.+?)(?<=\S)__(?![\p{L}\p{N}_])/gu;
+const LONE = /(?<![^\s(«"“'])\*\*(?=[^\s*])|(?<=[^\s*])\*\*(?![^\s.,;:!?)»"”'])/g;
+// What stands for a formula, or for a piece of code, while the marks round it are read.
+const HELD = "\uE002";
+
+/** The text with every formula in it written by `formula`, and the bold and code marks round its words gone. */
+function plainLabel(input: string, formula: (raw: string) => string): string {
+  const text = resolveBookRefs(repairLatexOutsideCode(/\\[([]/.test(input) ? normalizeMathDelimiters(input) : input)).replaceAll(HELD, "");
+  const held: string[] = [];
+  const hold = (words: string) => `${HELD}${held.push(words) - 1}${HELD}`;
+  // Code can hold a formula, so what was held can hold something itself.
+  const written = (words: string): string =>
+    words.replace(new RegExp(`${HELD}(\\d+)${HELD}`, "g"), (_, at: string) => written(held[Number(at)]!));
   let out = "";
   let at = 0;
-  for (const [start, end] of mathSpans(markdown)) {
-    const raw = markdown.slice(start, end);
+  for (const [start, end] of mathSpans(text)) {
+    const raw = text.slice(start, end);
     // The first price of a range or a list, "$10-$20", is no formula. "$2+$3" is one, with a digit after it.
-    if (/^\$\d[\d.,\s]*[-–—/:;~&]?\$$/.test(raw) && /\d/.test(markdown[end] ?? "")) continue;
-    out += markdown.slice(at, start) + spokenFormula(raw.startsWith("$$") ? raw.slice(2, -2) : raw.slice(1, -1), glyphs);
+    if (/^\$\d[\d.,\s]*[-–—/:;~&]?\$$/.test(raw) && /\d/.test(text[end] ?? "")) continue;
+    out += text.slice(at, start) + hold(formula(raw));
     at = end;
   }
-  return (out + markdown.slice(at)).replace(/\s+/g, " ").trim();
+  const plain = (out + text.slice(at))
+    .replace(CODE, (_mark, _ticks, code?: string) => (code ? hold(code) : ""))
+    .replace(BOLD, (_mark, first?: string, second?: string) => first ?? second!)
+    .replace(UNDERSCORED, "$1")
+    .replace(LONE, "");
+  return written(plain).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Markdown with `$…$` formulas as plain text: the formulas spoken as signs and words, no marks round bold words or code.
+ * Every label that can only be plain text comes from here: an accessible name, a title, a concept in an exported map.
+ */
+export function spokenText(input: string, glyphs = false): string {
+  return plainLabel(input, (raw) => spokenFormula(raw.startsWith("$$") ? raw.slice(2, -2) : raw.slice(1, -1), glyphs));
+}
+
+/** The text with its formulas as they are, for a label that draws them (`MathText`), and no marks round bold words or code. */
+export function withoutMarks(input: string): string {
+  return plainLabel(input, (raw) => raw);
 }
 
 /** A name or a label as the screen shows it in plain text: its formulas as readable signs, bold and code marks gone. */
 export function titleText(input: string): string {
-  return spokenText(input, true).replace(/(`+)(.+?)\1|\*\*|__|`/g, (_mark, _ticks, code?: string) => code ?? "").replace(/\s+/g, " ").trim();
+  return spokenText(input, true);
 }
 
 /**
@@ -166,6 +218,14 @@ export function plainTitle(input: string, max = 80): string {
   const cut = [...plain].slice(0, max - 1).join("");
   const word = cut.lastIndexOf(" ");
   return `${(word > 0 ? cut.slice(0, word) : cut).trimEnd()}…`;
+}
+
+/**
+ * A chat's stored title as plain text. One taken from a question, typed by the student or stored before titles were written as
+ * plain text can hold formulas and bold marks.
+ */
+export function shownTitle(title: string | null): string | null {
+  return title && /[$*_`\\]/.test(title) ? plainTitle(title, 200) : title;
 }
 
 /** Where a `$` that opens no complete formula sits, or -1. An escaped `\$` is a dollar sign. */

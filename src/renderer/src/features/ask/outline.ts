@@ -1,3 +1,5 @@
+import { signOf, withoutMarks } from "../../../../shared/spoken-math";
+
 /** The part of a chat row the outline reads. */
 export type OutlineRow = { id: string; role: "user" | "assistant"; body: string };
 
@@ -36,14 +38,14 @@ const READINGS: Record<string, string> = {
 };
 
 /**
- * Text as it is read aloud or put in a label: the `$` marks off, and a formula's TeX in plain words (`\theta` is θ,
+ * Text as it is read aloud or put in a label: the `$` marks and those of bold words off, and a formula's TeX in plain words (`\theta` is θ,
  * `\cos` is cos, braces gone). Never the source of a formula.
  */
 export function plainReading(text: string): string {
   // A part of a fraction or an exponent that is more than one term keeps its grouping: "(a+b)/(c+d)", not "a+b/c+d".
   const group = (part: string) => (/^[A-Za-z0-9_.,²³^\\]+$/.test(part.trim()) ? part.trim() : `(${part.trim()})`);
   const raised = (part: string) => (part.trim() === "2" ? "²" : part.trim() === "3" ? "³" : `^${group(part)}`);
-  let reading = text
+  let reading = withoutMarks(text)
     .replace(/\$\$?/g, "")
     .replace(/\\(?:mathrm|mathbf|mathit|mathbb|text|textrm|operatorname|left|right|vec|hat|bar|overline)\b\s*/g, "")
     // A fraction with an exponent after it is read in parentheses: "(1/2)²", not "1/2²".
@@ -63,7 +65,7 @@ export function plainReading(text: string): string {
     if (reading === before) break;
   }
   return reading
-    .replace(/\\([A-Za-z]+)/g, (_, name: string) => READINGS[name] ?? name)
+    .replace(/\\([A-Za-z]+)/g, (_, name: string) => READINGS[name] ?? signOf(name) ?? name)
     .replace(/\\[,;:! ]/g, " ")
     .replace(/[{}]/g, "")
     .replace(/\s+/g, " ")

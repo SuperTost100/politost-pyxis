@@ -57,7 +57,7 @@ import { forgetUnfinished, keepAnsweringAgain, keepReply, unfinishedChats, type 
 import { chatListedSources, deleteHiddenSources, removeUnreferencedBlobs } from "./delete";
 import { latestDocument } from "../sources/documents";
 import { cardsLanguage, contentLanguage, planLanguage, promptProvenance } from "../engine/prompts";
-import { plainTitle } from "../../shared/spoken-math";
+import { plainTitle, shownTitle } from "../../shared/spoken-math";
 import { oneLine, profileContext } from "../profile/context";
 import { readProfile } from "../profile/profile";
 import {
@@ -2573,7 +2573,7 @@ export function renameChat(
 /** A chat's title, undefined for a chat that does not exist. The lists leave out a chat with no message, so the open chat reads it here. */
 export function chatTitle(db: Database.Database, chatId: string): string | null | undefined {
   const row = db.prepare(`SELECT title FROM chats WHERE id = ?`).get(chatId) as { title: string | null } | undefined;
-  return row ? row.title : undefined;
+  return row ? shownTitle(row.title) : undefined;
 }
 
 /**
@@ -2625,8 +2625,7 @@ export function listChats(db: Database.Database) {
   const rows = db
     .prepare(`SELECT id, title, subject, updated_at FROM chats WHERE ${CHAT_HAS_MESSAGE} ORDER BY updated_at DESC`)
     .all() as Array<{ id: string; title: string | null; subject: string | null; updated_at: number }>;
-  // Chats named before titles were written as plain text still hold the TeX of a selection.
-  return rows.map((row) => ({ ...row, title: row.title?.includes("$") ? plainTitle(row.title, 200) : row.title }));
+  return rows.map((row) => ({ ...row, title: shownTitle(row.title) }));
 }
 
 /**

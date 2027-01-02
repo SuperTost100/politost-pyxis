@@ -19,9 +19,13 @@ const node = z.object({
   id,
   label,
   parent: id.nullable(),
+  // Where the concept is in the map's layout. Only a concept the student dragged (`pinned`) keeps it: the page and the
+  // export work out the place of any other.
   x: z.number().finite(),
   y: z.number().finite(),
   pinned: z.boolean(),
+  /** Where the student dragged it in the other layout, the one the map is not in now. */
+  other: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
   color: z
     .string()
     .regex(
@@ -34,6 +38,20 @@ const edge = z.object({
   from: id,
   to: id,
   label: z.string().max(160).optional(),
+});
+/**
+ * One step between two states of a map: the concepts and links that are new or different after it, each with its place in
+ * the list, and the ones that are gone.
+ */
+const listStep = <T extends z.ZodTypeAny>(item: T) =>
+  z.object({
+    put: z.array(z.object({ at: z.number().int().nonnegative(), item })).max(MAP_LIMITS.edges),
+    drop: z.array(z.string().max(400)).max(MAP_LIMITS.edges),
+  });
+const mapStep = z.object({
+  layout: z.enum(["tree", "radial"]),
+  nodes: listStep(node),
+  edges: listStep(edge),
 });
 export const conceptGraphSchema = z.object({
   layout: z.enum(["tree", "radial"]),
@@ -54,6 +72,9 @@ export const conceptGraphSchema = z.object({
     })
     .nullable()
     .optional(),
+  /** The steps back from `undo`, oldest first, and on from `redo`, furthest first. A map without them has one step. */
+  past: z.array(mapStep).optional(),
+  future: z.array(mapStep).optional(),
 });
 export const mapOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("add_node"), id, label, parent: id }),
@@ -79,6 +100,7 @@ export const mapSummarySchema = z.object({
   instruction: z.string().optional(),
 });
 export type ConceptGraph = z.infer<typeof conceptGraphSchema>;
+export type MapStep = z.infer<typeof mapStep>;
 export type MapOp = z.infer<typeof mapOpSchema>;
 export type MapSummary = z.infer<typeof mapSummarySchema>;
 /** The most branches, and concepts on a branch, that a map's tile draws. */

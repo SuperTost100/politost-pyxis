@@ -6,6 +6,7 @@ import { statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import type Database from "better-sqlite3";
 import { IpcError, isAbort } from "../../shared/ipc";
+import { titleText } from "../../shared/spoken-math";
 import type { Extractor } from "./documents";
 import {
   downloadModel,
@@ -553,7 +554,7 @@ export function sourceHandlers(
           signal,
         );
         return {
-          title: snapshot.title,
+          title: titleText(snapshot.title),
           excerpt: linkExcerpt(snapshot.markdown),
           kind: snapshot.pdf ? ("pdf" as const) : ("web" as const),
           bytes: snapshot.pdf?.byteLength ?? null,

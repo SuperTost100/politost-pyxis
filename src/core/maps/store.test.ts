@@ -4,8 +4,11 @@ import { openDatabase } from "../db/connection";
 import { createPlan } from "../plans/create";
 import { importSmartbook } from "../sources/smartbook";
 import {
+  moveMapNode,
   openMap,
   patchMap,
+  readStoredMap,
+  redoMap,
   setMapLayout,
   undoMap,
 } from "./store";
@@ -85,5 +88,39 @@ describe("openMap", () => {
       nodes: [expect.objectContaining({ label: "Moti" })],
     });
     expect(() => setMapLayout(db, { planId: plan.planId, topicId: "t" }, "tree", "nope")).toThrow("map-missing");
+  });
+
+  it("stores a drag for the layout it was made in, and goes back through every one", () => {
+    const db = openDatabase(":memory:");
+    const plan = createPlan(db, { title: "Vuoto", sourceIds: [] });
+    db.prepare(`INSERT INTO topics (id, plan_id, title, position, created_at) VALUES ('t', ?, 'Moti', 0, 1)`).run(plan.planId);
+    const scope = { planId: plan.planId, topicId: "t" };
+    patchMap(db, scope, [{ op: "add_node", id: "a", label: "Vettore", parent: "root" }]);
+    const at = () => {
+      const graph = readStoredMap(db, scope)!.graph;
+      const { x, y, pinned } = graph.nodes.find((node) => node.id === "a")!;
+      return [graph.layout, ...(pinned ? [x, y] : [])];
+    };
+    const moves = [
+      () => moveMapNode(db, scope, "a", 300, 10),
+      () => moveMapNode(db, scope, "a", 320, 20),
+      () => setMapLayout(db, scope, "radial"),
+      () => moveMapNode(db, scope, "a", -90, -40),
+      () => setMapLayout(db, scope, "tree"),
+    ];
+    const seen = [at()];
+    for (const move of moves) {
+      move();
+      seen.push(at());
+    }
+    expect(seen).toEqual([["tree"], ["tree", 300, 10], ["tree", 320, 20], ["radial"], ["radial", -90, -40], ["tree", 320, 20]]);
+    for (const was of seen.slice(0, -1).reverse()) {
+      undoMap(db, scope);
+      expect(at()).toEqual(was);
+    }
+    for (const then of seen.slice(1)) {
+      redoMap(db, scope);
+      expect(at()).toEqual(then);
+    }
   });
 });

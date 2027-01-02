@@ -716,7 +716,9 @@ test("MAP-13 Adatta la mappa brings the whole large map into the window, radial 
         expect(await page.locator(".react-flow__viewport").evaluate((el) => getComputedStyle(el).transform), where).toBe(fitted);
         // Zoomed in and moved off, the button brings the whole map back.
         await page.locator(".react-flow__pane").hover();
+        await page.keyboard.down("Meta");
         await page.mouse.wheel(0, -600);
+        await page.keyboard.up("Meta");
         await mapAtRest(page);
         expect(await outside(), `${where} zoomed in`).not.toEqual([]);
         await fit.click();
@@ -1154,7 +1156,9 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
 
     // A wheel zoom moves the count with the view.
     await page.locator(".react-flow__pane").hover({ position: { x: 5, y: 300 } });
+    await page.keyboard.down("Meta");
     await page.mouse.wheel(0, 900);
+    await page.keyboard.up("Meta");
     await expect(chips).toHaveCount(0);
 
     // A radial map that cannot fit opens on its root, with a chip at each side it goes on past.

@@ -212,14 +212,14 @@ describe("arrange", () => {
       const placeOf = (placing: typeof near.placing) => placing.spots.find(({ node }) => node.id === "r.3")!.at;
       expect(placeOf(near.placing).x - placeOf(without.placing).x).toBe(12);
       expect(placeOf(near.placing).y).toBe(placeOf(without.placing).y);
-      // A drop in this form is stored so that it shows there again.
-      const stored = near.placing.stored("r.3", { x: 300, y: 77 });
+      // A drop in this form, on a free place, is stored so that it shows there again.
+      const stored = near.placing.stored("r.3", { x: 300, y: 900 });
       const again = placeMap(seven.map((node) => (node.id === "r.3" ? { ...node, ...stored, pinned: true } : node)), folded, near.sizes, {
         ...near.form,
         radial: false,
         plain,
       });
-      expect(placeOf(again)).toEqual({ x: 300, y: 77 });
+      expect(placeOf(again)).toEqual({ x: 300, y: 900 });
     }
     // Beside the root, where only the tree has room for it: turned into a column it would lie on the first rows.
     const measure = measurer(seven, 640);
@@ -227,6 +227,59 @@ describe("arrange", () => {
     const home = roomy.spots.find(({ node }) => node.id === "r.3")!.at;
     const beside = seven.map((node) => (node.id === "r.3" ? { ...node, x: home.x - 236, y: home.y - 150, pinned: true } : node));
     expect(at(640, beside).form).toEqual({ tight: true });
+  });
+
+  describe("a dragged concept", () => {
+    /** Repeatable numbers between 0 and 1. */
+    const numbers = (seed: number) => () => {
+      seed = (seed * 48271) % 2147483647;
+      return seed / 2147483647;
+    };
+
+    it("never covers another one, in any form, with any branch open or closed, in both layouts", () => {
+      const next = numbers(7);
+      for (let round = 0; round < 60; round++) {
+        const radial = round % 2 === 1;
+        const nodes = build(3 + Math.floor(next() * 8), 2, names.mixed).map((node) =>
+          next() < 0.25 ? { ...node, x: Math.round(next() * 1400 - 400), y: Math.round(next() * 1600 - 800), pinned: true } : node,
+        );
+        const measure = measurer(nodes, 1280);
+        const plain = measure({ tight: false });
+        const closed = new Set(nodes.filter((node) => node.parent === "r" && next() < 0.5).map((node) => node.id));
+        for (const form of [{ tight: false }, { tight: true }, ...(radial ? [] : [{ tight: true, first: 320 }, { tight: true, column: 430 }])]) {
+          const { concepts } = placeMap(nodes, closed, measure(form), { ...form, radial, plain });
+          expect(overlaps(concepts), `round ${round}, ${JSON.stringify(form)}`).toEqual([]);
+        }
+      }
+    });
+
+    it("keeps its place where it is free, and gives way by as little as it takes where it is not", () => {
+      const plain = measurer(seven, 1280)({ tight: false });
+      const options = { radial: false, tight: false };
+      const free = placeMap(seven, folded, plain, options);
+      const taken = free.spots.find(({ node }) => node.id === "r.6")!.at;
+      const drag = (x: number, y: number) => seven.map((node) => (node.id === "r.2" ? { ...node, x, y, pinned: true } : node));
+      const spot = (nodes: Node[]) => placeMap(nodes, folded, plain, options).spots.find(({ node }) => node.id === "r.2")!.at;
+      expect(spot(drag(900, 40))).toEqual({ x: 900, y: 40 });
+      // Dropped low on the last one, it goes just under it.
+      const height = plain.get("r.6")!.height;
+      expect(spot(drag(taken.x + 8, taken.y + height - 4))).toEqual({ x: taken.x + 8, y: taken.y + height + 10 });
+      // What is stored for that drop is the place it is then drawn at, and it did move.
+      const stored = free.stored("r.2", { x: taken.x + 8, y: taken.y + height - 4 });
+      expect(stored).toEqual({ x: taken.x + 8, y: taken.y + height + 10, moved: true });
+      expect(free.stored("r.2", { x: 900, y: 40 })).toEqual({ x: 900, y: 40, moved: false });
+    });
+
+    it("gives way to another dragged one when it is the one just dropped", () => {
+      const plain = measurer(seven, 1280)({ tight: false });
+      const first = seven.map((node) => (node.id === "r.6" ? { ...node, x: 900, y: 0, pinned: true } : node));
+      const { x, y, moved } = placeMap(first, folded, plain, { radial: false, tight: false }).stored("r.1", { x: 905, y: 3 });
+      expect(moved).toBe(true);
+      const both = first.map((node) => (node.id === "r.1" ? { ...node, x, y, pinned: true } : node));
+      const { spots, moved: after } = placeMap(both, folded, plain, { radial: false, tight: false });
+      expect(spots.find(({ node }) => node.id === "r.6")!.at).toEqual({ x: 900, y: 0 });
+      expect(after).toBe(0);
+    });
   });
 });
 

@@ -62,7 +62,7 @@ import { useStillHere } from "../../lib/useStillHere";
 import { claimOnce, wasClaimed } from "../../lib/claimOnce";
 import { saveErrorKey } from "../../lib/saveError";
 import { safeFileName } from "@shared/file-name";
-import { spokenText, titleText } from "@shared/spoken-math";
+import { spokenText, titleText, withoutMarks } from "@shared/spoken-math";
 import { MAP_INSTRUCTION_MAX, mapColors as fills, type MapAddress, type MapOp } from "@shared/concept-map";
 import "@xyflow/react/dist/style.css";
 import {
@@ -238,7 +238,7 @@ function CrossEdge({
               opacity: style?.opacity,
             }}
           >
-            {data.label}
+            {titleText(data.label)}
           </div>
         </EdgeLabelRenderer>
       )}
@@ -452,6 +452,16 @@ export function MapPage() {
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const fitButton = useRef<HTMLSpanElement>(null);
+  // A scroll over the tools drawn on the canvas, which React Flow does not see, leaves the page behind it where it is.
+  const holdPage = useCallback((element: HTMLDivElement | null) => {
+    canvas.current = element;
+    const hold = (event: WheelEvent) => event.preventDefault();
+    element?.addEventListener("wheel", hold, { passive: false });
+    return () => {
+      canvas.current = null;
+      element?.removeEventListener("wheel", hold);
+    };
+  }, []);
   const moves = useRef<Promise<unknown>>(Promise.resolve());
   const listKey = ["maps", scopeKey];
   const list = useQuery({
@@ -1364,7 +1374,7 @@ export function MapPage() {
           !activeId
         )
           continue;
-        const { x, y } = placingRef.current.stored(change.id, change.position);
+        const { x, y, moved } = placingRef.current.stored(change.id, change.position);
         setLastChange(undefined);
         moves.current = moves.current
           .catch(() => undefined)
@@ -1377,7 +1387,11 @@ export function MapPage() {
               y,
             }),
           )
-          .then((result) => client.setQueryData(mapKey, result))
+          .then((result) => {
+            // Dropped on another concept, it slides off it.
+            if (moved) motion.current.all = activeId;
+            client.setQueryData(mapKey, result);
+          })
           .catch(() => setNotice(t("map.editFailed")));
       }
     },
@@ -1621,8 +1635,8 @@ export function MapPage() {
           text:
             change.kind === "added"
               ? t("map.lastAdded", {
-                  label: change.label,
-                  parent: change.parent,
+                  label: titleText(change.label),
+                  parent: titleText(change.parent),
                 })
               : t("map.lastChanged"),
         });
@@ -2002,7 +2016,7 @@ export function MapPage() {
           </div>
         ) : (
           <>
-            <div className={shownMap === activeId ? "px-map-canvas" : "px-map-canvas is-opening"} ref={canvas} {...canvasBind}>
+            <div className={shownMap === activeId ? "px-map-canvas" : "px-map-canvas is-opening"} ref={holdPage} {...canvasBind}>
               <ReactFlow<FlowNode>
                 key={activeId}
                 nodes={nodes}
@@ -2015,6 +2029,12 @@ export function MapPage() {
                 edgesFocusable={false}
                 minZoom={CANVAS_MIN_ZOOM}
                 maxZoom={2}
+                // Two fingers on a trackpad, or the wheel, move the map as far as they scroll; Shift turns the wheel
+                // sideways. A pinch, which arrives as Ctrl with the wheel, zooms, and so does ⌘ on a Mac. React Flow's own
+                // choice of key off the Mac is Ctrl, which zooms already.
+                panOnScroll
+                panOnScrollSpeed={1}
+                zoomActivationKeyCode="Meta"
                 nodesDraggable={!disabled}
                 nodesConnectable={!disabled}
                 elementsSelectable={!disabled}
@@ -2132,7 +2152,7 @@ export function MapPage() {
                 {selectedNode ? (
                   <>
                     <b className="px-map-node-label">
-                      <MathText text={selectedNode.label} />
+                      <MathText text={withoutMarks(selectedNode.label)} />
                     </b>
                     <span className="px-map-node-sources">
                       {nodeSources.slice(0, 2).map((source) => (

@@ -27,7 +27,7 @@ import { latestReview } from "../study/cards";
 import { BOOK_VERSION, cacheKey } from "../study/lesson";
 import { keyWording, liveOutline, passageKey } from "../study/parts";
 import { partTextSql } from "../study/partText";
-import { validateGraph, type ConceptGraph } from "../maps/graph";
+import { shortHistory, validateGraph, type ConceptGraph } from "../maps/graph";
 import { EXAM_MAPS_ROW, parseCollection, type StoredMap } from "../maps/store";
 import { figureImages } from "../../shared/smart-text";
 
@@ -1031,7 +1031,7 @@ function exportMaps(
       title: map.title,
       passageIds: map.passageIds.filter(exists),
       graph: {
-        ...cited(map.graph),
+        ...cited(shortHistory(map.graph)),
         undo: map.graph.undo ? cited(map.graph.undo) : null,
         ...(map.graph.redo ? { redo: cited(map.graph.redo) } : {}),
       },
@@ -1465,7 +1465,7 @@ function importPortablePlan(
       })),
     });
     return {
-      ...graph,
+      ...shortHistory(graph),
       ...part(graph.nodes, graph.edges),
       undo: graph.undo
         ? {

@@ -298,13 +298,15 @@ function appZoom(factor: number) {
 }
 
 /**
- * Zooms the map with the mouse wheel. A plain wheel, because the map takes Ctrl with the wheel on a Mac as a trackpad
- * pinch and zooms ten times as far, which would take every Mac run to the map's smallest zoom.
+ * Zooms the map with the mouse wheel. With Meta, because the map takes Ctrl with the wheel on a Mac as a trackpad pinch
+ * and zooms ten times as far, which would take every Mac run to the map's smallest zoom.
  */
 async function zoom(page: Page, delta: number) {
   const box = (await page.locator(".px-map-canvas").boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.down("Meta");
   await page.mouse.wheel(0, delta);
+  await page.keyboard.up("Meta");
   await mapAtRest(page);
 }
 

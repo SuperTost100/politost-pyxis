@@ -4,6 +4,7 @@ import {
   mapOpSchema,
   type ConceptGraph,
   type MapOp,
+  type MapStep,
 } from "../../shared/concept-map";
 export type { ConceptGraph, MapOp };
 export type MapNode = ConceptGraph["nodes"][number];
@@ -45,53 +46,138 @@ export function layoutGraph(graph: ConceptGraph): ConceptGraph {
   return { ...graph, nodes };
 }
 
-export function applyOps(graph: ConceptGraph, ops: MapOp[]): ConceptGraph {
-  const undo = {
+type Layout = ConceptGraph["layout"];
+/** One state of a map, as `undo` and `redo` hold it. */
+type State = Pick<ConceptGraph, "nodes" | "edges" | "layout">;
+
+function stateOf(graph: ConceptGraph): State {
+  return {
     nodes: graph.nodes.map((node) => ({ ...node })),
     edges: graph.edges.map((edge) => ({ ...edge })),
     layout: graph.layout,
   };
-  let nodes = undo.nodes.map((node) => ({ ...node }));
-  let edges = undo.edges.map((edge) => ({ ...edge }));
+}
+
+/**
+ * The concepts and the layout of a map turned to `layout`. A dragged concept keeps the place it was dropped on for the
+ * layout it was dropped in: that place waits in `other` while the map is in the other one. A map of an earlier build has
+ * one place for each, which is that of the layout it was saved in.
+ */
+export function turnTo(graph: ConceptGraph, layout: Layout): ConceptGraph {
+  if (graph.layout === layout) return graph;
+  const nodes = graph.nodes.map(({ other, ...node }): MapNode => ({
+    ...node,
+    ...(other ? { ...other, pinned: true } : { pinned: false }),
+    ...(node.pinned ? { other: { x: node.x, y: node.y } } : {}),
+  }));
+  return { ...graph, layout, nodes };
+}
+
+const nodeKey = (node: MapNode) => node.id;
+const edgeKey = (edge: MapEdge) => JSON.stringify([edge.from, edge.to]);
+/** A concept nobody dragged has no place of its own, so a new place is no change to it. */
+const nodeText = (node: MapNode) => JSON.stringify(node.pinned ? node : { ...node, x: 0, y: 0 });
+
+/** The step from one list to another. No edit changes the order of what it keeps. */
+function listStep<T>(from: T[], to: T[], key: (item: T) => string, text: (item: T) => string) {
+  const was = new Map(from.map((item) => [key(item), text(item)]));
+  const kept = new Set(to.map(key));
+  return {
+    put: to.flatMap((item, at) => (was.get(key(item)) === text(item) ? [] : [{ at, item }])),
+    drop: [...was.keys()].filter((id) => !kept.has(id)),
+  };
+}
+function stepOn<T>(list: T[], { put, drop }: { put: Array<{ at: number; item: T }>; drop: string[] }, key: (item: T) => string): T[] {
+  const out = new Set([...drop, ...put.map(({ item }) => key(item))]);
+  const kept = list.filter((item) => !out.has(key(item)));
+  const placed = new Map(put.map(({ at, item }) => [at, item]));
+  return Array.from({ length: kept.length + put.length }, (_, at) => placed.get(at) ?? kept.shift()!);
+}
+const stepBetween = (from: State, to: State): MapStep => ({
+  layout: to.layout,
+  nodes: listStep(from.nodes, to.nodes, nodeKey, nodeText),
+  edges: listStep(from.edges, to.edges, edgeKey, (edge) => JSON.stringify(edge)),
+});
+const takeStep = (from: State, step: MapStep): State => ({
+  layout: step.layout,
+  nodes: stepOn(from.nodes, step.nodes, nodeKey),
+  edges: stepOn(from.edges, step.edges, edgeKey),
+});
+
+/**
+ * How many changed concepts and links a map's history holds. A drag is one.
+ * shortcut: the oldest steps go past this, raise it if a student runs out of steps to undo.
+ */
+export const HISTORY_CHANGES = 2000;
+/** The newest steps that fit in HISTORY_CHANGES. */
+function recent(steps: MapStep[]): MapStep[] {
+  let room = HISTORY_CHANGES;
+  let first = steps.length;
+  while (first > 0) {
+    const { nodes, edges } = steps[first - 1]!;
+    room -= Math.max(1, nodes.put.length + nodes.drop.length + edges.put.length + edges.drop.length);
+    if (room < 0) break;
+    first--;
+  }
+  return steps.slice(first);
+}
+
+/** The map after an edit: Annulla goes back to what it was before, and there is nothing to redo. */
+export function edited(graph: ConceptGraph, next: Partial<State>): ConceptGraph {
+  const { layout = graph.layout, nodes = graph.nodes, edges = graph.edges } = next;
+  const before = stateOf(graph);
+  return {
+    ...graph,
+    layout,
+    nodes,
+    edges,
+    undo: before,
+    past: graph.undo ? recent([...(graph.past ?? []), stepBetween(before, { ...graph.undo, layout: graph.undo.layout ?? graph.layout })]) : [],
+    redo: null,
+    future: [],
+  };
+}
+
+export function applyOps(graph: ConceptGraph, ops: MapOp[]): ConceptGraph {
+  let { nodes, edges } = stateOf(graph);
   for (const candidate of ops) {
     const op = mapOpSchema.parse(candidate);
     const next = applyOne(nodes, edges, op);
     nodes = next.nodes;
     edges = next.edges;
   }
-  return layoutGraph({ ...graph, nodes, edges, undo, redo: null });
+  return layoutGraph(edited(graph, { nodes, edges }));
+}
+
+/** The state next to the map's own on one side of its history, the step past it, and the step that leads back from it. */
+function move(graph: ConceptGraph, to: ConceptGraph["undo"], ahead: MapStep[] = [], from?: ConceptGraph["undo"], behind: MapStep[] = []) {
+  const now = stateOf(graph);
+  const state: State = { ...to!, layout: to!.layout ?? graph.layout };
+  const next = ahead.at(-1);
+  return {
+    state,
+    next: next ? takeStep(state, next) : null,
+    ahead: ahead.slice(0, -1),
+    now,
+    behind: from ? recent([...behind, stepBetween(now, { ...from, layout: from.layout ?? graph.layout })]) : [],
+  };
 }
 
 export function undoGraph(graph: ConceptGraph): ConceptGraph {
   if (!graph.undo) return graph;
-  return layoutGraph({
-    ...graph,
-    layout: graph.undo.layout ?? graph.layout,
-    nodes: graph.undo.nodes.map((node) => ({ ...node })),
-    edges: graph.undo.edges.map((edge) => ({ ...edge })),
-    undo: null,
-    redo: {
-      nodes: graph.nodes.map((node) => ({ ...node })),
-      edges: graph.edges.map((edge) => ({ ...edge })),
-      layout: graph.layout,
-    },
-  });
+  const { state, next, ahead, now, behind } = move(graph, graph.undo, graph.past, graph.redo, graph.future);
+  return layoutGraph({ ...graph, ...state, undo: next, past: ahead, redo: now, future: behind });
 }
 
 export function redoGraph(graph: ConceptGraph): ConceptGraph {
   if (!graph.redo) return graph;
-  return layoutGraph({
-    ...graph,
-    nodes: graph.redo.nodes.map((node) => ({ ...node })),
-    edges: graph.redo.edges.map((edge) => ({ ...edge })),
-    layout: graph.redo.layout ?? graph.layout,
-    undo: {
-      nodes: graph.nodes.map((node) => ({ ...node })),
-      edges: graph.edges.map((edge) => ({ ...edge })),
-      layout: graph.layout,
-    },
-    redo: null,
-  });
+  const { state, next, ahead, now, behind } = move(graph, graph.redo, graph.future, graph.undo, graph.past);
+  return layoutGraph({ ...graph, ...state, redo: next, future: ahead, undo: now, past: behind });
+}
+
+/** The map without the steps beyond one back and one on, as an exam's file carries it. */
+export function shortHistory({ past: _past, future: _future, ...graph }: ConceptGraph): ConceptGraph {
+  return graph;
 }
 
 function applyOne(

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
 import { foldText, MAX_HITS, searchChats as search } from "./search";
+import { chatTitle, listChats } from "./turn";
 
 const searchChats = (...args: Parameters<typeof search>) => search(...args).hits;
 
@@ -29,6 +30,15 @@ describe("foldText", () => {
 });
 
 describe("searchChats", () => {
+  it("names a chat in plain text, without the bold marks and the formula code its stored title has", () => {
+    const { db, chat, message } = setup();
+    chat("a", "Spiega la **regola del prodotto** con $\\frac{a}{b}$", 1);
+    message("a", "user", "Ciao");
+    expect(searchChats(db, "prodotto")[0]?.title).toBe("Spiega la regola del prodotto con a/b");
+    expect(chatTitle(db, "a")).toBe("Spiega la regola del prodotto con a/b");
+    expect(listChats(db)[0]?.title).toBe("Spiega la regola del prodotto con a/b");
+  });
+
   it("finds an accented word from its plain spelling, in any case", () => {
     const { db, chat, message } = setup();
     chat("a", "Termodinamica", 2);

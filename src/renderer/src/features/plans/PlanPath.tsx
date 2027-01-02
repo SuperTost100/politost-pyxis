@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import type { RequestOutput } from "@shared/ipc";
+import { withoutMarks } from "@shared/spoken-math";
 import { Button } from "../../components/Button";
 import { Icon, type IconName } from "../../components/Icon";
 import { InlineMarkdown } from "../../components/InlineMarkdown";
@@ -645,7 +646,7 @@ function TopicParts({
                   {recap ? (
                     t("lesson.recapTitle")
                   ) : (
-                    <MathText text={`${t("plans.path.partNumber", { n: part.position })} · ${part.title}`} />
+                    <MathText text={`${t("plans.path.partNumber", { n: part.position })} · ${withoutMarks(part.title)}`} />
                   )}
                 </span>
                 {/* The link's name: "Parte 1 · Intorni, letta, 5 min". */}
