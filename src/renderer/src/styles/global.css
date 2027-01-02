@@ -539,10 +539,6 @@ html[data-focus-source="keyboard"] .ant-picker-focused:has(:focus-visible) {
   margin-inline-start: -15px;
 }
 
-.focus-main .gallery-row {
-  margin-bottom: var(--space-6);
-}
-
 /* Tabs sit directly under their page title, aligned with it. */
 .tabs-row {
   display: flex;

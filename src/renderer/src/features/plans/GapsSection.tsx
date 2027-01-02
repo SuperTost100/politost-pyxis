@@ -5,6 +5,7 @@ import { useNavigate } from "react-router";
 import type { RequestOutput } from "@shared/ipc";
 import { Button } from "../../components/Button";
 import { Logo } from "../../components/Logo";
+import { Subscripts } from "../../components/Subscripts";
 import { openGapsQuery } from "../../lib/queries";
 import { useJobs } from "../jobs/queries";
 import { insightRunning } from "./gapList";
@@ -28,7 +29,9 @@ function GapRow({ planId, gap, reading }: { planId: string; gap: Gap; reading: b
   return (
     <li className="px-gap">
       {gap.sentence ? (
-        <p className="px-gap-text">{gap.sentence}</p>
+        <p className="px-gap-text">
+          <Subscripts>{gap.sentence}</Subscripts>
+        </p>
       ) : (
         <p className="px-gap-text is-unwritten">
           {reading ? (

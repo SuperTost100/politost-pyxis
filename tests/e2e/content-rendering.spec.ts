@@ -132,6 +132,18 @@ test("book text and model LaTeX reach the student clean: path row, lesson, sourc
     await expectNoAxeViolations(page);
     await saveShot(page, "content-path-row.png");
 
+    // An exercise Pyxis wrote, with a formula left without dollar signs.
+    const writing = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    writing
+      .prepare("INSERT INTO exercises (id, prompt, answer, locator_json, grounding, created_at) VALUES (?, ?, ?, ?, 'general', 1)")
+      .run(
+        "e2e-written",
+        "Verifica il calore con nC_VΔT.",
+        "Torna con C_P.",
+        JSON.stringify({ kind: "generated", topicId, hints: ["Usa C_V."], steps: [{ text: "Parti da C_V." }] }),
+      );
+    writing.close();
+
     // 2. A book solution with a formula reference shows the number the book prints, not the placeholder.
     await page.evaluate(
       ({ planId, topicId }) => {
@@ -139,7 +151,19 @@ test("book text and model LaTeX reach the student clean: path row, lesson, sourc
       },
       { planId, topicId },
     );
-    await page.getByRole("button", { name: "Mostra la soluzione" }).click();
+    const written = page.locator("li.passage").filter({ hasText: "Verifica il calore" });
+    const box = (name: string) => written.getByRole("button", { name, exact: true }).boundingBox();
+    const [hint, solve, report] = [await box("Suggerimento"), await box("Mostra la soluzione"), await box("Segnala")];
+    expect(solve!.x - hint!.x - hint!.width).toBeGreaterThanOrEqual(8);
+    expect(report!.x - solve!.x - solve!.width).toBeGreaterThanOrEqual(8);
+    await written.getByRole("button", { name: "Suggerimento" }).click();
+    await written.getByRole("button", { name: "Mostra la soluzione" }).click();
+    await expect(written).toContainText("Torna con");
+    await expect(written.locator("sub")).toHaveText(["V", "V", "V", "P"]);
+    const size = (selector: string) => written.locator(selector).evaluate((node) => getComputedStyle(node).fontSize);
+    expect(await size(".px-practice-hint .px-markdown")).toBe(await size(".px-practice-hint"));
+    await saveShot(page, "content-exercises.png");
+    await page.locator("li.passage").filter({ hasText: "Calcola il modulo" }).getByRole("button", { name: "Mostra la soluzione" }).click();
     const solution = page.locator("li.passage").filter({ hasText: "Calcola il modulo" });
     // The book defines no formula 1.5, so the mention reads as a reference, never as the bare number a student takes for the formula.
     await expect(solution).toContainText("Il modulo è eq. 1.5:");

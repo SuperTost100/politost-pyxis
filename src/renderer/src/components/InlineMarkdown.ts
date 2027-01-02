@@ -1,6 +1,7 @@
 import { createElement, Fragment, useContext } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import { normalizeMathDelimiters } from "../../../shared/math-delimiters";
+import { rehypeBareSubscripts } from "../markdown/bareSubscripts";
 import { citedPassage, linkCitations } from "../markdown/citations";
 import { KnownPassages } from "../markdown/knownPassages";
 import { inlineRemarkPlugins, rehypePlugins } from "../markdown/plugins";
@@ -31,13 +32,16 @@ const NOT_INLINE = [
   "ul",
 ];
 
+const looseRehypePlugins = [...rehypePlugins, rehypeBareSubscripts];
+
 const urlTransform = (url: string) => (/^cite:p\d+$/.test(url) ? url : defaultUrlTransform(url));
 
 /**
  * Markdown with math for places that only allow phrasing content, such as a quiz option inside a button. Links and blocks keep their text and lose their markup.
+ * `bareSubscripts` draws the subscripts of a formula left without dollar signs, as in `MarkdownView`.
  * It is a .ts file (no JSX) so the node-side typecheck and test can load it, like `pythonRun.ts`.
  */
-export function InlineMarkdown({ children }: { children: string }) {
+export function InlineMarkdown({ children, bareSubscripts = false }: { children: string; bareSubscripts?: boolean }) {
   // Inside a page that knows its passages (a lesson part's options and titles), a known mark becomes the same invisible
   // anchor span as in MarkdownView, so pointing at a source tints its words too. Ordinary links keep their text only.
   const known = useContext(KnownPassages);
@@ -49,7 +53,7 @@ export function InlineMarkdown({ children }: { children: string }) {
       ReactMarkdown,
       {
         remarkPlugins: inlineRemarkPlugins,
-        rehypePlugins,
+        rehypePlugins: bareSubscripts ? looseRehypePlugins : rehypePlugins,
         skipHtml: true,
         urlTransform,
         disallowedElements: NOT_INLINE,

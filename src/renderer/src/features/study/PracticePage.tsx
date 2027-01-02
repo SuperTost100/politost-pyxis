@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { Icon } from "../../components/Icon";
 import { MathInput } from "../../components/MathInput";
+import { InlineMarkdown } from "../../components/InlineMarkdown";
 import { MarkdownView } from "../../components/MarkdownView";
 import { Notice } from "../../components/Notice";
 import { Tag } from "../../components/Tag";
@@ -119,7 +120,9 @@ function ExerciseCard({
       <Tag tone={exercise.generated ? "neutral" : "smartbook"}>
         {t(exercise.generated ? "components.tags.ai" : "components.tags.smartbook")}
       </Tag>
-      <MarkdownView runnable>{exercise.prompt}</MarkdownView>
+      <MarkdownView runnable bareSubscripts>
+        {exercise.prompt}
+      </MarkdownView>
       <MathInput
         value={answer}
         rows={2}
@@ -128,14 +131,15 @@ function ExerciseCard({
         onChange={onAnswer}
       />
       {exercise.hints.slice(0, hints).map((hint, index) => (
-        <p key={index} className="body">
-          {t("practice.hintN", { n: index + 1 })} {hint}
+        <p key={index} className="body px-practice-hint">
+          {t("practice.hintN", { n: index + 1 })} <InlineMarkdown bareSubscripts>{hint}</InlineMarkdown>
         </p>
       ))}
       {exercise.steps.slice(0, steps).map((step, index) => (
         <MarkdownView
           key={index}
           runnable
+          bareSubscripts
           checks={step.check ? [step.check] : undefined}
         >
           {step.text}
@@ -144,10 +148,12 @@ function ExerciseCard({
       {allSteps && steps > 0 && exercise.answer ? (
         <>
           <p className="label">{t("practice.finalAnswer")}</p>
-          <MarkdownView runnable>{exercise.answer}</MarkdownView>
+          <MarkdownView runnable bareSubscripts>
+            {exercise.answer}
+          </MarkdownView>
         </>
       ) : null}
-      <div className="gallery-row">
+      <div className="px-practice-actions">
         {hints < exercise.hints.length ? (
           <Button shape="round" onClick={() => setHints(hints + 1)}>
             {t("practice.hint")}

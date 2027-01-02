@@ -202,6 +202,23 @@ test.describe("the block of open gaps in the exam's side column", () => {
     await saveShot(side(page), "gaps-one-it.png", { animations: "disabled" });
   });
 
+  test("a formula written without dollar signs gets its subscripts in a gap and in its topic's line", async () => {
+    const { page, db } = run;
+    db((handle) => {
+      setGaps(handle, [{ ...EIGHT[0]!, sentence: "Scambi nC_PΔT con nC_VΔT, e cerchi in file_dati_1." }]);
+      handle
+        .prepare(`UPDATE topics SET tree_json = ? WHERE id = ?`)
+        .run(JSON.stringify({ summary: "Userai C_V nei calcoli.", subtopics: ["Calori specifici C_P"] }), EIGHT[0]!.topic);
+    });
+    await openExam(page);
+    const text = rows(page).first().locator(".px-gap-text");
+    await expect(text).toHaveText("Scambi nCPΔT con nCVΔT, e cerchi in file_dati_1.");
+    await expect(text.locator("sub")).toHaveText(["P", "V"]);
+    const about = page.locator(".px-xpath-about").first();
+    if (!(await about.isVisible())) await page.locator(".px-xpath-list button[aria-expanded='false']").first().click();
+    await expect(about.locator("sub")).toHaveText(["V", "P"]);
+  });
+
   test("with three gaps it shows all three, most serious first", async () => {
     const { page, db } = run;
     db((handle) => setGaps(handle, EIGHT.slice(0, 3)));
