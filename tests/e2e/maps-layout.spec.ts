@@ -1255,10 +1255,18 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
   }
 });
 
-/** The ends of the hierarchy's links that do not touch their concept, as "from→to: how far, in pixels". */
+/**
+ * The ends of the hierarchy's links that do not touch their concept, as "from→to: how far, in pixels", and the concepts
+ * on screen that no link leads to.
+ */
 async function looseLinks(page: Page) {
-  return page.locator(".px-map-canvas").evaluate((canvas) =>
-    [...canvas.querySelectorAll<SVGPathElement>(".px-tree-edge .react-flow__edge-path")].flatMap((path) => {
+  return page.locator(".px-map-canvas").evaluate((canvas) => {
+    const paths = [...canvas.querySelectorAll<SVGPathElement>(".px-tree-edge .react-flow__edge-path")];
+    const linked = new Set(paths.map((path) => (JSON.parse(path.closest<SVGElement>(".react-flow__edge")!.dataset.id!) as string[])[1]));
+    const alone = [...canvas.querySelectorAll<HTMLElement>(".react-flow__node")]
+      .map((node) => node.dataset.id!)
+      .filter((id) => id !== "root" && !linked.has(id));
+    const loose = paths.flatMap((path) => {
       const ends = JSON.parse(path.closest<SVGElement>(".react-flow__edge")!.dataset.id!) as [string, string];
       const points = [0, path.getTotalLength()].map((at) => path.getPointAtLength(at).matrixTransform(path.getScreenCTM()!));
       const far = (id: string) => {
@@ -1271,8 +1279,9 @@ async function looseLinks(page: Page) {
       };
       const gaps = ends.map((id) => Math.round(far(id)));
       return gaps.some((gap) => gap > 4) ? [`${ends.join("→")}: ${gaps.join(", ")}`] : [];
-    }),
-  );
+    });
+    return [...loose, ...alone.map((id) => `no link to ${id}`)];
+  });
 }
 
 test("MAP-16 every link still reaches its concept after a switch of layout, and the chips count only what is cut", async () => {
