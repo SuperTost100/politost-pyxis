@@ -1,5 +1,7 @@
 import type Database from "better-sqlite3";
+import { textLanguage } from "../engine/text-language";
 import { latestDocument } from "./documents";
+import { readingOrder } from "./smartbook";
 
 export type PassageLocator = {
   chapter?: number;
@@ -89,12 +91,42 @@ const VECTOR_MAX_DISTANCE = 0.8;
  * ponytail: measured, not tuned to a target. With the pinned multilingual-e5-small on 3 small sources, short passages and
  * 1,400-character chunks (`retrieve-real-model.test.ts`): same-language related questions in Italian and English
  * landed at 0.37-0.58, obviously unrelated ones (cooking, history, sport, marketing, geography) at 0.66-0.75, so 0.60
- * splits those with room on both sides. The old 0.8 admitted all of them. Limits: a question in the other language than
- * the source (0.59-0.67) and a neighbouring subject (maths asked of a physics source, 0.59-0.66) fall in the same
- * band, so the former can read as "not covered" and the latter as covered. A larger source probably pulls unrelated
+ * splits those with room on both sides. The old 0.8 admitted all of them. Limits: a neighbouring subject (maths asked of a
+ * physics source, 0.59-0.66) can read as covered. A question in another language than the source has a bound of its own
+ * (OTHER_LANGUAGE_DISTANCE). A larger source probably pulls unrelated
  * questions nearer (not measured). Chat no longer stops on this flag: it sends the passages found and the model decides which to cite. The flag only widens a follow-up's search.
  */
 const VECTOR_COVERED_MAX_DISTANCE = 0.6;
+/**
+ * How much farther than in one language e5 puts a question and the passage that answers it when they are in two, as an
+ * English question on Italian notes: a passage in another language is ranked, and held to the bound above, as if this much
+ * nearer. Measured with the pinned model on twelve chapters, 48 questions they answer and 20 they don't, each asked in both
+ * languages (2027-01-02): the best passage stood at 0.54-0.68 for the former and at 0.60-0.77 for the latter. The two
+ * overlap: 0.04 calls 42 of 48 covered instead of 24, and 11 of 80 unrelated ones instead of 1. 0.05 covers no more of the
+ * former and lets in 16 of the latter.
+ */
+const OTHER_LANGUAGE_DISTANCE = 0.04;
+/** Vector hits that join the ranking, and the nearest ones they are picked from once the other language's move up. */
+const VECTOR_HITS = 30;
+const VECTOR_CANDIDATES = 120;
+/** Passages of one file read for its language, at most: the first may be all formulas. Each takes a millisecond or two. */
+const LANGUAGE_SAMPLE = 8;
+
+/** The texts of each file, in the order given. */
+function textsByFile(rows: Array<{ file: string; text: string }>): Map<string, string[]> {
+  const files = new Map<string, string[]>();
+  for (const { file, text } of rows) files.set(file, [...(files.get(file) ?? []), text]);
+  return files;
+}
+
+/** The language of the first of the texts that shows one, or null. */
+function languageOf(texts: string[]): string | null {
+  for (const text of texts) {
+    const language = textLanguage(text, "");
+    if (language !== null && language !== "other") return language;
+  }
+  return null;
+}
 
 export function fuseRanks(lists: string[][], k = 60): string[] {
   const scores = new Map<string, number>();
@@ -227,6 +259,46 @@ function scopeClause(sourceIds: string[] | undefined, withLibrary: boolean): { s
   };
 }
 
+/** The passages a search may return, as a FROM and WHERE: live files only, at their latest version. */
+function inScope(scope: string): string {
+  return `FROM passages p LEFT JOIN sources s ON s.id = p.source_id
+    WHERE (p.source_id IS NULL OR s.status NOT IN ('removed', 'failed', 'cancelled', 'interrupted'))${scope}
+      AND (p.source_id IS NULL OR p.document_id = ${latestDocument("p.source_id")})`;
+}
+
+/**
+ * What a search by words alone can't find: material in another language than the question, in the places it looked. Null
+ * when there is none, or when the question is too short to show its language. `whole` is all of the material there, file by
+ * file in the order it was read, when it is at most `most` characters, and otherwise empty.
+ */
+export function inOtherLanguage(
+  db: Database.Database,
+  query: string,
+  options: { sourceIds: string[]; withLibrary: boolean; most: number },
+): { whole: PassageHit[] } | null {
+  const asked = languageOf([query]);
+  if (asked === null) return null;
+  const scope = scopeClause(options.sourceIds, options.withLibrary);
+  const openings = db
+    .prepare(
+      `SELECT COALESCE(source_id, id) AS file, text FROM passages WHERE rowid IN (
+         SELECT n FROM (SELECT p.rowid AS n, row_number() OVER (PARTITION BY COALESCE(p.source_id, p.id) ORDER BY p.rowid) AS place ${inScope(scope.sql)})
+         WHERE place <= 3)`,
+    )
+    .all(...scope.params) as Array<{ file: string; text: string }>;
+  const other = [...textsByFile(openings).values()].some((texts) => {
+    const language = languageOf(texts);
+    return language !== null && language !== asked;
+  });
+  if (!other) return null;
+  const size = db.prepare(`SELECT SUM(length(p.text)) ${inScope(scope.sql)}`).pluck().get(...scope.params) as number;
+  if (size > options.most) return { whole: [] };
+  const rows = db
+    .prepare(`SELECT p.id, p.source_id, p.text, p.section_path, p.locator_json ${inScope(scope.sql)} ORDER BY p.source_id, ${readingOrder("p")}`)
+    .all(...scope.params) as PassageRow[];
+  return { whole: rows.map(hitOf) };
+}
+
 function lexical(
   db: Database.Database,
   query: string,
@@ -265,7 +337,8 @@ function vectorHits(
   sourceIds?: string[],
   withLibrary = false,
   nearDistance = VECTOR_COVERED_MAX_DISTANCE,
-): { ids: string[]; near: string[]; bestDistance: number | null } {
+): { ids: string[]; near: string[] } {
+  const asked = languageOf([query]);
   const vector = embed(`query: ${query}`);
   const bytes = Buffer.from(
     vector.buffer,
@@ -274,35 +347,43 @@ function vectorHits(
   );
   // Scope before KNN ranking. Filtering a global top 30 can hide all scoped hits.
   const scope = scopeClause(sourceIds, withLibrary);
-  // The scope already keeps only live, latest-version passages in the chosen sources, so each hit only needs its ID.
+  // The scope already keeps only live, latest-version passages in the chosen sources.
   const rows = db
     .prepare(
-      `SELECT p.id, v.distance FROM (
+      `SELECT p.id, p.text, COALESCE(p.source_id, p.id) AS file, v.distance FROM (
          SELECT passage_rowid, distance FROM passages_vec
-         WHERE embedding MATCH ? AND k = 30 AND passage_rowid IN (
-           SELECT p.rowid FROM passages p LEFT JOIN sources s ON s.id = p.source_id
-           WHERE (p.source_id IS NULL OR s.status NOT IN ('removed', 'failed', 'cancelled', 'interrupted'))${scope.sql}
-           AND (p.source_id IS NULL OR p.document_id = ${latestDocument("p.source_id")}))
+         WHERE embedding MATCH ? AND k = ${asked === null ? VECTOR_HITS : VECTOR_CANDIDATES} AND passage_rowid IN (
+           SELECT p.rowid ${inScope(scope.sql)})
        ) v
        JOIN passages p ON p.rowid = v.passage_rowid
        ORDER BY v.distance`,
     )
     .all(bytes, ...scope.params) as Array<{
     id: string;
+    text: string;
+    file: string;
     distance: number;
   }>;
-  const ids = rows
-    .filter((row) => row.distance <= VECTOR_MAX_DISTANCE)
-    .map((row) => row.id);
-  const near = rows
-    .filter((row) => row.distance <= nearDistance)
-    .map((row) => row.id);
-  return { ids, near, bestDistance: rows[0]?.distance ?? null };
+  const languages = new Map<string, string | null>();
+  if (asked !== null)
+    for (const [file, texts] of textsByFile(rows)) languages.set(file, languageOf(texts.slice(0, LANGUAGE_SAMPLE)));
+  const ranked = rows
+    .map(({ id, file, distance }) => {
+      const language = languages.get(file) ?? null;
+      const other = language !== null && language !== asked;
+      return { id, distance, level: distance - (other ? OTHER_LANGUAGE_DISTANCE : 0) };
+    })
+    .sort((a, b) => a.level - b.level)
+    .slice(0, VECTOR_HITS);
+  return {
+    ids: ranked.filter((row) => row.distance <= VECTOR_MAX_DISTANCE).map((row) => row.id),
+    near: ranked.filter((row) => row.level <= nearDistance).map((row) => row.id),
+  };
 }
 
 /**
  * `relevant` lists the hits that pass the bar `covered` is made of: a lexical match with enough of the question's words,
- * or a vector at or under VECTOR_COVERED_MAX_DISTANCE. The rest are near enough to rank, not to count as on topic.
+ * or a vector at or under VECTOR_COVERED_MAX_DISTANCE, with the allowance for another language. The rest are near enough to rank, not to count as on topic.
  */
 export function retrieve(
   db: Database.Database,
@@ -315,15 +396,11 @@ export function retrieve(
   const byId = new Map(lexicalRows.map((row) => [row.id, hitOf(row)]));
   const lists = [lexicalRows.map((row) => row.id)];
   let usedVectors = false;
-  let bestDistance: number | null = null;
   const onTopic = new Set<string>();
   if (options?.embed) {
     const vectors = vectorHits(db, options.embed, query, options.sourceIds, withLibrary, options.nearDistance);
-    bestDistance = vectors.bestDistance;
     for (const id of vectors.near) onTopic.add(id);
-    const vectorNear =
-      bestDistance != null && bestDistance <= VECTOR_MAX_DISTANCE;
-    if (vectorNear) {
+    if (vectors.ids.length > 0) {
       usedVectors = true;
       lists.push(vectors.ids);
       const missing = vectors.ids.filter((id) => !byId.has(id));
@@ -358,10 +435,7 @@ export function retrieve(
     const matches = words.filter((word) => tokens.has(word)).length;
     if (-row.rank >= 1e-7 && matches >= Math.max(1, Math.ceil(words.length * 0.4))) onTopic.add(row.id);
   }
-  const lexicalOk = lexicalRows.some((row) => onTopic.has(row.id));
-  const vectorOk =
-    bestDistance != null && bestDistance <= VECTOR_COVERED_MAX_DISTANCE;
-  const covered = options?.embed ? lexicalOk || vectorOk : lexicalOk;
+  const covered = onTopic.size > 0;
   const hits = trimToBudget(
     fuseRanks(lists)
       .map((id) => byId.get(id))

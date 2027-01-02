@@ -30,7 +30,7 @@ import {
 import { mergeGraphs } from "./merge";
 import { spokenText } from "../../shared/spoken-math";
 import { isTopicScope, requireScope, type MapScope } from "./scope";
-import { examPassages, subjectPassages } from "./subject-sources";
+import { examPassages, MAP_READ, subjectPassages } from "./subject-sources";
 
 type Input = MapScope;
 type Passage = { id: string; text: string; section: string };
@@ -63,10 +63,10 @@ type Params = {
   title?: string;
 };
 /**
- * How much of a topic one call reads. A chapter fits in one call, so its map has one hierarchy with every concept in it
- * once; parts that are read apart repeat each other's concepts and cannot link to them.
+ * How much of a topic one call reads, as much as any map's call (`MAP_READ`). A chapter fits in one, so its map has one
+ * hierarchy with every concept in it once; parts that are read apart repeat each other's concepts and cannot link to them.
  */
-const PART_CHARS = 48_000;
+const PART_CHARS = MAP_READ.chars;
 /** What a map is made of. A request without an instruction needs at least eight concepts; one with it may be smaller. */
 function mapShape(minNodes: number) {
   return z.object({
@@ -255,7 +255,7 @@ function prepareTopicMap(db: Database.Database, input: Input & { planId: string;
 function prepareSubjectMap(db: Database.Database, input: { subjectId: string }, instruction?: string): Params {
   const name = db.prepare("SELECT name FROM subjects WHERE id = ?").pluck().get(input.subjectId) as string;
   // A request in words reads the passages that name them first (`subjectPassages`).
-  return overview(db, input, name, subjectPassages(db, input.subjectId, instruction), contentLanguage(db));
+  return overview(db, input, name, subjectPassages(db, input.subjectId, instruction, MAP_READ), contentLanguage(db));
 }
 /** A whole exam's map, read from its study material (`examPassages`) as a subject's is from its own, in the exam's language. */
 function prepareExamMap(db: Database.Database, input: { planId: string }, instruction?: string): Params {
@@ -263,7 +263,7 @@ function prepareExamMap(db: Database.Database, input: { planId: string }, instru
     title: string;
     language: string | null;
   };
-  return overview(db, input, plan.title, examPassages(db, input.planId, instruction), contentLanguage(db, plan.language));
+  return overview(db, input, plan.title, examPassages(db, input.planId, instruction, MAP_READ), contentLanguage(db, plan.language));
 }
 /** A map built in one call. */
 function overview(db: Database.Database, input: Input, title: string, passages: Passage[], language: string): Params {

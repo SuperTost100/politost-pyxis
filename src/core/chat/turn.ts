@@ -49,7 +49,7 @@ import { selectionFor, selectionOn, strongestSelection, type StoredSelection } f
 import { withUsageScope } from "../engine/usage";
 import { removeChatLog } from "../debug/log";
 import type { Embedder, PassageHit } from "../sources/retrieve";
-import { fuseRanks, hitOf, queryEmbedder, retrieveWithModel, topicWords, type PassageRow } from "../sources/retrieve";
+import { fuseRanks, hitOf, inOtherLanguage, queryEmbedder, retrieveWithModel, topicWords, type PassageRow } from "../sources/retrieve";
 import { lastPageReader, readingOrder } from "../sources/smartbook";
 import { commitStaged, recognisePhoto, savedImages, stagePhoto, type PreparedFiles, type SkippedImage, type StagedBlob } from "./attach";
 import type { HeldFiles, TakenFiles } from "./held-files";
@@ -68,7 +68,7 @@ import {
 } from "./prompts";
 import { POINTING, refersBack } from "./follow-up";
 import { askedSubject, guessSubject, lastCitedSubjects, liveSubject, liveSubjectName, looseMaterial, pickSubject, settledSubject, sourceSubjects, subjectSourceIds, type SubjectBy, type SubjectGuess } from "./subject";
-import { filesOfTurn, filesRead, namedFiles, passagesOfFiles, staysOnFiles, type TurnFiles } from "./named-files";
+import { FILE_CHARS, filesOfTurn, filesRead, namedFiles, passagesOfFiles, staysOnFiles, type TurnFiles } from "./named-files";
 import {
   contextHash,
   currentSession,
@@ -1533,14 +1533,23 @@ async function answer(
       : onFiles.length > 0
         ? await (withFiles ? search({ sourceIds: onFiles, withLibrary: false }) : gatherFiles(db, chatId, onFiles, about, input.embed, selection.provider))
         : await search(scope);
+  // Without the search model only words are compared, and a question in one language shares none with material in another.
+  // Short material then goes to the model whole. Of longer material Pyxis can't tell whether it holds an answer, and the
+  // reply does not say that it found nothing.
+  const unseen = (where: SearchScope) =>
+    searches && !withFiles && !gathered.covered && !gathered.usedVectors ? inOtherLanguage(db, input.text, { ...where, most: FILE_CHARS }) : null;
+  let missed = unseen(onFiles.length > 0 ? { sourceIds: onFiles, withLibrary: false } : scope);
+  const readWhole = missed !== null && missed.whole.length > 0;
+  if (missed && readWhole) gathered = { ...gathered, hits: missed.whole };
   // A subject with nothing relevant on this question: the whole Library is searched, and the reply says it looked wider.
   let widened = false;
-  if (searches && subject && onFiles.length === 0 && gathered.relevant.length === 0) {
-    const wider = await search({ sourceIds: attachments, withLibrary: true });
+  if (searches && subject && onFiles.length === 0 && gathered.relevant.length === 0 && !readWhole) {
+    const everywhere: SearchScope = { sourceIds: attachments, withLibrary: true };
+    const wider = await search(everywhere);
     if (wider.relevant.length > 0) {
       gathered = wider;
       widened = true;
-    }
+    } else missed ??= unseen(everywhere);
   }
   // The message may have moved on from the chat's file, or have its title only as a topic: what that file has on it comes
   // first, and the rest of the search after it.
@@ -1556,9 +1565,10 @@ async function answer(
     };
   }
   // What the search did, kept with a reply that cites nothing: a chat with a subject widens to the whole Library before
-  // it gives up, and one limited to files looks only in them. A Continue searches nothing.
+  // it gives up, and one limited to files looks only in them. A Continue searches nothing, and a search that could not see
+  // the material's language says nothing about it.
   const searched: SearchNote | undefined =
-    searches && !kept
+    searches && !kept && (gathered.relevant.length > 0 || !missed || readWhole)
       ? { found: gathered.relevant.length > 0, where: onFiles.length === 0 && (subject || !narrowed) ? "library" : "files" }
       : undefined;
   // Pyxis picks the chat's subject from a search of the whole Library, unless the student already chose (see subject.ts).

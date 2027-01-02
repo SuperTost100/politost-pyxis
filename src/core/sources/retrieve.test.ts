@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
 import { uuidv7 } from "../../shared/ids";
-import { fuseRanks, retrieve } from "./retrieve";
+import { fuseRanks, inOtherLanguage, retrieve } from "./retrieve";
 
 function passage(
   db: ReturnType<typeof openDatabase>,
@@ -179,4 +179,60 @@ it("one incidental keyword does not cover an unrelated multi-topic question", ()
   } finally {
     db.close();
   }
+});
+
+describe("a question in another language than the material", () => {
+  const question = "What does the second law say about heat?";
+  const italian = "Il calore non passa da solo dal corpo freddo a quello caldo, e questo è il secondo principio.";
+  const english = "The glaciers of the last ice age carved the valleys and left the lakes that are there now.";
+  /** A unit vector at L2 distance d from unit(0), which is every question's vector here. */
+  const at = (d: number) => {
+    const vector = new Float32Array(384);
+    vector[0] = 1 - (d * d) / 2;
+    vector[1] = Math.sqrt(1 - vector[0] ** 2);
+    return vector;
+  };
+  const embed = () => unit(0);
+
+  it("counts a passage in the other language as on topic a little farther than one in the question's own", () => {
+    const db = openDatabase(":memory:");
+    const other = passage(db, italian, at(0.63));
+    const same = passage(db, english, at(0.63));
+    const found = retrieve(db, question, { embed });
+    expect(found.relevant).toEqual([other]);
+    expect(found.covered).toBe(true);
+    // The same distance is not enough between two texts in one language, whichever it is.
+    const asked = retrieve(db, "Che cosa dicono gli appunti della fotosintesi?", { embed });
+    expect(asked.relevant).toEqual([same]);
+    db.close();
+  });
+
+  it("still calls a passage in the other language off topic when it is far", () => {
+    const db = openDatabase(":memory:");
+    passage(db, italian, at(0.66));
+    expect(retrieve(db, question, { embed })).toMatchObject({ covered: false, relevant: [] });
+    db.close();
+  });
+
+  it("is not crowded out by many passages in the question's language that are a little nearer", () => {
+    const db = openDatabase(":memory:");
+    for (let n = 0; n < 40; n++) passage(db, english, at(0.6));
+    const id = passage(db, italian, at(0.61));
+    expect(retrieve(db, question, { embed }).hits[0]?.id).toBe(id);
+    db.close();
+  });
+
+  it("is told apart from a search that saw the material, and gets short material whole", () => {
+    const db = openDatabase(":memory:");
+    const ids = [passage(db, italian), passage(db, "Il rendimento di una macchina è minore di uno, perché una parte del calore va alla sorgente fredda.")];
+    const everywhere = { sourceIds: [], withLibrary: true, most: 1_000 };
+    expect(inOtherLanguage(db, question, everywhere)?.whole.map((hit) => hit.id).sort()).toEqual([...ids].sort());
+    // Too long to send whole: the material is there, and nothing is known of what it says.
+    expect(inOtherLanguage(db, question, { ...everywhere, most: 50 })).toEqual({ whole: [] });
+    // The words of a question in the same language were compared, and so nothing was missed.
+    expect(inOtherLanguage(db, "Che cosa dice il secondo principio sul calore?", everywhere)).toBeNull();
+    // A term alone shows no language.
+    expect(inOtherLanguage(db, "Entropia", everywhere)).toBeNull();
+    db.close();
+  });
 });

@@ -7,9 +7,9 @@ import { mapOutsideCode } from "../../shared/outside-code";
  */
 const FUNCTION_WORDS: Record<string, string> = {
   Italian:
-    "il lo la gli le un una di del della dello dei degli delle dell al alla allo agli alle all dal dalla dai dalle dall nel nella nello nei negli nelle nell sul sulla sui sulle sull in con per tra fra è si non che se ma come perché poiché più anche questo questa questi queste quale quali ogni sono ha hanno cui dove quindi essere viene vengono cioè può possono suo sua loro no",
+    "il lo la gli le un una di del della dello dei degli delle dell al alla allo agli alle all dal dalla dai dalle dall nel nella nello nei negli nelle nell sul sulla sui sulle sull in con per tra fra è si non che se ma come perché poiché più anche questo questa questi queste quale quali ogni sono ha hanno cui dove quindi essere viene vengono cosa quanto quanti quanta quante cioè può possono suo sua loro no",
   English:
-    "the of and is are to in on an as or was that which with by it its from this these be been were not no all come when where how what their each has have they for into than then because between only if",
+    "the of and is are to in on an as or was that which with by it its from this these be been were not no all come when where how what why who do does did you their each has have they for into than then because between only if",
   French: "le la les un une de du des en au aux et est dans pour par sur avec ce cette sont ne pas non que qui se si on ou où même être leur ces",
   Spanish: "el la los las un una de del al en y que con por para se si no como lo su sus más este esta cuando donde pero también cada según son",
   Portuguese: "os um uma de do da dos das em no na que com por para se não como ao pelo pela são mais também isso seu sua",

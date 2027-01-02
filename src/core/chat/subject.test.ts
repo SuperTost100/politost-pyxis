@@ -732,6 +732,42 @@ describe("a chat's subject", () => {
     db.close();
   });
 
+  it("says nothing was found only when the search could have seen it: words alone can't match another language", async () => {
+    const law = "Il calore non passa da solo dal corpo freddo a quello caldo: questo è il secondo principio della termodinamica.";
+    const asking = async (texts: string[], text: string) => {
+      const db = library([{ id: "term", subject: "Fisica tecnica", texts }, { id: "an", subject: "Analisi 1", texts: calculus }]);
+      let prompt = "";
+      const { chatId } = await askTurn(db, {
+        text,
+        subject: "Fisica tecnica",
+        embed: null,
+        python: null,
+        run: async (call) => {
+          prompt = call.prompt;
+          return { text: "In my own words: it sets a direction for heat.", model: "m", provider: "claude", inputTokens: 1 };
+        },
+      });
+      const reply = readChat(db, chatId).at(-1)!;
+      db.close();
+      return { prompt, reply };
+    };
+    // Short material in another language goes to the model whole, so an answer that uses none of it did look.
+    const short = await asking([law, "Il rendimento è minore di uno."], "What does the second law say about heat?");
+    expect(short.prompt).toContain("Il calore non passa da solo");
+    expect(short.prompt).toContain("Il rendimento è minore di uno.");
+    expect(short.prompt).not.toContain("limite notevole");
+    expect(short.reply).toMatchObject({ grounding: "general", searched: { found: false } });
+    // Longer material was not read, and the reply says nothing about what it holds.
+    const long = await asking(Array.from({ length: 200 }, () => law), "What does the second law say about heat?");
+    expect(long.prompt).not.toContain("Il calore non passa da solo");
+    expect(long.reply.grounding).toBe("general");
+    expect(long.reply.searched).toBeUndefined();
+    // In one language the words were compared, whatever the length.
+    const same = await asking(Array.from({ length: 200 }, () => law), "Che cosa sono le placche tettoniche?");
+    expect(same.prompt).not.toContain("Il calore non passa da solo");
+    expect(same.reply.searched).toEqual({ found: false, where: "library" });
+  });
+
   it("makes no claim about the Library for a reply that only asks the student something back", async () => {
     const db = library([{ id: "an", subject: "Analisi 1", texts: calculus }]);
     const back = (text: string, reply: string) =>

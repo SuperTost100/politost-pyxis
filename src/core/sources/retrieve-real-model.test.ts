@@ -123,6 +123,22 @@ const queries: Query[] = [
     expect: "related",
     text: "Qual è la legge di gravitazione universale?",
   },
+  ...([
+    ["it", "How do you find the acceleration of a block on an inclined plane?"],
+    ["it", "Why does a pendulum conserve its mechanical energy?"],
+    ["it", "What happens to momentum in a perfectly inelastic collision?"],
+    ["en", "Che cosa dice la seconda legge di Newton?"],
+    ["en", "Che cosa si conserva in un urto elastico?"],
+    ["en", "Da che cosa dipende l'accelerazione centripeta?"],
+  ] as const).map(([source, text]): Query => ({ group: "related cross", source, expect: "related", text })),
+  ...([
+    ["it", "What is the best way to train for a marathon?"],
+    ["it", "How do I write a quarterly marketing plan?"],
+    ["it", "What is the capital of Australia?"],
+    ["en", "Come si prepara la carbonara?"],
+    ["en", "Chi era Giulio Cesare e cosa fece al Rubicone?"],
+    ["en", "Come si coltivano i pomodori sul balcone?"],
+  ] as const).map(([source, text]): Query => ({ group: "unrelated cross", source, expect: "unrelated", text })),
   {
     group: "unrelated IT",
     source: "it",
@@ -359,6 +375,20 @@ describe.skipIf(!have)(
       expect(unrelated.filter((row) => row.covered)).toEqual([]);
       // The word search alone never rescued one either, so the answer comes from the vectors and not from a lucky word.
       expect(unrelated.filter((row) => row.lexical)).toEqual([]);
+    });
+
+    it("covers more questions in the other language than the source than one bound for all would, and no unrelated one", () => {
+      const rows = measured();
+      const related = group(rows, "related cross");
+      expect(related.length).toBe(16);
+      // Measured 2027-01-02: 9 of 16, and 5 within the bound of one language. The rest stand at 0.642-0.690, where a wider
+      // allowance brings in unrelated questions on whole chapters (OTHER_LANGUAGE_DISTANCE).
+      const covered = related.filter((row) => row.covered).length;
+      expect(covered).toBeGreaterThanOrEqual(9);
+      expect(covered).toBeGreaterThan(related.filter((row) => row.l2 <= 0.6).length);
+      const unrelated = group(rows, "unrelated cross");
+      expect(unrelated.length).toBe(12);
+      expect(unrelated.filter((row) => row.covered)).toEqual([]);
     });
 
     it("separates the two groups by a margin on both sides of the coverage bound", () => {

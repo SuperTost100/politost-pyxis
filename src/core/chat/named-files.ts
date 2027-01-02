@@ -275,7 +275,7 @@ export function staysOnFiles(db: Database.Database, ids: readonly string[], text
 }
 
 /** Characters of the files sent with a question that names them: about what twelve passages hold, so a short file goes whole. */
-const FILE_CHARS = 18_000;
+export const FILE_CHARS = 18_000;
 /** A request to make something, or for the whole of a file, needs its sections rather than the passages nearest its words. */
 const WHOLE = /\b(flash ?cards?|card|mapp[ae]|maps?|quiz|test|domande|questions|riassu\w*|sintesi|sintetizza\w*|summar\w*|schema|schemi|scheda|panoramica|overview|outline)\b/i;
 

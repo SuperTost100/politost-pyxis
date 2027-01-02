@@ -8,7 +8,7 @@ import { GIVEN_UP } from "../jobs/runner";
 import { startChatMap } from "../maps/generate";
 import { mapShape } from "../maps/library";
 import { deleteMap, readStoredMap, storeMap, type StoredMap } from "../maps/store";
-import { filePassages } from "../maps/subject-sources";
+import { filePassages, MAP_READ } from "../maps/subject-sources";
 import { askForFile, askForSubject, fileNames, filedSubject, guessedNote, looseNames } from "./flashcards";
 import { goOnWithJob, hideJob, jobRow, jobState, showJob, stopJob, toolRunner } from "./jobs";
 import type { FilePlace, Tool, ToolTurn } from "./server";
@@ -103,7 +103,7 @@ export function mapTool(db: Database.Database): Tool {
       // A map of the file the chat is about reads that file, and so does one of a book that has no subject, wherever the
       // student has it put.
       const read = filed.files ?? filed.loose ?? [];
-      const book = read.length ? filePassages(db, read.map((file) => file.id), topic) : [];
+      const book = read.length ? filePassages(db, read.map((file) => file.id), topic, MAP_READ) : [];
       const resultId = db.transaction(() => {
         const { jobId, mapId } = startChatMap(db, toolRunner(), subject.id, topic, book);
         const id = uuidv7();

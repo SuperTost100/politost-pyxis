@@ -25,6 +25,15 @@ describe("the language of a text", () => {
     for (const profile of ["Italian", "English", "Spanish", "Klingon"]) expect(textLanguage(text, profile)).toBe("English");
   });
 
+  it.each([
+    ["English", "Why do planes fly?"],
+    ["English", "Who did that?"],
+    ["Italian", "Cosa sono le placche tettoniche?"],
+    ["Italian", "Quante fasi ha la mitosi?"],
+  ])("reads a short question as %s: %s", (name, text) => {
+    for (const profile of ["Italian", "English"]) expect(textLanguage(text, profile)).toBe(name);
+  });
+
   it("reads Italian full of English terms as Italian", () => {
     const text =
       "Nel machine learning si parla di overfitting quando un modello impara il rumore del training set. L'early stopping interrompe il training quando la validation loss smette di diminuire. Il learning rate è il passo del gradient descent, il dropout spegne una frazione dei layer e il weight decay aggiunge una penalty alla loss function.";

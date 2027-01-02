@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
-import { SUBJECT_MAP, spread, subjectPassages } from "./subject-sources";
+import { MAP_READ, SUBJECT_MAP, spread, subjectPassages } from "./subject-sources";
 import { prepareMaps } from "./generate";
 
 /** A subject's material and, around it, the sources a whole-subject map must leave out. */
@@ -143,6 +143,52 @@ describe("subjectPassages for a map on one topic", () => {
       JSON.stringify({ provider: "claude", model: "claude-sonnet-5" }),
     );
     expect(prepareMaps(db, { subjectId: "phys" }, "L'attrito").parts[0]!.passages.map((passage) => passage.id)).toContain("s1");
+    db.close();
+  });
+});
+
+describe("the passages a map reads", () => {
+  /** A subject with one file of these passages, each in a section of its own, and a signed-in map tool. */
+  function file(texts: string[]) {
+    const db = openDatabase(":memory:");
+    db.exec(`
+      INSERT INTO subjects(id,name,position,created_at) VALUES('phys','Fisica tecnica',0,1);
+      INSERT INTO sources(id,subject_id,kind,title,status,library,created_at,updated_at) VALUES('book','phys','pdf','Termodinamica','ready',1,1,1);
+    `);
+    const insert = db.prepare("INSERT INTO passages(id,source_id,version,text,section_path,created_at) VALUES(?,?,1,?,?,1)");
+    texts.forEach((text, n) => insert.run(`s${n}`, "book", text, `p. ${n + 1}`));
+    db.prepare("INSERT INTO feature_engines (feature, selection_json, updated_at) VALUES ('default', ?, 1)").run(
+      JSON.stringify({ provider: "claude", model: "claude-sonnet-5" }),
+    );
+    return db;
+  }
+  const size = (passages: { text: string }[]) => passages.reduce((sum, passage) => sum + passage.text.length, 0);
+
+  it("are a chapter's whole text, so a section that starts late in a passage reaches the map", () => {
+    const page = `Trasformazioni dei gas. ${"Esempio svolto passo per passo. ".repeat(35)}4.6 Il secondo principio. Enunciati di Kelvin-Planck e di Clausius.`;
+    const db = file(Array.from({ length: 30 }, (_, n) => `${page} ${n}`));
+    for (const request of [undefined, "Termodinamica dei gas (capitolo 4)"]) {
+      const read = prepareMaps(db, { subjectId: "phys" }, request).parts[0]!.passages;
+      expect(read.map((passage) => passage.text)).toEqual(Array.from({ length: 30 }, (_, n) => `${page} ${n}`));
+    }
+    // The flashcards and a chat about a file go on choosing from the openings of at most 24.
+    expect(subjectPassages(db, "phys")).toHaveLength(SUBJECT_MAP.passages);
+    db.close();
+  });
+
+  it("stay within one call when the material is longer, spread from the first section to the last", () => {
+    // A few passages are much longer than the rest, as a table or a code listing is.
+    const db = file(Array.from({ length: 120 }, (_, n) => `${n} ${"x".repeat(n % 10 === 0 ? 5000 : 900)}`));
+    const read = prepareMaps(db, { subjectId: "phys" }).parts[0]!.passages;
+    expect(size(read)).toBeLessThanOrEqual(MAP_READ.chars);
+    expect(size(read)).toBeGreaterThan(MAP_READ.chars * 0.8);
+    expect([read[0]!.id, read.at(-1)!.id]).toEqual(["s0", "s119"]);
+    db.close();
+  });
+
+  it("are not more than a map can cite when each is a short slide", () => {
+    const db = file(Array.from({ length: 300 }, (_, n) => `Slide ${n}.`));
+    expect(prepareMaps(db, { subjectId: "phys" }).parts[0]!.passages).toHaveLength(MAP_READ.passages);
     db.close();
   });
 });
