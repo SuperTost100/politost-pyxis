@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { RequestOutput } from "@shared/ipc";
+import { Subscripts } from "../../components/Subscripts";
 import "./GapSentence.css";
 
 type Gap = RequestOutput<"plans.openGaps">["gaps"][number];
@@ -8,7 +9,9 @@ type Gap = RequestOutput<"plans.openGaps">["gaps"][number];
 export function GapSentence({ gap }: { gap: Pick<Gap, "sentence" | "wrongAnswers"> }) {
   const { t } = useTranslation();
   return gap.sentence ? (
-    <p className="px-gap-sentence">{gap.sentence}</p>
+    <p className="px-gap-sentence">
+      <Subscripts>{gap.sentence}</Subscripts>
+    </p>
   ) : (
     <p className="px-gap-sentence is-unwritten">{t("gaps.unwritten", { count: gap.wrongAnswers })}</p>
   );

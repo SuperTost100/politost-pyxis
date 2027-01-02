@@ -1,3 +1,14 @@
+/* A hint with math keeps the type of its label. */
+.px-practice-hint .px-markdown.is-body {
+  font: inherit;
+}
+.px-practice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
+}
 /* "Got it" / "Missed it" under an exercise: the quiz pills' look, in one row, never wrapping a label. */
 .px-rate {
   display: flex;

@@ -9,6 +9,7 @@ import { InlineMarkdown } from "../../components/InlineMarkdown";
 import { MathText } from "../../components/math/MathText";
 import { Logo } from "../../components/Logo";
 import { Notice } from "../../components/Notice";
+import { Subscripts } from "../../components/Subscripts";
 import { useGradeScale } from "../../lib/useGradeScale";
 import { dateFormat, dayText } from "../../lib/dates";
 import { partsQuery, plannerQuery } from "../../lib/queries";
@@ -492,12 +493,12 @@ export function PlanPath({
                   </div>
                   {topic.summary || topic.subtopics.length ? (
                     <p className="px-xpath-about">
-                      {topic.summary}
+                      {topic.summary ? <Subscripts>{topic.summary}</Subscripts> : null}
                       {topic.summary && topic.subtopics.length ? " " : null}
                       {topic.subtopics.map((part, index) => (
                         <Fragment key={index}>
                           {index ? " · " : null}
-                          <InlineMarkdown>{part}</InlineMarkdown>
+                          <InlineMarkdown bareSubscripts>{part}</InlineMarkdown>
                         </Fragment>
                       ))}
                     </p>

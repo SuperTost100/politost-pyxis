@@ -196,7 +196,7 @@ export const MarkdownView = memo(function MarkdownView({
   toolBlock?: (line: string) => ReactNode;
   /** Draws the chat's chart and question blocks; see `ChatBlocks`. */
   blocks?: ChatBlocks;
-  /** A grader's words: a formula it left in plain text ("C_V") still gets its subscript. */
+  /** A model's words outside a lesson or a chat: a formula left in plain text ("C_V") still gets its subscript. */
   bareSubscripts?: boolean;
 }) {
   const inherited = useContext(RunnablePython);
