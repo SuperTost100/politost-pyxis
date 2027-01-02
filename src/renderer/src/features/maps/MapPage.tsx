@@ -853,38 +853,43 @@ export function MapPage() {
   }, [graph]);
   useEffect(() => {
     const target: FlowNode[] =
-      spots.map(({ node: n, at }) => {
-        const measured = reported.current.get(n.id);
-        return {
-          id: n.id,
-          type: "concept",
-          position: at,
-          selected: selected === n.id,
-          ariaLabel: spokenText(n.label, true),
-          ariaRole: "group",
-          ...(measured ? { measured } : {}),
-          data: {
-            label: n.label,
-            level: rank.get(n.id) ?? 2,
-            folded: folded.has(n.id),
-            hidden: placing.hidden.get(n.id) ?? 0,
-            hasChildren: parents.has(n.id),
-            toggle,
-            column,
-            limit: limits.get(n.id),
-            ...(plan && n.parent !== null ? {
-                  out: outward(plan.polar.get(n.id)?.angle ?? 0, sizes.get(n.id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT }),
-                } : {}),
-            // Neutro is the plain node, which differs between the themes.
-            color:
-              n.color !== "surface-raised" &&
-              (fills.some((color) => color === n.color) ||
-                /^#[0-9a-f]{6}$/i.test(n.color ?? ""))
-                ? n.color
-                : undefined,
-          },
-        };
-      });
+      spots.map(({ node: n, at }) => ({
+        id: n.id,
+        type: "concept",
+        position: at,
+        selected: selected === n.id,
+        ariaLabel: spokenText(n.label, true),
+        ariaRole: "group",
+        data: {
+          label: n.label,
+          level: rank.get(n.id) ?? 2,
+          folded: folded.has(n.id),
+          hidden: placing.hidden.get(n.id) ?? 0,
+          hasChildren: parents.has(n.id),
+          toggle,
+          column,
+          limit: limits.get(n.id),
+          ...(plan && n.parent !== null ? {
+                out: outward(plan.polar.get(n.id)?.angle ?? 0, sizes.get(n.id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT }),
+              } : {}),
+          // Neutro is the plain node, which differs between the themes.
+          color:
+            n.color !== "surface-raised" &&
+            (fills.some((color) => color === n.color) ||
+              /^#[0-9a-f]{6}$/i.test(n.color ?? ""))
+              ? n.color
+              : undefined,
+        },
+      }));
+    // Each frame hands the concepts over with the sizes React Flow knows by then. A new form changes their widths while the
+    // map moves, and the sizes known when the motion began would leave the links drawn for the old ones.
+    const draw = (next: FlowNode[]) =>
+      setNodes(
+        next.map((node) => {
+          const measured = reported.current.get(node.id);
+          return measured ? { ...node, measured } : node;
+        }),
+      );
     const originId = motion.current.map === activeId ? motion.current.origin : undefined;
     const now = new Map(nodesRef.current.map((node) => [node.id, node]));
     const origin = originId ? now.get(originId) : undefined;
@@ -908,7 +913,7 @@ export function MapPage() {
     if ((!origin && !all) || reducedMotion()) {
       motion.current.origin = undefined;
       motion.current.all = undefined;
-      setNodes(target);
+      draw(target);
       return;
     }
     const sizeOf = (id: string) => sizes.get(id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT };
@@ -940,7 +945,7 @@ export function MapPage() {
         });
         const settled = ended;
         ended = progress === 1;
-        setNodes([
+        draw([
           ...target.map((node) => {
             const was = now.get(node.id);
             const opacity = was ? shownAt(was) : 0;
@@ -1016,7 +1021,7 @@ export function MapPage() {
       // where they last show never depends on how many frames the screen managed.
       const settled = ended;
       ended = progress === 1;
-      setNodes([
+      draw([
         ...target.map((node) => {
           const was = now.get(node.id);
           const opacity = was ? shownAt(was) : 0;

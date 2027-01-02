@@ -470,6 +470,9 @@ function expectSame(inner: Box, outer: Box, what: string, edge = 1) {
     expect(Math.abs(inner[key] - outer[key]), `${what}: ${key} ${inner[key]} against ${outer[key]}`).toBeLessThanOrEqual(edge);
 }
 
+/** Whether the page is taller than its window, which gives a tool that fills the window a scrollbar. */
+const pageScrolls = (page: Page) => page.evaluate(() => document.documentElement.scrollHeight > document.documentElement.clientHeight);
+
 test("the board fills its window at every size, and a drawing is neither cut nor stretched when the window changes", async () => {
   test.setTimeout(120000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-whiteboard-size-"));
@@ -492,6 +495,7 @@ test("the board fills its window at every size, and a drawing is neither cut nor
       expectSame(await boxOf(page, ".px-whiteboard canvas"), board, `${size.width}x${size.height}`);
       expect(board.y + board.height, `${size.width}x${size.height}: the board ends inside the window`).toBeLessThanOrEqual(size.height + 1);
       expect(board.height, `${size.width}x${size.height}: the board is most of the window`).toBeGreaterThan(size.height - 140);
+      expect(await pageScrolls(page), `${size.width}x${size.height}`).toBe(false);
     }
     // A stroke drawn at one size is where it was drawn after the window changes and changes back.
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -679,6 +683,7 @@ test("the graph and Python fill their window at every size", async () => {
       expectSame(await boxOf(page, ".px-graph"), stage, `graph ${size.width}x${size.height}`, 2);
       expect(stage.y + stage.height, `graph ${size.width}x${size.height}: the stage ends inside the window`).toBeLessThanOrEqual(size.height + 1);
       expect(stage.height).toBeGreaterThan(size.height - 140);
+      expect(await pageScrolls(page), `graph ${size.width}x${size.height}`).toBe(false);
       await page.evaluate(() => {
         location.hash = "/tools/python";
       });

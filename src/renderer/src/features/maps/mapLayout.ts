@@ -533,9 +533,13 @@ export function wholeViewport(boxes: DrawnBox[], view: View, size: Size, line: b
 export type Side = "up" | "down" | "left" | "right";
 export type Cut = Edges & { side: Side };
 
-/** The concepts that are not whole in the free part of the canvas, each with the side it leaves by most. */
+/**
+ * The concepts that are not whole on the canvas, each with the side it leaves by most. One that lies in the margin a fitted
+ * map keeps is whole; one under the levels line or the band of the tools is not.
+ */
 export function outOfView(concepts: Box[], view: View, size: Size, line: boolean): Cut[] {
-  const room = roomIn(size, line);
+  const top = line ? LEVELS_LINE : 0;
+  const room = { x: 0, y: top, width: size.width, height: size.height - top - TOOLS_STRIP };
   return concepts.flatMap((box) => {
     const at = onScreen(box, view);
     const over: Array<[Side, number]> = [
