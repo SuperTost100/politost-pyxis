@@ -262,7 +262,9 @@ test("over a page scrolled far down, a drag that ends below the source panel's l
           return [range.startContainer.textContent, range.startOffset];
         });
       const pressed = await start();
-      await page.mouse.move(text.x + 200, text.y + text.height + 9, { steps: 4 });
+      // Past the last line's end, wherever this computer's letters break it: on Windows a selection that leaves the text
+      // from below ends at the pointer's place along the last line, and elsewhere at the line's end.
+      await page.mouse.move(text.x + text.width - 30, text.y + text.height + 9, { steps: 4 });
       await page.mouse.up();
       await expect(menu, `${height} px`).toBeVisible();
       const selected = await page.evaluate(() => window.getSelection()!.toString().trim());
