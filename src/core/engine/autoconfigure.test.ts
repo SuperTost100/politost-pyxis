@@ -407,7 +407,7 @@ describe("the roles a tool's row names", () => {
     rememberReady([]);
     const before = handlers.roles({ provider: "claude" });
     expect(before.known).toBe(false);
-    expect(before.roles).toEqual({ fast: "claude-haiku-5-5", mid: "claude-sonnet-5-5", strong: "claude-opus-5-5" });
+    expect(before.roles).toEqual({ fast: "claude-haiku-5-5", mid: "claude-sonnet-5-6", strong: "claude-opus-5-6" });
     const { features } = await withFunnel({ claude: true, codex: true }, () => handlers.autoConfigure({}));
     agree(handlers, features);
     db.close();

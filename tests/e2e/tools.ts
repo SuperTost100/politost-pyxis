@@ -32,7 +32,7 @@ export function standInTools(
     claude: [
       "CLI_FUNNEL_CLAUDE_BIN",
       "claude",
-      `case "$1" in --version) echo "2.1.0";; auth) echo '{"loggedIn":true,"authMethod":"claude.ai"}';; *) exit 1;; esac`,
+      `case "$1" in --version) echo "2.1.358";; auth) echo '{"loggedIn":true,"authMethod":"claude.ai"}';; *) exit 1;; esac`,
     ],
     codex: [
       "CLI_FUNNEL_CODEX_BIN",

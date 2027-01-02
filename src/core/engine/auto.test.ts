@@ -11,7 +11,7 @@ const all = [
 ];
 const model = (id: string, efforts = all) => ({ id, efforts });
 
-// What the tools report on a signed-in machine (cli-funnel 0.9), newest first as they come.
+// What the tools report on a signed-in machine (cli-funnel 1.3), newest first as they come.
 const claude: AutoProvider = {
   id: "claude",
   kind: "cli",
@@ -19,7 +19,9 @@ const claude: AutoProvider = {
   models: [
     model("claude-fable-5-2"),
     model("claude-fable-5-1"),
+    model("claude-opus-5-6"),
     model("claude-opus-5-5"),
+    model("claude-sonnet-5-6"),
     model("claude-sonnet-5-5"),
     model("claude-sonnet-5"),
     model("claude-opus-4-6"),
@@ -32,8 +34,9 @@ const codex: AutoProvider = {
   kind: "cli",
   effort: true,
   models: [
-    model("gpt-6.2-sol"),
+    model("gpt-6.3-astra"),
     model("gpt-6.2-astra"),
+    model("gpt-6.2-sol"),
     model("gpt-6.1-terra"),
     model("gpt-6.1-sol"),
     model("gpt-6-astra"),
@@ -85,10 +88,10 @@ describe("automatic engine policy", () => {
       map: "codex:gpt-6-luna:low",
       cards: "codex:gpt-6-luna:low",
       grading: "codex:gpt-6.1-terra:medium",
-      lesson: "claude:claude-sonnet-5-5:medium",
-      vision: "claude:claude-sonnet-5-5:medium",
-      default: "claude:claude-sonnet-5-5:medium",
-      plan: "claude:claude-opus-5-5:high",
+      lesson: "claude:claude-sonnet-5-6:medium",
+      vision: "claude:claude-sonnet-5-6:medium",
+      default: "claude:claude-sonnet-5-6:medium",
+      plan: "claude:claude-opus-5-6:high",
       // A hard exercise goes to the strong model of the chat's own tool, whichever tool has the chat.
       solve: "codex:gpt-6.2-sol:high",
     });
@@ -102,27 +105,27 @@ describe("automatic engine policy", () => {
 
   it("puts everything on Claude Code by tier when it is the only engine", () => {
     expect(summary(planAuto([claude]))).toEqual({
-      chat: "claude:claude-sonnet-5-5:medium",
+      chat: "claude:claude-sonnet-5-6:medium",
       map: "claude:claude-haiku-5-5:low",
       cards: "claude:claude-haiku-5-5:low",
-      lesson: "claude:claude-sonnet-5-5:medium",
-      vision: "claude:claude-sonnet-5-5:medium",
-      default: "claude:claude-sonnet-5-5:medium",
-      grading: "claude:claude-sonnet-5-5:medium",
-      plan: "claude:claude-opus-5-5:high",
-      solve: "claude:claude-opus-5-5:high",
+      lesson: "claude:claude-sonnet-5-6:medium",
+      vision: "claude:claude-sonnet-5-6:medium",
+      default: "claude:claude-sonnet-5-6:medium",
+      grading: "claude:claude-sonnet-5-6:medium",
+      plan: "claude:claude-opus-5-6:high",
+      solve: "claude:claude-opus-5-6:high",
     });
   });
 
   it("takes the first id of the role that the tool reports, whatever order the tool lists its models in", () => {
     const shuffled: AutoProvider = { ...claude, models: [...claude.models].reverse() };
     expect(summary(planAuto([shuffled]))).toEqual(summary(planAuto([claude])));
-    // The file's order wins: Sonnet 5.5 is listed before Sonnet 5, so Sonnet 5 is used only when 5.5 is not reported.
+    // The file's order wins: Sonnet 5.6 is listed before 5.5, so 5.5 is used only when 5.6 is not reported.
     const olderSonnet: AutoProvider = {
       ...claude,
-      models: claude.models.filter((m) => m.id !== "claude-sonnet-5-5"),
+      models: claude.models.filter((m) => m.id !== "claude-sonnet-5-6"),
     };
-    expect(pickModel(olderSonnet, "mid")?.id).toBe("claude-sonnet-5");
+    expect(pickModel(olderSonnet, "mid")?.id).toBe("claude-sonnet-5-5");
     const dated: AutoProvider = {
       id: "anthropic-api",
       kind: "api",
@@ -174,20 +177,20 @@ describe("automatic engine policy", () => {
       ...claude,
       models: claude.models.filter((m) => !m.id.includes("haiku")),
     };
-    expect(pickModel(noHaiku, "fast")?.id).toBe("claude-sonnet-5-5");
+    expect(pickModel(noHaiku, "fast")?.id).toBe("claude-sonnet-5-6");
     const onlyOpus: AutoProvider = {
       ...claude,
-      models: [model("claude-opus-5-5")],
+      models: [model("claude-opus-5-6")],
     };
-    expect(pickModel(onlyOpus, "mid")?.id).toBe("claude-opus-5-5");
+    expect(pickModel(onlyOpus, "mid")?.id).toBe("claude-opus-5-6");
     // None of the file's ids is reported: the first of the maker's own models is used.
     const unlisted: AutoProvider = {
       ...codex,
-      models: [model("gpt-7-nova"), model("gpt-7-vega"), model("claude-opus-5-5")],
+      models: [model("gpt-7-nova"), model("gpt-7-vega"), model("claude-opus-5-6")],
     };
     expect(pickModel(unlisted, "strong")?.id).toBe("gpt-7-nova");
     // Nothing of its own is reported: the tool has no model to give, and planAuto leaves it out.
-    const foreign: AutoProvider = { ...codex, models: [model("claude-opus-5-5"), model("gemini-3.8-flash")] };
+    const foreign: AutoProvider = { ...codex, models: [model("claude-opus-5-6"), model("gemini-3.8-flash")] };
     expect(pickModel(foreign, "strong")).toBeUndefined();
     expect(planAuto([foreign])).toEqual({});
   });
@@ -198,7 +201,7 @@ describe("automatic engine policy", () => {
       models: [model("claude-sonnet-5"), model("claude-fable-5-1")],
     };
     expect(pickModel(fableOnly, "strong")?.id).toBe("claude-sonnet-5");
-    expect(pickModel(claude, "strong")?.id).toBe("claude-opus-5-5");
+    expect(pickModel(claude, "strong")?.id).toBe("claude-opus-5-6");
     const onlyFable: AutoProvider = { ...claude, models: [model("claude-fable-5-2")] };
     expect(planAuto([onlyFable])).toEqual({});
   });
@@ -226,7 +229,7 @@ describe("automatic engine policy", () => {
 
   it("omits effort for models that do not list it", () => {
     const plan = planAuto([{ ...claude, effort: false }]);
-    expect(plan.plan).toEqual({ provider: "claude", model: "claude-opus-5-5" });
+    expect(plan.plan).toEqual({ provider: "claude", model: "claude-opus-5-6" });
   });
 
   it("plans only the requested features", () => {
@@ -256,13 +259,13 @@ const antigravity: AutoProvider = {
 /** provider/model per feature, in the order default chat plan lesson grading map vision cards. */
 const combinations: Record<string, string> = {
   antigravity:
-    "antigravity/gemini-4-hydrogen antigravity/gemini-3.8-flash antigravity/gemini-4-neon antigravity/gemini-4-hydrogen antigravity/gemini-4-hydrogen antigravity/gemini-3.8-flash antigravity/gemini-4-hydrogen antigravity/gemini-3.8-flash",
+    "antigravity/gemini-4-hydrogen antigravity/gemini-4-hydrogen antigravity/gemini-4-neon antigravity/gemini-4-hydrogen antigravity/gemini-4-hydrogen antigravity/gemini-4-hydrogen antigravity/gemini-4-hydrogen antigravity/gemini-4-hydrogen",
   "claude+antigravity":
-    "claude/claude-sonnet-5-5 antigravity/gemini-3.8-flash claude/claude-opus-5-5 claude/claude-sonnet-5-5 antigravity/gemini-4-hydrogen antigravity/gemini-3.8-flash claude/claude-sonnet-5-5 antigravity/gemini-3.8-flash",
+    "claude/claude-sonnet-5-6 antigravity/gemini-4-hydrogen claude/claude-opus-5-6 claude/claude-sonnet-5-6 antigravity/gemini-4-hydrogen antigravity/gemini-4-hydrogen claude/claude-sonnet-5-6 antigravity/gemini-4-hydrogen",
   "codex+antigravity":
-    "codex/gpt-6.1-terra antigravity/gemini-3.8-flash codex/gpt-6.2-sol codex/gpt-6.1-terra antigravity/gemini-4-hydrogen antigravity/gemini-3.8-flash codex/gpt-6.1-terra antigravity/gemini-3.8-flash",
+    "codex/gpt-6.1-terra antigravity/gemini-4-hydrogen codex/gpt-6.2-sol codex/gpt-6.1-terra antigravity/gemini-4-hydrogen antigravity/gemini-4-hydrogen codex/gpt-6.1-terra antigravity/gemini-4-hydrogen",
   "claude+codex+antigravity":
-    "claude/claude-sonnet-5-5 antigravity/gemini-3.8-flash codex/gpt-6.2-sol codex/gpt-6.1-terra claude/claude-sonnet-5-5 antigravity/gemini-3.8-flash claude/claude-sonnet-5-5 antigravity/gemini-3.8-flash",
+    "claude/claude-sonnet-5-6 antigravity/gemini-4-hydrogen codex/gpt-6.2-sol codex/gpt-6.1-terra claude/claude-sonnet-5-6 antigravity/gemini-4-hydrogen claude/claude-sonnet-5-6 antigravity/gemini-4-hydrogen",
 };
 const order = [
   "default",
@@ -295,6 +298,11 @@ describe("automatic choice with Antigravity", () => {
       ).toBe(expected);
     },
   );
+
+  it("still runs the chat on Flash for an account that has it and no Hydrogen", () => {
+    const older: AutoProvider = { ...antigravity, models: antigravity.models.filter((m) => m.id !== "gemini-4-hydrogen") };
+    expect(planAuto([older]).chat).toMatchObject({ model: "gemini-3.8-flash", effort: "low" });
+  });
 
   it("plans the strong tasks on Neon, and on Carbon when the account lists no Neon", () => {
     const listing = (...ids: string[]): AutoProvider => ({ ...antigravity, models: ids.map((id) => model(id, all.slice(0, 3))) });
@@ -388,8 +396,8 @@ describe("the three roles of a tool, as its row shows them", () => {
   it("names the model the automatic choice runs for each role on this account", () => {
     expect(rolesOf("claude", ids(claude))).toEqual({
       fast: "claude-haiku-5-5",
-      mid: "claude-sonnet-5-5",
-      strong: "claude-opus-5-5",
+      mid: "claude-sonnet-5-6",
+      strong: "claude-opus-5-6",
     });
     expect(rolesOf("codex", ids(codex))).toEqual({
       fast: "gpt-6-luna",
@@ -410,19 +418,19 @@ describe("the three roles of a tool, as its row shows them", () => {
 
   it("uses the first model of the list the account has, not the first of the list", () => {
     // The newest Sonnet is not on this account: the older one of the same role is.
-    const older = ids(claude).filter((id) => id !== "claude-sonnet-5-5");
-    expect(rolesOf("claude", older).mid).toBe("claude-sonnet-5");
+    const older = ids(claude).filter((id) => id !== "claude-sonnet-5-6");
+    expect(rolesOf("claude", older).mid).toBe("claude-sonnet-5-5");
   });
 
   it("steps a role none of whose models the account has to the neighbouring role", () => {
     const noHaiku = ids(claude).filter((id) => !id.includes("haiku"));
     expect(rolesOf("claude", noHaiku)).toEqual({
-      fast: "claude-sonnet-5-5",
-      mid: "claude-sonnet-5-5",
-      strong: "claude-opus-5-5",
+      fast: "claude-sonnet-5-6",
+      mid: "claude-sonnet-5-6",
+      strong: "claude-opus-5-6",
     });
     // Only the maker's first listed model is left: every role runs on it.
-    expect(rolesOf("codex", ["gpt-7-nova", "claude-opus-5-5"])).toEqual({
+    expect(rolesOf("codex", ["gpt-7-nova", "claude-opus-5-6"])).toEqual({
       fast: "gpt-7-nova",
       mid: "gpt-7-nova",
       strong: "gpt-7-nova",
@@ -430,14 +438,14 @@ describe("the three roles of a tool, as its row shows them", () => {
   });
 
   it("leaves every role empty for a tool with no model of its own, and never names Fable", () => {
-    expect(rolesOf("codex", ["claude-opus-5-5", "gemini-3.8-flash"])).toEqual({ fast: null, mid: null, strong: null });
+    expect(rolesOf("codex", ["claude-opus-5-6", "gemini-3.8-flash"])).toEqual({ fast: null, mid: null, strong: null });
     expect(rolesOf("claude", ["claude-fable-5-2"])).toEqual({ fast: null, mid: null, strong: null });
     expect(rolesOf("claude", [])).toEqual({ fast: null, mid: null, strong: null });
   });
 
   it("names the file's preferred model of each role for a tool that is not connected", () => {
     expect(rolesOf("antigravity", null)).toEqual({
-      fast: "gemini-3.8-flash",
+      fast: "gemini-4-hydrogen",
       mid: "gemini-4-hydrogen",
       strong: "gemini-4-neon",
     });
