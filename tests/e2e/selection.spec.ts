@@ -216,3 +216,55 @@ test("a drag from the source panel that ends outside it selects the panel's text
     removeTestFolder(userData);
   }
 });
+
+test("over a page scrolled far down, a drag that ends below the source panel's last words still runs from the press to them", async () => {
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-selection-end-"));
+  const file = join(userData, "dinamica.txt");
+  const words = "La forza è il prodotto di massa e accelerazione, e si misura in newton. ".repeat(3);
+  writeFileSync(file, Array.from({ length: 12 }, (_, i) => `Parte ${i + 1}: ${words}`).join("\n\n"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await importPickedSource(page, app, file);
+    await page.evaluate(() => {
+      location.hash = "/exams/library";
+    });
+    await page.getByText("dinamica", { exact: true }).first().click();
+    const scroller = page.locator(".source-view-page");
+    await expect(page.locator(".source-viewer-paragraph").first()).toBeVisible({ timeout: 30_000 });
+    // The page behind, as long as with many files and scrolled past a window's height: below the panel the pointer is
+    // then over the bare document, and the browser takes the selection's end to the top of the text.
+    await page.evaluate(() => {
+      document.querySelector("main")!.style.paddingBottom = "3000px";
+      window.scrollTo(0, 1500);
+    });
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(1500);
+    const menu = page.getByRole("group", { name: "Chiedi al tutor" });
+    const left = () => scroller.evaluate((box) => box.scrollHeight - box.clientHeight - box.scrollTop);
+    for (const height of [640, 860]) {
+      await page.setViewportSize({ width: 1280, height });
+      await page.evaluate(() => window.getSelection()!.removeAllRanges());
+      await expect(menu).toHaveCount(0);
+      await scroller.evaluate((box) => box.scrollTo(0, box.scrollHeight - box.clientHeight - 200));
+      await expect.poll(left).toBeGreaterThan(190);
+      const text = (await scroller.boundingBox())!;
+      await page.mouse.move(text.x + 150, text.y + 150);
+      await page.mouse.down();
+      await page.mouse.move(text.x + 200, text.y + 300, { steps: 6 });
+      await page.mouse.move(text.x + 200, text.y + text.height - 4, { steps: 6 });
+      await expect.poll(left, { timeout: 15_000 }).toBeLessThan(2);
+      await page.mouse.move(text.x + 200, text.y + text.height + 9, { steps: 4 });
+      await page.mouse.up();
+      await expect(menu, `${height} px`).toBeVisible();
+      const selected = await page.evaluate(() => window.getSelection()!.toString().trim());
+      expect(selected, `${height} px`).not.toContain("Parte 1:");
+      expect(selected, `${height} px`).toMatch(/newton\.$/);
+    }
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});

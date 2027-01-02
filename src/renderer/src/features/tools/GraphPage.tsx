@@ -158,10 +158,11 @@ export function GraphPage() {
       const color = getComputedStyle(document.documentElement)
         .getPropertyValue("--surface")
         .trim();
+      const release = holdLook(plots.current);
       const dataUrl = await toPng(plots.current, {
         pixelRatio: 2,
         backgroundColor: color,
-      });
+      }).finally(release);
       if (attach) {
         const staged = await invoke("tools.stagePng", { dataUrl, from: "graph" });
         sessionStorage.setItem("pyxis-board-file", staged.path);
@@ -540,6 +541,25 @@ function Swatch({ style }: { style: CurveStyle }) {
       />
     </svg>
   );
+}
+/**
+ * Writes the plots' colours and letters on the elements themselves while a picture is made of them: html-to-image copies
+ * an SVG without what its classes give its parts, which left the grid and the axes out. Returns what undoes it.
+ */
+function holdLook(plots: HTMLElement): () => void {
+  const parts = [...plots.querySelectorAll<SVGElement>(".px-graph-panel > svg *")];
+  const looks = parts.map((part) => {
+    const { stroke, strokeWidth, fill, fontFamily, fontSize } = getComputedStyle(part);
+    return { stroke, strokeWidth, fill, fontFamily, fontSize };
+  });
+  const before = parts.map((part) => part.getAttribute("style"));
+  parts.forEach((part, i) => Object.assign(part.style, looks[i]));
+  return () =>
+    parts.forEach((part, i) => {
+      const style = before[i];
+      if (style == null) part.removeAttribute("style");
+      else part.setAttribute("style", style);
+    });
 }
 function MathFormula({ expression }: { expression: string }) {
   const html = useMemo(

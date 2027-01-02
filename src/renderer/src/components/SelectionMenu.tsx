@@ -86,8 +86,14 @@ export function SelectionMenu({ children, sourceIds = [], planId, topicId, passa
     // `at` is where the pointer is, for a press that started in a panel's text.
     let press: { selects: boolean; scrolls: boolean; at?: { x: number; y: number } } | null = null;
     let frame = 0;
+    const reach = () => {
+      if (press?.selects && press.at && root.current) reachFor(press.at, root.current);
+    };
     const update = () => {
       if (press) press.selects = true;
+      // Outside the panel, over a page scrolled past a window's height, the browser answers a move after `move` did and
+      // takes the selection's end to the top of the text.
+      reach();
       // A drag past the edge keeps scrolling the text, so the menu waits for it to end (see `release`).
       if (press?.scrolls) return setSelection(null);
       if (menu.current?.contains(document.activeElement)) return;
@@ -112,9 +118,6 @@ export function SelectionMenu({ children, sourceIds = [], planId, topicId, passa
       });
     };
     const hide = () => setSelection(null);
-    const reach = () => {
-      if (press?.selects && press.at && root.current) reachFor(press.at, root.current);
-    };
     const move = (event: PointerEvent) => {
       if (!press?.at) return;
       press.at = { x: event.clientX, y: event.clientY };
@@ -136,6 +139,7 @@ export function SelectionMenu({ children, sourceIds = [], planId, topicId, passa
     };
     const release = () => {
       page.classList.remove("is-selecting-panel");
+      reach();
       const dragged = press?.selects && press.scrolls;
       press = null;
       // The drag's last scroll is reported with the next frame, before this runs.
