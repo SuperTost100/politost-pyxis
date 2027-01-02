@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Database } from "better-sqlite3";
@@ -23,7 +23,7 @@ type Lost = {
   later: boolean;
   sort: boolean;
   total: number;
-  waiting: Array<{ id: string; name: string; bytes: number | null }>;
+  waiting: Array<{ id: string; file: string; name: string; bytes: number | null }>;
   added: Array<{ name: string; sourceId: string; reused: boolean }>;
   failed: Array<{ name: string; key: string }>;
 };
@@ -101,8 +101,8 @@ describe("files an import lost to a shutdown", () => {
     expect(batch).toMatchObject({ id: "b1", later: false, sort: true, total: 3, failed: [] });
     expect(batch!.added.map((file) => file.name)).toEqual(["slide.txt"]);
     expect(batch!.waiting).toEqual([
-      { id: ids[1], name: "temi.txt", bytes: statSync(paths[1]!).size },
-      { id: ids[2], name: "appunti.txt", bytes: statSync(paths[2]!).size },
+      { id: ids[1], file: ids[1], name: "temi.txt", bytes: statSync(paths[1]!).size },
+      { id: ids[2], file: ids[2], name: "appunti.txt", bytes: statSync(paths[2]!).size },
     ]);
 
     const added = await app.again(ids[1]!);
@@ -140,6 +140,58 @@ describe("files an import lost to a shutdown", () => {
     const [last] = await app.begin([paths[1]!], { id: "b3" });
     await app.request("sources.import", { path: paths[1], file: last });
     expect(await app.lost()).toEqual([]);
+  });
+
+  it("names a file lost twice as one file, and ticks it off in both imports", async () => {
+    const app = core();
+    const paths = ["slide.txt", "temi.txt"].map((name) => app.write(name));
+    await app.begin(paths, { id: "b1" });
+    app.restart();
+    const ids = await app.begin(paths, { id: "b2" });
+    app.restart();
+    const [first, second] = await app.lost();
+    expect(first!.waiting.map((file) => file.file)).toEqual(second!.waiting.map((file) => file.file));
+    expect(new Set(first!.waiting.map((file) => file.file)).size).toBe(2);
+    await app.again(ids[0]!);
+    expect((await app.lost()).map((batch) => batch.waiting.map((file) => file.name))).toEqual([["temi.txt"], ["temi.txt"]]);
+    // One that can't be read isn't missing any more in either of them.
+    await app.request("sources.importSettle", { file: ids[1], error: "sources.fileEmpty" });
+    expect(await app.lost()).toEqual([]);
+  });
+
+  it("does not offer a file an earlier import on record brought in, unless it was saved again since", async () => {
+    const app = core();
+    const paths = ["slide.txt", "temi.txt", "appunti.txt"].map((name) => app.write(name));
+    const ids = await app.begin(paths, { id: "b1" });
+    const past = new Date(Date.now() - 60_000);
+    utimesSync(paths[0]!, past, past);
+    for (const index of [0, 1]) await app.request("sources.import", { path: paths[index], file: ids[index] });
+    app.restart();
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(paths[1]!, later, later);
+    await app.begin(paths, { id: "b2" });
+    app.restart();
+    expect((await app.lost())[1]!.waiting.map((file) => file.name)).toEqual(["temi.txt", "appunti.txt"]);
+  });
+
+  it("still waits for a file whose source was given another file since, or is being given one", async () => {
+    const app = core();
+    const paths = ["slide.txt", "temi.txt", "appunti.txt", "limiti.txt"].map((name) => app.write(name));
+    const ids = await app.begin(paths, { id: "b1" });
+    const sources: string[] = [];
+    for (const index of [0, 1, 2])
+      sources.push((await app.request("sources.import", { path: paths[index], file: ids[index] })).value.sourceId);
+    const version = app.db().prepare(`INSERT INTO source_documents (id, source_id, version, tree_json, created_at) VALUES (?, ?, ?, '{}', 1)`);
+    const status = app.db().prepare(`UPDATE sources SET status = ? WHERE id = ?`);
+    // The first was replaced, the second has its replacement read now, the third is as it was added.
+    for (const [index, source] of sources.entries()) version.run(`v1-${index}`, source, 1);
+    version.run("v2", sources[0], 2);
+    status.run("ready", sources[0]);
+    status.run("extracting", sources[1]);
+    status.run("ready", sources[2]);
+    await app.begin(paths, { id: "b2" });
+    app.restart();
+    expect((await app.lost())[1]!.waiting.map((file) => file.name)).toEqual(["slide.txt", "temi.txt", "limiti.txt"]);
   });
 
   it("tells a file the import brought in from one that was in the Library before it", async () => {
@@ -191,7 +243,7 @@ describe("files an import lost to a shutdown", () => {
     const [id] = await app.begin([path], { id: "b1" });
     app.restart();
     renameSync(path, `${path}.moved`);
-    expect((await app.lost())[0]!.waiting).toEqual([{ id, name: "appunti.txt", bytes: null }]);
+    expect((await app.lost())[0]!.waiting).toEqual([{ id, file: id, name: "appunti.txt", bytes: null }]);
     expect(await app.again(id!)).toMatchObject({ ok: false, error: { messageKey: "sources.lost.missing" } });
     renameSync(`${path}.moved`, path);
     expect((await app.again(id!)).ok).toBe(true);

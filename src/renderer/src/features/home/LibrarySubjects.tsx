@@ -6,7 +6,7 @@ import { BookChoiceRow } from "../../components/BookChoiceRow";
 import { openBook } from "../../components/BookReaderBar";
 import { Dialog } from "../../components/Dialog";
 import { refreshSourceViewer } from "../../components/SourceViewer";
-import { mixedReasons, unsortedReasons } from "./shelf";
+import { mixedReasons, saysNone, unsortedReasons } from "./shelf";
 
 type LibrarySource = RequestOutput<"sources.list">[number];
 type Subject = RequestOutput<"subjects.list">[number];
@@ -60,7 +60,7 @@ export function UnsortedGroup({
       {reasons.has("unsure") ? (
         <p className="small ink-muted">{t(mixed ? "sources.sort.unsureSome" : "sources.sort.unsure")}</p>
       ) : null}
-      {reasons.has("none") ? <p className="small ink-muted">{t(mixed ? "sources.sort.noneSome" : "sources.sort.none")}</p> : null}
+      {saysNone(reasons) ? <p className="small ink-muted">{t(mixed ? "sources.sort.noneSome" : "sources.sort.none")}</p> : null}
       {reasons.has("stopped") ? <p className="small ink-muted">{t("sources.sort.stopped")}</p> : null}
       {reasons.has("failed") ? <p className="small ink-muted">{t("sources.sort.failedLine")}</p> : null}
       {reasons.has("interrupted") ? <p className="small ink-muted">{t("sources.sort.interrupted")}</p> : null}

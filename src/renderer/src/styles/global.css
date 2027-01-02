@@ -227,6 +227,24 @@ html[data-platform="darwin"] {
   top: 0;
   z-index: 2100;
   height: 0;
+  transition: margin-right var(--duration-small) var(--ease-out);
+}
+/* While Attività's list is open (420px, in the corner), notices are centred in what it leaves of the column and wrap to
+   fit there, so they don't cover it. */
+@media (min-width: 900px) {
+  :root:has(.px-jobs-button[aria-expanded="true"]) .px-message-host {
+    margin-right: 464px;
+    container-type: inline-size;
+  }
+  :root:has(.px-jobs-button[aria-expanded="true"]) .ant-message .ant-message-notice {
+    max-width: min(560px, 100cqw);
+  }
+}
+/* A narrow window has no room beside the list, so they open at the bottom, clear of its title and its first rows. */
+@media (max-width: 899.98px) {
+  :root:has(.px-jobs-button[aria-expanded="true"]) {
+    --px-message-top: calc(100vh - 88px);
+  }
 }
 .px-message-host > .ant-message {
   position: absolute;

@@ -3398,7 +3398,8 @@ export const requests = {
   },
   /**
    * The imports on record: the ones a shutdown cut short, and any running now, which the page that runs them leaves out.
-   * `waiting` are the files missing from the Library; `bytes` is null for one no longer where it was picked.
+   * `waiting` are the files missing from the Library; `bytes` is null for one no longer where it was picked. `file` is the
+   * same for one file in every import that has it.
    */
   "sources.lostImports": {
     input: z.object({}),
@@ -3410,10 +3411,10 @@ export const requests = {
         /** Added from the Library page, so Pyxis chooses the subjects. */
         sort: z.boolean(),
         total: z.number().int(),
-        waiting: z.array(z.object({ id: z.string(), name: z.string(), bytes: z.number().nullable() })),
+        waiting: z.array(z.object({ id: z.string(), file: z.string(), name: z.string(), bytes: z.number().nullable() })),
         /** `reused`: the same file was in the Library before this import, so its subject is not this import's to choose. */
-        added: z.array(z.object({ name: z.string(), sourceId: z.string(), reused: z.boolean() })),
-        failed: z.array(z.object({ name: z.string(), key: z.string() })),
+        added: z.array(z.object({ file: z.string(), name: z.string(), sourceId: z.string(), reused: z.boolean() })),
+        failed: z.array(z.object({ file: z.string(), name: z.string(), key: z.string() })),
       }),
     ),
   },

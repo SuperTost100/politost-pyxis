@@ -89,7 +89,8 @@ export const EXISTING_SOURCE_SQL = `SELECT id FROM sources
 /**
  * The source whose current file has this hash and that is still usable (reading, waiting or ready): the Library's when it
  * has one, since a caller that reuses a hidden source promotes it and would list the file twice, then the newest.
- * A removed, failed, cancelled or interrupted source does not count, so importing that file again starts over.
+ * A removed, failed, cancelled or interrupted source does not count, because there is no text to use: importing that file
+ * again reads it, in the same source when its reading was stopped (`stoppedSourceFor`).
  * A file a linked folder reads in place has no stored copy, so its hash is on the folder's row, and counts while the
  * file is still there. A chat attachment or a plan file can leave a usable source out of the library
  * (`library = 0`). `library` skips those, for answers about what the library holds, and
@@ -103,6 +104,30 @@ export function existingSourceFor(
 ): string | null {
   const row = db.prepare(EXISTING_SOURCE_SQL).get(sha, sha, only.library ? 1 : 0, only.ready ? 1 : 0) as { id: string } | undefined;
   return row?.id ?? null;
+}
+
+/**
+ * The Library source with this file whose reading was stopped or cut off before it gave any text. Adding the file again
+ * reads it there, so the student keeps one row, with its name, subject and exams. One with text, which only a reading
+ * stopped before 0.3.2 can have, is left as it is.
+ */
+export function stoppedSourceFor(db: Database.Database, sha: string): { id: string; title: string } | null {
+  const row = db
+    .prepare(
+      `SELECT id, title FROM sources WHERE blob_sha = ? AND library = 1 AND status IN ('cancelled', 'interrupted')
+         AND NOT EXISTS (SELECT 1 FROM source_documents WHERE source_id = sources.id)
+       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    )
+    .get(sha) as { id: string; title: string } | undefined;
+  return row ?? null;
+}
+
+/**
+ * The source to use, and to bring into the Library, when the student adds this file there. Null when the file has to be
+ * read: also when the Library has it with its reading stopped, since a chat's copy beside it would be a second row.
+ */
+export function reusableSourceFor(db: Database.Database, sha: string): string | null {
+  return existingSourceFor(db, sha, { library: true }) ?? (stoppedSourceFor(db, sha) ? null : existingSourceFor(db, sha));
 }
 
 /**
