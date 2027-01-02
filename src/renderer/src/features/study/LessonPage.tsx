@@ -28,12 +28,14 @@ export function LessonPage() {
   const query = usePartQuery(planId, topicId, position, itemId);
   // When the page came to this address: only a read made since then decides for it.
   const address = `${planId}/${topicId}/${position ?? ""}/${itemId ?? ""}`;
-  const came = useRef({ address, at: Date.now() });
-  if (came.current.address !== address) came.current = { address, at: Date.now() };
+  const came = useRef({ address, at: Date.now(), chosen: false });
+  if (came.current.address !== address) came.current = { address, at: Date.now(), chosen: false };
   const fresh = freshRead(
     { fetching: query.isFetching, placeholder: query.isPlaceholderData, updatedAt: query.dataUpdatedAt },
     came.current.at,
   );
+  // The page waits for that read once. A later one, as when a job ends, leaves what is open on screen.
+  if (fresh) came.current.chosen = true;
   // Opened without a part, core picks the first one not done, and the address then names it (`addressPart`). Until a
   // fresh read has chosen, what is cached names a part that may be done by now, or the part from before a finished
   // lesson's rewrite stopped, so the page waits for it. The read can come back after the student has left, while the
@@ -50,7 +52,7 @@ export function LessonPage() {
   useEffect(() => {
     if (opened && stillHere()) navigate(`/plans/${planId}/lesson/${topicId}?part=${opened}`, { replace: true });
   }, [opened, planId, topicId, navigate, stillHere]);
-  const choosing = !position && !itemId && !fresh && !query.isError;
+  const choosing = !position && !itemId && !came.current.chosen && !query.isError;
   const key = partKey(planId, topicId, position, itemId);
   if (query.data?.mode === "parts" && !choosing && query.data.replaces && oldLessonView(query.data) === "fallback")
     return <RewriteFallback planId={planId} topicId={topicId} data={query.data} queryKey={key} back={back} />;

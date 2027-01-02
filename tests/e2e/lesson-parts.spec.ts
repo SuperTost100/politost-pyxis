@@ -1101,3 +1101,40 @@ test("a selection that scrolls the lesson gets its actions where it can be seen,
     await close();
   }
 });
+
+test("a lesson from before parts stays on screen, where it was read, while another lesson's part is written", async () => {
+  test.setTimeout(120_000);
+  const long = Array.from({ length: 6 }, (_, i) => partText(`Intorno ${i + 1}`).split("```")[0]).join("\n");
+  const { page, db, close } = await start(
+    [{ markdown: partText("Intorni") }, { markdown: partText("Frontiera") }],
+    [
+      { id: "t-parti", title: "Funzioni di più variabili", passages },
+      { id: "t-prima", title: "Limiti", passages: [{ id: "pb-1", text: "Il limite di una funzione. ".repeat(20), section: "3.1" }] },
+    ],
+  );
+  try {
+    const seeding = db();
+    seedLessonBeforeParts(seeding, "p-an2", ["t-prima"], { finished: true, wording: "balanced", markdown: long });
+    seeding.close();
+    await open(page, "t-prima");
+    const text = page.locator(".px-markdown p");
+    await expect(text.nth(3)).toBeVisible({ timeout: 30_000 });
+    await animationsSettled(page);
+    await page.evaluate(() => scrollTo(0, 500));
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(500);
+    const read = await text.nth(3).elementHandle();
+    // Each step of the other lesson's job makes this page read its lesson's state again.
+    await page.evaluate(() => window.pyxis.invoke("study.part", { planId: "p-an2", topicId: "t-parti", write: true }));
+    const written = db();
+    await expect
+      .poll(() => written.prepare("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'lesson-part' AND state = 'succeeded'").get()!.n, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    written.close();
+    // The updates of a job that ended reach the page within a second and a half.
+    await page.waitForTimeout(1500);
+    expect(await read!.evaluate((paragraph) => paragraph.isConnected)).toBe(true);
+    expect(await page.evaluate(() => scrollY)).toBe(500);
+  } finally {
+    await close();
+  }
+});
