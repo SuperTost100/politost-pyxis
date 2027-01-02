@@ -1,5 +1,5 @@
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchPyxis } from "./app-under-test";
@@ -131,6 +131,8 @@ test("a change that can't be kept is said also on a board whose old drawing coul
     await toBoard(page);
     await expect(page.getByText("Pyxis non riesce ad aprire il disegno che aveva conservato.")).toBeVisible();
     await draw(page);
+    // The stroke is on screen before it is saved, in the place the unreadable file was moved from.
+    await expect.poll(() => existsSync(stored)).toBe(true);
     // A folder in the drawing's place can't be removed as a file, so clearing the board can't be kept.
     rmSync(stored);
     mkdirSync(stored);
