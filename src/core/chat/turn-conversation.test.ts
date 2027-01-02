@@ -147,6 +147,7 @@ describe("a chat turn's prompt", () => {
       },
     });
     expect(seen!.prompt).toContain("Il vettore posizione descrive il punto.");
+    expect(seen!.prompt).not.toContain("The question goes back to a text");
     db.close();
   });
 

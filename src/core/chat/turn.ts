@@ -852,9 +852,9 @@ type SearchScope = { sourceIds: string[]; withLibrary: boolean };
  * The latest earlier question of the chat that names a topic, for a message that names none: "riassumi in una sola riga"
  * after "fammi un esempio" after "l'enunciato del teorema dell'energia cinetica" is about the last of these. None past a
  * message that brought files without naming a topic ("riassumi questo"): from there on the chat is about those files.
- * `given`: the question is long enough to be a text the student pasted. `uncited`: no reply since it cited a passage.
+ * `given`: the question is long enough to be a text the student pasted, and no reply since it cited a passage.
  */
-function topicBefore(db: Database.Database, chatId: string, text: string): { question?: string; given?: boolean; uncited?: boolean; files?: boolean } {
+function topicBefore(db: Database.Database, chatId: string, text: string): { question?: string; given?: boolean; files?: boolean } {
   const earlier = db
     .prepare(
       `SELECT body, EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id) AS files,
@@ -865,7 +865,7 @@ function topicBefore(db: Database.Database, chatId: string, text: string): { que
     )
     .iterate(chatId, text) as IterableIterator<{ body: string; files: number; cited: number }>;
   for (const { body, files, cited } of earlier) {
-    if (!refersBack(body)) return { question: body, given: body.length >= GIVEN_TEXT_MIN, uncited: !cited };
+    if (!refersBack(body)) return { question: body, given: body.length >= GIVEN_TEXT_MIN && !cited };
     if (files) return { files: true };
   }
   return {};
@@ -875,8 +875,7 @@ function topicBefore(db: Database.Database, chatId: string, text: string): { que
  * The passages for a question. One that names no topic of its own is searched by the earlier question it goes back to:
  * its own words ("esempio", "teorema", "riga") are in every book, and would find another one. `question` embeds `text`
  * alone; `embed` is the turn's own embedder, for the earlier question. `given`: the message goes back to a text the
- * student pasted. While the chat is about that text alone, only passages relevant to it come along: with others beside it
- * the model took "questo testo" for them.
+ * student pasted. Only passages relevant to it come along: with others beside it the model took "questo testo" for them.
  */
 async function gather(
   db: Database.Database,
@@ -894,13 +893,12 @@ async function gather(
   const own = () => retrieveWithModel(db, text, { ...options, embed: question });
   if (!earlier.question && !earlier.files) return own();
   const found = earlier.question ? await retrieveWithModel(db, earlier.question, { ...options, embed }) : null;
-  const given = earlier.given === true;
-  if (found && given && earlier.uncited)
-    return { ...found, hits: found.hits.filter((hit) => found.relevant.includes(hit.id)), covered: true, given };
-  if (found?.covered) return { ...found, given };
+  if (found && earlier.given)
+    return { ...found, hits: found.hits.filter((hit) => found.relevant.includes(hit.id)), covered: true, given: true };
+  if (found?.covered) return found;
   const prior = priorPassages(db, chatId, scope.withLibrary ? [] : scope.sourceIds);
-  if (prior.length > 0) return { hits: prior, covered: true, usedVectors: false, relevant: [], given };
-  return found ? { ...found, given } : own();
+  if (prior.length > 0) return { hits: prior, covered: true, usedVectors: false, relevant: [] };
+  return found ?? own();
 }
 
 /**

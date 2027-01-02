@@ -256,12 +256,18 @@ test("over a page scrolled far down, a drag that ends below the source panel's l
       await page.mouse.move(text.x + 200, text.y + 300, { steps: 6 });
       await page.mouse.move(text.x + 200, text.y + text.height - 4, { steps: 6 });
       await expect.poll(left, { timeout: 15_000 }).toBeLessThan(2);
+      const start = () =>
+        page.evaluate(() => {
+          const range = window.getSelection()!.getRangeAt(0);
+          return [range.startContainer.textContent, range.startOffset];
+        });
+      const pressed = await start();
       await page.mouse.move(text.x + 200, text.y + text.height + 9, { steps: 4 });
       await page.mouse.up();
       await expect(menu, `${height} px`).toBeVisible();
       const selected = await page.evaluate(() => window.getSelection()!.toString().trim());
-      expect(selected, `${height} px`).not.toContain("Parte 1:");
-      expect(selected, `${height} px`).toMatch(/newton\.$/);
+      expect(await start(), `${height} px`).toEqual(pressed);
+      expect(selected.endsWith(`Parte 12: ${words}`.trim()), `${height} px: ${selected}`).toBe(true);
     }
   } finally {
     await app.close();

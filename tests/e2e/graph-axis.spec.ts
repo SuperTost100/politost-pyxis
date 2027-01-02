@@ -102,23 +102,35 @@ test("the picture saved from a graph has the grid, the axes and the numbers in t
           const wanted = colour.match(/[\d.]+/g)!.slice(0, 3).map(Number);
           const box = part.getBoundingClientRect();
           const [x, y] = [Math.floor((box.left - plots.left - 1) * scale), Math.floor((box.top - plots.top - 1) * scale)];
-          const { data } = context.getImageData(x, y, Math.ceil((box.width + 2) * scale), Math.ceil((box.height + 2) * scale));
-          let best = Infinity;
-          for (let i = 0; i < data.length; i += 4)
-            best = Math.min(best, Math.max(...wanted.map((value, channel) => Math.abs(value - data[i + channel]!))));
-          return best;
+          const [width, height] = [Math.ceil((box.width + 2) * scale), Math.ceil((box.height + 2) * scale)];
+          const { data } = context.getImageData(x, y, width, height);
+          // A line is looked at in every pixel of its length, and the middle of those counts: where it crosses another
+          // line, that one would answer for it.
+          const along = part.tagName === "line" ? Math.max(width, height) : 1;
+          const best = new Array<number>(along).fill(Infinity);
+          for (let i = 0; i < data.length; i += 4) {
+            const at = along === 1 ? 0 : along === width ? (i / 4) % width : Math.floor(i / 4 / width);
+            best[at] = Math.min(best[at]!, Math.max(...wanted.map((value, channel) => Math.abs(value - data[i + channel]!))));
+          }
+          return best.sort((a, b) => a - b)[Math.floor(along / 2)]!;
         };
         const svg = document.querySelector(".px-graph-panel svg[role=img]")!;
         const worst = (selector: string, property: "stroke" | "fill") =>
           Math.max(...[...svg.querySelectorAll(selector)].map((part) => nearest(part, getComputedStyle(part)[property])));
+        // The grid's lines at zero lie under the axes, which are checked on their own.
+        const place = (line: Element) => ["x1", "y1", "x2", "y2"].map((name) => line.getAttribute(name)).join();
+        const axes = new Set([...svg.querySelectorAll("line.px-graph-axis")].map(place));
+        for (const line of svg.querySelectorAll("line.px-graph-grid")) line.toggleAttribute("data-covered", axes.has(place(line)));
         return {
-          grid: worst("line.px-graph-grid", "stroke"),
+          lines: svg.querySelectorAll("line.px-graph-grid:not([data-covered])").length,
+          grid: worst("line.px-graph-grid:not([data-covered])", "stroke"),
           axis: worst("line.px-graph-axis", "stroke"),
           numbers: worst("text", "fill"),
           // Nothing of the picture's making stays on the page.
           left: svg.querySelectorAll("[style]").length,
         };
       }, picture);
+      expect(off.lines, theme).toBeGreaterThan(2);
       expect(off.grid, `${theme}: grid`).toBeLessThan(12);
       expect(off.axis, `${theme}: axes`).toBeLessThan(12);
       expect(off.numbers, `${theme}: numbers`).toBeLessThan(40);
