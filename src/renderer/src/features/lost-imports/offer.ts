@@ -26,19 +26,30 @@ export type LostOffer = {
   gone: boolean;
 };
 
-/** The offer for one place, from what core has on record. Null when nothing was lost there. */
+/**
+ * The offer for one place, from what core has on record. Null when nothing was lost there. A file that several imports
+ * lost is in it once. When an import on the first screen lacks a file that one set aside lacks too, they are all one offer
+ * there, or the file would be offered in both places.
+ */
 export function offerFor(batches: Batch[], place: LostPlace, mine: ReadonlySet<string>): LostOffer | null {
-  const cut = batches.filter(
-    (batch) => !mine.has(batch.id) && batch.later === (place === "jobs") && batch.waiting.length > 0,
-  );
+  const lost = batches.filter((batch) => !mine.has(batch.id) && batch.waiting.length > 0);
+  const aside = new Set(lost.filter((batch) => batch.later).flatMap((batch) => batch.waiting.map((file) => file.file)));
+  const together = lost.some((batch) => !batch.later && batch.waiting.some((file) => aside.has(file.file)));
+  const cut = lost.filter((batch) => (together ? "start" : batch.later ? "jobs" : "start") === place);
   if (!cut.length) return null;
-  const waiting = cut.flatMap((batch) => batch.waiting);
+  // The newest record of a file is the one to add again.
+  const waiting = [...new Map(cut.flatMap((batch) => batch.waiting).map((file) => [file.file, file])).values()];
+  const named = cut.flatMap((batch) => [...batch.waiting, ...batch.added, ...batch.failed]);
+  const seen = new Set(waiting.map((file) => file.file));
+  const once = <T extends { file: string }>(files: T[]) => files.filter(({ file }) => !seen.has(file) && seen.add(file));
+  const added = once(cut.flatMap((batch) => batch.added));
+  const failed = once(cut.flatMap((batch) => batch.failed));
   return {
     ids: cut.map((batch) => batch.id),
-    total: cut.reduce((sum, batch) => sum + batch.total, 0),
+    total: cut.reduce((sum, batch) => sum + batch.total, 0) - (named.length - seen.size),
     waiting,
-    added: cut.flatMap((batch) => batch.added.map((file) => file.name)),
-    failed: cut.flatMap((batch) => batch.failed),
+    added: added.map((file) => file.name),
+    failed: failed.map(({ name, key }) => ({ name, key })),
     gone: waiting.every((file) => file.bytes === null),
   };
 }

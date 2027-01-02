@@ -190,3 +190,37 @@ test("lost files set aside wait in Attività across restarts, also when one of t
     removeTestFolder(userData);
   }
 });
+
+test("files lost at two closes in a row are offered and counted once, and go in once", async () => {
+  test.setTimeout(180000);
+  const { userData, paths, start, app: first, page: before, letIn } = await setUp(["limiti", "serie", "derivate", "integrali"]);
+  let app: ElectronApplication = first;
+  try {
+    await drop(before, paths);
+    await letIn(["limiti"]);
+    await killPyxis(app);
+    // The student picks them all again, and Pyxis closes again.
+    app = await start(`sources.preview=each:${join(userData, "next-file")}`);
+    let page = await app.firstWindow();
+    await expect(page.locator(".px-lost")).toContainText("Pyxis si è chiuso mentre aggiungevi 4 file: 3 non sono entrati in Libreria.");
+    await fromChiediToExams(page);
+    await toLibrary(page);
+    await drop(page, paths);
+    await expect.poll(() => page.evaluate(() => window.pyxis.invoke("sources.lostImports", {})).then((all) => all.length)).toBe(2);
+    await killPyxis(app);
+
+    app = await start("");
+    page = await app.firstWindow();
+    const line = page.locator(".px-lost");
+    await expect(line).toContainText("Pyxis si è chiuso mentre aggiungevi 4 file: 3 non sono entrati in Libreria.");
+    await line.getByRole("button", { name: "Vedi quali" }).click();
+    await expect(line.getByRole("listitem")).toHaveText([/^serie\.txt/, /^derivate\.txt/, /^integrali\.txt/, "Già in Libreria: limiti.txt"]);
+    await line.getByRole("button", { name: "Aggiungi di nuovo" }).click();
+    await expect(line.getByRole("status")).toHaveText("3 file aggiunti alla Libreria.");
+    expect(await titles(page)).toEqual(["derivate", "integrali", "limiti", "serie"]);
+    expect(await page.evaluate(() => window.pyxis.invoke("sources.lostImports", {}))).toEqual([]);
+  } finally {
+    await app.close().catch(() => undefined);
+    removeTestFolder(userData);
+  }
+});

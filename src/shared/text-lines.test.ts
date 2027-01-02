@@ -74,8 +74,33 @@ it("does not take the width of prose from its code", () => {
   expect(keepLines([file, code])).toEqual([file, code]);
 });
 
-it("still keeps an indented line that goes on a paragraph", () => {
-  expect(keepLines(["Titolo\n    rientrato\nfine"])).toEqual(["Titolo  \n    rientrato  \nfine"]);
+/** The indent as the page keeps it, in no-break spaces. */
+const indent = (text: string) => text.replace(/^ +/gm, (spaces) => "\u00a0".repeat(spaces.length));
+
+it("still keeps an indented line that goes on a paragraph, with its indent", () => {
+  expect(keepLines(["Titolo\n    rientrato\nfine"])).toEqual([indent("Titolo  \n    rientrato  \nfine")]);
+});
+
+it("keeps the indents of code written without a fence, also where a blank line cut it", () => {
+  const body = "def cerca(lista, x):\n    basso = 0\n    while basso < 9:\n\tif lista[basso] == x:\n            return basso";
+  const kept = indent(body.replace("\t", "    ").replaceAll("\n", "  \n"));
+  expect(keepLines([body, "    # altrove\n    return -1", "        return 0"])).toEqual([
+    kept,
+    indent("    # altrove  \n    return -1"),
+    indent("        return 0"),
+  ]);
+});
+
+it("keeps the first indent of a paragraph, and none inside one that wrapping made", () => {
+  const file = wrap(prose, 72).replaceAll("\n", "\n  ");
+  expect(keepLines([`  ${file}`])).toEqual([`\u00a0\u00a0${file}`]);
+});
+
+it("leaves the indents that make a list", () => {
+  const list = "- uno\n  segue\n    - sotto\n\n  ancora uno\n\nFine\n  rientrata";
+  expect(keepLines([list])).toEqual(["- uno  \n  segue  \n    - sotto\n\n  ancora uno\n\nFine  \n\u00a0\u00a0rientrata"]);
+  expect(keepLines(["    - uno\n    - due"])).toEqual(["- uno  \n    - due"]);
+  expect(keepLines(["Voci:\n  - uno\n  - due"])).toEqual(["Voci:  \n  - uno  \n  - due"]);
 });
 
 it("measures a tab after a list marker to its tab stop", () => {

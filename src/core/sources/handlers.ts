@@ -65,7 +65,7 @@ import {
   sweepStaleOcrScratch,
 } from "./ocr-data";
 import { runSourceWorker } from "./worker-client";
-import { existingSourceFor, isDuplicateBlob, qualityFlags } from "./quality";
+import { existingSourceFor, isDuplicateBlob, qualityFlags, reusableSourceFor } from "./quality";
 import {
   beginImport,
   forgetImports,
@@ -447,7 +447,8 @@ export function sourceHandlers(
           jobId: imported.jobId,
           title: book.title,
           subject: book.subject,
-          created: true,
+          // A book whose reading was stopped was already here.
+          created: !imported.again,
         });
       } catch (err) {
         sourceError(err);
@@ -839,7 +840,7 @@ export function sourceHandlers(
           duplicate: isDuplicateBlob(db, sha),
           variance,
         });
-        const existingSourceId = existingSourceFor(db, sha);
+        const existingSourceId = reusableSourceFor(db, sha);
         return {
           duplicate: flags.includes("duplicate"),
           blurry: flags.includes("blurry"),

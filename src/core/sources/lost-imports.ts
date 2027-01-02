@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { SOURCE_EXTENSIONS } from "../../shared/source-types";
@@ -17,7 +18,11 @@ import { uuidv7 } from "../../shared/ids";
 /** One picked file: the path as the student picked it, and the file it led to once core had checked it. */
 export type PickedFile = { path: string; realPath: string };
 
-/** Records an import before its first file. Returns the files' ids, in the order given. */
+/**
+ * Records an import before its first file. Returns the files' ids, in the order given. A file that an import still on
+ * record brought in is ticked off at once, or a close before this import reaches it would offer it as missing. One saved
+ * again since may have changed, so it waits like the others.
+ */
 export function beginImport(
   db: Database.Database,
   batch: { id: string; folder?: string; sort?: boolean },
@@ -34,7 +39,19 @@ export function beginImport(
     const insert = db.prepare(
       `INSERT INTO import_files (id, batch_id, position, path, real_path) VALUES (?, ?, ?, ?, ?)`,
     );
-    for (const [index, file] of files.entries()) insert.run(ids[index], batch.id, index, file.path, file.realPath);
+    const had = db
+      .prepare(
+        `SELECT s.id, s.created_at AS since FROM import_files f JOIN sources s ON s.id = f.source_id AND s.status != 'removed'
+         WHERE f.real_path = ? AND f.state = 'added' ORDER BY s.created_at DESC LIMIT 1`,
+      );
+    for (const [index, file] of files.entries()) {
+      const source = had.get(file.realPath) as { id: string; since: number } | undefined;
+      insert.run(ids[index], batch.id, index, file.path, file.realPath);
+      const stats = source && statSync(file.path, { throwIfNoEntry: false });
+      // An unzipped file keeps its old date, so the time it was put there counts too.
+      if (stats && Math.max(stats.mtimeMs, stats.ctimeMs) <= source.since)
+        db.prepare(`UPDATE import_files SET state = 'added', source_id = ? WHERE id = ?`).run(source.id, ids[index]);
+    }
   })();
   return ids;
 }
@@ -42,8 +59,8 @@ export function beginImport(
 /**
  * Ticks a file off: it is in the Library as `sourceId`, or it failed for a reason of its own (`error`, a message key),
  * which is not an interruption. The batch goes with its last waiting file. An id no longer on record changes nothing.
- * A file that got in is ticked off in every import that still waits for it, so one the student added again by hand is not
- * offered as missing.
+ * It is ticked off in every import that waits for the same file, so one the student added again by hand is not offered as
+ * missing.
  */
 export function settleImport(
   db: Database.Database,
@@ -51,19 +68,19 @@ export function settleImport(
   result: { sourceId: string } | { error: string },
 ): void {
   db.transaction(() => {
-    const added = "sourceId" in result;
     const batchIds = db
       .prepare(
-        `UPDATE import_files SET state = ?, source_id = ?, error = ? WHERE state = 'waiting' AND (id = ?
-           ${added ? "OR real_path = (SELECT real_path FROM import_files WHERE id = ?)" : ""}) RETURNING batch_id`,
+        `UPDATE import_files SET state = @state, source_id = @source, error = @error
+         WHERE state = 'waiting' AND real_path = (SELECT real_path FROM import_files WHERE id = @id)
+         RETURNING batch_id`,
       )
       .pluck()
-      .all(
-        added ? "added" : "failed",
-        added ? result.sourceId : null,
-        added ? null : result.error,
-        ...(added ? [fileId, fileId] : [fileId]),
-      ) as string[];
+      .all({
+        id: fileId,
+        ...("sourceId" in result
+          ? { state: "added", source: result.sourceId, error: null }
+          : { state: "failed", source: null, error: result.error }),
+      }) as string[];
     const forget = db.prepare(
       `DELETE FROM import_batches WHERE id = ? AND NOT EXISTS (
          SELECT 1 FROM import_files WHERE batch_id = import_batches.id AND state = 'waiting')`,
@@ -88,6 +105,8 @@ type FileRow = {
   id: string;
   batchId: string;
   path: string;
+  /** The same for every record of one file: the first one's id. */
+  file: string;
   state: "waiting" | "added" | "failed";
   sourceId: string | null;
   error: string | null;
@@ -106,7 +125,7 @@ export async function lostImports(db: Database.Database) {
     .all() as Array<{ id: string; sort: number; later: number }>;
   const rows = db
     .prepare(
-      `SELECT f.id, f.batch_id AS batchId, f.path, f.state, f.source_id AS sourceId, f.error,
+      `SELECT f.id, f.batch_id AS batchId, f.path, MIN(f.id) OVER (PARTITION BY f.real_path) AS file, f.state, f.source_id AS sourceId, f.error,
               EXISTS(SELECT 1 FROM sources s WHERE s.id = f.source_id AND s.status != 'removed') AS inLibrary,
               EXISTS(SELECT 1 FROM sources s WHERE s.id = f.source_id AND s.created_at < b.created_at) AS reused
        FROM import_files f JOIN import_batches b ON b.id = f.batch_id ORDER BY f.batch_id, f.position`,
@@ -131,14 +150,14 @@ export async function lostImports(db: Database.Database) {
       total: mine.length,
       waiting: mine
         .filter((row) => row.state === "waiting")
-        .map((row) => ({ id: row.id, name: basename(row.path), bytes: bytes.get(row.id) ?? null })),
+        .map((row) => ({ id: row.id, file: row.file, name: basename(row.path), bytes: bytes.get(row.id) ?? null })),
       // A file that got in and was deleted since is not said to be there.
       added: mine.flatMap((row) =>
         row.state === "added" && row.sourceId && row.inLibrary
-          ? [{ name: basename(row.path), sourceId: row.sourceId, reused: row.reused === 1 }]
+          ? [{ file: row.file, name: basename(row.path), sourceId: row.sourceId, reused: row.reused === 1 }]
           : [],
       ),
-      failed: mine.flatMap((row) => (row.state === "failed" && row.error ? [{ name: basename(row.path), key: row.error }] : [])),
+      failed: mine.flatMap((row) => (row.state === "failed" && row.error ? [{ file: row.file, name: basename(row.path), key: row.error }] : [])),
     };
   });
 }

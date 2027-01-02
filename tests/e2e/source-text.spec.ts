@@ -32,12 +32,13 @@ const notes = () =>
     "I valori valgono per materiali puri.",
   ]);
 const lines = "Fourier: conduzione\nNewton: convezione\nStefan-Boltzmann: irraggiamento\n\nBiot confronta le prime due.";
+const code = "def cerca(lista, valore):\n    basso = 0\n    while basso < len(lista):\n        if lista[basso] == valore:\n            return basso\n        basso += 1\n\n    # non trovato\n    return -1\n";
 const slides = () => pptxOf([{ text: `Legge di Fourier</a:t></a:r><p:oleObj r:id="rId9" progId="Equation.3"><p:embed/></p:oleObj><a:r><a:t>in regime stazionario` }]);
 
 test("the panel keeps the tables of a Word file, the lines of a text file and the place of an old equation in a slide", async () => {
   test.setTimeout(120_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-source-text-"));
-  const files = { Materiali: ["Materiali.docx", notes()], Leggi: ["Leggi.txt", lines], Lezione: ["Lezione.pptx", slides()] } as const;
+  const files = { Materiali: ["Materiali.docx", notes()], Leggi: ["Leggi.txt", lines], Codice: ["Codice.txt", code], Lezione: ["Lezione.pptx", slides()] } as const;
   for (const [name, bytes] of Object.values(files)) writeFileSync(join(userData, name), bytes);
   const app = await launchPyxis({ userData });
   const { page } = await setUp(app, userData, async () => {
@@ -77,6 +78,27 @@ test("the panel keeps the tables of a Word file, the lines of a text file and th
     await open("Leggi");
     await expect(panel.locator("p").filter({ hasText: "Fourier" }).locator("br")).toHaveCount(2);
     await shoot("text-lines");
+
+    await open("Codice");
+    await expect(panel.locator("p").filter({ hasText: "def cerca" })).toBeVisible();
+    // Where each line's first word starts, in steps of the first indent: as the file has them, also after the blank line.
+    const steps = await panel.locator(".source-paper p").evaluateAll((paragraphs) => {
+      const at: number[] = [];
+      for (const paragraph of paragraphs)
+        for (const node of paragraph.childNodes) {
+          const word = (node.textContent ?? "").search(/\S/);
+          if (node.nodeType !== Node.TEXT_NODE || word < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, word);
+          range.setEnd(node, word + 1);
+          at.push(range.getBoundingClientRect().left);
+        }
+      const left = Math.min(...at);
+      const step = at[1]! - left;
+      return at.map((x) => Math.round((x - left) / step));
+    });
+    expect(steps).toEqual([0, 1, 1, 2, 3, 2, 1, 1]);
+    await shoot("text-indents");
 
     await open("Lezione");
     await expect(panel.getByText(`Legge di Fourier ${UNREAD_FORMULA} in regime stazionario`)).toBeVisible();

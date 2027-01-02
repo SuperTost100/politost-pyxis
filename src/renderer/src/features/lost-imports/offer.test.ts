@@ -7,8 +7,8 @@ const batch = (id: string, over: Partial<Batch> = {}): Batch => ({
   later: false,
   sort: false,
   total: 3,
-  waiting: [{ id: `${id}-w`, name: `${id}.pdf`, bytes: 10 }],
-  added: [{ name: `${id}-in.pdf`, sourceId: `${id}-s`, reused: false }],
+  waiting: [{ id: `${id}-w`, file: `${id}-w`, name: `${id}.pdf`, bytes: 10 }],
+  added: [{ file: `${id}-in`, name: `${id}-in.pdf`, sourceId: `${id}-s`, reused: false }],
   failed: [],
   ...over,
 });
@@ -30,8 +30,29 @@ describe("the offer of an import's lost files", () => {
     expect(offerFor([batch("a"), batch("b", { waiting: [] })], "start", new Set(["a"]))).toBeNull();
   });
 
+  it("has a file once when several imports lost it, and adds the newest record of it again", () => {
+    const lost = (id: string, file: string) => ({ id, file, name: `${file}.pdf`, bytes: 10 });
+    const first = batch("a", { total: 3, waiting: [lost("a1", "x"), lost("a2", "y")], added: [{ file: "z", name: "z.pdf", sourceId: "s", reused: false }] });
+    const again = batch("b", { total: 3, waiting: [lost("b1", "x"), lost("b2", "y")], added: [{ file: "z", name: "z.pdf", sourceId: "s", reused: true }] });
+    const offer = offerFor([first, again], "start", new Set());
+    expect(offer).toMatchObject({ ids: ["a", "b"], total: 3, added: ["z.pdf"] });
+    expect(offer?.waiting.map((file) => file.id)).toEqual(["b1", "b2"]);
+    // Not said to have failed once and to be missing too.
+    const failed = batch("c", { total: 2, waiting: [lost("c1", "w")], added: [], failed: [{ file: "x", name: "x.pdf", key: "k" }] });
+    expect(offerFor([first, failed], "start", new Set())).toMatchObject({ total: 4, failed: [] });
+  });
+
+  it("is in one place when an import set aside lacks a file that a later one lost again", () => {
+    const file = { id: "1", file: "x", name: "x.pdf", bytes: 10 };
+    const batches = [batch("a", { later: true, waiting: [file] }), batch("b", { waiting: [{ ...file, id: "2" }] })];
+    expect(offerFor(batches, "start", new Set())?.ids).toEqual(["a", "b"]);
+    expect(offerFor(batches, "jobs", new Set())).toBeNull();
+    // While the later one runs, the one set aside waits where it was.
+    expect(offerFor(batches, "jobs", new Set(["b"]))?.ids).toEqual(["a"]);
+  });
+
   it("says the files are gone only when none is where it was picked", () => {
-    const missing = { id: "m", name: "m.pdf", bytes: null };
+    const missing = { id: "m", file: "m", name: "m.pdf", bytes: null };
     expect(offerFor([batch("a", { waiting: [missing] })], "start", new Set())?.gone).toBe(true);
     expect(offerFor([batch("a", { waiting: [missing] }), batch("b")], "start", new Set())?.gone).toBe(false);
   });

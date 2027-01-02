@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byShelfOrder, coverColour, mixedReasons, needsStudent, nextPickerRow, placeWhenReady, unsortedReasons } from "./shelf";
+import { byShelfOrder, coverColour, mixedReasons, needsStudent, nextPickerRow, placeWhenReady, saysNone, unsortedReasons } from "./shelf";
 
 describe("the Library's shelf", () => {
   it("gives a subject the same cover colour every time, from its id alone", () => {
@@ -46,6 +46,14 @@ describe("the Library's shelf", () => {
     // One file Pyxis is still choosing for and one it could not place: "some files", not "these files".
     expect(mixedReasons(unsortedReasons([{ sort: "working" }, { sort: "unsure" }]))).toBe(true);
     expect(mixedReasons(unsortedReasons([{ sort: "unsure" }, { sort: null }]))).toBe(true);
+  });
+
+  it("says that files have no subject only when no other line of the group does", () => {
+    const says = (...sorts: Parameters<typeof unsortedReasons>[0][number]["sort"][]) => saysNone(unsortedReasons(sorts.map((sort) => ({ sort }))));
+    expect(says(null)).toBe(true);
+    expect(says(null, "working")).toBe(true);
+    expect(says("working")).toBe(false);
+    for (const other of ["unsure", "no-ai", "stopped", "failed", "interrupted"] as const) expect(says(null, other), other).toBe(false);
   });
 
   it("puts the files that need the student first: failed, missing, locked, then being read, then the rest by title", () => {

@@ -5356,9 +5356,9 @@ async function openState(page: Page, name: string) {
     case "library-unsorted": {
       const group = page.getByRole("region", { name: both("Da sistemare", "To sort") });
       await expect(group).toBeVisible();
-      // The group has files Pyxis could not place and one it never asked about, so each line says it is about some.
+      // The group has files Pyxis could not place and one it never asked about: the line is about some, and is the only one.
       await expect(group.getByText(both("Per alcuni file non ho capito a quale materia vanno: scegli tu.", "For some files I couldn't tell which subject they belong to, so you choose."))).toBeVisible();
-      await expect(group.getByText(both("Alcuni file non hanno ancora una materia: scegli tu.", "Some files have no subject yet, so you choose."))).toBeVisible();
+      await expect(group.getByText(both("Alcuni file non hanno ancora una materia: scegli tu.", "Some files have no subject yet, so you choose."))).toHaveCount(0);
       break;
     }
     case "library-move-menu":
