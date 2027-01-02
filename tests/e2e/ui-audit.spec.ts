@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { PNG } from "pngjs";
 import { putBlob } from "../../src/core/blobs";
@@ -4892,6 +4892,8 @@ async function openState(page: Page, name: string) {
           page,
           page.getByRole("menuitem", { name: both("Allega file o immagine", "Attach file or image") }),
         );
+        // The app reads the path some time after the click, so it changes only once this file's chip is there.
+        await expect(page.locator(".ask-attachments li").filter({ hasText: basename(path) })).toBeVisible();
       }
       await auditApp!.evaluate((_, path) => {
         process.env.PYXIS_E2E_FILE = path;
