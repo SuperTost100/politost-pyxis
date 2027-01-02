@@ -577,7 +577,7 @@ esac`,
     await page.reload();
     const row = tool(page, "claude");
     await expect(row).toContainText("Connected", { timeout: 30000 });
-    // The row names the model of each role, never an id.
+    // The row names the model of each role, never an id. Claude Code 2.1.0 is too old for the 5.6 models, so it gets 5.5.
     await expect(row.locator("[data-role]")).toHaveText(["Fast Haiku 5.5", "Balanced Sonnet 5.5", "Strong Opus 5.5"], { timeout: 30000 });
     await expect(row).not.toContainText("claude-haiku");
     // One tool has nothing to be put in order with: no grip, and no place.
@@ -653,8 +653,8 @@ test("Settings: a tool's row says its three roles with the model each one runs, 
         await expect(rolesOf("claude")).toHaveText(
           [
             `${words.fast} Haiku 5.5`,
-            `${words.mid} Sonnet 5.5`,
-            `${words.strong} Opus 5.5`,
+            `${words.mid} Sonnet 5.6`,
+            `${words.strong} Opus 5.6`,
           ],
           { timeout: 30000 },
         );
