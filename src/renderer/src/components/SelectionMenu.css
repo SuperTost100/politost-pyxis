@@ -14,3 +14,11 @@
 .px-selection-menu [role="alert"] {
   padding: var(--space-2);
 }
+/* While a drag that started in a panel's text lasts, the page behind it cannot be selected, so the selection's end stays in
+   the panel. */
+html.is-selecting-panel body {
+  user-select: none;
+}
+html.is-selecting-panel .px-selection-text {
+  user-select: text;
+}

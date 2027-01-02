@@ -44,6 +44,13 @@ export function unsortedReasons(
  */
 export const mixedReasons = (reasons: ReadonlySet<string>) => reasons.size > 1;
 
+/**
+ * Whether the group says that its files have no subject yet and the student chooses. The line of any other reason says so
+ * too, so this one is only for a group without them.
+ */
+export const saysNone = (reasons: ReadonlySet<string>) =>
+  reasons.has("none") && [...reasons].every((reason) => reason === "none" || reason === "working");
+
 /** The states of a file whose read went wrong, which the student has to look at. */
 export const PROBLEM = new Set(["failed", "needs-ocr", "interrupted", "cancelled"]);
 

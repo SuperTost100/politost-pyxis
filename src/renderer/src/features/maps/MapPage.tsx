@@ -62,7 +62,7 @@ import { useStillHere } from "../../lib/useStillHere";
 import { claimOnce, wasClaimed } from "../../lib/claimOnce";
 import { saveErrorKey } from "../../lib/saveError";
 import { safeFileName } from "@shared/file-name";
-import { spokenText } from "@shared/spoken-math";
+import { spokenText, titleText } from "@shared/spoken-math";
 import { MAP_INSTRUCTION_MAX, mapColors as fills, type MapAddress, type MapOp } from "@shared/concept-map";
 import "@xyflow/react/dist/style.css";
 import {
@@ -640,6 +640,8 @@ export function MapPage() {
   // The finished map is named after the topic, the exam or the subject, so the page shows that name from the first
   // frame, before the map exists.
   const title = list.data?.find((m) => m.id === activeId)?.title ?? ownName ?? t("map.title");
+  // A name is shown as plain text, with no code. Renaming edits it as stored.
+  const shownTitle = titleText(title);
   const job = build.data;
   const building = Boolean(job && ["queued", "running"].includes(job.state));
   // The request found nothing in the material and no map was built. With a map to show, the notice says it instead.
@@ -853,38 +855,43 @@ export function MapPage() {
   }, [graph]);
   useEffect(() => {
     const target: FlowNode[] =
-      spots.map(({ node: n, at }) => {
-        const measured = reported.current.get(n.id);
-        return {
-          id: n.id,
-          type: "concept",
-          position: at,
-          selected: selected === n.id,
-          ariaLabel: spokenText(n.label, true),
-          ariaRole: "group",
-          ...(measured ? { measured } : {}),
-          data: {
-            label: n.label,
-            level: rank.get(n.id) ?? 2,
-            folded: folded.has(n.id),
-            hidden: placing.hidden.get(n.id) ?? 0,
-            hasChildren: parents.has(n.id),
-            toggle,
-            column,
-            limit: limits.get(n.id),
-            ...(plan && n.parent !== null ? {
-                  out: outward(plan.polar.get(n.id)?.angle ?? 0, sizes.get(n.id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT }),
-                } : {}),
-            // Neutro is the plain node, which differs between the themes.
-            color:
-              n.color !== "surface-raised" &&
-              (fills.some((color) => color === n.color) ||
-                /^#[0-9a-f]{6}$/i.test(n.color ?? ""))
-                ? n.color
-                : undefined,
-          },
-        };
-      });
+      spots.map(({ node: n, at }) => ({
+        id: n.id,
+        type: "concept",
+        position: at,
+        selected: selected === n.id,
+        ariaLabel: spokenText(n.label, true),
+        ariaRole: "group",
+        data: {
+          label: n.label,
+          level: rank.get(n.id) ?? 2,
+          folded: folded.has(n.id),
+          hidden: placing.hidden.get(n.id) ?? 0,
+          hasChildren: parents.has(n.id),
+          toggle,
+          column,
+          limit: limits.get(n.id),
+          ...(plan && n.parent !== null ? {
+                out: outward(plan.polar.get(n.id)?.angle ?? 0, sizes.get(n.id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT }),
+              } : {}),
+          // Neutro is the plain node, which differs between the themes.
+          color:
+            n.color !== "surface-raised" &&
+            (fills.some((color) => color === n.color) ||
+              /^#[0-9a-f]{6}$/i.test(n.color ?? ""))
+              ? n.color
+              : undefined,
+        },
+      }));
+    // Each frame hands the concepts over with the sizes React Flow knows by then. A new form changes their widths while the
+    // map moves, and the sizes known when the motion began would leave the links drawn for the old ones.
+    const draw = (next: FlowNode[]) =>
+      setNodes(
+        next.map((node) => {
+          const measured = reported.current.get(node.id);
+          return measured ? { ...node, measured } : node;
+        }),
+      );
     const originId = motion.current.map === activeId ? motion.current.origin : undefined;
     const now = new Map(nodesRef.current.map((node) => [node.id, node]));
     const origin = originId ? now.get(originId) : undefined;
@@ -908,7 +915,7 @@ export function MapPage() {
     if ((!origin && !all) || reducedMotion()) {
       motion.current.origin = undefined;
       motion.current.all = undefined;
-      setNodes(target);
+      draw(target);
       return;
     }
     const sizeOf = (id: string) => sizes.get(id) ?? { width: NODE_WIDTH, height: NODE_MIN_HEIGHT };
@@ -940,7 +947,7 @@ export function MapPage() {
         });
         const settled = ended;
         ended = progress === 1;
-        setNodes([
+        draw([
           ...target.map((node) => {
             const was = now.get(node.id);
             const opacity = was ? shownAt(was) : 0;
@@ -1016,7 +1023,7 @@ export function MapPage() {
       // where they last show never depends on how many frames the screen managed.
       const settled = ended;
       ended = progress === 1;
-      setNodes([
+      draw([
         ...target.map((node) => {
           const was = now.get(node.id);
           const opacity = was ? shownAt(was) : 0;
@@ -1524,7 +1531,7 @@ export function MapPage() {
         element.removeAttribute("data-exporting");
       }
       const result = await window.pyxis.saveArtifact({
-        filename: `${safeFileName(title, t("map.title"))}.png`,
+        filename: `${safeFileName(shownTitle, t("map.title"))}.png`,
         base64: png,
       });
       if (result === "saved") void message.success(t("export.saved"));
@@ -1656,7 +1663,7 @@ export function MapPage() {
     : "/maps";
   // The map goes by its name elsewhere once it has one; with nothing behind it, the way back leads to Mappe at its subject.
   const back = usePlace({
-    name: list.data?.some((m) => m.id === activeId) ? { text: title } : null,
+    name: list.data?.some((m) => m.id === activeId) ? { text: shownTitle } : null,
     parent: { to: backTo },
   });
   // Opened from its exam, the back control already leads there, so the line under the title only names the exam.
@@ -1727,7 +1734,7 @@ export function MapPage() {
             label: (
               <span className="px-item-menu-choice" title={m.instruction ?? undefined}>
                 <span>{requestName(m, t("map.whole"))}</span>
-                <small>{m.title}</small>
+                <small>{titleText(m.title)}</small>
               </span>
             ),
             disabled,
@@ -1748,7 +1755,6 @@ export function MapPage() {
   // The way back leads to Mappe at this map's subject, or to the whole list for the topic map of an exam with none.
   // A map being written goes by its topic or subject in the head, as its working line says; the confirmation names its
   // request, which tells it from the scope's other maps.
-  const shownTitle = title;
   // The head keeps its controls while another map of the scope loads, so the switcher keeps the focus it gave back.
   const hasMap = Boolean(activeMap) && !fresh && !working;
   return (
@@ -1759,7 +1765,7 @@ export function MapPage() {
           {renaming && activeId && graph && !fresh ? (
             <>
               {/* The page keeps its heading while the field takes its place on screen. */}
-              <h1 className="visually-hidden">{title}</h1>
+              <h1 className="visually-hidden">{shownTitle}</h1>
               <MapNameField
               className="px-map-name-title"
               address={address}
@@ -1767,7 +1773,7 @@ export function MapPage() {
               value={title}
               onDone={(saved) => {
                 setRenaming(false);
-                if (saved) setSaid(t("map.renamed", { title: saved }));
+                if (saved) setSaid(t("map.renamed", { title: titleText(saved) }));
                 // Focus goes back to the title, which a screen reader then reads with its new name.
                 setTitleFocus(true);
               }}

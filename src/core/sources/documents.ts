@@ -21,6 +21,8 @@ export type ExtractedPage = {
   text: string;
   locator: { page?: number; slide?: number; heading?: string };
   section: string;
+  /** How many spaces stood before the first word of a part of a text file. `text` starts at the word. */
+  indent?: number;
 };
 
 /** Which path read an image. Stored with the document so the library can say so. */
@@ -417,14 +419,16 @@ function textSections(
   const chunks =
     mode === "heading" ? text.split(/^(?=#{1,3} )/m) : text.split(/\n{2,}/);
   const pages = chunks
-    .map((chunk) => chunk.trim())
-    .filter(Boolean)
-    .map((chunk) => {
+    .filter((chunk) => chunk.trim())
+    .map((part) => {
+      const chunk = part.trim();
+      const indent = mode === "blank" ? /^(?:[^\S\n]*\n)*([ \t]*)/.exec(part)![1]!.replaceAll("\t", "    ").length : 0;
       const heading = chunk.match(/^#{1,3} (.+)$/m)?.[1];
       return {
         text: chunk,
         locator: { heading },
         section: heading ?? "text",
+        ...(indent ? { indent } : {}),
       };
     });
   return { pages, scanned: false };
@@ -563,6 +567,7 @@ function insertPages(
         kind === "text" && end !== undefined && chunk.start > end
           ? Math.min(2, page.text.slice(end, chunk.start).match(/\r\n?|\n/g)?.length ?? 0)
           : undefined;
+      const indent = end === undefined ? page.indent : undefined;
       end = chunk.end;
       insert.run(
         uuidv7(now + index + 2),
@@ -570,7 +575,7 @@ function insertPages(
         documentId,
         version,
         chunk.text,
-        JSON.stringify({ ...page.locator, breaks }),
+        JSON.stringify({ ...page.locator, breaks, indent }),
         page.section,
         chunk.start,
         chunk.end,

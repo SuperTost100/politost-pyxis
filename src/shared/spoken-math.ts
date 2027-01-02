@@ -145,6 +145,11 @@ export function spokenText(input: string, glyphs = false): string {
   return (out + markdown.slice(at)).replace(/\s+/g, " ").trim();
 }
 
+/** A name or a label as the screen shows it in plain text: its formulas as readable signs, bold and code marks gone. */
+export function titleText(input: string): string {
+  return spokenText(input, true).replace(/(`+)(.+?)\1|\*\*|__|`/g, (_mark, _ticks, code?: string) => code ?? "").replace(/\s+/g, " ").trim();
+}
+
 /**
  * A chat's name from the words the student selected or the question stem: formulas as readable text ("x̄", "σₓ"), no `$`,
  * one line, and at most `max` characters cut at a word. A formula cut off by the caller (an opening `$` never closed) is

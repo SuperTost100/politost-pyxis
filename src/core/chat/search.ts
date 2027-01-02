@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
-import { lineFormula, mathSpans } from "../../shared/math-delimiters";
-import { end, parseMarkdown, start, walk } from "../../shared/markdown-tree";
+import { bookBoxes } from "../../shared/book-boxes";
+import { readerParts } from "../../shared/markdown-text";
+import { hasProse, lineFormula, mathSpans, normalizeMathDelimiters } from "../../shared/math-delimiters";
 import { codeRanges } from "../../shared/outside-code";
 import { plainTitle } from "../../shared/spoken-math";
 import { visibleText } from "./visible";
@@ -82,23 +83,23 @@ function formulaSpans(message: string): Array<[number, number]> {
 }
 
 /**
- * A reply without the marks of its bold, italic and struck words, which a one-line result would show as written. The
- * parser says which marks those are; the ones inside a formula are its own.
+ * A reply as the plain text a reader sees (`readerParts`), with no Markdown marks, and where its formulas are, each one
+ * between dollar signs. A dollar sign of the words or of code is not a formula's, so the places are told, not looked for.
  */
-function withoutEmphasis(text: string): string {
-  if (!/[*_~]/.test(text)) return text;
-  const formulas = formulaSpans(text);
-  const cuts: Array<[number, number]> = [];
-  walk(parseMarkdown(text), (node) => {
-    if (!["strong", "emphasis", "delete"].includes(node.type)) return;
-    const first = node.children?.[0];
-    const last = node.children?.at(-1);
-    if (!first || !last) return;
-    const marks: Array<[number, number]> = [[start(node), start(first)], [end(last), end(node)]];
-    if (!formulas.some(([from, to]) => marks.some(([a, b]) => a < to && from < b))) cuts.push(...marks);
-  });
-  // From the end, so the places of the marks before stay where they were read.
-  return cuts.sort((a, b) => b[0] - a[0]).reduce((out, [from, to]) => out.slice(0, from) + out.slice(to), text);
+function asRead(reply: string): { text: string; formulas: Array<[number, number]> } {
+  let text = "";
+  const formulas: Array<[number, number]> = [];
+  for (const part of readerParts(normalizeMathDelimiters(bookBoxes(reply)))) {
+    // A `$$` that nothing closes takes in the words after it, which are still words.
+    if (part.kind === "text") text += part.text;
+    else if (part.open && hasProse(part.latex)) text += part.latex.replace(/\s+/g, " ");
+    else if (part.latex) {
+      const formula = `$$${part.latex.replace(/(?<!\\)\$/g, "\\$")}$$`;
+      formulas.push([text.length, text.length + formula.length]);
+      text += formula;
+    }
+  }
+  return { text, formulas };
 }
 
 /**
@@ -108,9 +109,9 @@ function withoutEmphasis(text: string): string {
  */
 function snippetOf(
   text: string,
+  formulas: Array<[number, number]>,
   found: { start: number; end: number },
 ): ChatSnippet {
-  const formulas = formulaSpans(text);
   const at = { ...found };
   for (const [open, close] of formulas) {
     if (open >= found.end || close <= found.start) continue;
@@ -212,10 +213,10 @@ export function searchChats(
       if (!terms.every((term) => text.includes(term))) continue;
       // The student's own words are shown as typed; only a reply is drawn as Markdown.
       const read = visibleText(row.role, body());
-      const shown = row.role === "assistant" ? withoutEmphasis(read) : read;
-      const at = find(shown, terms);
+      const shown = row.role === "assistant" ? asRead(read) : { text: read, formulas: formulaSpans(read) };
+      const at = find(shown.text, terms);
       if (!at) continue;
-      hits.push({ ...hit, snippet: snippetOf(shown, at) });
+      hits.push({ ...hit, snippet: snippetOf(shown.text, shown.formulas, at) });
       break;
     }
   }

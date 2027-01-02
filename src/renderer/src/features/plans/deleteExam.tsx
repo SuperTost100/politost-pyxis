@@ -71,7 +71,10 @@ function DeleteBody({
             {counts.lessons > 0 ? <li>{t("examSettings.lose.lessons", { count: counts.lessons })}</li> : null}
             {counts.quizzes > 0 ? <li>{t("examSettings.lose.quizzes", { count: counts.quizzes })}</li> : null}
             {counts.simulations > 0 ? <li>{t("examSettings.lose.simulations", { count: counts.simulations })}</li> : null}
+            {counts.unfinished > 0 ? <li>{t("examSettings.lose.unfinished", { count: counts.unfinished })}</li> : null}
+            {counts.exercises > 0 ? <li>{t("examSettings.lose.exercises", { count: counts.exercises })}</li> : null}
             {counts.cards > 0 ? <li>{t("examSettings.lose.cards", { count: counts.cards })}</li> : null}
+            {counts.maps > 0 ? <li>{t("examSettings.lose.maps", { count: counts.maps })}</li> : null}
             {/* What goes with the exam includes its files only while they are not kept. */}
             {counts.files > 0 ? (
               <li className={keep ? "px-delete-files is-kept" : "px-delete-files"} aria-hidden={keep}>

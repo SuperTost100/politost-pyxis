@@ -64,8 +64,8 @@ function withReading(
   const version = Math.max(0, ...documents.filter((d) => d.sourceId === sourceId).map((d) => d.version)) + 1;
   // By the text itself and not its hash, so a passage whose text was altered stays for the import to refuse.
   const exact = (p: Passages[number]) => JSON.stringify([p.text, p.locator]);
-  // Its place in the file, without the line breaks a newer reading records before it, which an older one doesn't have.
-  const place = (p: Passages[number]) => JSON.stringify([p.text, { ...(p.locator as object | null), breaks: undefined }]);
+  // Its place in the file, without the line breaks and the indent a newer reading records before it, which an older one doesn't have.
+  const place = (p: Passages[number]) => JSON.stringify([p.text, { ...(p.locator as object | null), breaks: undefined, indent: undefined }]);
   const placed = new Set<Passages[number]>();
   const citedAt = new Map<Passages[number], Passages[number]>();
   for (const key of [exact, place]) {

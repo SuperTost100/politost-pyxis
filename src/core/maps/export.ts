@@ -12,7 +12,7 @@ import type { ConceptGraph, MapNode } from "./graph";
 import { readStoredMap } from "./store";
 import { describeScope, type MapScope } from "./scope";
 import { safeFileName } from "../../shared/file-name";
-import { spokenText } from "../../shared/spoken-math";
+import { titleText } from "../../shared/spoken-math";
 
 export type MapExportLanguage = "en" | "it";
 
@@ -46,11 +46,6 @@ const ROOT_TEXT = { size: 17, line: 25, chars: 20 };
 const LINK_TEXT = { size: 13, line: 18, chars: 30 };
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-
-/** A label as plain text for the drawing: formulas as readable text, emphasis and code marks go. */
-function plain(label: string): string {
-  return oneLine(spokenText(label, true).replace(/\*\*|__|`/g, ""));
-}
 
 function escapeXml(text: string): string {
   return text
@@ -170,7 +165,7 @@ export function mapSvg(title: string, graph: ConceptGraph): string {
   for (const node of graph.nodes) {
     const root = node.parent === null;
     const text = root ? ROOT_TEXT : TEXT;
-    const lines = wrapText(plain(node.label), text.chars);
+    const lines = wrapText(titleText(node.label), text.chars);
     const height = Math.max(NODE_MIN_HEIGHT, lines.length * text.line + 26);
     heights.set(node.id, height);
     boxes.set(node.id, { node, x: node.x, y: node.y, height, lines, root });
@@ -353,7 +348,7 @@ export function mapSvg(title: string, graph: ConceptGraph): string {
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${escapeXml(FONT)}" role="img">`,
-    `<title>${escapeXml(oneLine(title))}</title>`,
+    `<title>${escapeXml(titleText(title))}</title>`,
     `<rect width="${width}" height="${height}" fill="#ffffff"/>`,
     `<g fill="none" stroke="${LINE}" stroke-width="1.5" stroke-linecap="round">${treeEdges.join("")}</g>`,
     `<g fill="none" stroke="${INK_MUTED}" stroke-width="1.25" stroke-dasharray="6 5" stroke-linecap="round">${linkEdges.join("")}</g>`,
@@ -378,7 +373,7 @@ export function exportMap(
     named.planTitle !== null
       ? { planTitle: named.planTitle, topicTitle: named.topicTitle }
       : { subjectName: named.subjectName ?? "" };
-  const name = safeFileName(map.title, labels[input.language].untitled);
+  const name = safeFileName(titleText(map.title), labels[input.language].untitled);
   return {
     filename: `${name}.md`,
     markdown: mapOutline(map.title, map.graph, context, input.language),

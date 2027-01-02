@@ -4647,7 +4647,7 @@ async function openState(page: Page, name: string) {
     }
     case "backup-settings-failed":
       await expect(
-        page.getByText(/^(La copia del|The backup of) .+ (non è riuscita|did not finish)\.$/),
+        page.getByText(/^(La copia del(l'| )|The backup of ).+ (non è riuscita|did not finish)\.$/),
       ).toBeVisible();
       await expect(
         page.getByText(
@@ -5356,9 +5356,9 @@ async function openState(page: Page, name: string) {
     case "library-unsorted": {
       const group = page.getByRole("region", { name: both("Da sistemare", "To sort") });
       await expect(group).toBeVisible();
-      // The group has files Pyxis could not place and one it never asked about, so each line says it is about some.
+      // The group has files Pyxis could not place and one it never asked about: the line is about some, and is the only one.
       await expect(group.getByText(both("Per alcuni file non ho capito a quale materia vanno: scegli tu.", "For some files I couldn't tell which subject they belong to, so you choose."))).toBeVisible();
-      await expect(group.getByText(both("Alcuni file non hanno ancora una materia: scegli tu.", "Some files have no subject yet, so you choose."))).toBeVisible();
+      await expect(group.getByText(both("Alcuni file non hanno ancora una materia: scegli tu.", "Some files have no subject yet, so you choose."))).toHaveCount(0);
       break;
     }
     case "library-move-menu":
@@ -5521,7 +5521,7 @@ async function openState(page: Page, name: string) {
       await openDetails(page, "Serie di Fourier");
       await expect(dialog).toBeVisible();
       await expect(
-        dialog.getByText(/^(Salvata da appunti\.example\.org il|Saved from appunti\.example\.org on) /),
+        dialog.getByText(/^(Salvata da appunti\.example\.org (il |l')|Saved from appunti\.example\.org on )/),
       ).toBeVisible();
       break;
     case "plan-sources-removed": {

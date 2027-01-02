@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInstance } from "i18next";
 import { describe, expect, it } from "vitest";
+import { addArticleFormats } from "../../../shared/italian-article";
 
 function keys(value: unknown, prefix = ""): string[] {
   if (value === null || typeof value !== "object" || Array.isArray(value))
@@ -88,6 +89,56 @@ describe("interface languages", () => {
     expect([1, 2].map((count) => it_("smart.recapProgress", { count, total: 3 }))).toEqual(["1 risposta su 3", "2 risposte su 3"]);
     const en = await say("en");
     expect([1, 2].map((count) => en("examPage.stepsDone", { count, total: 3 }))).toEqual(["1 of 3 steps done", "2 of 3 steps done"]);
+  });
+
+  it("agrees the article with the number after it: «gli 8», «l'11»", async () => {
+    const italian = readFileSync(resolve(dir, "it.json"), "utf8");
+    // An article written in a string cannot know its number: it takes `{{count, i}}` or `{{date, del}}` instead.
+    expect(italian.match(/(?<![\p{L}'])(I|i|il|Il|del|al|dal|nel|sul|dei|ai|nei|sui) (<b>)?\{\{[^}]*\}\}/gu) ?? []).toEqual([]);
+    const i18n = createInstance();
+    await i18n.init({ lng: "it", resources: { it: { translation: JSON.parse(italian) } }, interpolation: { escapeValue: false } });
+    addArticleFormats(i18n.services.formatter!);
+    expect([1, 2, 8, 10, 11, 18, 80, 88].map((count) => i18n.t("results.reviewMistakes", { count }))).toEqual([
+      "Rivedi l'errore",
+      "Rivedi i 2 errori",
+      "Rivedi gli 8 errori",
+      "Rivedi i 10 errori",
+      "Rivedi gli 11 errori",
+      "Rivedi i 18 errori",
+      "Rivedi gli 80 errori",
+      "Rivedi gli 88 errori",
+    ]);
+    expect(i18n.t("sources.shelf.showAll", { count: 11 })).toBe("Mostra tutti gli 11 file");
+    expect(i18n.t("quiz.answeredOn", { date: "8 novembre 2026" })).toBe("Le tue risposte dell'8 novembre 2026");
+    expect([1, 8, 20].map((percent) => i18n.t("ask.attach.readingPercent", { size: "2 MB", percent }))).toEqual([
+      "2 MB · letto l'1%",
+      "2 MB · letto l'8%",
+      "2 MB · letto il 20%",
+    ]);
+  });
+
+  it("has a singular where one thing can be counted", async () => {
+    const say = async (lng: "it" | "en") => {
+      const i18n = createInstance();
+      await i18n.init({
+        lng,
+        resources: { [lng]: { translation: JSON.parse(readFileSync(resolve(dir, `${lng}.json`), "utf8")) } },
+        interpolation: { escapeValue: false },
+      });
+      return [
+        i18n.t("cards.endMore", { count: 1 }),
+        i18n.t("cards.reviewProgressPending", {
+          done: 0,
+          total: 2,
+          cards: i18n.t("cards.reviewCards", { count: 1 }),
+          questions: i18n.t("cards.reviewQuestions", { count: 1 }),
+          count: 1,
+        }),
+        i18n.t("smart.recapScore", { right: 0, count: 1 }),
+      ];
+    };
+    expect(await say("it")).toEqual(["Un'altra", "0 di 2 fatti · 1 flashcard, 1 domanda, un'altra in preparazione", "0 su 1 giusta"]);
+    expect(await say("en")).toEqual(["1 more", "0 of 2 done · 1 flashcard, 1 question, 1 more being prepared", "0 of 1 right"]);
   });
 
   it('writes "ad", not "a", before a provider whose name starts with a vowel', () => {

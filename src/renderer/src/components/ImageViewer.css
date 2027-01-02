@@ -1,11 +1,12 @@
-/* The picture viewer: the figure or photo at the size of the window over a dim scrim. */
+/* The picture viewer: the figure or photo at the size of the window over a scrim, dark enough that the page behind cannot be
+   read through the caption. */
 .px-viewer {
   position: fixed;
   inset: 0;
   z-index: 1200;
   display: flex;
   flex-direction: column;
-  background: rgba(8, 10, 14, 0.78);
+  background: rgba(8, 10, 14, 0.95);
   outline: none;
 }
 .px-viewer-tools {

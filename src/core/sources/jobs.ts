@@ -30,7 +30,7 @@ import { isAbort, type JobView } from "../../shared/ipc";
 import { fetchSnapshot } from "./link";
 import { IMPORT_EXTENSIONS } from "./folder";
 import { extForMime, plansUsing } from "./manage";
-import { base64, existingLinkFor, existingSourceFor, hashFiles, sha256 } from "./quality";
+import { base64, existingLinkFor, existingSourceFor, hashFiles, sha256, stoppedSourceFor } from "./quality";
 import { readableLinkedPath } from "./linked-file";
 
 
@@ -41,6 +41,8 @@ type ImportParams = {
   sha: string;
   ext: string;
   title: string;
+  /** The student named the source before this reading, so a book doesn't take its own title. */
+  keepTitle?: true;
   extractedSha?: string;
   url?: string;
   fetched?: boolean;
@@ -331,7 +333,7 @@ export function registerSourceJobs(
                   catalog: input.catalog,
                 });
               else if (value.book)
-                storeSmartbook(db, value.book, Date.now(), input.sourceId);
+                storeSmartbook(db, value.book, Date.now(), input.sourceId, input.keepTitle);
               else if (value.document && input.linked && input.version > 1)
                 addLinkedVersion(db, input.sourceId, value.document);
               else if (value.document && input.linked)
@@ -898,6 +900,8 @@ export function enqueueSourceData(
   if (isHeicExt(ext) && !isHeicBytes(bytes)) throw new Error("heic-invalid");
   if (isHeicExt(ext) && bytes.length > MAX_HEIC_BYTES)
     throw new Error("heic-too-large");
+  let stopped: { id: string; title: string } | null = null;
+  let keepTitle = false;
   if (!existingId && !hidden) {
     // The same material is one library source, whatever the way in (a picked file, a drop, pasted text, a link): no
     // second copy and no second job. A copy a chat or a plan file keeps out of the library does not count, because it
@@ -908,8 +912,22 @@ export function enqueueSourceData(
       const { title: held } = db.prepare(`SELECT title FROM sources WHERE id = ?`).get(existing) as { title: string };
       throw new SourceExists(existing, held);
     }
+    // A file whose reading was stopped is read again in the source it has, from the start.
+    if (!url) stopped = stoppedSourceFor(db, sha256(bytes));
+    if (stopped) {
+      // Until it is read, a file has the name it was added with. Another one is the student's.
+      const before = db
+        .prepare(
+          `SELECT json_extract(params_json, '$.title') AS title, json_extract(params_json, '$.keepTitle') AS kept FROM jobs
+           WHERE kind IN ('source-import', 'source-import-vision') AND json_extract(params_json, '$.sourceId') = ?
+           ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+        )
+        .get(stopped.id) as { title: string; kept: number | null } | undefined;
+      keepTitle = Boolean(before?.kept) || stopped.title !== (before?.title ?? title);
+      title = stopped.title;
+    }
   }
-  const sourceId = existingId ?? uuidv7();
+  const sourceId = existingId ?? stopped?.id ?? uuidv7();
   const kind = url
     ? "link"
     : ext === ".ptsb"
@@ -942,6 +960,20 @@ export function enqueueSourceData(
       db.prepare(
         `UPDATE sources SET status = 'queued', updated_at = ? WHERE id = ?`,
       ).run(Date.now(), existingId);
+    } else if (stopped) {
+      // The stopped job goes, or Attività would still offer to resume it.
+      const jobs = db
+        .prepare(
+          `SELECT id FROM jobs WHERE kind IN ('source-import', 'source-import-vision')
+           AND state IN ('failed', 'cancelled', 'interrupted') AND json_extract(params_json, '$.sourceId') = ?`,
+        )
+        .pluck()
+        .all(sourceId) as string[];
+      for (const job of jobs) runner.dismiss(job);
+      db.prepare(
+        `UPDATE sources SET status = 'queued', kind = ?, mime = ?, catalog_id = COALESCE(?, catalog_id),
+           catalog_version = COALESCE(?, catalog_version), updated_at = ? WHERE id = ?`,
+      ).run(kind, mime, catalog?.id ?? null, catalog?.version ?? null, Date.now(), sourceId);
     } else {
       db.prepare(
         `INSERT INTO sources (id, kind, title, blob_sha, mime, status, catalog_id, catalog_version, library, created_at, updated_at)
@@ -976,6 +1008,7 @@ export function enqueueSourceData(
       url,
       version,
       replace: Boolean(existingId),
+      ...(keepTitle ? { keepTitle: true as const } : {}),
       ...(hidden ? { held: true as const } : {}),
       ...(previousStatus ? { previousStatus } : {}),
       ...(vision ? { vision } : {}),
@@ -984,5 +1017,5 @@ export function enqueueSourceData(
     } satisfies ImportParams);
   })();
   if (process.env.PYXIS_E2E === "1") console.error("pyxis-e2e: import transaction committed");
-  return { sourceId, jobId, title, chapters: 0, passages: 0, exercises: 0 };
+  return { sourceId, jobId, title, chapters: 0, passages: 0, exercises: 0, ...(stopped ? { again: true as const } : {}) };
 }

@@ -8,6 +8,7 @@ import { exportPlace } from "../share/markdown";
 import { chatContext, chatTitle, heldSources, readChat } from "./turn";
 import { visibleText } from "./visible";
 import { safeFileName } from "../../shared/file-name";
+import { withArticle } from "../../shared/italian-article";
 import { mapToolBlocks } from "../../shared/tool-blocks";
 import type { ProposalView, ToolResultView } from "../../shared/ipc";
 
@@ -88,7 +89,7 @@ function proposalLine(view: ProposalView, it: boolean): string {
   if (view.tool === "propose_path_change") {
     what = it ? `di cambiare il percorso di ${view.exam}` : `a change to the path of ${view.exam}`;
     const parts = [
-      view.date ? (it ? `esame il ${day(view.date.to)}` : `exam on ${day(view.date.to)}`) : "",
+      view.date ? (it ? `esame ${withArticle("il", day(view.date.to))}` : `exam on ${day(view.date.to)}`) : "",
       view.hours ? (it ? `${view.hours.to} ore a settimana` : `${view.hours.to} hours a week`) : "",
       view.changed ? (it ? `${view.changed} argoment${view.changed === 1 ? "o cambiato" : "i cambiati"}` : `${view.changed} topic${view.changed === 1 ? "" : "s"} changed`) : "",
     ].filter(Boolean);

@@ -1,19 +1,21 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
 import { createRunner } from "../jobs/runner";
 import { tempDir } from "../test-temp";
 import { sourceHandlers } from "./handlers";
-import { enqueueSourceData, enqueueSourceFile, registerSourceJobs, SourceExists, type Extraction } from "./jobs";
+import { enqueueSourceData, enqueueSourceFile, markInterruptedImports, markStoppedImport, registerSourceJobs, SourceExists, type Extraction } from "./jobs";
 import { linkedFolders } from "./linked";
 import { extractByExt, extractPlain } from "./documents";
-import { EXISTING_LINK_SQL, EXISTING_SOURCE_SQL, existingLinkFor, existingSourceFor, hashFiles, sha256 } from "./quality";
+import { EXISTING_LINK_SQL, EXISTING_SOURCE_SQL, existingLinkFor, existingSourceFor, hashFiles, reusableSourceFor, sha256 } from "./quality";
 import { blobSize, hasBlob } from "../blobs";
 import { commitStaged } from "../chat/test-attach";
 import { deleteChat } from "../chat/turn";
-import { promoteSource, removeSource } from "./manage";
+import { promoteSource, removeSource, renameSource } from "./manage";
+import { parseSmartbook } from "./smartbook";
 
 /** What an import that found its material already there throws, with the source it points at. */
 async function refused(run: () => unknown): Promise<SourceExists> {
@@ -29,10 +31,10 @@ async function refused(run: () => unknown): Promise<SourceExists> {
 const NOTES = "La velocità è la derivata dello spazio rispetto al tempo. ".repeat(40);
 
 /** A workspace with the import jobs registered. `extract` stands in for the worker's read, so a test can hold one open. */
-function setup(extract?: (input: { path: string; ext: string }) => Promise<Extraction>) {
+function setup(extract?: (input: { path: string; ext: string }, signal?: AbortSignal) => Promise<Extraction>) {
   const db = openDatabase(":memory:");
   const workspace = tempDir("pyxis-dup-ws-");
-  const runner = createRunner(db, () => {});
+  const runner = createRunner(db, (job) => markStoppedImport(db, job));
   registerSourceJobs(
     db,
     workspace,
@@ -206,6 +208,127 @@ describe("the same material imported twice", () => {
     const again = await refused(() => app.add(app.file("copia.txt")));
     expect(app.sources()).toHaveLength(1);
     expect(again.sourceId).toBe(theirs!.id);
+  });
+});
+
+describe("a file whose reading was stopped, added again", () => {
+  /** A file whose reading is stopped by the student, or left as a close cuts it off. */
+  async function stop(how: "cancelled" | "interrupted") {
+    let hold = true;
+    const extract = (input: { path: string; ext: string }, signal?: AbortSignal) =>
+      hold
+        ? new Promise<Extraction>((_resolve, reject) => signal?.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError"))))
+        : extractByExt(new Uint8Array(readFileSync(input.path)), input.ext).then((document) => ({ document }));
+    const app = setup(extract);
+    const path = app.file("appunti.txt");
+    const first = await app.add(path, undefined, { id: "first" });
+    const status = () => app.sources()[0]?.status;
+    await expect.poll(status).toBe("extracting");
+    let { runner } = app;
+    if (how === "cancelled") runner.cancel(first.jobId);
+    else {
+      // The next start, whose runner finds the job the close cut off.
+      runner = createRunner(app.db, (job) => markStoppedImport(app.db, job));
+      registerSourceJobs(app.db, app.workspace, runner, extract);
+      markInterruptedImports(app.db);
+    }
+    await expect.poll(status).toBe(how);
+    hold = false;
+    const add = (file: string, batch?: { id: string }) => enqueueSourceFile(app.db, app.workspace, runner, file, undefined, batch);
+    return { app: { ...app, runner, add }, path, first };
+  }
+
+  it.each(["cancelled", "interrupted"] as const)("is read to the end in the source it has (%s)", async (how) => {
+    const { app, path, first } = await stop(how);
+    // What the student gave it meanwhile.
+    app.db.exec(`INSERT INTO subjects (id, name, created_at) VALUES ('fis', 'Fisica', 1);
+      INSERT INTO plans (id, title, created_at, updated_at) VALUES ('p', 'Esame', 1, 1)`);
+    app.db.prepare(`UPDATE sources SET title = 'Cinematica', subject_id = 'fis', subject_sort = 'manual' WHERE id = ?`).run(first.sourceId);
+    app.db.prepare(`INSERT INTO plan_sources (plan_id, source_id) VALUES ('p', ?)`).run(first.sourceId);
+
+    const second = await app.add(path, { id: "second" });
+    expect(second).toMatchObject({ sourceId: first.sourceId, title: "Cinematica" });
+    // Added twice in a row, it is the one being read.
+    expect((await refused(() => app.add(path))).sourceId).toBe(first.sourceId);
+    await app.idle();
+    expect(app.sources()).toEqual([{ id: first.sourceId, status: "ready", library: 1 }]);
+    expect(app.db.prepare(`SELECT title, subject_id, subject_sort FROM sources`).get()).toEqual({ title: "Cinematica", subject_id: "fis", subject_sort: "manual" });
+    expect(app.db.prepare(`SELECT source_id FROM plan_sources`).pluck().all()).toEqual([first.sourceId]);
+    expect(app.db.prepare(`SELECT COUNT(*) FROM passages WHERE source_id = ?`).pluck().get(first.sourceId)).toBeGreaterThan(0);
+    // The stopped job is gone from Attività, and the new one belongs to the request that added the file now.
+    expect(app.db.prepare(`SELECT id, json_extract(params_json, '$.batch.id') AS batch FROM jobs`).all()).toEqual([{ id: second.jobId, batch: "second" }]);
+  });
+
+  it("is read in the source it has also once its stopped job was closed in Attività", async () => {
+    const { app, path, first } = await stop("cancelled");
+    app.runner.dismiss(first.jobId);
+    expect((await app.add(path)).sourceId).toBe(first.sourceId);
+    await app.idle();
+    expect(app.sources()).toEqual([{ id: first.sourceId, status: "ready", library: 1 }]);
+  });
+
+  it("leaves a stopped source that has text as it is", async () => {
+    const { app, path, first } = await stop("cancelled");
+    app.db.prepare(`INSERT INTO source_documents (id, source_id, version, tree_json, created_at) VALUES ('d', ?, 1, '{}', 1)`).run(first.sourceId);
+    expect((await app.add(path)).sourceId).not.toBe(first.sourceId);
+    await app.idle();
+    expect(app.sources()).toHaveLength(2);
+    expect(app.sources()[0]).toMatchObject({ id: first.sourceId, status: "cancelled" });
+  });
+
+  it("keeps the name the student gave a book, also when it is stopped twice, and takes the book's own without one", async () => {
+    let hold = true;
+    const app = setup((input, signal) =>
+      hold
+        ? new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError"))))
+        : Promise.resolve({ book: parseSmartbook(new Uint8Array(readFileSync(input.path))) }),
+    );
+    const book = (id: string) => {
+      const path = app.file(`${id}.ptsb`);
+      const config = { id, title: `Libro ${id}`, access: "public", chapters: [{ id: "c1", number: 1, title: "Moti", file: "01.md" }] };
+      writeFileSync(path, zipSync({ "smartbook.json": strToU8(JSON.stringify(config)), "chapters/01.md": strToU8("## p1 | Energia\nIl lavoro.\n") }));
+      return path;
+    };
+    const title = (id: string) => app.db.prepare(`SELECT title FROM sources WHERE id = ?`).pluck().get(id);
+    const status = (id: string) => app.sources().find((source) => source.id === id)?.status;
+    const stopped = async (path: string) => {
+      const added = await app.add(path);
+      await expect.poll(() => status(added.sourceId)).toBe("extracting");
+      app.runner.cancel(added.jobId);
+      await expect.poll(() => status(added.sourceId)).toBe("cancelled");
+      return added.sourceId;
+    };
+    const [named, plain] = [book("fisica"), book("analisi")];
+    const [namedId, plainId] = [await stopped(named), await stopped(plain)];
+    renameSource(app.db, namedId, "Il mio libro");
+    expect([await stopped(named), await stopped(plain)]).toEqual([namedId, plainId]);
+    // The same file under another name is no name the student gave, and takes away none.
+    const again = (path: string, name: string) => {
+      const copy = app.file(name);
+      copyFileSync(path, copy);
+      return copy;
+    };
+    hold = false;
+    await app.add(again(named, "fisica-copia.ptsb"));
+    await app.add(again(plain, "analisi-copia.ptsb"));
+    await app.idle();
+    expect([status(namedId), status(plainId)]).toEqual(["ready", "ready"]);
+    expect([title(namedId), title(plainId)]).toEqual(["Il mio libro", "Libro analisi"]);
+  });
+
+  it("is not answered with a chat's copy, which would be a second row", async () => {
+    const { app, path, first } = await stop("cancelled");
+    const hidden = enqueueSourceData(
+      app.db, app.workspace, app.runner, readFileSync(path), ".txt", "appunti",
+      undefined, undefined, undefined, undefined, true,
+    );
+    await app.idle();
+    const sha = sha256(readFileSync(path));
+    expect(existingSourceFor(app.db, sha)).toBe(hidden.sourceId);
+    expect(reusableSourceFor(app.db, sha)).toBeNull();
+    expect((await app.add(path)).sourceId).toBe(first.sourceId);
+    await app.idle();
+    expect(reusableSourceFor(app.db, sha)).toBe(first.sourceId);
   });
 });
 

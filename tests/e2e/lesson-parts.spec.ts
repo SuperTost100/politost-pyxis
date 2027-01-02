@@ -7,6 +7,7 @@ import { launchPyxis } from "./app-under-test";
 import { expectNoAxeViolations } from "./axe";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams } from "./doors";
+import { seedLessonBeforeParts } from "./lesson-before-parts";
 import { seedPlan, seedSource, seedSubjects } from "./seed";
 import { animationsSettled, atRest } from "./settled";
 import { partText, recapText } from "./part-texts";
@@ -1047,6 +1048,55 @@ test("a lesson part receives numbered passages and pointing at a source tints th
         return [...card.querySelectorAll("button")].filter((button) => button.getBoundingClientRect().right > right).map((button) => button.textContent);
       }),
     ).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+test("a selection that scrolls the lesson gets its actions where it can be seen, in a part and in a lesson from before parts", async () => {
+  test.setTimeout(120_000);
+  const long = Array.from({ length: 12 }, (_, i) => i + 1).map((n) => partText(`Intorno ${n}`).split("```")[0]).join("\n");
+  const { page, db, close } = await start(
+    [{ markdown: partText("Intorni") }, { markdown: partText("Frontiera") }],
+    [
+      { id: "t-parti", title: "Funzioni di più variabili", passages },
+      { id: "t-prima", title: "Limiti", passages: [{ id: "pb-1", text: "Il limite di una funzione. ".repeat(20), section: "3.1" }] },
+    ],
+  );
+  try {
+    const seeding = db();
+    seedLessonBeforeParts(seeding, "p-an2", ["t-prima"], { finished: true, wording: "balanced", markdown: long });
+    seeding.close();
+    await page.setViewportSize({ width: 1280, height: 640 });
+    const menu = page.getByRole("group", { name: "Chiedi al tutor" });
+    for (const topic of ["t-parti", "t-prima"]) {
+      await open(page, topic);
+      const text = page.locator(".px-markdown p");
+      await expect(text.nth(3)).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+      await animationsSettled(page);
+      // The press starts on the text, not on the bar that lies over it once the page is scrolled.
+      await page.evaluate(() => scrollTo(0, 0));
+      await expect.poll(async () => (await text.first().boundingBox())!.y).toBeGreaterThan(60);
+      const from = (await text.first().boundingBox())!;
+      await page.mouse.move(from.x + 4, from.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 200, from.y + 60, { steps: 4 });
+      await page.mouse.move(from.x + 200, 636, { steps: 8 });
+      // Until the first line is well out of sight, over the top of the window.
+      await expect.poll(async () => (await text.first().boundingBox())!.y, { timeout: 15_000 }).toBeLessThan(-60);
+      await page.mouse.up();
+      await expect(menu, topic).toBeVisible();
+      const at = (await menu.boundingBox())!;
+      const bar = await page.locator("header").first().evaluate((element) => element.getBoundingClientRect().bottom);
+      expect(at.y, topic).toBeGreaterThanOrEqual(bar);
+      expect(at.y + at.height, topic).toBeLessThanOrEqual(640);
+      await saveShot(page, `selection-lesson-${topic}.png`);
+      // A scroll after that closes it, as it does any other time.
+      await page.mouse.wheel(0, -60);
+      await expect(menu, topic).toHaveCount(0);
+      await page.mouse.click(from.x + 200, 300);
+    }
   } finally {
     await close();
   }

@@ -146,6 +146,8 @@ export function storeSmartbook(
   parsed: ParsedSmartbook,
   now = Date.now(),
   existingId?: string,
+  /** The source has a name the student gave it, which stays. */
+  keepTitle = false,
 ): ImportedSmartbook {
   const { config } = parsed;
   const sourceId = existingId ?? uuidv7(now);
@@ -163,7 +165,7 @@ export function storeSmartbook(
     db.prepare(
       `INSERT INTO sources (id, kind, title, status, created_at, updated_at)
        VALUES (?, 'smartbook', ?, 'ready', ?, ?)
-       ON CONFLICT(id) DO UPDATE SET kind = 'smartbook', title = excluded.title, status = 'ready', updated_at = excluded.updated_at`,
+       ON CONFLICT(id) DO UPDATE SET kind = 'smartbook', title = ${keepTitle ? "title" : "excluded.title"}, status = 'ready', updated_at = excluded.updated_at`,
     ).run(sourceId, config.title, now, now);
     db.prepare(
       `INSERT INTO source_documents (id, source_id, version, tree_json, created_at)
@@ -511,10 +513,19 @@ function kindsOf(json: string | null): MaterialKind[] {
   }
 }
 
+/** The widest indent the viewer draws. */
+const MAX_INDENT = 200;
+
 /** The place stored with a passage. One from a file someone shared can hold anything, so a count is taken only as a number. */
-function locatorOf(json: string | null): { breaks?: unknown } {
+function locatorOf(json: string | null): { breaks?: unknown; indent?: unknown } {
   const locator = json ? JSON.parse(json) : {};
-  return typeof locator?.breaks === "number" || locator?.breaks === undefined ? locator : { ...locator, breaks: undefined };
+  if (locator?.breaks === undefined && locator?.indent === undefined) return locator;
+  const { breaks, indent } = locator;
+  return {
+    ...locator,
+    breaks: typeof breaks === "number" ? breaks : undefined,
+    indent: Number.isInteger(indent) && indent > 0 ? Math.min(indent, MAX_INDENT) : undefined,
+  };
 }
 
 function mapPassages(
@@ -536,6 +547,7 @@ function mapPassages(
       paragraph?: string;
       boxes?: string[];
       breaks?: number;
+      indent?: number;
     },
   }));
 }
@@ -606,8 +618,12 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
   const at = rows.findIndex((row) => row.id === cited);
   const place = places[at];
   const whole = place && merged[place.row];
+  // The spaces a part of a text file starts with. The places above are counted without them.
+  const indented = <T extends (typeof merged)[number]>(row: T): T =>
+    row.locator.indent ? { ...row, text: " ".repeat(row.locator.indent) + row.text } : row;
+  const shown = merged.map(indented);
   // The boxes of a book are numbered by row, so its rows stay as they are.
-  if (!whole || whole.locator.chapter != null) return merged;
+  if (!whole || whole.locator.chapter != null) return shown;
   const together = (index: number) => places[index]?.row === place.row;
   // The blank line between two pieces isn't in the joined text, but the places they were read from tell it was there.
   const blankLine = (index: number) => {
@@ -622,14 +638,14 @@ function viewerPassages(db: Database.Database, sourceId: string, chapter?: numbe
   });
   const before = whole.text.slice(0, start).trimEnd();
   const after = next ? whole.text.slice(end).trimStart() : "";
-  merged.splice(
+  const marked = { ...whole, ...(before ? { gap: false } : {}), id: before ? rows[at]!.id : whole.id, text: whole.text.slice(start, next ? end : undefined).trim() };
+  shown.splice(
     place.row,
     1,
-    ...(before ? [{ ...whole, text: before, current: false }] : []),
-    { ...whole, ...(before ? { gap: false } : {}), id: before ? rows[at]!.id : whole.id, text: whole.text.slice(start, next ? end : undefined).trim() },
+    ...(before ? [indented({ ...whole, text: before, current: false }), marked] : [indented(marked)]),
     ...(next && after ? [{ ...whole, gap: false, id: next.id, text: after, current: false }] : []),
   );
-  return merged;
+  return shown;
 }
 
 /** More characters than the spaces and blank lines two neighbouring passages are stored without. */
@@ -842,7 +858,7 @@ function gapBetween(before: string, after: string, breaks: number | undefined, w
 function mergeViewerParagraphs<
   T extends {
     text: string;
-    locator: { chapter?: number; paragraph?: string; boxes?: string[]; breaks?: number };
+    locator: { chapter?: number; paragraph?: string; boxes?: string[]; breaks?: number; indent?: number };
     sectionPath?: string | null;
     current?: boolean;
     gap?: boolean;
@@ -851,7 +867,7 @@ function mergeViewerParagraphs<
   const result: Array<T & { boxes?: string[] }> = [];
   let end = 0;
   // What stood before a passage is not part of the place it was read from.
-  const placeOf = (locator: T["locator"]) => JSON.stringify({ ...locator, breaks: undefined });
+  const placeOf = (locator: T["locator"]) => JSON.stringify({ ...locator, breaks: undefined, indent: undefined });
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const start = starts[i] ?? 0;

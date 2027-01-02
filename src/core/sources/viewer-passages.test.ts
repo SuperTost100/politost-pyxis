@@ -65,3 +65,30 @@ it("joins the passages of a text file with what stood between them", () => {
     expect(file.shown).toEqual([expected]);
   }
 });
+
+it("gives back the indent each part of a text file starts with", () => {
+  const code = "def f():\n    a = 1\n\n    b = 2\n    return b\n\n\tfine";
+  expect(textFile(code).shown).toEqual(["def f():\n    a = 1", "    b = 2\n    return b", "    fine"]);
+  // Only the first piece of a long part starts with it.
+  const long = `  ${"parola ".repeat(400).trim()}.`;
+  const { stored, shown } = textFile(long);
+  expect(stored).toBeGreaterThan(1);
+  expect(shown).toEqual([long]);
+});
+
+it("shows a cited part of a text file with its indent, and ignores an indent that isn't a count", () => {
+  const db = openDatabase(":memory:");
+  const text = "def f():\n\n    b = 2";
+  const { sourceId } = storeExtracted(db, tempDir("pyxis-lines-"), {
+    title: "Note", kind: "text", mime: mimeFor(".txt"), ext: ".txt",
+    bytes: new TextEncoder().encode(text), extracted: extractPlain(text, false),
+  });
+  const cited = db.prepare(`SELECT id, text FROM passages ORDER BY rowid DESC LIMIT 1`).get() as { id: string; text: string };
+  expect(cited.text).toBe("b = 2");
+  const shown = () => sourcePassages(db, sourceId, cited.id).find((row) => row.current)?.text;
+  expect(shown()).toBe("    b = 2");
+  for (const indent of ['"x"', "-3", "1.5"]) {
+    db.prepare(`UPDATE passages SET locator_json = json_set(locator_json, '$.indent', json(?)) WHERE id = ?`).run(indent, cited.id);
+    expect(shown()).toBe("b = 2");
+  }
+});
