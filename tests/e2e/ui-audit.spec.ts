@@ -6288,8 +6288,8 @@ test.beforeAll(async () => {
           },
           {
             kind: "concept",
-            term: "Orbitale",
-            definition: "La regione dello spazio in cui è più probabile trovare l’elettrone.",
+            term: "Nuclide",
+            definition: "Un nucleo con un dato numero di protoni e un dato numero di neutroni.",
             passageId: "{{passage:0}}",
           },
           {
