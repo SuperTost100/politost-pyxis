@@ -33,12 +33,13 @@ const notes = () =>
   ]);
 const lines = "Fourier: conduzione\nNewton: convezione\nStefan-Boltzmann: irraggiamento\n\nBiot confronta le prime due.";
 const code = "def cerca(lista, valore):\n    basso = 0\n    while basso < len(lista):\n        if lista[basso] == valore:\n            return basso\n        basso += 1\n\n    # non trovato\n    return -1\n";
+const indentedList = "Da ripassare:\n\n  - limiti\n  - derivate\n    - regola della catena\n  - integrali\n";
 const slides = () => pptxOf([{ text: `Legge di Fourier</a:t></a:r><p:oleObj r:id="rId9" progId="Equation.3"><p:embed/></p:oleObj><a:r><a:t>in regime stazionario` }]);
 
 test("the panel keeps the tables of a Word file, the lines of a text file and the place of an old equation in a slide", async () => {
   test.setTimeout(120_000);
   const userData = mkdtempSync(join(tmpdir(), "pyxis-source-text-"));
-  const files = { Materiali: ["Materiali.docx", notes()], Leggi: ["Leggi.txt", lines], Codice: ["Codice.txt", code], Lezione: ["Lezione.pptx", slides()] } as const;
+  const files = { Materiali: ["Materiali.docx", notes()], Leggi: ["Leggi.txt", lines], Codice: ["Codice.txt", code], Elenco: ["Elenco.txt", indentedList], Lezione: ["Lezione.pptx", slides()] } as const;
   for (const [name, bytes] of Object.values(files)) writeFileSync(join(userData, name), bytes);
   const app = await launchPyxis({ userData });
   const { page } = await setUp(app, userData, async () => {
@@ -99,6 +100,16 @@ test("the panel keeps the tables of a Word file, the lines of a text file and th
     });
     expect(steps).toEqual([0, 1, 1, 2, 3, 2, 1, 1]);
     await shoot("text-indents");
+
+    await open("Elenco");
+    await expect(panel.locator(".source-paper li").filter({ hasText: "limiti" })).toHaveCount(1);
+    expect(await panel.locator(".source-paper li").evaluateAll((items) => items.map((item) => `${item.parentElement!.closest("li") ? "sotto " : ""}${item.firstChild!.textContent!.trim()}`))).toEqual([
+      "limiti",
+      "derivate",
+      "sotto regola della catena",
+      "integrali",
+    ]);
+    await shoot("text-list");
 
     await open("Lezione");
     await expect(panel.getByText(`Legge di Fourier ${UNREAD_FORMULA} in regime stazionario`)).toBeVisible();

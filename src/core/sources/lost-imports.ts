@@ -21,7 +21,7 @@ export type PickedFile = { path: string; realPath: string };
 /**
  * Records an import before its first file. Returns the files' ids, in the order given. A file that an import still on
  * record brought in is ticked off at once, or a close before this import reaches it would offer it as missing. One saved
- * again since may have changed, so it waits like the others.
+ * again since may have changed, and its source may hold another file by now, so those wait like the others.
  */
 export function beginImport(
   db: Database.Database,
@@ -39,11 +39,13 @@ export function beginImport(
     const insert = db.prepare(
       `INSERT INTO import_files (id, batch_id, position, path, real_path) VALUES (?, ?, ?, ?, ?)`,
     );
-    const had = db
-      .prepare(
-        `SELECT s.id, s.created_at AS since FROM import_files f JOIN sources s ON s.id = f.source_id AND s.status != 'removed'
-         WHERE f.real_path = ? AND f.state = 'added' ORDER BY s.created_at DESC LIMIT 1`,
-      );
+    // A source that was replaced has a second version, and one being replaced is read while it has a version already.
+    const had = db.prepare(
+      `SELECT s.id, s.created_at AS since FROM import_files f JOIN sources s ON s.id = f.source_id AND s.status != 'removed'
+       WHERE f.real_path = ? AND f.state = 'added' AND NOT EXISTS (
+         SELECT 1 FROM source_documents d WHERE d.source_id = s.id AND (d.version > 1 OR s.status IN ('queued', 'extracting')))
+       ORDER BY s.created_at DESC LIMIT 1`,
+    );
     for (const [index, file] of files.entries()) {
       const source = had.get(file.realPath) as { id: string; since: number } | undefined;
       insert.run(ids[index], batch.id, index, file.path, file.realPath);

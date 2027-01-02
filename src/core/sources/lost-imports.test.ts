@@ -174,6 +174,26 @@ describe("files an import lost to a shutdown", () => {
     expect((await app.lost())[1]!.waiting.map((file) => file.name)).toEqual(["temi.txt", "appunti.txt"]);
   });
 
+  it("still waits for a file whose source was given another file since, or is being given one", async () => {
+    const app = core();
+    const paths = ["slide.txt", "temi.txt", "appunti.txt", "limiti.txt"].map((name) => app.write(name));
+    const ids = await app.begin(paths, { id: "b1" });
+    const sources: string[] = [];
+    for (const index of [0, 1, 2])
+      sources.push((await app.request("sources.import", { path: paths[index], file: ids[index] })).value.sourceId);
+    const version = app.db().prepare(`INSERT INTO source_documents (id, source_id, version, tree_json, created_at) VALUES (?, ?, ?, '{}', 1)`);
+    const status = app.db().prepare(`UPDATE sources SET status = ? WHERE id = ?`);
+    // The first was replaced, the second has its replacement read now, the third is as it was added.
+    for (const [index, source] of sources.entries()) version.run(`v1-${index}`, source, 1);
+    version.run("v2", sources[0], 2);
+    status.run("ready", sources[0]);
+    status.run("extracting", sources[1]);
+    status.run("ready", sources[2]);
+    await app.begin(paths, { id: "b2" });
+    app.restart();
+    expect((await app.lost())[1]!.waiting.map((file) => file.name)).toEqual(["slide.txt", "temi.txt", "limiti.txt"]);
+  });
+
   it("tells a file the import brought in from one that was in the Library before it", async () => {
     const app = core();
     const [old, fresh, last] = ["vecchio.txt", "nuovo.txt", "ultimo.txt"].map((name) => app.write(name));

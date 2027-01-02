@@ -41,6 +41,8 @@ type ImportParams = {
   sha: string;
   ext: string;
   title: string;
+  /** The student named the source before this reading, so a book doesn't take its own title. */
+  keepTitle?: true;
   extractedSha?: string;
   url?: string;
   fetched?: boolean;
@@ -331,7 +333,7 @@ export function registerSourceJobs(
                   catalog: input.catalog,
                 });
               else if (value.book)
-                storeSmartbook(db, value.book, Date.now(), input.sourceId);
+                storeSmartbook(db, value.book, Date.now(), input.sourceId, input.keepTitle);
               else if (value.document && input.linked && input.version > 1)
                 addLinkedVersion(db, input.sourceId, value.document);
               else if (value.document && input.linked)
@@ -899,6 +901,7 @@ export function enqueueSourceData(
   if (isHeicExt(ext) && bytes.length > MAX_HEIC_BYTES)
     throw new Error("heic-too-large");
   let stopped: { id: string; title: string } | null = null;
+  let keepTitle = false;
   if (!existingId && !hidden) {
     // The same material is one library source, whatever the way in (a picked file, a drop, pasted text, a link): no
     // second copy and no second job. A copy a chat or a plan file keeps out of the library does not count, because it
@@ -911,7 +914,11 @@ export function enqueueSourceData(
     }
     // A file whose reading was stopped is read again in the source it has, from the start.
     if (!url) stopped = stoppedSourceFor(db, sha256(bytes));
-    if (stopped) title = stopped.title;
+    if (stopped) {
+      // Until it is read, a file has the name it was added with. Another one is the student's.
+      keepTitle = stopped.title !== title;
+      title = stopped.title;
+    }
   }
   const sourceId = existingId ?? stopped?.id ?? uuidv7();
   const kind = url
@@ -994,6 +1001,7 @@ export function enqueueSourceData(
       url,
       version,
       replace: Boolean(existingId),
+      ...(keepTitle ? { keepTitle: true as const } : {}),
       ...(hidden ? { held: true as const } : {}),
       ...(previousStatus ? { previousStatus } : {}),
       ...(vision ? { vision } : {}),

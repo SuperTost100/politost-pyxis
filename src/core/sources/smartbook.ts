@@ -146,6 +146,8 @@ export function storeSmartbook(
   parsed: ParsedSmartbook,
   now = Date.now(),
   existingId?: string,
+  /** The source has a name the student gave it, which stays. */
+  keepTitle = false,
 ): ImportedSmartbook {
   const { config } = parsed;
   const sourceId = existingId ?? uuidv7(now);
@@ -163,7 +165,7 @@ export function storeSmartbook(
     db.prepare(
       `INSERT INTO sources (id, kind, title, status, created_at, updated_at)
        VALUES (?, 'smartbook', ?, 'ready', ?, ?)
-       ON CONFLICT(id) DO UPDATE SET kind = 'smartbook', title = excluded.title, status = 'ready', updated_at = excluded.updated_at`,
+       ON CONFLICT(id) DO UPDATE SET kind = 'smartbook', title = ${keepTitle ? "title" : "excluded.title"}, status = 'ready', updated_at = excluded.updated_at`,
     ).run(sourceId, config.title, now, now);
     db.prepare(
       `INSERT INTO source_documents (id, source_id, version, tree_json, created_at)

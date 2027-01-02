@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { parseMarkdown } from "./markdown-tree";
 import { keepLines } from "./text-lines";
 
 const wrap = (text: string, width: number) =>
@@ -99,8 +100,35 @@ it("keeps the first indent of a paragraph, and none inside one that wrapping mad
 it("leaves the indents that make a list", () => {
   const list = "- uno\n  segue\n    - sotto\n\n  ancora uno\n\nFine\n  rientrata";
   expect(keepLines([list])).toEqual(["- uno  \n  segue  \n    - sotto\n\n  ancora uno\n\nFine  \n\u00a0\u00a0rientrata"]);
-  expect(keepLines(["    - uno\n    - due"])).toEqual(["- uno  \n    - due"]);
+  expect(keepLines(["    - uno\n    - due"])).toEqual(["- uno  \n- due"]);
   expect(keepLines(["Voci:\n  - uno\n  - due"])).toEqual(["Voci:  \n  - uno  \n  - due"]);
+});
+
+it("keeps the items of an indented list side by side, and what is under them under them", () => {
+  /** The text of each item, with the items inside it in a list of their own. */
+  type Item = string | Item[];
+  const items = (node: { type: string; value?: string; children?: unknown[] }): Item[] =>
+    (node.children ?? []).flatMap((child) => {
+      const at = child as Parameters<typeof items>[0];
+      return at.type === "text" ? [at.value!] : at.type === "list" ? [items(at)] : items(at);
+    });
+  const read = (text: string) => items(parseMarkdown(keepLines([text])[0]!) as Parameters<typeof items>[0]);
+  for (const pad of ["", " ", "  ", "   ", "    ", "\t", "      "]) {
+    expect(read(`${pad}- uno\n${pad}- due\n${pad}- tre`), JSON.stringify(pad)).toEqual([["uno", "due", "tre"]]);
+    expect(read(`${pad}1. uno\n${pad}2. due`), JSON.stringify(pad)).toEqual([["uno", "due"]]);
+    expect(read(`${pad}- uno\n${pad}    - sotto\n${pad}- due`), JSON.stringify(pad)).toEqual([["uno", ["sotto"], "due"]]);
+  }
+  // One that starts further in than the rest.
+  expect(read("    - uno\n  - due\n- tre")).toEqual([["uno", "due", "tre"]]);
+  // The margin is the list's: what follows it keeps its own.
+  expect(keepLines(["    - uno\n\nFine\n    rientrata"])).toEqual(["- uno\n\nFine  \n\u00a0\u00a0\u00a0\u00a0rientrata"]);
+});
+
+it("takes the indent of a fence off its code, and no more", () => {
+  const code = (text: string) => (parseMarkdown(keepLines([text])[0]!).children as Array<{ type: string; value?: string }>).map((node) => [node.type, node.value]);
+  for (const pad of ["", "  ", "    ", "\t"])
+    expect(code(`${pad}~~~\n${pad}if x:\n${pad}  y\n${pad}~~~`), JSON.stringify(pad)).toEqual([["code", "if x:\n  y"]]);
+  expect(code("    ~~~\nx\n      y\n    ~~~\n")).toEqual([["code", "x\n  y"]]);
 });
 
 it("measures a tab after a list marker to its tab stop", () => {

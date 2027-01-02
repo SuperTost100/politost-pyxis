@@ -29,16 +29,20 @@ export type LostOffer = {
 /**
  * The offer for one place, from what core has on record. Null when nothing was lost there. A file that several imports
  * lost is in it once. When an import on the first screen lacks a file that one set aside lacks too, they are all one offer
- * there, or the file would be offered in both places.
+ * there, or the file would be offered in both places. `kept` are the imports of an offer already on screen there: it goes
+ * on with what is left of them, wherever each would be offered by itself.
  */
-export function offerFor(batches: Batch[], place: LostPlace, mine: ReadonlySet<string>): LostOffer | null {
+export function offerFor(batches: Batch[], place: LostPlace, mine: ReadonlySet<string>, kept?: readonly string[]): LostOffer | null {
   const lost = batches.filter((batch) => !mine.has(batch.id) && batch.waiting.length > 0);
   const aside = new Set(lost.filter((batch) => batch.later).flatMap((batch) => batch.waiting.map((file) => file.file)));
   const together = lost.some((batch) => !batch.later && batch.waiting.some((file) => aside.has(file.file)));
-  const cut = lost.filter((batch) => (together ? "start" : batch.later ? "jobs" : "start") === place);
+  const cut = lost.filter((batch) => (kept ? kept.includes(batch.id) : (together || !batch.later ? "start" : "jobs") === place));
   if (!cut.length) return null;
-  // The newest record of a file is the one to add again.
-  const waiting = [...new Map(cut.flatMap((batch) => batch.waiting).map((file) => [file.file, file])).values()];
+  // The newest record of a file is the one to add again, among those whose path still leads to it if there are any.
+  const records = new Map<string, LostFile>();
+  for (const file of cut.flatMap((batch) => batch.waiting))
+    if (file.bytes !== null || (records.get(file.file)?.bytes ?? null) === null) records.set(file.file, file);
+  const waiting = [...records.values()];
   const named = cut.flatMap((batch) => [...batch.waiting, ...batch.added, ...batch.failed]);
   const seen = new Set(waiting.map((file) => file.file));
   const once = <T extends { file: string }>(files: T[]) => files.filter(({ file }) => !seen.has(file) && seen.add(file));

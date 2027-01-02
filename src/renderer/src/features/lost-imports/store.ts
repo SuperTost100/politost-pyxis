@@ -8,7 +8,16 @@ import { canTryAgain, offerFor, type LostPlace, type LostProblem } from "./offer
 
 /** The one run that adds lost files again: at work, or over and still on screen. */
 export type LostRun =
-  | { phase: "adding"; place: LostPlace; done: number; total: number; name: string; stopping: boolean }
+  | {
+      phase: "adding";
+      place: LostPlace;
+      /** The imports whose files it adds. */
+      ids: string[];
+      done: number;
+      total: number;
+      name: string;
+      stopping: boolean;
+    }
   | {
       phase: "done";
       place: LostPlace;
@@ -105,12 +114,13 @@ const messageKeyOf = (err: unknown): string =>
 
 /**
  * Adds the lost files of one place again, one by one. Closing Pyxis meanwhile asks first, as for any import, and a file
- * not reached stays on record, and so does one that can go in later (`canTryAgain`).
+ * not reached stays on record, and so does one that can go in later (`canTryAgain`). `kept`: the imports a run that is over
+ * left files of, to try those again.
  */
-async function addAgain(client: QueryClient, place: LostPlace): Promise<void> {
+async function addAgain(client: QueryClient, place: LostPlace, kept?: string[]): Promise<void> {
   if (adding()) return;
   const batches = await client.fetchQuery({ ...lostImportsQuery, staleTime: 0 });
-  const offer = offerFor(batches, place, started);
+  const offer = offerFor(batches, place, started, kept);
   if (adding()) return;
   if (!offer) return setRun(null);
   const files = offer.waiting;
@@ -126,7 +136,7 @@ async function addAgain(client: QueryClient, place: LostPlace): Promise<void> {
       stopped = halted || adding()?.stopping === true;
       if (stopped) break;
       setImportsLeft("lost", files.length - index);
-      setRun({ phase: "adding", place, done: index, total: files.length, name: file.name, stopping: false });
+      setRun({ phase: "adding", place, ids: offer.ids, done: index, total: files.length, name: file.name, stopping: false });
       try {
         const value = await invoke("sources.importLost", { file: file.id });
         // Null: the file is not on record any more.
@@ -169,7 +179,7 @@ async function addAgain(client: QueryClient, place: LostPlace): Promise<void> {
     added: added.length,
     reused,
     problems,
-    left: offerFor(now, place, started)?.ids.filter((id) => offer.ids.includes(id)) ?? [],
+    left: offerFor(now, place, started, offer.ids)?.ids ?? [],
   });
 }
 
@@ -179,7 +189,9 @@ export function useLostImports(place: LostPlace) {
   const query = useQuery(lostImportsQuery);
   const current = useSyncExternalStore(subscribe, () => run);
   const here = current?.place === place ? current : null;
-  const offer = offerFor(query.data ?? [], place, started);
+  // What a run in the other place is about is shown there only.
+  const there = current && !here ? (current.phase === "adding" ? current.ids : current.left) : [];
+  const offer = offerFor(query.data ?? [], place, new Set([...started, ...there]));
   const change = async (name: "sources.importForget" | "sources.importsAside", ids: string[]) => {
     try {
       if (ids.length) await invoke(name, { ids });
@@ -195,7 +207,7 @@ export function useLostImports(place: LostPlace) {
     offer: here ? null : offer,
     /** A run started in the other place is still going: one at a time. */
     busy: current?.phase === "adding" && !here,
-    add: () => void addAgain(client, place).catch((err: unknown) => {
+    add: () => void addAgain(client, place, here?.phase === "done" ? here.left : undefined).catch((err: unknown) => {
       reportError(err);
       setRun(null);
     }),

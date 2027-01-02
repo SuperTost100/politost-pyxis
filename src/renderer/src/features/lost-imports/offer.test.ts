@@ -51,6 +51,22 @@ describe("the offer of an import's lost files", () => {
     expect(offerFor(batches, "jobs", new Set(["b"]))?.ids).toEqual(["a"]);
   });
 
+  it("goes on with the imports it had when one of them is done, wherever the others would be offered", () => {
+    const left = [batch("a", { later: true }), batch("c", { later: true })];
+    expect(offerFor(left, "start", new Set())).toBeNull();
+    expect(offerFor(left, "start", new Set(), ["a", "b"])?.ids).toEqual(["a"]);
+    expect(offerFor([batch("a", { waiting: [] })], "start", new Set(), ["a"])).toBeNull();
+  });
+
+  it("adds the record of a file that is still where it was picked, and the newest when none is", () => {
+    const record = (id: string, bytes: number | null) => batch(id, { total: 1, waiting: [{ id, file: "x", name: "x.pdf", bytes }], added: [] });
+    const chosen = (...batches: Batch[]) => offerFor(batches, "start", new Set());
+    expect(chosen(record("a", 10), record("b", null))).toMatchObject({ waiting: [{ id: "a" }], gone: false });
+    expect(chosen(record("a", null), record("b", 10), record("c", null))).toMatchObject({ waiting: [{ id: "b" }], gone: false });
+    expect(chosen(record("a", 10), record("b", 10))?.waiting).toMatchObject([{ id: "b" }]);
+    expect(chosen(record("a", null), record("b", null))).toMatchObject({ waiting: [{ id: "b" }], gone: true });
+  });
+
   it("says the files are gone only when none is where it was picked", () => {
     const missing = { id: "m", file: "m", name: "m.pdf", bytes: null };
     expect(offerFor([batch("a", { waiting: [missing] })], "start", new Set())?.gone).toBe(true);

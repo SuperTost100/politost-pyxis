@@ -224,3 +224,45 @@ test("files lost at two closes in a row are offered and counted once, and go in 
     removeTestFolder(userData);
   }
 });
+
+test("files of an import set aside can be tried again and closed from the offer that had them, also once the other import is done", async () => {
+  test.setTimeout(180000);
+  const { userData, paths, start, app: first, page: before } = await setUp(["limiti", "serie", "derivate"]);
+  let app: ElectronApplication = first;
+  const onRecord = (page: Page) => page.evaluate(() => window.pyxis.invoke("sources.lostImports", {})).then((all) => all.length);
+  try {
+    await drop(before, paths);
+    await expect.poll(() => onRecord(before)).toBe(1);
+    await killPyxis(app);
+    // The student sets the three aside and picks one of them again, and Pyxis closes again.
+    app = await start(`sources.preview=each:${join(userData, "next-file")}`);
+    let page = await app.firstWindow();
+    await page.locator(".px-lost").getByRole("button", { name: "Non ora" }).click();
+    await expect(page.locator(".px-lost")).toHaveCount(0);
+    await fromChiediToExams(page);
+    await toLibrary(page);
+    await drop(page, paths.slice(0, 1));
+    await expect.poll(() => onRecord(page)).toBe(2);
+    await killPyxis(app);
+    for (const path of paths.slice(1)) rmSync(path);
+
+    app = await start("");
+    page = await app.firstWindow();
+    const line = page.locator(".px-lost");
+    await line.getByRole("button", { name: "Aggiungi di nuovo" }).click();
+    await expect(line.getByRole("status")).toHaveText("1 file aggiunto alla Libreria. 2 file non sono stati aggiunti.");
+    // Only the import set aside is left. Its files stay here, and Attività doesn't offer them as well.
+    await expect(line.getByRole("button", { name: "Riprova" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Attività.*da sistemare/ })).toHaveCount(0);
+    writeFileSync(paths[1]!, "Una serie converge quando le somme parziali hanno un limite finito.\n");
+    await line.getByRole("button", { name: "Riprova" }).click();
+    await expect(line.getByRole("status")).toHaveText("1 file aggiunto alla Libreria. 1 file non è stato aggiunto.");
+    expect(await titles(page)).toEqual(["limiti", "serie"]);
+    await line.getByRole("button", { name: "Chiudi" }).click();
+    await expect(line).toHaveCount(0);
+    await expect.poll(() => onRecord(page)).toBe(0);
+  } finally {
+    await app.close().catch(() => undefined);
+    removeTestFolder(userData);
+  }
+});

@@ -9,14 +9,16 @@ const MAYBE_CODE = /`|~~~|^[-*+>\d.) \t]*(?: {4}|\t)/m;
 
 /** A line that starts a list or a quote. What is indented after it belongs to it. */
 const LIST_START = /^ {0,3}(?:[-*+]\s|>|\d+[.)]\s)/;
-const CODE_COMMENT = /^(?: {4}|\t)\s*#/;
+/** What Markdown draws as a block of its own: a list, a quote, a table row. */
+const BLOCK = /^\s*(?:[-*+]\s|[>|]|\d+[.)]\s)/;
 const FENCE = /^\s*(?:`{3}|~{3})/;
 
 /**
- * The texts of a plain-text file with its line breaks and its indents written so that Markdown keeps them. A file whose prose was wrapped
- * at a fixed width keeps only the breaks that aren't from the wrapping, so its paragraphs still fill the page. The texts
- * are parts of one file, and are judged together. Code is left as it is: Markdown keeps its lines, and the two spaces that
- * keep another line would be part of it. An indent is written in no-break spaces, which Markdown doesn't drop.
+ * The texts of a plain-text file with its line breaks and its indents written so that Markdown keeps them. A file whose
+ * prose was wrapped at a fixed width keeps only the breaks that aren't from the wrapping, so its paragraphs still fill the
+ * page. The texts are parts of one file, and are judged together. Code is left as it is: Markdown keeps its lines, and the
+ * two spaces that keep another line would be part of it. An indent is written in no-break spaces, which Markdown doesn't
+ * drop.
  */
 export function keepLines(texts: readonly string[]): string[] {
   const all = texts.map((text) => startShown(text.replace(/\r\n?/g, "\n").split("\n")));
@@ -49,16 +51,27 @@ function showIndent(line: string): string {
   return width < 4 && BLOCK_START.test(line) ? line : "\u00a0".repeat(width) + line.slice(indent.length);
 }
 
+/** How far in a line starts, with tabs to their stops. */
+const indentOf = (line: string) =>
+  [.../^[ \t]*/.exec(line)![0]].reduce((at, char) => (char === "\t" ? at + 4 - (at % 4) : at + 1), 0);
+
 /**
- * The lines of a text whose first one can be indented: Markdown would take that for code, also when it is how a paragraph
- * starts. A list, a quote or a fence that starts the text is read as one without the indent; a comment in code is no
- * heading.
+ * The lines of a text whose first one can be indented, which from 4 spaces Markdown takes for code, also when it is how a
+ * paragraph starts. A list, a quote, a table or a fence that starts that far in moves to the margin with all its lines, so
+ * they stay where they are to each other.
  */
 function startShown(lines: string[]): string[] {
   const first = lines[0]!;
-  if (!/^[ \t]/.test(first)) return lines;
-  const block = (BLOCK_START.test(first) && !CODE_COMMENT.test(first)) || FENCE.test(first);
-  return [block ? first.trimStart() : showIndent(first), ...lines.slice(1)];
+  const margin = indentOf(first);
+  const fence = FENCE.test(first);
+  if (!fence && !BLOCK.test(first)) return [showIndent(first), ...lines.slice(1)];
+  if (margin < 4) return lines;
+  // It ends at a line that isn't indented. Inside a fence that can be code.
+  const closed = fence ? lines.findIndex((line, i) => i > 0 && FENCE.test(line)) : 0;
+  const end = closed < 0 ? -1 : lines.findIndex((line, i) => i > closed && /^\S/.test(line));
+  return lines.map((line, i) =>
+    end < 0 || i < end ? " ".repeat(Math.max(0, indentOf(line) - margin)) + line.trimStart() : line,
+  );
 }
 
 /** Which lines of a text end inside code, as the Markdown parser reads it, so that a space added there would show. */

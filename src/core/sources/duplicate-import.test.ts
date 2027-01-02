@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
 import { createRunner } from "../jobs/runner";
@@ -13,7 +14,8 @@ import { EXISTING_LINK_SQL, EXISTING_SOURCE_SQL, existingLinkFor, existingSource
 import { blobSize, hasBlob } from "../blobs";
 import { commitStaged } from "../chat/test-attach";
 import { deleteChat } from "../chat/turn";
-import { promoteSource, removeSource } from "./manage";
+import { promoteSource, removeSource, renameSource } from "./manage";
+import { parseSmartbook } from "./smartbook";
 
 /** What an import that found its material already there throws, with the source it points at. */
 async function refused(run: () => unknown): Promise<SourceExists> {
@@ -272,6 +274,40 @@ describe("a file whose reading was stopped, added again", () => {
     await app.idle();
     expect(app.sources()).toHaveLength(2);
     expect(app.sources()[0]).toMatchObject({ id: first.sourceId, status: "cancelled" });
+  });
+
+  it("keeps the name the student gave a book, also when it is stopped twice, and takes the book's own without one", async () => {
+    let hold = true;
+    const app = setup((input, signal) =>
+      hold
+        ? new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError"))))
+        : Promise.resolve({ book: parseSmartbook(new Uint8Array(readFileSync(input.path))) }),
+    );
+    const book = (id: string) => {
+      const path = app.file(`${id}.ptsb`);
+      const config = { id, title: `Libro ${id}`, access: "public", chapters: [{ id: "c1", number: 1, title: "Moti", file: "01.md" }] };
+      writeFileSync(path, zipSync({ "smartbook.json": strToU8(JSON.stringify(config)), "chapters/01.md": strToU8("## p1 | Energia\nIl lavoro.\n") }));
+      return path;
+    };
+    const title = (id: string) => app.db.prepare(`SELECT title FROM sources WHERE id = ?`).pluck().get(id);
+    const status = (id: string) => app.sources().find((source) => source.id === id)?.status;
+    const stopped = async (path: string) => {
+      const added = await app.add(path);
+      await expect.poll(() => status(added.sourceId)).toBe("extracting");
+      app.runner.cancel(added.jobId);
+      await expect.poll(() => status(added.sourceId)).toBe("cancelled");
+      return added.sourceId;
+    };
+    const [named, plain] = [book("fisica"), book("analisi")];
+    const [namedId, plainId] = [await stopped(named), await stopped(plain)];
+    renameSource(app.db, namedId, "Il mio libro");
+    expect([await stopped(named), await stopped(plain)]).toEqual([namedId, plainId]);
+    hold = false;
+    await app.add(named);
+    await app.add(plain);
+    await app.idle();
+    expect([status(namedId), status(plainId)]).toEqual(["ready", "ready"]);
+    expect([title(namedId), title(plainId)]).toEqual(["Il mio libro", "Libro analisi"]);
   });
 
   it("is not answered with a chat's copy, which would be a second row", async () => {
