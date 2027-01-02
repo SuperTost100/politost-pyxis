@@ -144,3 +144,75 @@ test("a selection that scrolls the text while the student drags gets its actions
     removeTestFolder(userData);
   }
 });
+
+test("a drag from the source panel that ends outside it selects the panel's text alone, with its actions", async () => {
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-selection-outside-"));
+  const file = join(userData, "notes.ptsb");
+  const words = "La forza è il prodotto di massa e accelerazione, e si misura in newton. ".repeat(4);
+  const text = Array.from({ length: 30 }, (_, i) => `## p${i + 1} | Parte ${i + 1}\nParte ${i + 1}: ${words}\n`).join("\n");
+  writeFileSync(file, makeBook({ id: "outside", chapters: [{ title: "Forze", text }] }));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    const { sourceId } = await importPickedSource(page, app, file) as { sourceId: string };
+    await expect.poll(async () => (await page.evaluate(() => window.pyxis.invoke("sources.list", {})) as Array<{ id: string; status: string }>).find((row) => row.id === sourceId)?.status).toBe("ready");
+    await page.evaluate((sourceId) => window.dispatchEvent(new CustomEvent("pyxis:source-viewer", { detail: { sourceId, chapter: 1 } })), sourceId);
+    const paragraphs = page.locator(".source-viewer-paragraph p");
+    await expect(paragraphs.nth(5)).toBeVisible();
+    const scroller = page.locator(".source-view-page");
+    const panel = (await page.locator(".source-panel").boundingBox())!;
+    const menu = page.getByRole("group", { name: "Chiedi al tutor" });
+    const selection = () =>
+      page.evaluate(() => {
+        const range = window.getSelection()!.getRangeAt(0);
+        const sheet = document.querySelector(".source-view-page")!;
+        return { inside: sheet.contains(range.startContainer) && sheet.contains(range.endContainer), text: window.getSelection()!.toString() };
+      });
+    const select = async (from: { x: number; y: number }, to: { x: number; y: number }, scrollsTo = 0) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 20, from.y + 30, { steps: 4 });
+      await page.mouse.move(to.x, to.y, { steps: 10 });
+      if (scrollsTo) await expect.poll(() => scroller.evaluate((box) => box.scrollTop), { timeout: 15_000 }).toBeGreaterThan(scrollsTo);
+      await page.mouse.up();
+    };
+    const first = (await paragraphs.first().boundingBox())!;
+    const start = { x: first.x + 4, y: first.y + 8 };
+
+    // Below the panel, where the page behind shows: the text scrolls on, and the selection runs down from the press.
+    await select(start, { x: first.x + 120, y: panel.y + panel.height + 8 }, 300);
+    await expect(menu).toBeVisible();
+    const below = await selection();
+    expect(below.inside).toBe(true);
+    expect(below.text).toMatch(/^Parte 1: La forza/);
+    expect(below.text).toContain("Parte 4:");
+
+    // Beside it, over the page's own text.
+    await page.mouse.click(panel.x + 200, panel.y + 300);
+    await expect(menu).toHaveCount(0);
+    await scroller.evaluate((box) => box.scrollTo(0, 0));
+    await select(start, { x: panel.x - 200, y: start.y + 300 });
+    await expect(menu).toBeVisible();
+    const beside = await selection();
+    expect(beside.inside).toBe(true);
+    expect(beside.text).toMatch(/^Parte 1: La forza/);
+    expect(beside.text).toContain("Parte 2:");
+    // What the actions take is what is highlighted.
+    await app.evaluate(({ clipboard }) => clipboard.clear());
+    await menu.getByRole("button", { name: "Copia" }).click();
+    const plain = (value: string) => value.replace(/\s+/g, " ").trim();
+    await expect.poll(async () => plain(await app.evaluate(({ clipboard }) => clipboard.readText()))).toBe(plain(beside.text));
+
+    // The rest of the page is selected as before once the drag is over.
+    const heading = page.getByRole("heading", { name: "Esami", level: 1 });
+    await heading.dblclick({ position: { x: 40, y: 20 } });
+    expect((await page.evaluate(() => window.getSelection()!.toString())).trim()).toBe("Esami");
+    await expect(menu).toHaveCount(0);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});

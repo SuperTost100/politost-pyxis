@@ -715,6 +715,7 @@ function TextView({
         sheet
       ) : (
         <SelectionMenu
+          contained
           sourceIds={[source.sourceId]}
           passageIds={list.map((row) => row.id)}
           onAsk={(chatId) => {
