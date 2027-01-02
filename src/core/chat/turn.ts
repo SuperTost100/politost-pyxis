@@ -852,16 +852,20 @@ type SearchScope = { sourceIds: string[]; withLibrary: boolean };
  * The latest earlier question of the chat that names a topic, for a message that names none: "riassumi in una sola riga"
  * after "fammi un esempio" after "l'enunciato del teorema dell'energia cinetica" is about the last of these. None past a
  * message that brought files without naming a topic ("riassumi questo"): from there on the chat is about those files.
+ * `given`: the question is long enough to be a text the student pasted, and no reply since it cited a passage.
  */
-function topicBefore(db: Database.Database, chatId: string, text: string): { question?: string; files?: boolean } {
+function topicBefore(db: Database.Database, chatId: string, text: string): { question?: string; given?: boolean; files?: boolean } {
   const earlier = db
     .prepare(
-      `SELECT body, EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id) AS files FROM messages m
+      `SELECT body, EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id) AS files,
+         EXISTS (SELECT 1 FROM message_passages mp JOIN messages r ON r.id = mp.message_id
+                 WHERE r.chat_id = m.chat_id AND r.created_at >= m.created_at) AS cited
+       FROM messages m
        WHERE chat_id = ? AND role = 'user' AND body != ? ORDER BY created_at DESC, rowid DESC`,
     )
-    .iterate(chatId, text) as IterableIterator<{ body: string; files: number }>;
-  for (const { body, files } of earlier) {
-    if (!refersBack(body)) return { question: body };
+    .iterate(chatId, text) as IterableIterator<{ body: string; files: number; cited: number }>;
+  for (const { body, files, cited } of earlier) {
+    if (!refersBack(body)) return { question: body, given: body.length >= GIVEN_TEXT_MIN && !cited };
     if (files) return { files: true };
   }
   return {};
@@ -870,7 +874,8 @@ function topicBefore(db: Database.Database, chatId: string, text: string): { que
 /**
  * The passages for a question. One that names no topic of its own is searched by the earlier question it goes back to:
  * its own words ("esempio", "teorema", "riga") are in every book, and would find another one. `question` embeds `text`
- * alone; `embed` is the turn's own embedder, for the earlier question.
+ * alone; `embed` is the turn's own embedder, for the earlier question. `given`: the message goes back to a text the
+ * student pasted. Only passages relevant to it come along: with others beside it the model took "questo testo" for them.
  */
 async function gather(
   db: Database.Database,
@@ -879,7 +884,7 @@ async function gather(
   scope: SearchScope,
   embed: AskInput["embed"],
   question: AskInput["embed"],
-): Promise<{ hits: PassageHit[]; covered: boolean; usedVectors: boolean; relevant: string[] }> {
+): Promise<{ hits: PassageHit[]; covered: boolean; usedVectors: boolean; relevant: string[]; given?: boolean }> {
   // A subject with no files yet has nothing to search; an empty list would otherwise mean the whole Library.
   if (!scope.withLibrary && scope.sourceIds.length === 0)
     return { hits: [], covered: false, usedVectors: false, relevant: [] };
@@ -888,6 +893,8 @@ async function gather(
   const own = () => retrieveWithModel(db, text, { ...options, embed: question });
   if (!earlier.question && !earlier.files) return own();
   const found = earlier.question ? await retrieveWithModel(db, earlier.question, { ...options, embed }) : null;
+  if (found && earlier.given)
+    return { ...found, hits: found.hits.filter((hit) => found.relevant.includes(hit.id)), covered: true, given: true };
   if (found?.covered) return found;
   const prior = priorPassages(db, chatId, scope.withLibrary ? [] : scope.sourceIds);
   if (prior.length > 0) return { hits: prior, covered: true, usedVectors: false, relevant: [] };
@@ -1542,7 +1549,7 @@ async function answer(
     withFiles
       ? gatherWithFiles(db, input.text, filesText, where, input.embed, questionEmbed, attachedIds)
       : gather(db, chatId, input.text, where, input.embed, questionEmbed);
-  let gathered = kept
+  let gathered: Awaited<ReturnType<typeof gather>> = kept
     ? { hits: kept.hits, covered: true, usedVectors: false, relevant: [] as string[] }
     : !searches
       ? { hits: [] as PassageHit[], covered: true, usedVectors: false, relevant: [] as string[] }
@@ -1707,8 +1714,11 @@ async function answer(
     figures: drawer?.kinds ?? [],
   })}\n${pinnedBlock}`;
   const told = contextHash(header);
+  const givenLine = gathered.given
+    ? "The question goes back to a text the student gave earlier in this chat. That is the text it means, not a passage or a file of the Library."
+    : "";
   const noPassages =
-    selected && !input.allowGeneral && !thisTurnFile && files.length === 0 && citations.length === 0 && about.unclear.length === 0
+    !givenLine && selected && !input.allowGeneral && !thisTurnFile && files.length === 0 && citations.length === 0 && about.unclear.length === 0
       ? "No passage matches this question."
       : "";
   // What is new for this question goes last, after the parts that stay the same from turn to turn. Continue sends the
@@ -1737,7 +1747,7 @@ async function answer(
     ? `Since your last answer, work you started in the background ended. Mention it only when the question is about it:\n${ended.map(toolNote).join("\n")}`
     : "";
   const questionFor = (provider: string) =>
-    `${[attachedBlock, passageBlock, noPassages, decisionsBlock, endedBlock].filter(Boolean).join("\n\n")}\n\nQuestion:\n${input.text}${resumeBlockFor(provider)}`;
+    `${[attachedBlock, passageBlock, noPassages, givenLine, decisionsBlock, endedBlock].filter(Boolean).join("\n\n")}\n\nQuestion:\n${input.text}${resumeBlockFor(provider)}`;
   const exclude = [userMessageId, replacing?.assistantId ?? ""];
   // The tool session the chat stored, when this turn can continue it. A session in step already holds the conversation,
   // so the message is the new question, with the context block when it changed. A session out of step (a turn on it

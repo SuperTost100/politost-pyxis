@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchPyxis } from "./app-under-test";
 import { fromChiediToExams } from "./doors";
 import { removeTestFolder } from "./cleanup";
-import { saveShot } from "./shots";
+import { saveShot, SHOTS } from "./shots";
 
 const SIZES = [
   { width: 960, height: 640 },
@@ -60,6 +60,83 @@ test("the y-axis labels of the graph start inside the plot's box and end before 
         }
         await saveShot(page, `graph-axis-${size.width}x${size.height}-${index === 0 ? "default" : `f${index}`}.png`);
       }
+    }
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("the picture saved from a graph has the grid, the axes and the numbers in the theme's colours", async () => {
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-graph-picture-"));
+  const saved = join(userData, "grafico.png");
+  const app = await launchPyxis({ userData, env: { PYXIS_E2E_SAVE: saved } });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    for (const theme of ["light", "dark"] as const) {
+      await page.evaluate((value) => window.pyxis.setAppearance(value), theme);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await page.evaluate(() => {
+        location.hash = "/tools/graph";
+      });
+      await expect(page.locator(".px-graph-panel svg[role=img] polyline").first()).toBeVisible({ timeout: 30000 });
+      await page.getByRole("button", { name: /^Scarica/ }).click();
+      await expect.poll(() => existsSync(saved)).toBe(true);
+      await expect(page.getByRole("button", { name: /^Scarica/ })).toBeEnabled();
+      const picture = readFileSync(saved).toString("base64");
+      // How close the picture comes, at each part's place, to the colour the part has on the page (0 is the same).
+      const off = await page.evaluate(async (base64) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${base64}`;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        [canvas.width, canvas.height] = [image.width, image.height];
+        const context = canvas.getContext("2d", { willReadFrequently: true })!;
+        context.drawImage(image, 0, 0);
+        const plots = document.querySelector(".px-graph-plots")!.getBoundingClientRect();
+        const scale = image.width / plots.width;
+        const nearest = (part: Element, colour: string) => {
+          const wanted = colour.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+          const box = part.getBoundingClientRect();
+          const [x, y] = [Math.floor((box.left - plots.left - 1) * scale), Math.floor((box.top - plots.top - 1) * scale)];
+          const [width, height] = [Math.ceil((box.width + 2) * scale), Math.ceil((box.height + 2) * scale)];
+          const { data } = context.getImageData(x, y, width, height);
+          // A line is looked at in every pixel of its length, and the middle of those counts: where it crosses another
+          // line, that one would answer for it.
+          const along = part.tagName === "line" ? Math.max(width, height) : 1;
+          const best = new Array<number>(along).fill(Infinity);
+          for (let i = 0; i < data.length; i += 4) {
+            const at = along === 1 ? 0 : along === width ? (i / 4) % width : Math.floor(i / 4 / width);
+            best[at] = Math.min(best[at]!, Math.max(...wanted.map((value, channel) => Math.abs(value - data[i + channel]!))));
+          }
+          return best.sort((a, b) => a - b)[Math.floor(along / 2)]!;
+        };
+        const svg = document.querySelector(".px-graph-panel svg[role=img]")!;
+        const worst = (selector: string, property: "stroke" | "fill") =>
+          Math.max(...[...svg.querySelectorAll(selector)].map((part) => nearest(part, getComputedStyle(part)[property])));
+        // The grid's lines at zero lie under the axes, which are checked on their own.
+        const place = (line: Element) => ["x1", "y1", "x2", "y2"].map((name) => line.getAttribute(name)).join();
+        const axes = new Set([...svg.querySelectorAll("line.px-graph-axis")].map(place));
+        for (const line of svg.querySelectorAll("line.px-graph-grid")) line.toggleAttribute("data-covered", axes.has(place(line)));
+        return {
+          lines: svg.querySelectorAll("line.px-graph-grid:not([data-covered])").length,
+          grid: worst("line.px-graph-grid:not([data-covered])", "stroke"),
+          axis: worst("line.px-graph-axis", "stroke"),
+          numbers: worst("text", "fill"),
+          // Nothing of the picture's making stays on the page.
+          left: svg.querySelectorAll("[style]").length,
+        };
+      }, picture);
+      expect(off.lines, theme).toBeGreaterThan(2);
+      expect(off.grid, `${theme}: grid`).toBeLessThan(12);
+      expect(off.axis, `${theme}: axes`).toBeLessThan(12);
+      expect(off.numbers, `${theme}: numbers`).toBeLessThan(40);
+      expect(off.left, theme).toBe(0);
+      if (SHOTS) copyFileSync(saved, join(SHOTS, `graph-picture-${theme}.png`));
+      rmSync(saved);
     }
   } finally {
     await app.close();
