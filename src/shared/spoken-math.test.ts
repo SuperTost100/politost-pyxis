@@ -90,6 +90,10 @@ describe("spokenText", () => {
   });
 });
 
+it("keeps what stands inside the code of a name", () => {
+  expect(titleText("`a__b` e **`x**y`**, `aperto")).toBe("a__b e x**y, aperto");
+});
+
 describe("plainTitle", () => {
   it("keeps the accent over a Greek letter with an index, and a Greek index whole", () => {
     expect(plainTitle("$\\vec{\\omega_1}$ e $\\hat{\\theta}_2$ e $\\bar{\\mu_{x}}$")).toBe("ω\u20d7₁ e θ\u0302₂ e μ\u0304ₓ");

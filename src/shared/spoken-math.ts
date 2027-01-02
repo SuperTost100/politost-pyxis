@@ -147,7 +147,7 @@ export function spokenText(input: string, glyphs = false): string {
 
 /** A name or a label as the screen shows it in plain text: its formulas as readable signs, bold and code marks gone. */
 export function titleText(input: string): string {
-  return spokenText(input, true).replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
+  return spokenText(input, true).replace(/(`+)(.+?)\1|\*\*|__|`/g, (_mark, _ticks, code?: string) => code ?? "").replace(/\s+/g, " ").trim();
 }
 
 /**
