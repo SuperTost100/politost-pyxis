@@ -1052,7 +1052,9 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
       const top = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--top-height")));
       await page.setViewportSize({ width, height: 800 + top });
       const folded = page.locator(".px-side[data-folded]");
-      if ((await folded.count()) === 0) return;
+      // The sidebar folds by itself up to 1099 px (`NARROW` in Sidebar.tsx), a moment after the window changed size.
+      await expect(folded).toHaveCount(width <= 1099 ? 1 : 0);
+      if (width > 1099) return;
       const side = await folded.evaluate((element) => parseFloat(getComputedStyle(element).getPropertyValue("--side-width")));
       if (side !== 76) await page.setViewportSize({ width: width + side - 76, height: 800 + top });
     };
