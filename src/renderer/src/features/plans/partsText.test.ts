@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import i18next from "i18next";
 import { describe, expect, it } from "vitest";
+import { addArticleFormats } from "../../../../shared/italian-article";
 import {
   keepsLessonStep,
   nowPartText,
@@ -24,6 +25,7 @@ async function translator(language: "en" | "it") {
     },
     interpolation: { escapeValue: false },
   });
+  addArticleFormats(instance.services.formatter!);
   return (key: string, options: Record<string, unknown> = {}) => instance.t(key, options);
 }
 

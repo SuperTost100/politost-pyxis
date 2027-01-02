@@ -186,7 +186,7 @@ test("automatic backups: not while empty, then once a day with retention of this
       location.hash = "/settings/data";
     });
     const restoreButtons = page.getByRole("button", {
-      name: /^Ripristina la copia del /,
+      name: /^Ripristina la copia del(l'| )/,
     });
     await expect(restoreButtons).toHaveCount(2);
     expect(

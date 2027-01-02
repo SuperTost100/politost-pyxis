@@ -4647,7 +4647,7 @@ async function openState(page: Page, name: string) {
     }
     case "backup-settings-failed":
       await expect(
-        page.getByText(/^(La copia del|The backup of) .+ (non è riuscita|did not finish)\.$/),
+        page.getByText(/^(La copia del(l'| )|The backup of ).+ (non è riuscita|did not finish)\.$/),
       ).toBeVisible();
       await expect(
         page.getByText(
@@ -5521,7 +5521,7 @@ async function openState(page: Page, name: string) {
       await openDetails(page, "Serie di Fourier");
       await expect(dialog).toBeVisible();
       await expect(
-        dialog.getByText(/^(Salvata da appunti\.example\.org il|Saved from appunti\.example\.org on) /),
+        dialog.getByText(/^(Salvata da appunti\.example\.org (il |l')|Saved from appunti\.example\.org on )/),
       ).toBeVisible();
       break;
     case "plan-sources-removed": {

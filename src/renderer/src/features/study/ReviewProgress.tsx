@@ -46,9 +46,10 @@ export function ReviewProgress({
           {
             done: progress.done,
             total: progress.total,
-            cards: progress.cardsTotal,
-            questions: progress.questionsTotal,
-            pending: progress.questionsPending,
+            cards: t("cards.reviewCards", { count: progress.cardsTotal }),
+            questions: t("cards.reviewQuestions", { count: progress.questionsTotal }),
+            // The line with questions still owed counts those.
+            count: progress.questionsPending,
           },
         )}
       </p>

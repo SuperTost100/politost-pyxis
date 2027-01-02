@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { MAP_INSTRUCTION_MAX, type MapAddress, type MapEntry } from "@shared/concept-map";
-import { spokenText } from "@shared/spoken-math";
+import { spokenText, titleText } from "@shared/spoken-math";
 import { takeArrivalNote } from "../../app/arrival-note";
 import { afterDialog, Dialog } from "../../components/Dialog";
 import { EmptyArt } from "../../components/EmptyArt";
@@ -105,7 +105,7 @@ export function MapsHome() {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const order = tiles().map((tile) => tile.dataset.mapId!);
     setLeaving((current) => new Set(current).add(map.id));
-    setSaid(t("map.deleted", { title: spokenText(map.title, true) }));
+    setSaid(t("map.deleted", { title: titleText(map.title) }));
     window.setTimeout(() => {
       before.current = reduced ? null : new Map(tiles().map((tile) => [tile.dataset.mapId!, tile.getBoundingClientRect()]));
       setRemoved((current) => new Set(current).add(map.id));
@@ -272,7 +272,7 @@ export function MapsHome() {
                     map={map}
                     failed={failed === map.id}
                     onDelete={() => removeMap(map)}
-                    onRenamed={(title) => setSaid(t("map.renamed", { title }))}
+                    onRenamed={(title) => setSaid(t("map.renamed", { title: titleText(title) }))}
                   />
                 </li>
               ))}
@@ -347,7 +347,7 @@ function MapCard({
   }, [linkFocus, renaming]);
   const address = addressOf(map);
   // A title and a request are shown as plain lines, so their formulas are written as signs. Renaming edits them as stored.
-  const title = spokenText(map.title, true);
+  const title = titleText(map.title);
   const instruction = map.instruction ? spokenText(map.instruction, true) : "";
   const actions = useMapActions({
     address,

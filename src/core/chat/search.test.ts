@@ -103,8 +103,26 @@ describe("searchChats", () => {
     chat("a", "x", 1);
     message("a", "assistant", "La **forza di richiamo** è *lineare*, ~~mai~~ con $a*b*c$ e `**k**`.");
     const { text, start, end } = searchChats(db, "richiamo")[0]!.snippet!;
-    expect(text).toBe("La forza di richiamo è lineare, mai con $a*b*c$ e `**k**`.");
+    expect(text).toBe("La forza di richiamo è lineare, mai con $a*b*c$ e **k**.");
     expect(text.slice(start, end)).toBe("richiamo");
+  });
+
+  it("shows a reply as plain text, without heading, list, quote, table or link marks", () => {
+    const { db, chat, message } = setup();
+    chat("a", "x", 1);
+    message(
+      "a",
+      "assistant",
+      "# Il teorema di Carnot\n\n## Da dove viene il rendimento\n\n- primo\n\n> nota\n\n| Volume | Lavoro |\n| --- | --- |\n| $V_1$ | [zero](https://example.com) |",
+    );
+    const { text, start, end } = searchChats(db, "rendimento")[0]!.snippet!;
+    expect(text).toBe("Il teorema di Carnot Da dove viene il rendimento primo nota Volume Lavoro $V_1$ zero");
+    expect(text.slice(start, end)).toBe("rendimento");
+    // A dollar sign typed in a word is still found.
+    message("a", "assistant", "Costa 5$ al chilo.");
+    const price = searchChats(db, "5$")[0]!.snippet!;
+    expect(price.text).toBe("Costa 5\\$ al chilo.");
+    expect(price.text.slice(price.start, price.end)).toBe("5\\$");
   });
 
   it("puts an ellipsis for a formula of several lines", () => {
@@ -119,10 +137,10 @@ describe("searchChats", () => {
     chat("a", "Chat", 1);
     message("a", "assistant", "Il registro è in `$HOME/dati:$PWD`,$x^2$ no.\n\n```sh\necho $A:$B\n```\n\nFine a 5\\$ netti.");
     const { text } = searchChats(db, "registro")[0]!.snippet!;
-    expect(text).toMatch(/^Il registro è in `\\\$HOME\/dati:\\\$PWD`,\$x\^2\$ no\./);
+    expect(text).toMatch(/^Il registro è in \\\$HOME\/dati:\\\$PWD,\$x\^2\$ no\./);
     message("a", "assistant", "Scrivi così:\n\n>     echo $HOME:$PWD");
     expect(searchChats(db, "scrivi")[0]!.snippet!.text).toContain("echo \\$HOME:\\$PWD");
-    expect(searchChats(db, "netti")[0]!.snippet!.text).toMatch(/echo \\\$A:\\\$B ``` Fine a 5\\\$ netti\.$/);
+    expect(searchChats(db, "netti")[0]!.snippet!.text).toMatch(/echo \\\$A:\\\$B Fine a 5\\\$ netti\.$/);
   });
 
   it("does not search the stored followups, checks, check fences or citation markers", () => {

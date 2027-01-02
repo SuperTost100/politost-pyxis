@@ -13,7 +13,7 @@ import { invoke } from "../lib/ipc";
 import { menuTrigger, pointBelow, type MenuPoint } from "../lib/itemMenu";
 import { cardSectionsQuery, useChats, usePlans, useSources } from "../lib/queries";
 import { useSourceNames } from "../lib/sourceNames";
-import { spokenText } from "@shared/spoken-math";
+import { titleText } from "@shared/spoken-math";
 import "./Finder.css";
 
 /** "all" searches everything; "chats" lists every chat by date, as "All chats" in the sidebar opens it. */
@@ -157,7 +157,7 @@ export function Finder({
         label: t("finder.maps"),
         rows: (maps.data ?? []).slice(0, PER_KIND).map((map) => ({
           key: `map:${map.subjectId}:${map.planId}:${map.topicId}:${map.id}`,
-          title: spokenText(map.title, true),
+          title: titleText(map.title),
           sub: map.subjectName ?? map.planTitle,
           go: () => navigate(mapPath(map)),
         })),

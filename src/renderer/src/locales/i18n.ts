@@ -1,6 +1,7 @@
 import dayjs from "dayjs";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
+import { addArticleFormats } from "../../../shared/italian-article";
 import en from "./en.json";
 import it from "./it.json";
 import { dayjsLocale } from "../lib/dates";
@@ -40,6 +41,8 @@ void i18n.use(initReactI18next).init({
   fallbackLng: "it",
   interpolation: { escapeValue: false },
 });
+// The resources are in the bundle, so the formatter exists as soon as `init` returns.
+addArticleFormats(i18n.services.formatter!);
 
 applyLocale(i18n.language);
 i18n.on("languageChanged", applyLocale);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plainTitle, spokenText } from "./spoken-math";
+import { plainTitle, spokenText, titleText } from "./spoken-math";
 
 describe("spokenText", () => {
   it("drops the dollar signs and the units markup", () => {
@@ -90,6 +90,10 @@ describe("spokenText", () => {
   });
 });
 
+it("keeps what stands inside the code of a name", () => {
+  expect(titleText("`a__b` e **`x**y`**, `aperto")).toBe("a__b e x**y, aperto");
+});
+
 describe("plainTitle", () => {
   it("keeps the accent over a Greek letter with an index, and a Greek index whole", () => {
     expect(plainTitle("$\\vec{\\omega_1}$ e $\\hat{\\theta}_2$ e $\\bar{\\mu_{x}}$")).toBe("ω\u20d7₁ e θ\u0302₂ e μ\u0304ₓ");
@@ -123,5 +127,13 @@ describe("plainTitle", () => {
 
   it("keeps a price and plain text as they are", () => {
     expect(plainTitle("Costa $5 e poi $6.50 in tutto")).toBe("Costa $5 e poi $6.50 in tutto");
+  });
+});
+
+describe("titleText", () => {
+  it("shows a typed name without bold or code marks, its formulas as signs", () => {
+    expect(titleText("Rendimento **di Carnot** $\\eta = 1 - \\frac{T_f}{T_c}$")).toBe("Rendimento di Carnot η = 1 - T_f/T_c");
+    expect(titleText("__Gas__ e `pV`")).toBe("Gas e pV");
+    expect(titleText("1. Cinematica, 2 * 3")).toBe("1. Cinematica, 2 * 3");
   });
 });
