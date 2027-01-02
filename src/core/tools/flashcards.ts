@@ -89,10 +89,17 @@ export function looseNames(loose: NonNullable<FilePlace["loose"]>): string {
   return `${fileNames(loose)}, ${loose.length === 1 ? "a Library file" : "Library files"} with no subject`;
 }
 
+/**
+ * Goes with names the model asks the student to choose between. An answer is matched against the names themselves, so a
+ * name translated into the language of the chat («Fisica» for Physics), as the follow-ups had it, chose nothing.
+ */
+export const EXACT_NAMES =
+  "Write each name exactly as written here, in the question and in the follow-ups, even when you answer in another language: Pyxis recognises the student's choice by that name, and a translated one matches nothing.";
+
 /** What a tool answers when the question names a file by words that fit several: which one is the student's to say. */
 export function askForFile(what: string, unclear: NonNullable<FilePlace["unclear"]>): string {
   const names = unclear.slice(0, SUBJECTS_NAMED).map((file) => `${fileNames([file])} (${file.subject ? plainName(file.subject) : "no subject"})`);
-  return `The file the student named could be any of these: ${names.join(", ")}. So ${what} was not made and nothing was created. Ask the student in one short question which file they mean, naming each with its subject.`;
+  return `The file the student named could be any of these: ${names.join(", ")}. So ${what} was not made and nothing was created. Ask the student in one short question which file they mean, naming each with its subject. ${EXACT_NAMES}`;
 }
 
 /**
@@ -113,10 +120,10 @@ export function askForSubject(db: Database.Database, what: string, candidates?: 
   if (loose?.length)
     return names.length === 0
       ? `The material is in ${looseNames(loose)}, and the Library has no subject, so ${what} has nowhere to go and nothing was created. Tell the student in one sentence that they can put the file in a subject in Libreria and then ask again.`
-      : `The material is in ${looseNames(loose)}, so nothing says which subject ${what} is for and nothing was created. Ask the student in one short question which subject it goes in, naming ${list}, and make it when they answer with one of these. Say too that when none fits, they can put the file in a subject of its own in Libreria and ask again: you cannot create a subject from here.`;
+      : `The material is in ${looseNames(loose)}, so nothing says which subject ${what} is for and nothing was created. Ask the student in one short question which subject it goes in, naming ${list}, and make it when they answer with one of these. Say too that when none fits, they can put the file in a subject of its own in Libreria and ask again: you cannot create a subject from here. ${EXACT_NAMES}`;
   return names.length === 0
     ? `This chat has no subject and the Library has none, so ${what} has nowhere to go and nothing was created. Tell the student in one sentence that they can create a subject in Libreria and then ask again.`
-    : `This chat has no subject or exam yet, and nothing in this request says which subject ${what} is for, so nothing was created. Ask the student in one short question which subject it is for, naming ${list}, and make it when they answer: they choose by answering you, not anywhere else in the app.`;
+    : `This chat has no subject or exam yet, and nothing in this request says which subject ${what} is for, so nothing was created. Ask the student in one short question which subject it is for, naming ${list}, and make it when they answer: they choose by answering you, not anywhere else in the app. ${EXACT_NAMES}`;
 }
 
 /** Why Pyxis filed in a subject the chat did not have, as the model tells the student. */

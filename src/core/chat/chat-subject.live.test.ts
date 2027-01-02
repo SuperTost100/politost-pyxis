@@ -24,7 +24,8 @@ import { askTurn, chatSubject } from "./turn";
  *
  * Scenarios: `followups` asks for an example, one line and the formula of what was just explained; `change` moves to the
  * other book's topic and follows up there; `book-map` asks for a map of the loose book, then names the subject, and waits
- * for the build; `topic-map` asks for a map of what was just explained; `building` asks about an exam still being built.
+ * for the build; `topic-map` asks for a map of what was just explained; `building` asks about an exam still being built;
+ * `foreign-names` has subjects named in English in an Italian chat, and answers with the first follow-up the reply offers.
  * The stronger model is not offered, so every call runs on the engine named. Each turn's reply, the chat's subject after
  * it and the tool calls with what Pyxis answered go to PYXIS_LIVE_OUT as JSON.
  */
@@ -63,6 +64,9 @@ const HEAT = [
   "L'irraggiamento di un corpo nero segue la legge di Stefan-Boltzmann, $q = \\sigma T^4$.",
   "Il numero di Biot confronta la resistenza conduttiva interna con quella convettiva esterna.",
 ];
+
+/** In a scenario's questions: what the student sends by pressing the first follow-up of the reply before. */
+const FIRST_FOLLOWUP = "@first-followup";
 
 type Book = { title: string; subject: string | null; texts: string[] };
 
@@ -150,6 +154,17 @@ describe.skipIf(!live)("chats about a book without a subject, live", () => {
         questions: ["Fammi un quiz di 4 domande sulla trasmissione del calore", "A che punto è il mio esame di Fisica tecnica?"],
         building: true,
       },
+      // No passages: nothing points to a subject, so the tool has to ask.
+      "foreign-names": {
+        books: [
+          { title: "Dispense di fisica", subject: "Physics", texts: [] },
+          { title: "Dispense di analisi", subject: "Calculus", texts: [] },
+        ],
+        questions: [
+          "Fammi 3 flashcard da questo testo: The work done by the net force on a body equals the change of its kinetic energy. When the force is conservative, a potential exists whose gradient is the force, so the work depends only on the two end points. Along a closed curve that work is zero, and the sum of kinetic and potential energy stays the same.",
+          FIRST_FOLLOWUP,
+        ],
+      },
     };
     const names = process.env["PYXIS_LIVE_SCENARIOS"]?.split(",") ?? Object.keys(scenarios);
     const wanted = names.flatMap((name) => Array.from({ length: Number(process.env["PYXIS_LIVE_RUNS"] ?? 1) }, () => name));
@@ -165,18 +180,21 @@ describe.skipIf(!live)("chats about a book without a subject, live", () => {
       }
       let chatId: string | undefined;
       const turns: unknown[] = [];
-      for (const text of questions) {
+      let offered: string[] = [];
+      for (const question of questions) {
+        const text = question === FIRST_FOLLOWUP ? (offered[0] ?? "(no follow-up)") : question;
         const before = calls.length;
         let body: string;
         try {
           const result = await askTurn(db, { chatId, text });
           chatId = result.chatId;
           body = result.message?.body ?? "";
+          offered = result.message?.followups ?? [];
         } catch (err) {
           failed.push(`${name}: ${text}`);
           body = `(failed) ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`;
         }
-        turns.push({ text, body, subject: chatId ? chatSubject(db, chatId) : null, tools: calls.slice(before) });
+        turns.push({ text, body, offered, subject: chatId ? chatSubject(db, chatId) : null, tools: calls.slice(before) });
       }
       // A map the chat started is built for real, so its material shows.
       const builds = () => db.prepare("SELECT state, error, json_extract(params_json, '$.parts[0].passages[0].id') AS first FROM jobs WHERE kind = 'map-build'").all() as Array<{ state: string }>;

@@ -894,7 +894,16 @@ function mergeViewerParagraphs<
   return result;
 }
 
-const knownSpecs = new Set(["1", "1.1"]);
+/** The newest smartbook format the bundled reader (`@politost/content-core`) knows: a test keeps the two the same. */
+export const NEWEST_SPEC = "1.6";
+
+/** Whether the reader knows a book's format: every one up to the newest, written "1.3" or, in the first books, "1". */
+export function isKnownSpec(spec: string): boolean {
+  const parts = (text: string) => /^(\d+)(?:\.(\d+))?$/.exec(text)?.slice(1).map((part) => Number(part ?? 0));
+  const [major, minor] = parts(spec) ?? [Infinity, 0];
+  const [newestMajor, newestMinor] = parts(NEWEST_SPEC)!;
+  return major! < newestMajor! || (major === newestMajor && minor! <= newestMinor!);
+}
 
 export function smartbookMeta(db: Database.Database, sourceId: string) {
   const row = db
@@ -927,7 +936,7 @@ export function smartbookMeta(db: Database.Database, sourceId: string) {
     version:
       meta.version == null || meta.version === "" ? null : String(meta.version),
     specVersion: spec,
-    knownSpec: spec == null || knownSpecs.has(spec),
+    knownSpec: spec == null || isKnownSpec(spec),
   };
 }
 

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection";
-import { addSmartbookVersion, chapterPassages, importSmartbook, parsedChapter, parseSmartbook, passagePlaces, passagesAround, smartbookMeta, sourcePassages, storeSmartbook } from "./smartbook";
+import { addSmartbookVersion, chapterPassages, importSmartbook, isKnownSpec, NEWEST_SPEC, parsedChapter, parseSmartbook, passagePlaces, passagesAround, smartbookMeta, sourcePassages, storeSmartbook } from "./smartbook";
 import { parseMarkdown } from "../../shared/markdown-tree";
 import { uuidv7 } from "../../shared/ids";
 import { retrieve } from "./retrieve";
@@ -435,6 +435,15 @@ describe("importSmartbook", () => {
       }),
     );
     expect(smartbookMeta(db, older.sourceId)?.knownSpec).toBe(true);
+  });
+
+  it("knows every format up to the newest one the bundled reader knows", () => {
+    const reader = readFileSync("node_modules/@politost/content-core/src/bookMeta.ts", "utf8");
+    const newest = /CONTENT_FORMAT_VERSION = '([\d.]+)'/.exec(reader)![1]!;
+    expect(NEWEST_SPEC).toBe(newest);
+    const [major, minor] = newest.split(".").map(Number) as [number, number];
+    for (const spec of ["1", "1.1", "1.3", newest]) expect(isKnownSpec(spec), spec).toBe(true);
+    for (const spec of [`${major}.${minor + 1}`, `${major}.${minor + 10}`, `${major + 1}.0`, "9", "next", "1.3.1", ""]) expect(isKnownSpec(spec), spec).toBe(false);
   });
 
   it("reads the owner's Fisica 1 book when it is on disk", () => {

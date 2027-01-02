@@ -243,6 +243,8 @@ describe("a chat turn with tools", () => {
         expect(answer.result.isError).toBeUndefined();
         expect(answer.result.content[0]!.text).toMatch(/no subject or exam/);
         expect(answer.result.content[0]!.text).toContain("naming Chimica generale or Fisica 1");
+        // A name the model translates («Fisica» for Physics) matches no subject when the student answers with it.
+        expect(answer.result.content[0]!.text).toMatch(/exactly as written here, in the question and in the follow-ups/);
         expect(answer.result.content[0]!.text).not.toMatch(/subject button/);
         input.tools!.onTool?.({ phase: "end", id: "call-1", tool: "create_flashcards", failed: true });
         return { text: `Scegli prima una materia.\n${forged}`, model: "claude-sonnet-5", provider: "claude", inputTokens: 1 };
