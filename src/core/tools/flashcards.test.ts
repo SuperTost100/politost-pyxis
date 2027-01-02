@@ -102,6 +102,18 @@ describe("create_flashcards", () => {
     ]);
   });
 
+  it("adds no second card for what a saved one asks, whatever its full stop, question mark or opening words", async () => {
+    const db = fixture();
+    const tool = flashcardsTool(db);
+    const place = { planId: null, subject: "Fisica 1" };
+    const deck = (fronts: string[], back = "A temperatura costante $PV$ è costante.") => flashcardsInput.parse({ cards: fronts.map((front) => ({ front, back })) });
+    await tool.run(turn(place), deck(["Legge di Boyle.", "Enuncia la legge di Charles.", "Rendimento di Carnot?"]));
+    const again = await tool.run(turn(place), deck(["Legge di Boyle", "Legge di Charles", "Qual è il rendimento di Carnot?"]));
+    expect(again.text).toMatch(/^All 3 cards were already in the deck of Fisica 1, so none was added\./);
+    const mixed = await tool.run(turn(place), deck(["Che cosa dice la legge di Boyle?", "Quando vale la legge di Boyle?"]));
+    expect(mixed.text).toMatch(/^Created 1 flashcard .* 1 was already in the deck and skipped\./);
+  });
+
   it("creates nothing without a subject or exam, when every front is there, or past the cap of one answer", async () => {
     const db = fixture();
     const tool = flashcardsTool(db);

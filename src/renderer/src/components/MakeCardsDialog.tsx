@@ -164,6 +164,7 @@ export function MakeCardsDialog() {
         topicId: planId ? (topicId ?? undefined) : undefined,
         text: source.text,
         passageIds: source.passageIds ?? [],
+        selection: source.origin === "selection",
       },
       () => {},
     );
