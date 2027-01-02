@@ -420,6 +420,7 @@ describe("propose_delete, the ways of naming cards that read_flashcards brings",
     const asked = await tool.run(turn(none, "chat", { ...none, candidates: ["Fisica", "Chimica generale"] }), deleteInput.parse({ kind: "flashcards", whole_subject: true }));
     expect(asked.declined).toBe(true);
     expect(asked.text).toMatch(/which subject, naming Fisica, Chimica generale/);
+    expect(asked.text).toMatch(/exactly as written here/);
     // A subject the model names itself works from any chat, and only with a subject-wide set.
     expect((await tool.run(turn(none), deleteInput.parse({ kind: "flashcards", whole_subject: true, subject: "chimica generale" }))).shown).toBeDefined();
     expect((await tool.run(turn(none), deleteInput.parse({ kind: "flashcards", card_ids: ["gen"], subject: "Fisica" }))).text).toMatch(/goes with `made_by_chats` or `whole_subject` only/);

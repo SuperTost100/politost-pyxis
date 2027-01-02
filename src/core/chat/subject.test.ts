@@ -1351,7 +1351,7 @@ describe("a chat about a file", () => {
     const { chatId, prompt } = await ask(db, request);
     expect(prompt).toMatch(/fits more than one file[^<]*"Conduzione del calore", in Fisica tecnica[^<]*"Conduzione elettrica", in Elettrotecnica/);
     expect(prompt).not.toContain("[P1]");
-    expect((await askTool(db, request, "create_flashcards", cards)).answer).toMatch(/could be any of these.*nothing was created/);
+    expect((await askTool(db, request, "create_flashcards", cards)).answer).toMatch(/could be any of these.*nothing was created.*exactly as written here/);
     expect(cardSubjects(db)).toEqual([]);
     const picked = await askTool(db, "quello sul calore", "create_flashcards", cards, chatId);
     expect(picked.answer).toMatch(/deck of Fisica tecnica/);

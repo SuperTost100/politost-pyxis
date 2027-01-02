@@ -7,6 +7,7 @@ import { deleteMap, listMaps, readStoredMap, storeMap, type StoredMap } from "..
 import { unfinishedActivities } from "../plans/unfinished";
 import { jobRow } from "./jobs";
 import { TOPIC_TITLE_MAX } from "../plans/topicsEdit";
+import { EXACT_NAMES } from "./flashcards";
 import { chatExam } from "./proposePath";
 import { AFTER_PROPOSAL, digest, plainName, PROPOSAL_REPLY, propose, ProposalStale, registerProposalKind, type ProposalContext, type ProposalKind } from "./proposals";
 import { handedIn, matchTitle, quizTopic, restorableQuiz, restoreQuiz, undoQuiz, type QuizData, type QuizUndone } from "./quiz";
@@ -633,7 +634,7 @@ export function proposeDeleteTool(db: Database.Database): Tool {
         if (!filed?.subject)
           return {
             declined: true,
-            text: `This chat has no subject, and nothing in this request says which subject's cards to delete, so nothing was proposed. Ask the student in one short question which subject${filed?.candidates?.length ? `, naming ${filed.candidates.slice(0, 8).join(", ")}` : ""}, or read the cards with read_flashcards and propose them by \`card_ids\`.`,
+            text: `This chat has no subject, and nothing in this request says which subject's cards to delete, so nothing was proposed. Ask the student in one short question which subject${filed?.candidates?.length ? `, naming ${filed.candidates.slice(0, 8).join(", ")}` : ""}, or read the cards with read_flashcards and propose them by \`card_ids\`.${filed?.candidates?.length ? ` ${EXACT_NAMES}` : ""}`,
           };
         request = { ...request, subject: filed.subject };
         guessed = ` This chat had no subject, so Pyxis took ${filed.subject}: say in a few words that the cards are those of ${filed.subject}.`;
