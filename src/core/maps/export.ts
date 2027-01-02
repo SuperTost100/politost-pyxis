@@ -4,6 +4,7 @@ import {
   NODE_WIDTH,
   childrenOf,
   layoutTree,
+  movesClear,
   radialLink,
   radialPlan,
   smoothPath,
@@ -154,8 +155,9 @@ type Box = {
 
 /**
  * The whole map as one SVG at full size, laid out as the editor lays it out: the tree or the radial layout from the
- * shared module with estimated node sizes, and a dragged node where it was dropped. Folded branches are open. A tree
- * shows every cross-link with its label. A radial map draws the hierarchy only: across the rings a dashed link would
+ * shared module with estimated node sizes, and a dragged node where it was dropped, or beside the concept that stands
+ * there. Folded branches are open. A tree shows every cross-link with its label. A radial map draws the hierarchy
+ * only: across the rings a dashed link would
  * run behind other concepts, and the page itself shows one only while an end is selected. The outline, and so the PDF
  * that prints it beside the drawing, lists those links with their labels.
  */
@@ -186,6 +188,13 @@ export function mapSvg(title: string, graph: ConceptGraph): string {
   for (const box of boxes.values()) {
     const at = places.get(box.node.id);
     if (at && !box.node.pinned) Object.assign(box, at);
+  }
+  // The sizes here are not the page's and every branch is open, so a dragged concept can land on another one.
+  const moves = movesClear([...boxes.values()].map(({ node: { id, pinned }, x, y, height }) => ({ id, pinned, boxes: [{ x, y, width: NODE_WIDTH, height }] })));
+  for (const [id, by] of moves) {
+    const box = boxes.get(id)!;
+    box.x += by.x;
+    box.y += by.y;
   }
   const all = [...boxes.values()];
   const byId = new Map(graph.nodes.map((node) => [node.id, node]));
@@ -248,7 +257,7 @@ export function mapSvg(title: string, graph: ConceptGraph): string {
       points = [sx, sy, sx + bend, sy, tx - bend, ty, tx, ty];
     }
     curves.push({ tree, points });
-    const label = oneLine(edge.label ?? "");
+    const label = titleText(edge.label ?? "");
     if (tree || !label) continue;
     const lines = wrapText(label, LINK_TEXT.chars);
     // The middle of the curve.

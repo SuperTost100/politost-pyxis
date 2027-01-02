@@ -8,7 +8,7 @@ import { usePlace } from "../../app/usePlace";
 import { BackControl } from "../../components/BackControl";
 import type { RequestOutput } from "@shared/ipc";
 import { smartLabels, smartTextToMarkdown } from "@shared/smart-text";
-import { titleText } from "@shared/spoken-math";
+import { titleText, withoutMarks } from "@shared/spoken-math";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { emptyRings, ExamRings, RingLegend } from "../../components/ExamRings";
@@ -519,7 +519,7 @@ function NowCard({
           {loading ? (
             <i className="px-skeleton-bar is-title" />
           ) : text ? (
-            <MathText text={text.title} />
+            <MathText text={withoutMarks(text.title)} />
           ) : next ? (
             topic ? (
               t("examPage.nowTitle", { activity, topic })
@@ -640,7 +640,7 @@ function ChooseOther({
                 entry.kind === "recap" ? (
                   t("lesson.recapTitle")
                 ) : (
-                  <MathText text={`${t("plans.path.partNumber", { n: entry.position })} · ${entry.title}`} />
+                  <MathText text={`${t("plans.path.partNumber", { n: entry.position })} · ${withoutMarks(entry.title)}`} />
                 ),
             })),
           },

@@ -123,6 +123,17 @@ describe("mapSvg", () => {
     expect(svg).not.toContain("frac");
   });
 
+  it("writes the sign of a closed integral, and a link's label without its marks", () => {
+    const svg = mapSvg("Gauss", {
+      ...graph,
+      nodes: graph.nodes.map((item) => (item.id === "rate" ? { ...item, label: "$\\oint_S E$" } : item)),
+      edges: graph.edges.map((edge) => (edge.from === "chain" ? { ...edge, label: "usa la **pendenza** $m_1$" } : edge)),
+    });
+    expect(svg).toContain("∮");
+    expect(svg).not.toContain("oint");
+    expect(svg).toContain("usa la pendenza m₁");
+  });
+
   it("keeps a dragged node where it was dropped and lays out the rest left to right", () => {
     const pinned = {
       ...graph,
@@ -151,6 +162,26 @@ describe("mapSvg", () => {
     // The root is centred on 0,0 by the plan, a 240 by 64 box, so it starts at -120,-32; the drawing starts 40 before that.
     expect(svg).toContain('<rect x="40" y="40" width="240" height="64"');
     expect(svg).toContain('<rect x="560" y="372" width="240" height="64"');
+  });
+
+  it("draws no dragged concept over another, whatever stands at its place in the export", () => {
+    for (const layout of ["tree", "radial"] as const) {
+      const map = storedGraph(filmHistory, layout);
+      const boxesOf = (svg: string) =>
+        [...svg.matchAll(/<rect x="([-\d.]+)" y="([-\d.]+)" width="240" height="(\d+)" rx="12"/g)].map((found) => found.slice(1).map(Number) as [number, number, number]);
+      const free = boxesOf(mapSvg("Cinema", map));
+      expect(free.length).toBe(map.nodes.length);
+      // Every fifth concept was dragged to where the one before it stands.
+      const root = map.nodes.findIndex((item) => item.parent === null);
+      const nodes = map.nodes.map((item, i) =>
+        i % 5 === 4 ? { ...item, pinned: true, x: free[i - 1]![0] - free[root]![0] - (layout === "radial" ? 120 : 0), y: free[i - 1]![1] - free[root]![1] - 20 } : item,
+      );
+      const boxes = boxesOf(mapSvg("Cinema", { ...map, nodes }));
+      const over = boxes.flatMap(([x, y, h], i) =>
+        boxes.slice(i + 1).filter(([bx, by, bh]) => x < bx + 240 && bx < x + 240 && y < by + bh && by < y + h).map(([bx, by]) => `${x},${y} ${bx},${by}`),
+      );
+      expect(over, layout).toEqual([]);
+    }
   });
 
   it("keeps an edge that bows past the leftmost node inside the drawing", () => {

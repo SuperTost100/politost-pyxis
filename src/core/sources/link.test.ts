@@ -426,6 +426,30 @@ describe("link preview text", () => {
     );
   });
 
+  it("writes the formulas of a page as signs, however the page holds them", async () => {
+    const tex = (latex: string) => `<annotation encoding="application/x-tex">${latex}</annotation>`;
+    const page = (body: string) => `<html><body><article><p>${body}, che qui si usa per un corpo che si muove lungo una retta.</p></article></body></html>`;
+    const read = async (body: string) => linkExcerpt((await articleFromHtml(page(body), "https://example.com/f")).markdown).split(", che qui")[0];
+    // Typed for MathJax, which draws it in the browser.
+    expect(await read("La legge \\(x_1 = \\frac{a}{b}\\) e \\[E = mc^2\\]")).toBe("La legge x₁ = a/b e E = mc²");
+    // Drawn by KaTeX.
+    expect(
+      await read(
+        `La legge <span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>x</mi><mn>1</mn></mrow>${tex("x_1")}</semantics></math></span><span class="katex-html" aria-hidden="true">x1</span></span> vale`,
+      ),
+    ).toBe("La legge x₁ vale");
+    // Wikipedia's, with the MathML hidden behind a picture.
+    expect(
+      await read(
+        `La legge <span class="mwe-math-element"><span style="display: none;"><math alttext="{\\displaystyle \\omega ^{2}}"><semantics><mi>w</mi>${tex("{\\displaystyle \\omega ^{2}}")}</semantics></math></span><img src="w.svg" alt="{\\displaystyle \\omega ^{2}}"></span> vale`,
+      ),
+    ).toBe("La legge ω² vale");
+    // Left in a script by MathJax 2.
+    expect(await read('La legge <script type="math/tex">v_0 % iniziale</script> vale')).toBe("La legge v₀ vale");
+    // A price stays a price.
+    expect(await read("Costa $5 in tutto")).toBe("Costa $5 in tutto");
+  });
+
   it("cuts a single long word where it has to", () => {
     expect(linkExcerpt("a".repeat(50), 10)).toBe(`${"a".repeat(9)}…`);
   });

@@ -337,6 +337,61 @@ export function layoutRadial(nodes: Item[], sizes: ReadonlyMap<string, Size>): M
   return radialPlan(nodes, sizes).places;
 }
 
+/** The space a dragged concept keeps from the concepts it was moved clear of. */
+const CLEAR_GAP = 10;
+const meets = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** The shortest way to move `parts` together so that none of them lies on a box of `taken`, or null when none does. */
+function wayClear(parts: Box[], taken: Box[]): Point | null {
+  if (!parts.some((part) => taken.some((box) => meets(part, box)))) return null;
+  // The moves that would leave a part on a box are a rectangle each. The nearest move outside all of them goes straight
+  // along one axis or to where the edges of two of them cross, so for each edge the nearest free height there is enough.
+  const blocked = parts
+    .flatMap((part) =>
+      taken.map((box) => ({
+        left: box.x - CLEAR_GAP - part.x - part.width,
+        right: box.x + box.width + CLEAR_GAP - part.x,
+        top: box.y - CLEAR_GAP - part.y - part.height,
+        bottom: box.y + box.height + CLEAR_GAP - part.y,
+      })),
+    )
+    .sort((a, b) => a.top - b.top);
+  const upward = [...blocked].sort((a, b) => b.bottom - a.bottom);
+  const across = [...new Set([0, ...blocked.flatMap(({ left, right }) => [left, right])])].sort((a, b) => Math.abs(a) - Math.abs(b));
+  let best: Point & { far: number } = { x: 0, y: 0, far: Infinity };
+  for (const x of across) {
+    if (Math.abs(x) >= best.far) break;
+    let [down, up] = [0, 0];
+    for (const { left, right, top, bottom } of blocked) if (left < x && x < right && top < down && down < bottom) down = bottom;
+    for (const { left, right, top, bottom } of upward) if (left < x && x < right && top < up && up < bottom) up = top;
+    const y = down <= -up ? down : up;
+    const far = Math.hypot(x, y);
+    if (far < best.far) best = { x, y, far };
+  }
+  return { x: best.x, y: best.y };
+}
+
+/**
+ * How far to move each dragged concept (`pinned`) that would lie on another one: as little as clears it. A dragged
+ * concept keeps the place it was dropped on while the others take new ones, when a branch opens, a concept is added or
+ * the map is exported with other sizes, so the place can be taken by then. A concept comes as the boxes it is drawn
+ * with. Those nobody dragged never move.
+ */
+export function movesClear(concepts: ReadonlyArray<{ id: string; pinned?: boolean; boxes: Box[] }>): Map<string, Point> {
+  const moves = new Map<string, Point>();
+  const boxes = new Map(concepts.map(({ id, boxes }) => [id, boxes]));
+  for (const { id, pinned } of concepts) {
+    if (!pinned) continue;
+    const own = boxes.get(id)!;
+    const way = wayClear(own, [...boxes].flatMap(([other, list]) => (other === id ? [] : list)));
+    if (!way) continue;
+    moves.set(id, way);
+    boxes.set(id, own.map((box) => ({ ...box, x: box.x + way.x, y: box.y + way.y })));
+  }
+  return moves;
+}
+
 /** Where a ray from the middle of `box` in direction (dx, dy) leaves it. */
 function edgeOf(box: Box, dx: number, dy: number): Point {
   const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };

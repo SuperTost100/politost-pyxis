@@ -222,11 +222,14 @@ test("MAP-01 through MAP-04 saved positions, model patch, keyboard and screen PN
     await expect(canvasTools.getByRole("radio", { name: "Radiale" })).toHaveAttribute("aria-checked", "true");
     await expect(canvasTools.getByRole("radio", { name: "Radiale" })).toBeFocused();
     await expect.poll(async () => (await graph()).layout).toBe("radial");
-    expect((await graph()).nodes.find((n) => n.id === nodeId)).toMatchObject({
-      x: pinned.x,
-      y: pinned.y,
-      pinned: true,
-    });
+    // The drag belongs to the tree: the radial layout places the concept itself, and the tree has it back at its place.
+    const dragged = async () => (await graph()).nodes.find((n) => n.id === nodeId);
+    expect(await dragged()).toMatchObject({ pinned: false });
+    await canvasTools.getByRole("radio", { name: "Albero" }).click();
+    await expect.poll(async () => (await graph()).layout).toBe("tree");
+    expect(await dragged()).toMatchObject({ x: pinned.x, y: pinned.y, pinned: true });
+    await canvasTools.getByRole("radio", { name: "Radiale" }).click();
+    await expect.poll(async () => (await graph()).layout).toBe("radial");
     await page.reload();
     await expect(page.locator(".react-flow__node")).toHaveCount(
       initial.nodes.length,
@@ -337,7 +340,7 @@ test("MAP-01 through MAP-04 saved positions, model patch, keyboard and screen PN
           async () => (await graph()).nodes.find((n) => n.id === nodeId)?.x,
           { timeout: 2000 },
         )
-        .not.toBe(pinned.x);
+        .not.toBe(before.nodes.find((n) => n.id === nodeId)?.x);
     }).toPass({ timeout: 20000 });
     // Opening a source above moved the view to show its concept, and on a short window that can leave
     // this one above the canvas, under the page header. The student brings the whole map back with the fit button.

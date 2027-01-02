@@ -58,6 +58,10 @@ describe("plainReading", () => {
     expect(plainReading("Nessuna formula")).toBe("Nessuna formula");
   });
 
+  it("leaves out the bold marks of a caption and writes a sign no word exists for", () => {
+    expect(plainReading("Il **flusso** $\\oint E$ attraverso `S`")).toBe("Il flusso ∮ E attraverso S");
+  });
+
   it("reads a figure's caption: fractions, units, vectors and powers without their markup", () => {
     expect(plainReading("La velocità $v(t)=2+1{,}5\\,t$ e $x(t) = \\tfrac12 a t^2$ per $a = 2\\,\\mathrm{m/s^2}$.")).toBe(
       "La velocità v(t)=2+1,5 t e x(t) = 1/2 a t² per a = 2 m/s².",

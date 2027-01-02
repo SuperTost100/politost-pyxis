@@ -3,7 +3,7 @@ import { bookBoxes } from "../../shared/book-boxes";
 import { readerParts } from "../../shared/markdown-text";
 import { hasProse, lineFormula, mathSpans, normalizeMathDelimiters } from "../../shared/math-delimiters";
 import { codeRanges } from "../../shared/outside-code";
-import { plainTitle } from "../../shared/spoken-math";
+import { shownTitle } from "../../shared/spoken-math";
 import { visibleText } from "./visible";
 
 export type ChatSnippet = { text: string; start: number; end: number };
@@ -201,7 +201,7 @@ export function searchChats(
   for (const chat of chats) {
     // One more than the cap tells the student the list was cut.
     if (hits.length > MAX_HITS) break;
-    const title = chat.title?.includes("$") ? plainTitle(chat.title, 200) : chat.title;
+    const title = shownTitle(chat.title);
     const hit = { id: chat.id, title, updatedAt: chat.updated_at };
     if (title && find(title, terms)) {
       hits.push({ ...hit, snippet: null });

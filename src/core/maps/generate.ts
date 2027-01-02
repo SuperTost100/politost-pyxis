@@ -17,6 +17,7 @@ import { aboutPlan } from "../study/jobAbout";
 import {
   applyOps,
   layoutGraph,
+  shortHistory,
   validateGraph,
   type ConceptGraph,
 } from "./graph";
@@ -579,7 +580,8 @@ export async function editMap(
     }),
     prompt: JSON.stringify({
       instruction: input.instruction,
-      graph: { ...stored.graph, undo: null, redo: null },
+      // The places a concept has in the other layout are no use to the model.
+      graph: { ...shortHistory(stored.graph), nodes: stored.graph.nodes.map(({ other: _other, ...node }) => node), undo: null, redo: null },
     }),
   });
   // The student may have moved, renamed or undone something while the model wrote. The model's operations name nodes

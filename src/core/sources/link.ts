@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { readerText } from "../../shared/markdown-text";
+import { spokenFormula } from "../../shared/spoken-math";
 import { idleTimeout, readCapped } from "./capped-body";
 import { allowed, fetchPinned, publicAddresses } from "./public-fetch";
 
@@ -32,10 +33,14 @@ const PREVIEW_SOURCE_CHARS = 20_000;
 
 /**
  * The start of a page's Markdown as a reader sees it: a link's words without its address, no emphasis marks, and at
- * most `max` characters cut at a word with an ellipsis.
+ * most `max` characters cut at a word with an ellipsis. A formula the page typed between `\(…\)` or `\[…\]`, which its Markdown
+ * keeps as text, is written as signs like the others.
  */
 export function linkExcerpt(markdown: string, max = 400): string {
-  const text = readerText(markdown, PREVIEW_SOURCE_CHARS);
+  const text = readerText(markdown, PREVIEW_SOURCE_CHARS).replace(
+    /\\\((.+?)\\\)|\\\[(.+?)\\\]/g,
+    (_, inline?: string, display?: string) => spokenFormula((inline ?? display)!, true),
+  );
   const chars = [...text];
   if (chars.length <= max) return text;
   const cut = chars.slice(0, max - 1).join("");
@@ -205,6 +210,35 @@ function placeBrackets(text: string, linkText: boolean): string {
     .replaceAll(CLOSE, "]");
 }
 
+/** Stands for a formula of a page until the page is written, so that its LaTeX is neither escaped nor read as text. */
+const FORMULA = "\uE002";
+
+/**
+ * Puts a mark in the place of each formula a page draws, and returns what each mark stands for, as `$…$` or `$$…$$`. KaTeX,
+ * MediaWiki and MathJax keep a formula's LaTeX beside the drawing or in a script, so the page's text would hold both or neither.
+ */
+function takeFormulas(document: ReturnType<typeof import("linkedom").parseHTML>["document"]): string[] {
+  const formulas: string[] = [];
+  for (const node of document.querySelectorAll('math, script[type^="math/tex"]')) {
+    const drawn = node.localName === "math";
+    const source = drawn
+      ? (node.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? node.getAttribute("alttext"))
+      : node.textContent;
+    const latex = (source ?? "")
+      .replace(/(?<!\\)%.*$/gm, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^\{\\(?:display|text)style\s*(.*)\}$/, "$1")
+      .trim();
+    if (!latex || latex.includes("$")) continue;
+    const display = drawn ? node.getAttribute("display") === "block" : /mode\s*=\s*display/.test(node.getAttribute("type") ?? "");
+    const mark = `${FORMULA}${formulas.push(display ? `$$${latex}$$` : `$${latex}$`) - 1}${FORMULA}`;
+    const whole = drawn ? (node.closest(".katex, .mwe-math-element, mjx-container") ?? node) : node;
+    whole.replaceWith(document.createTextNode(mark));
+  }
+  return formulas;
+}
+
 /** The parsers load on the first page a student imports, not when the app starts. */
 export async function articleFromHtml(
   html: string,
@@ -217,13 +251,17 @@ export async function articleFromHtml(
       import("turndown"),
     ]);
   const { document } = parseHTML(html);
+  const formulas = takeFormulas(document);
+  const withFormulas = (text: string) =>
+    text.replace(new RegExp(`${FORMULA}(\\d+)${FORMULA}`, "g"), (_, at: string) => formulas[Number(at)] ?? "");
   for (const node of document.querySelectorAll("script, style, noscript"))
     node.remove();
   const article = new Readability(document, { charThreshold: 20 }).parse();
-  const title =
+  const title = withFormulas(
     article?.title?.trim() ||
-    document.querySelector("title")?.textContent?.trim() ||
-    pageUrl;
+      document.querySelector("title")?.textContent?.trim() ||
+      pageUrl,
+  );
   const content = article?.content ?? document.body?.innerHTML ?? "";
   const service = new TurndownService({ headingStyle: "atx" });
   // Turndown escapes every square bracket, and `\[ … \]` is display math to the viewer, so a footnote such as `[1]` was
@@ -239,7 +277,7 @@ export async function articleFromHtml(
     filter: (node, options) => typeof link.filter === "function" && link.filter(node, options),
     replacement: (text, node, options) => link.replacement!(placeBrackets(text, true), node, options),
   });
-  const markdown = placeBrackets(service.turndown(content), false).trim();
+  const markdown = withFormulas(placeBrackets(service.turndown(content), false)).trim();
   if (markdown.replace(/\s/g, "").length < 40) throw new Error("page-empty");
   return { title, markdown };
 }
