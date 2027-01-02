@@ -378,8 +378,13 @@ function vectorHits(
     .filter((row) => row.distance <= VECTOR_MAX_DISTANCE)
     .sort((a, b) => a.level - b.level)
     .slice(0, VECTOR_HITS);
+  // Nothing near says something about the material only when all of it has a vector, which a file just added doesn't yet.
+  const unindexed = () =>
+    db
+      .prepare(`SELECT 1 ${inScope(scope.sql)} AND NOT EXISTS (SELECT 1 FROM passages_vec v WHERE v.passage_rowid = p.rowid) LIMIT 1`)
+      .get(...scope.params) !== undefined;
   return {
-    compared: rows.length > 0,
+    compared: ranked.length > 0 || (rows.length > 0 && !unindexed()),
     ids: ranked.map((row) => row.id),
     near: ranked.filter((row) => row.level <= nearDistance).map((row) => row.id),
   };
@@ -388,7 +393,7 @@ function vectorHits(
 /**
  * `relevant` lists the hits that pass the bar `covered` is made of: a lexical match with enough of the question's words,
  * or a vector at or under VECTOR_COVERED_MAX_DISTANCE, with the allowance for another language. The rest are near enough to rank, not to count as on topic.
- * `usedVectors`: the meaning of the material was compared with the query's, whether or not anything came near.
+ * `usedVectors`: something came near by its meaning, or nothing did and all of the material was compared.
  */
 export function retrieve(
   db: Database.Database,

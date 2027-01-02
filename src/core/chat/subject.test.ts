@@ -822,6 +822,9 @@ describe("a chat's subject", () => {
     expect(await sent(db, { subject: "Fisica tecnica" }, question, () => axis(0))).toContain("Il calore non passa da solo");
     db.prepare("INSERT INTO passages_vec (passage_rowid, embedding) VALUES (?, ?)").run(BigInt(row), Buffer.from(axis(1).buffer));
     expect(await sent(db, { subject: "Fisica tecnica" }, question, () => axis(0))).not.toContain("Il calore non passa da solo");
+    // A passage added since has no vector yet, so the material was compared only in part.
+    db.prepare("INSERT INTO passages (id, source_id, document_id, text, section_path, created_at) VALUES ('new', 'term', 'd-term', 'La coppa del mondo fu vinta nel 1970 dal Brasile.', '§2', 1)").run();
+    expect(await sent(db, { subject: "Fisica tecnica" }, question, () => axis(0))).toContain("La coppa del mondo fu vinta");
     db.close();
   });
 
