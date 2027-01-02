@@ -200,6 +200,15 @@ describe("the passages a map reads", () => {
     db.close();
   });
 
+  it("are all of those on the topic asked for when they fit, however long the others are", () => {
+    const db = file(Array.from({ length: 104 }, (_, n) => (n % 4 === 1 && n < 96 ? `L'attrito, caso ${n}.` : `${n} ${"x".repeat(3990)}`)));
+    const read = prepareMaps(db, { subjectId: "phys" }, "L'attrito").parts[0]!.passages;
+    expect(read.filter((passage) => passage.text.startsWith("L'attrito"))).toHaveLength(24);
+    expect(size(read)).toBeLessThanOrEqual(MAP_READ.chars);
+    expect(size(read)).toBeGreaterThan(MAP_READ.chars * 0.8);
+    db.close();
+  });
+
   it("are not more than a map can cite when each is a short slide", () => {
     const db = file(Array.from({ length: 300 }, (_, n) => `Slide ${n}.`));
     expect(prepareMaps(db, { subjectId: "phys" }).parts[0]!.passages).toHaveLength(MAP_READ.passages);

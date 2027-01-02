@@ -123,12 +123,18 @@ function pickPassages(db: Database.Database, rows: Row[], focus?: string, readin
     const before = rows[index - 1];
     if (!before || before.source_id !== row.source_id || before.section_path !== row.section_path) opens.add(index);
   });
-  const total = rows.reduce((sum, row) => sum + row.size, 0);
-  const fit = reading ? Math.max(1, Math.floor(rows.length * Math.min(1, reading.chars / total))) : Infinity;
-  const count = Math.min((reading ?? SUBJECT_MAP).passages, fit);
+  const sizeOf = (list: number[]) => list.reduce((sum, index) => sum + rows[index]!.size, 0);
+  /** How many of these passages go in `room` characters, whole, at their average length. */
+  const fitting = (list: number[], room: number) => Math.floor(list.length * Math.min(1, Math.max(0, room) / Math.max(1, sizeOf(list))));
+  const most = (reading ?? SUBJECT_MAP).passages;
   const words = focus ? stemsOf(focus) : [];
   const named = words.length ? naming(db, rows, words) : [];
-  const picked = new Set(spread(named, count));
+  // What the request names goes first, by its own length: long passages on something else take none of its places.
+  const picked = new Set(spread(named, reading ? Math.min(most, Math.max(1, fitting(named, reading.chars))) : most));
+  const others = rows.map((_, index) => index).filter((index) => !picked.has(index));
+  const count = reading
+    ? Math.min(most, Math.max(1, picked.size + fitting(others, reading.chars - sizeOf([...picked]))))
+    : most;
   const heads = [...opens].filter((index) => !picked.has(index));
   for (const index of spread(heads, count - picked.size)) picked.add(index);
   const rest = rows.map((_, index) => index).filter((index) => !opens.has(index) && !picked.has(index));
@@ -137,14 +143,14 @@ function pickPassages(db: Database.Database, rows: Row[], focus?: string, readin
   // The passages chosen can be longer than the average one: the longest give way until all of them fit.
   const whole = db.prepare(`SELECT text FROM passages WHERE id = ?`).pluck();
   const texts = chosen.map((row) => whole.get(row.id) as string);
-  const most = reading ? evenShare(texts.map((text) => text.length), reading.chars) : SUBJECT_MAP.chars;
+  const cut = reading ? evenShare(texts.map((text) => text.length), reading.chars) : SUBJECT_MAP.chars;
   const namedIds = new Set(named.map((index) => rows[index]!.id));
   return chosen.map((row, index) => {
     const text = texts[index]!;
     return {
       id: row.id,
       // A passage taken for the request's words is sent around where they first appear, which may be past the opening.
-      text: namedIds.has(row.id) ? excerpt(text, words, most) : text.slice(0, most),
+      text: namedIds.has(row.id) ? excerpt(text, words, cut) : text.slice(0, cut),
       section: row.section_path ? `${row.title} › ${row.section_path}` : row.title,
     };
   });

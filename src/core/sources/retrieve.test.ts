@@ -123,7 +123,8 @@ describe("retrieve", () => {
     expect(between.usedVectors).toBe(true);
     expect(between.hits.map((hit) => hit.id)).toEqual([id]);
     expect(between.covered).toBe(false);
-    expect(retrieve(db, "fotosintesi", { embed: () => at(0.85) }).usedVectors).toBe(false);
+    // Compared, and too far to be a candidate.
+    expect(retrieve(db, "fotosintesi", { embed: () => at(0.85) })).toMatchObject({ usedVectors: true, hits: [], covered: false });
   });
 
   it("SRC-21 scopes before KNN ranking even when 30 other vectors are nearer", () => {
@@ -237,6 +238,11 @@ describe("a question in another language than the material", () => {
     expect(inOtherLanguage(db, question, everywhere)?.whole.map((hit) => hit.id).sort()).toEqual([...ids].sort());
     // Too long to send whole: the material is there, and nothing is known of what it says.
     expect(inOtherLanguage(db, question, { ...everywhere, most: 50 })).toEqual({ whole: [] });
+    // Counted as the text a call is made of, where a letter outside the basic plane takes two places.
+    const formula = openDatabase(":memory:");
+    passage(formula, `${italian} ${"𝑥".repeat(600)}`);
+    expect(inOtherLanguage(formula, question, everywhere)).toEqual({ whole: [] });
+    formula.close();
     // The words of a question in the same language were compared, and so nothing was missed.
     expect(inOtherLanguage(db, "Che cosa dice il secondo principio sul calore?", everywhere)).toBeNull();
     // A term alone shows no language.

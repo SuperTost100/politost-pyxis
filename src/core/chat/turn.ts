@@ -1551,9 +1551,9 @@ async function answer(
         : await search(scope);
   // Without the search model only words are compared, and a question in one language shares none with material in another.
   // Short material then goes to the model whole. Of longer material Pyxis can't tell whether it holds an answer, and the
-  // reply does not say that it found nothing.
+  // reply does not say that it found nothing. An exam with no files has nothing to search (ASK-07), here as in gather().
   const unseen = (where: SearchScope) =>
-    searches && !withFiles && !gathered.covered && !gathered.usedVectors ? inOtherLanguage(db, input.text, { ...where, most: FILE_CHARS }) : null;
+    searches && !withFiles && !gathered.covered && !gathered.usedVectors && (where.withLibrary || where.sourceIds.length > 0) ? inOtherLanguage(db, input.text, { ...where, most: FILE_CHARS }) : null;
   let missed = unseen(onFiles.length > 0 ? { sourceIds: onFiles, withLibrary: false } : scope);
   const inFull = () => missed !== null && missed.whole.length > 0;
   // A subject with nothing relevant on this question: the whole Library is searched, and the reply says it looked wider.
@@ -1577,7 +1577,7 @@ async function answer(
     const ids = new Set(ahead.map((hit) => hit.id));
     gathered = {
       ...gathered,
-      hits: [...ahead, ...gathered.hits.filter((hit) => !ids.has(hit.id))].slice(0, CHAT_PASSAGES),
+      hits: [...ahead, ...gathered.hits.filter((hit) => !ids.has(hit.id))].slice(0, readWhole ? undefined : CHAT_PASSAGES),
       relevant: [...new Set([...ids, ...gathered.relevant])],
     };
   }

@@ -296,7 +296,8 @@ export function inOtherLanguage(
   const rows = db
     .prepare(`SELECT p.id, p.source_id, p.text, p.section_path, p.locator_json ${inScope(scope.sql)} ORDER BY p.source_id, ${readingOrder("p")}`)
     .all(...scope.params) as PassageRow[];
-  return { whole: rows.map(hitOf) };
+  // SQLite counts a letter outside the basic plane once, and it takes two places in the call.
+  return { whole: rows.reduce((sum, row) => sum + row.text.length, 0) > options.most ? [] : rows.map(hitOf) };
 }
 
 function lexical(
@@ -337,7 +338,7 @@ function vectorHits(
   sourceIds?: string[],
   withLibrary = false,
   nearDistance = VECTOR_COVERED_MAX_DISTANCE,
-): { ids: string[]; near: string[] } {
+): { ids: string[]; near: string[]; compared: boolean } {
   const asked = languageOf([query]);
   const vector = embed(`query: ${query}`);
   const bytes = Buffer.from(
@@ -378,6 +379,7 @@ function vectorHits(
     .sort((a, b) => a.level - b.level)
     .slice(0, VECTOR_HITS);
   return {
+    compared: rows.length > 0,
     ids: ranked.map((row) => row.id),
     near: ranked.filter((row) => row.level <= nearDistance).map((row) => row.id),
   };
@@ -386,6 +388,7 @@ function vectorHits(
 /**
  * `relevant` lists the hits that pass the bar `covered` is made of: a lexical match with enough of the question's words,
  * or a vector at or under VECTOR_COVERED_MAX_DISTANCE, with the allowance for another language. The rest are near enough to rank, not to count as on topic.
+ * `usedVectors`: the meaning of the material was compared with the query's, whether or not anything came near.
  */
 export function retrieve(
   db: Database.Database,
@@ -402,8 +405,8 @@ export function retrieve(
   if (options?.embed) {
     const vectors = vectorHits(db, options.embed, query, options.sourceIds, withLibrary, options.nearDistance);
     for (const id of vectors.near) onTopic.add(id);
+    usedVectors = vectors.compared;
     if (vectors.ids.length > 0) {
-      usedVectors = true;
       lists.push(vectors.ids);
       const missing = vectors.ids.filter((id) => !byId.has(id));
       if (missing.length > 0) {
