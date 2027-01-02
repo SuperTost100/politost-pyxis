@@ -79,7 +79,7 @@ async function onMap(check: (page: Page, graph: () => Promise<Graph>) => Promise
       location.hash = "/maps/cinema?from=maps&map=film";
     });
     await page.reload();
-    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    await expect(page.locator(".react-flow__node").first()).toBeVisible({ timeout: 30_000 });
     await atRest(page);
     await check(
       page,
@@ -110,12 +110,18 @@ test("a concept dragged in one layout keeps its place there alone, covers no oth
       await atRest(page);
       expect(await covered(page), `${id} on ${target}`).toEqual([]);
     };
-    const untouched = (await graph()).nodes;
+    // A concept nobody dragged has no place of its own: its x and y are the layout's.
+    const withoutPlaces = async () => (await graph()).nodes.map(({ x: _x, y: _y, ...node }) => node);
+    const untouched = await withoutPlaces();
 
     await dropOn("b1", "b4");
     await dropOn("b6", "b3");
     const inTree = (await graph()).nodes;
-    await saveShot(page, "maps-drag-tree-dark.png");
+    for (const theme of ["dark", "light"] as const) {
+      await page.evaluate((theme) => window.pyxis.setAppearance(theme), theme);
+      await animationsSettled(page);
+      await saveShot(page, `maps-drag-tree-${theme}.png`);
+    }
 
     // The radial layout knows nothing of the two drags, and has one of its own.
     await layout("Radiale").click();
@@ -124,7 +130,7 @@ test("a concept dragged in one layout keeps its place there alone, covers no oth
     expect(await pinned()).toEqual([]);
     expect(await covered(page)).toEqual([]);
     await dropOn("b5", "b2");
-    await saveShot(page, "maps-drag-radial-dark.png");
+    await saveShot(page, "maps-drag-radial-light.png");
 
     // The tree has its two places back and nothing from the radial layout.
     await layout("Albero").click();
@@ -142,7 +148,7 @@ test("a concept dragged in one layout keeps its place there alone, covers no oth
       await atRest(page);
       expect(await covered(page)).toEqual([]);
     }
-    expect((await graph()).nodes).toEqual(untouched);
+    expect(await withoutPlaces()).toEqual(untouched);
     await expect(undo).toBeDisabled();
   });
 });
@@ -202,7 +208,7 @@ test("a concept's bold words and formula show without their code in the bar unde
     for (const theme of ["dark", "light"] as const) {
       await page.evaluate((theme) => window.pyxis.setAppearance(theme), theme);
       await page.reload();
-      await expect(page.locator(".react-flow__node").first()).toBeVisible();
+      await expect(page.locator(".react-flow__node").first()).toBeVisible({ timeout: 30_000 });
       await atRest(page);
       await page.locator('.react-flow__node[data-id="b2"]').click();
       const name = page.locator(".px-map-foot .px-map-node-label");

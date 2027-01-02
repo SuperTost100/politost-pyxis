@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
+import { titleText } from "@shared/spoken-math";
 import type { FlashcardsResultView, MapResultView, QuizResultView, ToolResultView } from "@shared/ipc";
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/Icon";
@@ -321,7 +322,7 @@ function Flashcards({
       </p>
       <p className="body-strong px-toolres-line">
         {view.title
-          ? t("components.toolResult.titled", { count: view.count, title: view.title })
+          ? t("components.toolResult.titled", { count: view.count, title: titleText(view.title) })
           : t("components.toolResult.inDeck", { count: view.count, deck: view.deck })}
       </p>
       <ul className="px-toolres-fronts">

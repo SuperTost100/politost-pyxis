@@ -46,7 +46,7 @@ const edge = z.object({
 const listStep = <T extends z.ZodTypeAny>(item: T) =>
   z.object({
     put: z.array(z.object({ at: z.number().int().nonnegative(), item })).max(MAP_LIMITS.edges),
-    drop: z.array(z.string().max(400)).max(MAP_LIMITS.edges),
+    drop: z.array(z.string().max(700)).max(MAP_LIMITS.edges),
   });
 const mapStep = z.object({
   layout: z.enum(["tree", "radial"]),

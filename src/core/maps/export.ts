@@ -155,9 +155,9 @@ type Box = {
 
 /**
  * The whole map as one SVG at full size, laid out as the editor lays it out: the tree or the radial layout from the
- * shared module with estimated node sizes, and a dragged node where it was dropped, or beside the
- * concept that stands there. Folded branches are open. A tree
- * shows every cross-link with its label. A radial map draws the hierarchy only: across the rings a dashed link would
+ * shared module with estimated node sizes, and a dragged node where it was dropped, or beside the concept that stands
+ * there. Folded branches are open. A tree shows every cross-link with its label. A radial map draws the hierarchy
+ * only: across the rings a dashed link would
  * run behind other concepts, and the page itself shows one only while an end is selected. The outline, and so the PDF
  * that prints it beside the drawing, lists those links with their labels.
  */
