@@ -11,7 +11,15 @@ import {
 import { MAX_DROPPED_FILES, SOURCE_EXTENSIONS } from "../shared/source-types";
 import { MAX_LINK_PATHS } from "../shared/linked-folders";
 import { fetchPlanText } from "./plan-fetch";
-import { endsWithMainWindow, firstWindowHold, leastHeight, needsMainWindow, windowAction, windowToKeep } from "./main-window";
+import {
+  endsWithMainWindow,
+  firstWindowHold,
+  leastHeight,
+  needsMainWindow,
+  placeWindow,
+  windowAction,
+  windowToKeep,
+} from "./main-window";
 import { isPlanFileName, planFileFromArgv, readOpenedPlan } from "./plan-open";
 import { openTerminal } from "./terminal";
 import { stageWorkspaceMove, switchWorkspace } from "./workspace-move";
@@ -23,6 +31,7 @@ import {
 } from "./auto-backup";
 import { commitRestore, RestoreRecoveryRequired } from "./restore-commit";
 import { ImportGuard, leaveImportDialog } from "./leave-import";
+import { pageGoneDialog, PageRecovery } from "./page-recovery";
 import { StudyReminders } from "./reminders";
 import {
   isReminderTime,
@@ -671,21 +680,12 @@ function savedWindowBounds(): {
     y?: number;
     maximized?: boolean;
   }>(userFile("window.json"));
-  const maximized = saved?.maximized === true;
-  const width = saved?.width ?? 1280;
-  const height = saved?.height ?? 832;
-  const x = saved?.x;
-  const y = saved?.y;
-  if (x == null || y == null) return { width, height, maximized };
-  const visible = screen.getAllDisplays().some((display) => {
-    const area = display.workArea;
-    const overlapW =
-      Math.min(x + width, area.x + area.width) - Math.max(x, area.x);
-    const overlapH =
-      Math.min(y + height, area.y + area.height) - Math.max(y, area.y);
-    return overlapW > 80 && overlapH > 80;
-  });
-  return visible ? { width, height, x, y, maximized } : { width, height, maximized };
+  const place = placeWindow(
+    { width: saved?.width ?? 1280, height: saved?.height ?? 832, x: saved?.x, y: saved?.y },
+    screen.getAllDisplays().map((display) => display.workArea),
+    screen.getPrimaryDisplay().workArea,
+  );
+  return { ...place, maximized: saved?.maximized === true };
 }
 
 function createWindow(route?: string): void {
@@ -743,11 +743,12 @@ function createWindow(route?: string): void {
     connectRenderer();
   });
 
-  let wasMaximized = maximized;
+  // shortcut: on Linux a size changed less than half a second before maximising is not kept, since it is not yet saved;
+  // keep it on every resize if that shows up.
+  let kept = { ...mainWindow.getBounds(), ...(maximized ? { maximized: true as const } : {}) };
   const saveBounds = (): void => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    const kept = windowToKeep(mainWindow, wasMaximized);
-    wasMaximized = kept.maximized === true;
+    kept = windowToKeep(mainWindow, kept);
     writeFileSync(userFile("window.json"), JSON.stringify(kept));
   };
   // Moving or resizing fires many events a second; write once the window settles, and once more on close.
@@ -781,7 +782,11 @@ function createWindow(route?: string): void {
   mainWindow.webContents.on("did-start-navigation", (details) => {
     if (details.isMainFrame && !details.isSameDocument) importGuard.reset();
   });
-  mainWindow.webContents.on("render-process-gone", () => importGuard.reset());
+  const recovery = recoverPage(mainWindow, hiddenTest);
+  mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    importGuard.reset();
+    if (!quitting) recovery.gone(details.reason);
+  });
   mainWindow.on("closed", () => {
     mainWindow = null;
     importGuard.reset();
@@ -798,6 +803,24 @@ function createWindow(route?: string): void {
     if (hash) url.hash = hash;
     void mainWindow.loadURL(url.toString());
   }
+}
+
+/** Loads the window's page again when its process dies, and asks when that does not hold (see `page-recovery.ts`). */
+function recoverPage(win: BrowserWindow, hiddenTest: boolean): PageRecovery {
+  return new PageRecovery({
+    // Not from inside the event that says the old process is gone.
+    reload: () =>
+      setImmediate(() => {
+        if (!win.isDestroyed()) win.webContents.reload();
+      }),
+    ask: async () => {
+      // A page that died before it was ever shown: on macOS a hidden window's sheet would not be seen.
+      if (!hiddenTest && !win.isDestroyed()) win.show();
+      const { response } = await dialog.showMessageBox(win, pageGoneDialog(menuLanguage ?? systemLanguage()));
+      return response === 0;
+    },
+    quit: () => app.quit(),
+  });
 }
 
 function storedKeys(): { anthropic?: string; openai?: string } {

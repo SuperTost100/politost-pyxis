@@ -154,7 +154,7 @@ test("files whose reading was stopped keep one row when they are added again, an
   }
 });
 
-test("the question asked at closing follows the files left, and Pyxis closes when none are", async () => {
+test("the question asked at closing stays while the files go in, and Pyxis closes when none are left", async () => {
   test.setTimeout(120000);
   const { userData, paths, app, page, release, letIn } = await setUp(["limiti", "serie", "derivate", "integrali"]);
   let closed = false;
@@ -179,12 +179,14 @@ test("the question asked at closing follows the files left, and Pyxis closes whe
       }) as typeof dialog.showMessageBox;
       app.quit();
     });
-    const asked = () => app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked.at(-1));
-    await expect.poll(asked).toBe("Pyxis sta ancora aggiungendo 3 fonti");
+    const asked = () => app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked);
+    await expect.poll(asked).toEqual(["Pyxis sta ancora aggiungendo 3 fonti"]);
     await letIn(["limiti", "serie"]);
-    await expect.poll(asked).toBe("Pyxis sta ancora aggiungendo 2 fonti");
     await letIn(["derivate", "limiti", "serie"]);
-    await expect.poll(asked).toBe("Pyxis sta ancora aggiungendo una fonte");
+    // Two files later it is still the one question: asking again would take the keyboard back to "Keep adding".
+    await page.waitForTimeout(3000);
+    expect(await asked()).toEqual(["Pyxis sta ancora aggiungendo 3 fonti"]);
+    expect(closed).toBe(false);
     release();
     await expect.poll(() => closed, { timeout: 20000 }).toBe(true);
   } finally {
