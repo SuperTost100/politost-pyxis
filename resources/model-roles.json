@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-24T16:30:00Z",
+  "updatedAt": "2027-01-02T13:15:00Z",
   "tools": {
     "claude": {
       "own": "^claude-",
@@ -14,11 +14,11 @@
         },
         "mid": {
           "effort": "medium",
-          "models": ["claude-sonnet-5-5", "claude-sonnet-5"]
+          "models": ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5"]
         },
         "strong": {
           "effort": "high",
-          "models": ["claude-opus-5-5", "claude-opus-4-6"]
+          "models": ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-4-6"]
         }
       }
     },
@@ -41,6 +41,7 @@
             "gpt-6.1-sol",
             "gpt-6-sol",
             "gpt-5.6-sol",
+            "gpt-6.3-astra",
             "gpt-6.2-astra",
             "gpt-6-astra"
           ]
@@ -53,7 +54,7 @@
       "roles": {
         "fast": {
           "effort": "low",
-          "models": ["gemini-3.8-flash", "gemini-4-hydrogen"]
+          "models": ["gemini-4-hydrogen", "gemini-3.8-flash"]
         },
         "mid": {
           "effort": "medium",
@@ -81,6 +82,7 @@
         "mid": {
           "effort": "medium",
           "models": [
+            "claude-sonnet-5-6",
             "claude-sonnet-5-5",
             "claude-sonnet-5",
             "claude-sonnet-4-5-20250929"
@@ -89,6 +91,7 @@
         "strong": {
           "effort": "high",
           "models": [
+            "claude-opus-5-6",
             "claude-opus-5-5",
             "claude-opus-4-6",
             "claude-opus-4-1-20250805"

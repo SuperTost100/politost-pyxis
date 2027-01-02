@@ -32,7 +32,7 @@ const copy = (): ModelFile => JSON.parse(JSON.stringify(shipped)) as ModelFile;
 
 /** Everything each tool reports on a signed-in account today, makers mixed the way Antigravity mixes them. */
 const reported: Record<string, string[]> = {
-  claude: ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+  claude: ["claude-fable-5-2", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"],
   codex: ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"],
   antigravity: [
     "gemini-4-argon",
@@ -103,7 +103,7 @@ describe("the model file", () => {
   });
 
   it("reads the newest models of a tool as able to read images, with no second file to change", () => {
-    for (const id of ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6-luna", "claude-sonnet-5-5", "gemini-4-hydrogen"])
+    for (const id of ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6-luna", "claude-sonnet-5-6", "claude-opus-5-6", "gemini-4-hydrogen"])
       expect(capabilityOf(id)?.vision, id).toBe(true);
     for (const id of ["gpt-oss-120b", "gpt-audio", "composer-2.5", "text-only-small"]) expect(capabilityOf(id)?.vision ?? false, id).toBe(false);
   });
