@@ -347,6 +347,16 @@ describe("proposeSubjectCards", () => {
     expect(result.repeats).toBe(1);
   });
 
+  it("drops a card that asks what a saved one asks in other words, and one written twice in the same reply", async () => {
+    const db = fixture();
+    createCard(db, { subjectId: "phys", front: "Definizione di velocità", back: "x" });
+    const { run } = recorded([card("Che cos'è la velocità?", "p1"), card("Forza?", "p3"), card("Che cos'è la forza?", "p3"), card("Velocità media?", "p1")]);
+    const result = await proposeSubjectCards(db, { subjectId: "phys", count: 4 }, run);
+    expect(result.cards.map((row) => row.front)).toEqual(["Forza?", "Velocità media?"]);
+    // Only the first was the student's already.
+    expect(result.repeats).toBe(1);
+  });
+
   it("reads a topic's passages from the sources the student still has, not from a removed one", async () => {
     const db = fixture();
     db.exec(`

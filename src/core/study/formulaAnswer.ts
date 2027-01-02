@@ -41,7 +41,7 @@ const COMMAND_END = "\uE000";
  * What formulas that differ only in spacing share: the formula with its spacing and the braces around single characters
  * taken out, but never the end of a command.
  */
-function formulaKey(latex: string): string {
+export function formulaKey(latex: string): string {
   return latex
     .replace(SPACING, " ")
     .replace(/\{([A-Za-z0-9])\}/g, " $1 ")
