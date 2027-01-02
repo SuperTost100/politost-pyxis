@@ -4898,6 +4898,7 @@ async function openState(page: Page, name: string) {
       await auditApp!.evaluate((_, path) => {
         process.env.PYXIS_E2E_FILE = path;
       }, auditPicked);
+      await expect(page.locator(".ask-attachments li").filter({ hasText: "appunti-di-fisica.txt" })).toBeVisible();
       await expect(
         page
           .locator(".ask-attachments li")
