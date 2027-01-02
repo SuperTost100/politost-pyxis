@@ -423,7 +423,7 @@ test("plan path: a finished lesson, quiz or exercise opens for review, and only 
     await done.getByRole("button", { name: /^Quiz, 6\/10/ }).click();
     await expect(page).toHaveURL(new RegExp(`quiz/${topic.id}\\?attempt=${quiz.attemptId}$`));
     await expect(page.locator(".px-res-headline")).toContainText("6 giuste, 4 sbagliate");
-    await expect(page.getByText(/^Le tue risposte del /)).toBeVisible();
+    await expect(page.getByText(/^Le tue risposte del(l'| )/)).toBeVisible();
     // The bar's back control is the one way back: the foot has no second button for it.
     await expect(page.getByRole("button", { name: /^Torna a / })).toBeVisible();
     await expect(page.getByRole("button", { name: "Torna al percorso" })).toHaveCount(0);

@@ -131,7 +131,7 @@ test("SRC a locked PDF asks for its password, and a link source offers a check f
     await page.getByRole("button", { name: "Azioni per Appunti" }).click();
     await clickSettled(page, page.getByRole("menuitem", { name: "Dettagli della fonte" }));
     const details = page.getByRole("dialog", { name: "Appunti" });
-    await expect(details.getByText(/Salvata da appunti\.invalid il/)).toBeVisible();
+    await expect(details.getByText(/Salvata da appunti\.invalid (il |l')/)).toBeVisible();
     await expect(details.getByRole("button", { name: "Controlla se c'è una nuova versione" })).toHaveCount(0);
     await shoot(page, "source-refresh-details");
     await expectNoAxeViolations(page);
