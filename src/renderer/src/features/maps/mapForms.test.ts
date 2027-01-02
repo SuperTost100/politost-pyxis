@@ -300,6 +300,16 @@ describe("what is out of view", () => {
     expect(sides([box(700, 460)])).toEqual(["right"]);
   });
 
+  it("does not count a concept that is whole inside the frame, also in the margin a fitted map keeps", () => {
+    const sides = (boxes: Box[], line: boolean) => outOfView(boxes, view, size, line).map((cut) => cut.side);
+    expect(sides([box(0, 100), box(400, 100)], true)).toEqual([]);
+    expect(sides([box(-2, 100), box(402, 100)], true)).toEqual(["left", "right"]);
+    // With no levels line nothing lies over the top of the canvas.
+    expect(sides([box(100, 0)], false)).toEqual([]);
+    expect(sides([box(100, -2)], false)).toEqual(["up"]);
+    expect(sides([box(100, 0)], true)).toEqual(["up"]);
+  });
+
   it("steps to the nearest concept out of view, skips none and stops at the map's edge", () => {
     const rows = Array.from({ length: 30 }, (_, i) => box(100, 40 + i * 50));
     const root = rows[0]!;

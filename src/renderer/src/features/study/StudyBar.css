@@ -207,7 +207,8 @@ html[data-platform="darwin"] .px-studybar {
 .focus-main.is-stage {
   display: flex;
   flex-direction: column;
-  /* The bar's 56px and the margin under the surface. */
+  /* The bar's 56px and the margin under the surface, whose border is inside the height. */
+  box-sizing: border-box;
   min-height: calc(100vh - 56px - var(--space-4));
   padding: 0;
   margin: 0 var(--space-4) var(--space-4);

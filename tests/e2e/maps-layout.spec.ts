@@ -1038,11 +1038,11 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
     const chip = (side: string) => page.locator(`.px-map-chip.is-${side}`);
     const chips = page.locator(".px-map-chip");
     const box = async (id: string) => (await conceptBoxes(page)).find((box) => box.id === id)!;
-    /** The free part of the canvas, between the levels line and the tools, and the concepts not whole inside it. */
+    /** The concepts that are not whole inside the canvas, between the levels line and the band of the tools. */
     const cutConcepts = async () => {
       const canvas = (await page.locator(".px-map-canvas").boundingBox())!;
       return (await conceptBoxes(page))
-        .filter((box) => box.x < canvas.x + 15 || box.x + box.w > canvas.x + canvas.width - 15 || box.y < canvas.y + 39 || box.y + box.h > canvas.y + canvas.height - 55)
+        .filter((box) => box.x < canvas.x - 1 || box.x + box.w > canvas.x + canvas.width + 1 || box.y < canvas.y + 39 || box.y + box.h > canvas.y + canvas.height - 55)
         .map((box) => box.id);
     };
 
@@ -1052,7 +1052,9 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
       const top = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--top-height")));
       await page.setViewportSize({ width, height: 800 + top });
       const folded = page.locator(".px-side[data-folded]");
-      if ((await folded.count()) === 0) return;
+      // The sidebar folds by itself up to 1099 px (`NARROW` in Sidebar.tsx), a moment after the window changed size.
+      await expect(folded).toHaveCount(width <= 1099 ? 1 : 0);
+      if (width > 1099) return;
       const side = await folded.evaluate((element) => parseFloat(getComputedStyle(element).getPropertyValue("--side-width")));
       if (side !== 76) await page.setViewportSize({ width: width + side - 76, height: 800 + top });
     };
@@ -1248,6 +1250,122 @@ test("MAP-15 a first level that does not fit gets wider, or becomes a column, an
     expect(errors).toEqual([]);
   } finally {
     if (db?.isOpen) db.close();
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+/**
+ * The ends of the hierarchy's links that do not touch their concept, as "from→to: how far, in pixels", and the concepts
+ * on screen that no link leads to.
+ */
+async function looseLinks(page: Page) {
+  return page.locator(".px-map-canvas").evaluate((canvas) => {
+    const paths = [...canvas.querySelectorAll<SVGPathElement>(".px-tree-edge .react-flow__edge-path")];
+    const linked = new Set(paths.map((path) => (JSON.parse(path.closest<SVGElement>(".react-flow__edge")!.dataset.id!) as string[])[1]));
+    const alone = [...canvas.querySelectorAll<HTMLElement>(".react-flow__node")]
+      .map((node) => node.dataset.id!)
+      .filter((id) => id !== "root" && !linked.has(id));
+    const loose = paths.flatMap((path) => {
+      const ends = JSON.parse(path.closest<SVGElement>(".react-flow__edge")!.dataset.id!) as [string, string];
+      const points = [0, path.getTotalLength()].map((at) => path.getPointAtLength(at).matrixTransform(path.getScreenCTM()!));
+      const far = (id: string) => {
+        const box = canvas.querySelector(`.react-flow__node[data-id="${id}"]`)!.getBoundingClientRect();
+        return Math.min(
+          ...points.map((at) =>
+            Math.hypot(Math.max(box.left - at.x, 0, at.x - box.right), Math.max(box.top - at.y, 0, at.y - box.bottom)),
+          ),
+        );
+      };
+      const gaps = ends.map((id) => Math.round(far(id)));
+      return gaps.some((gap) => gap > 4) ? [`${ends.join("→")}: ${gaps.join(", ")}`] : [];
+    });
+    return [...loose, ...alone.map((id) => `no link to ${id}`)];
+  });
+}
+
+test("MAP-16 every link still reaches its concept after a switch of layout, and the chips count only what is cut", async () => {
+  test.setTimeout(240_000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-map-switch-"));
+  const app = await launchPyxis({ userData });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await page.evaluate(() => window.pyxis.invoke("plans.list", {}));
+    const graphs = { twelve: storedGraph(mechanicsMap(12)), seven: storedGraph(mechanicsMap(7)), rings: storedGraph(mechanicsMap(12), "radial") };
+    const db = new DatabaseSync(join(userData, "workspace", "pyxis.db"), { timeout: 10000 });
+    seedSubjects(db, [{ id: "phys", name: "Fisica" }]);
+    db.prepare("INSERT INTO maps(id,subject_id,graph_json,grounding,created_at) VALUES('row-phys','phys',?,'sources',1)").run(
+      JSON.stringify({
+        version: 1,
+        maps: Object.entries(graphs).map(([id, graph]) => ({ id, title: "Meccanica classica", passageIds: [], grounding: "sources", graph })),
+      }),
+    );
+    db.close();
+    // The concepts change width with the layout while they move to their new places, so the motion is on.
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    for (const width of [1280, 640]) {
+      await page.setViewportSize({ width, height: 860 });
+      for (const id of ["twelve", "seven", "rings"]) {
+        await page.evaluate((id) => {
+          location.hash = `/maps/phys?from=maps&map=${id}`;
+        }, id);
+        await page.reload();
+        await expect(page.locator(".react-flow__node").first()).toBeVisible();
+        await mapAtRest(page);
+        const rest = async (where: string) => {
+          await mapAtRest(page);
+          expect(await looseLinks(page), `${id} at ${width}, ${where}`).toEqual([]);
+        };
+        await rest("as it opens");
+        const names = id === "rings" ? ["Albero", "Radiale", "Albero", "Radiale"] : ["Radiale", "Albero", "Radiale"];
+        for (const [turn, name] of names.entries()) {
+          await page.getByRole("radio", { name }).click();
+          await expect(page.getByRole("radio", { name })).toHaveAttribute("aria-checked", "true");
+          await rest(`switch ${turn + 1} to ${name}`);
+        }
+        if (id === "twelve") await saveShot(page, `maps-switch/twelve-${width}.png`);
+        // The switch back, by Annulla, is a change of layout too.
+        await page.getByRole("button", { name: "Annulla", exact: true }).click();
+        await expect(page.getByRole("radio", { name: "Albero" })).toHaveAttribute("aria-checked", "true");
+        await rest("after Annulla");
+      }
+    }
+    // A branch whole inside the frame is not counted, however near the frame's edge it is.
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.evaluate(() => {
+      location.hash = "/maps/phys?from=maps&map=twelve";
+    });
+    await page.reload();
+    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    await mapAtRest(page);
+    await page.getByRole("radio", { name: "Radiale" }).click();
+    await expect(page.getByRole("radio", { name: "Radiale" })).toHaveAttribute("aria-checked", "true");
+    await mapAtRest(page);
+    const canvas = (await page.locator(".px-map-canvas").boundingBox())!;
+    const pastSide = async () =>
+      (await conceptBoxes(page)).filter((box) => box.x < canvas.x - 1 || box.x + box.w > canvas.x + canvas.width + 1).map((box) => box.id);
+    // The student drags the map until the first branch that is whole at the left stands 5 px inside the frame.
+    const before = await pastSide();
+    const near = (await conceptBoxes(page)).filter((box) => !before.includes(box.id)).sort((a, b) => a.x - b.x)[0]!;
+    const by = canvas.x + 5 - near.x;
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + 90);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + canvas.width / 2 + by, canvas.y + 90, { steps: 6 });
+    await page.mouse.up();
+    await mapAtRest(page);
+    expect((await conceptBoxes(page)).find((box) => box.id === near.id)!.x - canvas.x).toBeCloseTo(5, 0);
+    const cut = await pastSide();
+    expect(cut).not.toContain(near.id);
+    await saveShot(page, "maps-switch/twelve-1280-dragged.png");
+    let counted = 0;
+    for (const side of ["left", "right"])
+      for (const text of await page.locator(`.px-map-chip.is-${side}`).allInnerTexts())
+        counted += /^(Un|1) /.test(text.trim()) ? 1 : Number(/\d+/.exec(text)![0]);
+    expect(counted).toBe(cut.length);
+  } finally {
     await app.close();
     removeTestFolder(userData);
   }
