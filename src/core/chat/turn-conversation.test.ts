@@ -88,6 +88,68 @@ describe("a chat turn's prompt", () => {
     db.close();
   });
 
+  it("takes «questo testo» as the text the student pasted before, and sends no Library passage that is not about it", async () => {
+    const { db } = setup();
+    importSmartbook(
+      db,
+      zipSync({
+        "smartbook.json": strToU8(
+          JSON.stringify({ id: "law", title: "Diritto", access: "public", chapters: [{ id: "c1", number: 1, title: "Fonti", file: "01.md" }] }),
+        ),
+        "chapters/01.md": strToU8("## p1 | Testo\nIl testo della Costituzione è il brano da cui parte lo Stato.\n"),
+      }),
+    );
+    const pasted =
+      "Harrowgate's salt marsh survey divides the shore into three belts. The low belt floods twice a day and is held by glasswort, which stores salt in swollen stems. The middle belt floods only on spring tides and carries sea lavender, whose leaves push salt out through glands.";
+    const first = await askTurn(db, { text: pasted, run: async () => ({ ...reply, text: "Il testo descrive tre fasce." }) });
+    for (const text of ["Fammi delle flashcard da questo testo.", "Riassumi il brano", "Make flashcards from this text"]) {
+      let seen: Seen | undefined;
+      await askTurn(db, {
+        chatId: first.chatId,
+        text,
+        run: async (input) => {
+          seen = input;
+          return { ...reply, text: "Fatto." };
+        },
+      });
+      expect(seen!.prompt, text).not.toContain("Costituzione");
+      expect(seen!.prompt, text).not.toContain("No passage matches");
+      expect(seen!.prompt, text).toContain("The question goes back to a text the student gave earlier in this chat");
+    }
+    // With a topic of its own the message is searched as any other.
+    let seen: Seen | undefined;
+    await askTurn(db, {
+      chatId: first.chatId,
+      text: "Che cosa dice la Costituzione?",
+      run: async (input) => {
+        seen = input;
+        return reply;
+      },
+    });
+    expect(seen!.prompt).toContain("Il testo della Costituzione");
+    expect(seen!.prompt).not.toContain("The question goes back to a text");
+    db.close();
+  });
+
+  it("keeps the passages a long question's answer cited for the message that goes back to it", async () => {
+    const { db } = setup();
+    const first = await askTurn(db, {
+      text: `Che cos'è il vettore posizione? ${"Lo chiedo perché all'orale il professore vuole sentire ogni passaggio con parole semplici. ".repeat(3)}`,
+      run: async () => reply,
+    });
+    let seen: Seen | undefined;
+    await askTurn(db, {
+      chatId: first.chatId,
+      text: "Riassumi in una sola riga",
+      run: async (input) => {
+        seen = input;
+        return reply;
+      },
+    });
+    expect(seen!.prompt).toContain("Il vettore posizione descrive il punto.");
+    db.close();
+  });
+
   it("offers the engine a follow-up with only the new question and its passages, cached", async () => {
     const { db, sourceId } = setup();
     const first = await askTurn(db, {

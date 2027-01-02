@@ -39,7 +39,7 @@ export function contextBlock(input: {
     "<context>",
     `Language: ${input.language}.`,
     input.cardsLanguage
-      ? `Flashcards made from the text or the file the student gave: write both sides in ${input.cardsLanguage}, unless the student asks for another language or this message itself gives a short text in another one to make them from.`
+      ? `Flashcards made from the text or the file the student gave: write both sides in ${input.cardsLanguage}, unless the student asks for another language or they are made from another text the student wrote, in this message or an earlier one: those are in that text's own language, however short it is.`
       : "",
     input.today,
     input.planLine,

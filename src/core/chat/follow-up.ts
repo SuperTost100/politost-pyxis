@@ -12,12 +12,12 @@ export const POINTING = new Set([
   "aiutami", "aiutarmi", "aiuto", "capire", "capisco", "spiegami", "spiegarmi", "spiegare", "riassumi", "riassumere",
   "riassunto", "dimmi", "parlami", "fammi", "mostrami", "puoi", "potresti", "può", "vorrei", "voglio", "favore", "grazie",
   "file", "allegato", "allegata", "allegati", "allegate", "documento", "foto", "immagine", "immagini", "appunti",
-  "slide", "pagina", "pagine",
+  "slide", "pagina", "pagine", "testo", "testi", "brano", "brani", "paragrafo", "paragrafi",
   // English
   "this", "these", "that", "those", "here", "can", "could", "would", "will", "you", "your", "please", "thanks", "give",
   "show", "want", "need", "help", "understand", "studying", "study", "reading", "read", "going", "through", "over",
   "summarise", "summarize", "summary", "attached", "document", "photo", "picture", "image", "notes", "slides", "page",
-  "pages", "what's", "whats",
+  "pages", "text", "texts", "passage", "passages", "paragraph", "paragraphs", "excerpt", "what's", "whats",
 ]);
 
 /**
