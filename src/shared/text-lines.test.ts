@@ -129,6 +129,8 @@ it("takes the indent of a fence off its code, and no more", () => {
   for (const pad of ["", "  ", "    ", "\t"])
     expect(code(`${pad}~~~\n${pad}if x:\n${pad}  y\n${pad}~~~`), JSON.stringify(pad)).toEqual([["code", "if x:\n  y"]]);
   expect(code("    ~~~\nx\n      y\n    ~~~\n")).toEqual([["code", "x\n  y"]]);
+  // A no-break space is part of the code.
+  expect(code("    ~~~\n\u00a0x\n    \u00a0y\n    ~~~")).toEqual([["code", "\u00a0x\n\u00a0y"]]);
 });
 
 it("measures a tab after a list marker to its tab stop", () => {

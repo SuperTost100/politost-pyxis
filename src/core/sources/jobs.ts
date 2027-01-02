@@ -916,7 +916,14 @@ export function enqueueSourceData(
     if (!url) stopped = stoppedSourceFor(db, sha256(bytes));
     if (stopped) {
       // Until it is read, a file has the name it was added with. Another one is the student's.
-      keepTitle = stopped.title !== title;
+      const before = db
+        .prepare(
+          `SELECT json_extract(params_json, '$.title') AS title, json_extract(params_json, '$.keepTitle') AS kept FROM jobs
+           WHERE kind IN ('source-import', 'source-import-vision') AND json_extract(params_json, '$.sourceId') = ?
+           ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+        )
+        .get(stopped.id) as { title: string; kept: number | null } | undefined;
+      keepTitle = Boolean(before?.kept) || stopped.title !== (before?.title ?? title);
       title = stopped.title;
     }
   }

@@ -70,7 +70,7 @@ function startShown(lines: string[]): string[] {
   const closed = fence ? lines.findIndex((line, i) => i > 0 && FENCE.test(line)) : 0;
   const end = closed < 0 ? -1 : lines.findIndex((line, i) => i > closed && /^\S/.test(line));
   return lines.map((line, i) =>
-    end < 0 || i < end ? " ".repeat(Math.max(0, indentOf(line) - margin)) + line.trimStart() : line,
+    end < 0 || i < end ? " ".repeat(Math.max(0, indentOf(line) - margin)) + line.replace(/^[ \t]+/, "") : line,
   );
 }
 

@@ -302,9 +302,15 @@ describe("a file whose reading was stopped, added again", () => {
     const [namedId, plainId] = [await stopped(named), await stopped(plain)];
     renameSource(app.db, namedId, "Il mio libro");
     expect([await stopped(named), await stopped(plain)]).toEqual([namedId, plainId]);
+    // The same file under another name is no name the student gave, and takes away none.
+    const again = (path: string, name: string) => {
+      const copy = app.file(name);
+      copyFileSync(path, copy);
+      return copy;
+    };
     hold = false;
-    await app.add(named);
-    await app.add(plain);
+    await app.add(again(named, "fisica-copia.ptsb"));
+    await app.add(again(plain, "analisi-copia.ptsb"));
     await app.idle();
     expect([status(namedId), status(plainId)]).toEqual(["ready", "ready"]);
     expect([title(namedId), title(plainId)]).toEqual(["Il mio libro", "Libro analisi"]);
