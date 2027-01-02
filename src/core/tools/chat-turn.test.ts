@@ -118,6 +118,39 @@ describe("a chat turn with tools", () => {
     expect(prompt).not.toContain("pyxis-tool");
   });
 
+  it("names the language of a text the student gave, for the cards made from it, in that turn and after", async () => {
+    const db = setup();
+    const english =
+      "Photosynthesis is the process by which plants, algae and cyanobacteria use light energy to build sugars from carbon dioxide and water. In plants it takes place inside chloroplasts, and the oxygen that is released comes from the water.";
+    const italian =
+      "La fotosintesi è il processo con cui le piante, le alghe e i cianobatteri usano l'energia della luce per costruire zuccheri dall'anidride carbonica e dall'acqua. Nelle piante avviene nei cloroplasti, e l'ossigeno che si libera viene dall'acqua.";
+    const line = /^Flashcards made from the text or the file the student gave: write both sides in (\w+), unless/m;
+    const told = async (text: string, chatId?: string, planId?: string) => {
+      let prompt = "";
+      const answer = await askTurn(db, {
+        text,
+        ...(chatId ? { chatId } : planId ? { planId } : { subject: "Fisica 1" }),
+        run: async (input) => {
+          prompt = input.prompt;
+          return { text: "Va bene.", model: "claude-sonnet-5", provider: "claude", inputTokens: 1 };
+        },
+      });
+      expect(prompt).toContain("Language: Italian.");
+      return { chatId: answer.chatId, language: line.exec(prompt)?.[1] ?? null };
+    };
+    const pasted = await told(`Fammi delle flashcard da questo testo:\n\n${english}`);
+    expect(pasted.language).toBe("English");
+    // The student answers which subject a turn later: the text is still the one pasted before.
+    expect((await told("Mettile in Fisica 1.", pasted.chatId)).language).toBe("English");
+    expect((await told(`Ora da questo:\n\n${italian}`, pasted.chatId)).language).toBeNull();
+    // A question is not a text, whatever its language.
+    expect((await told("What is photosynthesis?")).language).toBeNull();
+    // An exam keeps its own language, as for cards made from a selection.
+    db.prepare("INSERT INTO plans (id, subject_id, title, status, content_language, created_at, updated_at) VALUES ('mech', 'phys', 'Meccanica', 'ready', 'it', 1, 1)").run();
+    expect((await told(`Fammi delle flashcard da questo testo:\n\n${english}`, undefined, "mech")).language).toBeNull();
+    db.close();
+  });
+
   it("makes cards from an attached file: the file leads the prompt, and the reply cites it around the tool's block", async () => {
     const db = setup();
     const workspace = tempDir("pyxis-tools-attach-");

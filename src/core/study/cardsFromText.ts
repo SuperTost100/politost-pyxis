@@ -1,6 +1,7 @@
 import { interestsLine } from "../profile/context";
 import type Database from "better-sqlite3";
 import { z } from "zod";
+import { foldText } from "../../shared/fold-text";
 import { uuidv7 } from "../../shared/ids";
 import { generate, type GenerateInput } from "../engine/generate";
 import { cardsLanguage, systemPrompt, templateVersion } from "../engine/prompts";
@@ -8,9 +9,12 @@ import { selectionFor } from "../engine/selection";
 import { cardIssues, cardOf, faces, norm } from "./cardsFromBook";
 import { requireTopic } from "./openLesson";
 import { snappingPassageIds } from "./passageIds";
+import { deckOf } from "./sameCard";
 
 const TEMPLATE = "cards.text";
 const MAX_CARDS = 8;
+/** Characters of a selection for each card it may get: a selected paragraph gets a few cards, not eight. */
+const CHARS_PER_CARD = 120;
 /** shortcut: a longer text is cut here, not split into several requests; upgrade when replies or selections regularly pass it. */
 const TEXT_MAX = 6000;
 /** Source passages sent along so a card can name where its fact comes from. */
@@ -179,6 +183,43 @@ function closestPassages(text: string, passages: Passage[]): Passage[] {
   return scored.length ? scored : passages.slice(0, PASSAGES_MAX);
 }
 
+/** The words and numbers of a text, without the markup that a selection of the rendered text does not have. */
+const plainWords = (value: string) => (foldText(value).match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
+const sentencesOf = (value: string) => value.split(/(?<=[.!?…])\s+|\n+/).filter((sentence) => sentence.trim());
+/** Letters of a sentence that, found in a passage too, show that the text was selected there. */
+const SAME_SENTENCE = 20;
+/** The share of a sentence's words the selection has when it states what the sentence does. */
+const COVERED = 0.6;
+
+/**
+ * The passages cut to what a selection covers. The model is told to write only on the selection, and with the passages
+ * whole it still writes about the paragraphs around it, so it does not get them. A selection read in a source keeps only
+ * the passages it was made in, each with the sentence before it, which says what an opening "it" stands for. One made in
+ * a lesson, which words its sources anew, keeps each passage's closest sentences. A passage in other words altogether,
+ * as in another language, stays as it is.
+ */
+function selectedParts(text: string, passages: Passage[]): Passage[] {
+  const whole = plainWords(text);
+  const own = sentencesOf(text).map(plainWords).filter((sentence) => sentence.length >= SAME_SENTENCE);
+  const madeIn = passages.filter((passage) => {
+    const plain = plainWords(passage.text);
+    return (own.length ? own : [whole]).some((sentence) => sentence && plain.includes(sentence));
+  });
+  const wanted = tokens(text);
+  return (madeIn.length ? madeIn : passages).map((passage) => {
+    const sentences = sentencesOf(passage.text);
+    const shares = sentences.map((sentence) => {
+      const words = [...tokens(sentence)];
+      return words.length ? words.filter((word) => wanted.has(word)).length / words.length : 0;
+    });
+    const most = Math.max(0, ...shares);
+    if (!most) return passage;
+    const kept = shares.map((share) => share >= Math.min(COVERED, most));
+    const before = madeIn.length ? kept.indexOf(true) - 1 : -1;
+    return { ...passage, text: sentences.filter((_, i) => kept[i] || i === before).join(" ") };
+  });
+}
+
 function proposalSchema(text: string) {
   return z
     .object({
@@ -234,6 +275,8 @@ export async function proposeCards(
     topicId?: string;
     text: string;
     passageIds: string[];
+    /** The student selected the text: the cards come from it alone, and a short one gets few. */
+    selection?: boolean;
   },
   run?: GenerateInput["run"],
   signal?: AbortSignal,
@@ -249,10 +292,8 @@ export async function proposeCards(
         .all(JSON.stringify(input.passageIds)) as Passage[])
     : [];
   const order = new Map(input.passageIds.map((id, i) => [id, i]));
-  const passages = closestPassages(
-    text,
-    found.sort((a, b) => order.get(a.id)! - order.get(b.id)!),
-  ).map((row) => ({ id: row.id, text: row.text.slice(0, PASSAGE_CHARS) }));
+  const inOrder = found.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  const passages = closestPassages(text, input.selection ? selectedParts(text, inOrder) : inOrder).map((row) => ({ id: row.id, text: row.text.slice(0, PASSAGE_CHARS) }));
   const schema = proposalSchema(text);
   const result = await generate({
     selection: selectionFor(db, "cards"),
@@ -266,7 +307,11 @@ export async function proposeCards(
     ]
       .filter(Boolean)
       .join("\n"),
-    prompt: JSON.stringify({ text, passages }),
+    prompt: JSON.stringify({
+      text,
+      ...(input.selection ? { most: Math.min(MAX_CARDS, Math.ceil(text.length / CHARS_PER_CARD)) } : {}),
+      passages,
+    }),
   });
   if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
   const data = result.data as z.infer<typeof schema>;
@@ -287,9 +332,10 @@ export async function proposeCards(
 
 /**
  * Files the cards the student kept, under an exam's topic or, with no exam, under a subject. They start like any new
- * card: no review yet, so they are due at once. A front already in the same place (the topic, or the subject's cards
- * with no exam) is skipped, so saving twice adds nothing. `topicId: null` files them under the exam with no topic, as a
- * chat that belongs to an exam does; a front anywhere in that exam counts as already there.
+ * card: no review yet, so they are due at once. A card that asks what one in the same place (the topic, or the subject's
+ * cards with no exam) or an earlier one of the list asks (`deckOf`) is skipped, so saving twice adds nothing.
+ * `topicId: null` files them under the exam with no topic, as a chat that belongs to an exam does; a card anywhere in
+ * that exam counts as already there.
  */
 export function saveProposedCards(
   db: Database.Database,
@@ -324,19 +370,16 @@ export function saveProposedCardIds(
   } else if (!db.prepare("SELECT 1 FROM subjects WHERE id = ?").get(subjectId))
     throw new Error("subject-missing");
   return db.transaction(() => {
-    // Same comparison as the proposal check and seed_key: case and spacing do not make a new front.
-    const present = new Set(
-      (
-        db
-          .prepare(
-            wholeExam
-              ? `SELECT front FROM cards WHERE plan_id = ? AND removed = 0`
-              : planId
-                ? `SELECT front FROM cards WHERE plan_id = ? AND topic_id = ? AND removed = 0`
-                : `SELECT front FROM cards WHERE plan_id IS NULL AND subject_id = ? AND removed = 0`,
-          )
-          .all(...(wholeExam ? [planId] : planId ? [planId, topicId] : [subjectId])) as Array<{ front: string }>
-      ).map((row) => norm(row.front)),
+    const deck = deckOf(
+      db
+        .prepare(
+          wholeExam
+            ? `SELECT front, back FROM cards WHERE plan_id = ? AND removed = 0`
+            : planId
+              ? `SELECT front, back FROM cards WHERE plan_id = ? AND topic_id = ? AND removed = 0`
+              : `SELECT front, back FROM cards WHERE plan_id IS NULL AND subject_id = ? AND removed = 0`,
+        )
+        .all(...(wholeExam ? [planId] : planId ? [planId, topicId] : [subjectId])) as Array<{ front: string; back: string }>,
     );
     const passage = db.prepare("SELECT 1 FROM passages WHERE id = ?");
     // An exam's card takes the exam's subject from the trigger `cards_take_plan_subject`.
@@ -350,8 +393,8 @@ export function saveProposedCardIds(
       const front = row.front.trim();
       const back = row.back.trim();
       if (!front || !back) throw new Error("card-blank");
-      if (present.has(norm(front))) continue;
-      present.add(norm(front));
+      if (deck.has({ front, back })) continue;
+      deck.add({ front, back });
       const linked =
         row.passageId && passage.get(row.passageId) ? row.passageId : null;
       const now = Date.now();

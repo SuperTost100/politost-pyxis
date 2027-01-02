@@ -56,7 +56,7 @@ import type { HeldFiles, TakenFiles } from "./held-files";
 import { forgetUnfinished, keepAnsweringAgain, keepReply, unfinishedChats, type ReplyKeeper } from "./unfinished";
 import { chatListedSources, deleteHiddenSources, removeUnreferencedBlobs } from "./delete";
 import { latestDocument } from "../sources/documents";
-import { contentLanguage, planLanguage, promptProvenance } from "../engine/prompts";
+import { cardsLanguage, contentLanguage, planLanguage, promptProvenance } from "../engine/prompts";
 import { plainTitle } from "../../shared/spoken-math";
 import { oneLine, profileContext } from "../profile/context";
 import { readProfile } from "../profile/profile";
@@ -742,6 +742,22 @@ export function setChatSubject(db: Database.Database, chatId: string, subject: s
       .run(name, scopeJson({ planId: null, ids: hiddenSources(db, scope.ids), subjectBy: "student" }), chatId);
     if (info.changes === 0) throw new Error("chat-missing");
   })();
+}
+
+/** Characters of a message that make it a text the student gives, not a question. */
+const GIVEN_TEXT_MIN = 200;
+
+/**
+ * The texts the student gave this chat to work on, the likeliest first: the files of this message, the Library files the
+ * turn is about, the messages long enough to hold a pasted text from the newest, the chat's other attachments, and the
+ * passage the chat was opened from.
+ */
+function givenTexts(db: Database.Database, chatId: string, files: { message: string; about: string[]; attached: string[] }, pinned: string): string[] {
+  const messages = db
+    .prepare(`SELECT body FROM messages WHERE chat_id = ? AND role = 'user' AND length(body) >= ? ORDER BY created_at DESC, rowid DESC LIMIT 5`)
+    .pluck()
+    .all(chatId, GIVEN_TEXT_MIN) as string[];
+  return [files.message, filesOpening(db, files.about, []), ...messages, filesOpening(db, files.attached, []), pinned].filter((text) => text.trim());
 }
 
 /**
@@ -1677,8 +1693,10 @@ async function answer(
   // The system prompt is the same for the whole chat. What changes from turn to turn is in the context block that opens
   // the message, which a tool's session gets only when it differs from the one it last received.
   const system = chatSystemPrompt();
+  const cardsIn = cardsLanguage(db, planId ?? undefined, givenTexts(db, chatId, { message: filesText, about: onFiles, attached: attachments }, pinned?.body ?? ""));
   const header = `${contextBlock({
     language: where.language,
+    cardsLanguage: cardsIn === where.language ? undefined : cardsIn,
     today: where.today,
     planLine: where.planLine,
     exam: where.exam,

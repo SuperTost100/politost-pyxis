@@ -400,6 +400,21 @@ describe("a passage with no fact about the subject", () => {
     db.close();
   });
 
+  it("does not write a card the topic has in other words, nor send again a passage that states nothing else", async () => {
+    const db = fixture();
+    db.prepare("INSERT INTO cards (id, plan_id, topic_id, front, back, created_at) VALUES ('own', 'plan', 'topic', 'Definition of velocity', 'x', 1)").run();
+    let calls = 0;
+    const run: GenerateInput["run"] = async () => {
+      calls += 1;
+      return reply({ cards: [{ ...card("p1"), front: "What is velocity?" }, card("p2")] });
+    };
+    await generateTopicCards(db, { planId: "plan", topicId: "topic" }, run);
+    expect(db.prepare("SELECT front FROM cards WHERE removed = 0 ORDER BY rowid").pluck().all()).toEqual(["Definition of velocity", "Which idea belongs to p2?"]);
+    await generateTopicCards(db, { planId: "plan", topicId: "topic" }, run);
+    expect(calls).toBe(1);
+    db.close();
+  });
+
   it("still needs a card or a skip for every passage, and never both", async () => {
     for (const first of [
       { cards: [card("p2")] },
