@@ -64,7 +64,7 @@ describe("closing while files are being added", () => {
     return { asked, ask, answer: (anyway: boolean) => answer(anyway) };
   }
 
-  it("asks again with the real number while it is open, at most once in a while", async () => {
+  it("keeps the one question on screen while the number falls, so the focus stays where it was", async () => {
     vi.useFakeTimers();
     try {
       const question = openQuestions();
@@ -72,19 +72,21 @@ describe("closing while files are being added", () => {
       const leave = vi.fn();
       guard.set(10);
       guard.holds(leave);
-      guard.set(9);
-      guard.set(8);
+      for (const left of [9, 8, 5, 2, 1]) {
+        guard.set(left);
+        await vi.advanceTimersByTimeAsync(5000);
+      }
       expect(question.asked).toEqual([10]);
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(question.asked).toEqual([10, 8]);
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(question.asked).toEqual([10, 8]);
       expect(leave).not.toHaveBeenCalled();
       question.answer(false);
       await vi.advanceTimersByTimeAsync(0);
-      guard.set(7);
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(question.asked).toEqual([10, 8]);
+      // "Keep adding": nothing closes by itself when the last file gets in, and the next close asks with the number then.
+      guard.set(0);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(leave).not.toHaveBeenCalled();
+      guard.set(4);
+      guard.holds(leave);
+      expect(question.asked).toEqual([10, 4]);
     } finally {
       vi.useRealTimers();
     }

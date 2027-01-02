@@ -37,16 +37,42 @@ type KeptWindow = {
   getNormalBounds(): Box;
 };
 
+/** The size and place of the window when it is not maximised, and whether it is. */
+type Kept = Box & { maximized?: true };
+
 /**
  * What `window.json` keeps of the window, for the next start. A maximised, full-screen or minimised window has the size it
  * goes back to, and says that it was maximised: its own bounds reach past the screen's edges on Windows. A window placed
- * at the screen's side keeps the bounds it has there. `before` is whether it was maximised when last kept: a window that is
- * minimised or full-screen does not say.
+ * at the screen's side keeps the bounds it has there. `before` is what was kept last, at first the bounds the window
+ * opened with: a window that is minimised or full-screen does not say whether it was maximised, and on Linux one that is
+ * maximised reports the screen's size as the one it goes back to, so the one kept last is the one.
  */
-export function windowToKeep(win: KeptWindow, before: boolean): Box & { maximized?: true } {
+export function windowToKeep(win: KeptWindow, before: Kept, platform: string = process.platform): Kept {
   const away = win.isFullScreen() || win.isMinimized();
-  if (away ? before : win.isMaximized()) return { ...win.getNormalBounds(), maximized: true };
-  return away ? win.getNormalBounds() : win.getBounds();
+  const maximized = away ? before.maximized === true : win.isMaximized();
+  if (!away && !maximized) return win.getBounds();
+  const { x, y, width, height } = platform === "linux" ? before : win.getNormalBounds();
+  return maximized ? { x, y, width, height, maximized: true } : { x, y, width, height };
+}
+
+/**
+ * Where a kept window opens: where it was while a screen still shows enough of it. With that screen gone it is left for
+ * the system to centre, and made no larger than the primary screen, so its title bar and edges are in reach.
+ */
+export function placeWindow(
+  kept: { width: number; height: number; x?: number; y?: number },
+  screens: Box[],
+  primary: Box,
+): { width: number; height: number; x?: number; y?: number } {
+  const { width, height, x, y } = kept;
+  if (x == null || y == null) return { width, height };
+  const visible = screens.some((area) => {
+    const overlapW = Math.min(x + width, area.x + area.width) - Math.max(x, area.x);
+    const overlapH = Math.min(y + height, area.y + area.height) - Math.max(y, area.y);
+    return overlapW > 80 && overlapH > 80;
+  });
+  if (visible) return { width, height, x, y };
+  return { width: Math.min(width, primary.width), height: Math.min(height, primary.height) };
 }
 
 /** The least height the window can take: 640, or the free height of the lowest screen, where 640 would go under the taskbar. */
