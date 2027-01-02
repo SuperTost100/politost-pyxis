@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { launchPyxis } from "./app-under-test";
 import { removeTestFolder } from "./cleanup";
 import { fromChiediToExams, toLibrary } from "./doors";
+import { saveShot } from "./shots";
 
 /** Drops the files on `selector` as Finder does: real files, through the page's own handlers. */
 async function drop(page: Page, selector: string, paths: string[]) {
@@ -72,6 +73,45 @@ test("a file dropped on the Library page imports with the same result the add di
       "limiti",
       "serie",
     ]);
+  } finally {
+    await app.close();
+    removeTestFolder(userData);
+  }
+});
+
+test("a damaged file is not counted as imported, and the result says it could not be read", async () => {
+  test.setTimeout(120000);
+  const userData = mkdtempSync(join(tmpdir(), "pyxis-library-damaged-"));
+  const alone = join(userData, "rotto.docx");
+  const damaged = join(userData, "guasto.docx");
+  const note = join(userData, "limiti.txt");
+  writeFileSync(alone, "Questo non è un documento Word.\n");
+  writeFileSync(damaged, "Neanche questo è un documento Word.\n");
+  writeFileSync(note, "Il limite di una funzione descrive dove tende f(x) quando x si avvicina a un punto.\n");
+  const app = await launchPyxis({ userData, env: { PYXIS_E2E_FILE: undefined } });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Salta" }).click();
+    await fromChiediToExams(page);
+    await toLibrary(page);
+    const dialog = page.getByRole("dialog", { name: "Aggiungi fonti" });
+    const result = dialog.getByRole("status", { name: "Risultato dell'importazione" });
+    const failed = result.locator("li.is-failed");
+
+    await drop(page, ".px-library-head", [alone]);
+    await expect(failed).toHaveText(/^rotto\.docx · \S/);
+    // Nothing came in: no line counts it and no tick stands over its failure.
+    await expect(result).not.toContainText("importat");
+    await expect(result).not.toContainText("Nessun file nuovo");
+    await expect(result.locator("p svg")).toHaveCount(0);
+    await saveShot(page, "import-damaged-alone.png");
+    await result.getByRole("button", { name: "Fatto" }).click();
+
+    await drop(page, "body", [note, damaged]);
+    await expect(failed).toHaveText(/^guasto\.docx · \S/);
+    await expect(result).toContainText("1 file importato.");
+    await expect(result).not.toContainText("2 file importati");
+    await saveShot(page, "import-damaged-and-good.png");
   } finally {
     await app.close();
     removeTestFolder(userData);

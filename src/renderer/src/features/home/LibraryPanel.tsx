@@ -56,6 +56,7 @@ import { setImportsLeft } from "../../lib/importing";
 import { onImportStop } from "../../lib/importStops";
 import { linkPreviewText } from "./linkPreview";
 import { endImport, recordImport, settleFile } from "../lost-imports/store";
+import { jobErrorKey } from "../jobs/jobErrors";
 import { MathText } from "../../components/math/MathText";
 import { localizeSection } from "../../lib/sourcePlaces";
 
@@ -78,6 +79,8 @@ const parentName = (path: string) => path.split(/[\\/]/).slice(-2, -1)[0] ?? "";
 type ImportResult = {
   /** Files that became new sources. A file already in the library is not counted: its source is reused. */
   imported: number;
+  /** Those new sources. Each is still being read when the result is written, so a read that fails is seen later. */
+  added?: Array<{ id: string; name: string }>;
   notes: Array<{ name: string; text: string }>;
   failed: Array<{ name: string; key: string }>;
   /** Files a stop in Attività left out. */
@@ -291,7 +294,7 @@ export function LibraryPanel({
     // Nothing to import, and no name to say what was left out: the general line is all there is to say.
     if (!paths.length && skipped && !skippedNames.length) throw { messageKey: "sources.dropSkipped" };
     if (!paths.length && !skipped) return null;
-    const outcome: ImportResult & { ids: string[]; done: string[]; added: string[] } = {
+    const outcome: ImportResult & { ids: string[]; done: string[]; added: NonNullable<ImportResult["added"]> } = {
       imported: 0,
       stopped: 0,
       notes: [],
@@ -357,7 +360,7 @@ export function LibraryPanel({
             if (value.existing) outcome.notes.push({ name: fileName(path), text: t("sources.reused") });
             else {
               outcome.imported += 1;
-              outcome.added.push(value.sourceId);
+              outcome.added.push({ id: value.sourceId, name: fileName(path) });
               // Stopped while the file went in: its reading stops like the others.
               if (stopped && value.jobId) await invoke("jobs.cancel", { jobId: value.jobId }).catch(reportError);
             }
@@ -391,7 +394,7 @@ export function LibraryPanel({
       over();
       setProgress(null);
       // One sort for the files the run added, also when a refusal stopped it: those files are in.
-      await sortAdded(outcome.added);
+      await sortAdded(outcome.added.map((file) => file.id));
       if (paths.length) await endImport(request.id);
       // Only now: with nothing left Pyxis closes, if the student asked to, and the two calls above have to get out.
       setImportsLeft(run, 0);
@@ -788,6 +791,15 @@ export function LibraryPanel({
     setFolderCut(null);
     onClose?.();
   }
+  // The new files whose read has failed since the result was written. They leave the count and are named with why,
+  // in the words their Library row uses.
+  const unread = (result?.added ?? []).flatMap((file) => {
+    const source = list.data?.find((item) => item.id === file.id);
+    return source?.status === "failed"
+      ? [{ name: file.name, key: source.error ? jobErrorKey(source.error) : "sources.importFailed" }]
+      : [];
+  });
+  const imported = (result?.imported ?? 0) - unread.length;
   // A refusal for lack of OCR data gets the download card. Anything else is a plain notice.
   const errorView = isOcrRefusal(error) ? (
     <OcrDataCard
@@ -885,14 +897,15 @@ export function LibraryPanel({
           role="status"
           aria-label={t("sources.importResult")}
         >
-          <p className="body-strong">
-            <CheckCircle2 size={18} aria-hidden />
-            {result.imported
-              ? t("sources.imported", { count: result.imported })
-              : (result.none ?? t("sources.importedNone"))}
-          </p>
+          {/* With nothing read there is no count to give and no tick: the failed files below say what happened. */}
+          {imported || !unread.length ? (
+            <p className="body-strong">
+              <CheckCircle2 size={18} aria-hidden />
+              {imported ? t("sources.imported", { count: imported }) : (result.none ?? t("sources.importedNone"))}
+            </p>
+          ) : null}
           {result.stopped ? <p className="small">{t("sources.importStopped", { count: result.stopped })}</p> : null}
-          {result.notes.length || result.failed.length || result.skipped ? (
+          {result.notes.length || result.failed.length || unread.length || result.skipped ? (
             <ul className="small px-library-result-notes">
               {result.notes.map((note, index) => (
                 <li key={`note-${index}`}>
@@ -901,7 +914,7 @@ export function LibraryPanel({
                   {note.text}
                 </li>
               ))}
-              {result.failed.map((item, index) => (
+              {[...result.failed, ...unread].map((item, index) => (
                 <li key={`failed-${index}`} className="is-failed">
                   <strong>{item.name}</strong>
                   {" · "}
