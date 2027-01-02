@@ -191,6 +191,7 @@ describe.skipIf(!live)("chats about a book without a subject, live", () => {
           body = result.message?.body ?? "";
           offered = result.message?.followups ?? [];
         } catch (err) {
+          offered = [];
           failed.push(`${name}: ${text}`);
           body = `(failed) ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`;
         }
